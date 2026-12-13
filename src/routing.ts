@@ -185,12 +185,12 @@ function toPlace(raw: RawGeocode): Place | null {
   };
 }
 
+const LONG_DISTANCE_RAIL_MODES = new Set(['HIGHSPEED_RAIL', 'LONG_DISTANCE', 'NIGHT_RAIL']);
+
 const MAINLINE_RAIL_MODES = new Set([
-  'HIGHSPEED_RAIL',
-  'LONG_DISTANCE',
+  ...LONG_DISTANCE_RAIL_MODES,
   'REGIONAL_FAST_RAIL',
   'REGIONAL_RAIL',
-  'NIGHT_RAIL',
 ]);
 
 const RAIL_STOP_MODES = new Set([...MAINLINE_RAIL_MODES, 'SUBURBAN']);
@@ -214,8 +214,11 @@ function pickBestStation(results: RawGeocode[], city: RawGeocode): RawGeocode | 
       p.modes?.some((mode) => RAIL_STOP_MODES.has(mode)),
   );
   if (!stations.length) return undefined;
+  const longDistance = stations.filter((p) =>
+    p.modes?.some((m) => LONG_DISTANCE_RAIL_MODES.has(m)),
+  );
   const mainline = stations.filter((p) => p.modes?.some((m) => MAINLINE_RAIL_MODES.has(m)));
-  const pool = mainline.length ? mainline : stations;
+  const pool = longDistance.length ? longDistance : mainline.length ? mainline : stations;
   return (
     pool.find(
       (p) => /\b(hbf|hauptbahnhof)\b/i.test(p.name ?? '') && !/\bzob\b/i.test(p.name ?? ''),
@@ -234,11 +237,20 @@ export async function geocode(text: string, signal: AbortSignal, limit = 8): Pro
   const queryLower = trimmed.toLocaleLowerCase('de');
 
   // Prefer a German city place over a foreign homonym stop (e.g. "Halle" returns
-  // Halle, Belgium first, pushing Halle (Saale) into second place).
+  // Halle, Belgium first, pushing Halle (Saale) into second place), and treat a
+  // German mainline rail stop labelled as a ZOB (e.g. "Ulm ZOB") as a city search
+  // when the user did not ask for a ZOB so it can be upgraded to its Hbf label.
   const first = results[0];
+  const queryMentionsZob = queryLower.includes('zob');
+  const isZobMainlineStop =
+    first?.type === 'STOP' &&
+    first.country === 'DE' &&
+    !queryMentionsZob &&
+    /\bzob\b/i.test(first.name ?? '') &&
+    !!first.modes?.some((m) => MAINLINE_RAIL_MODES.has(m));
   const city = isCityPlace(first, queryLower)
     ? first
-    : first?.country && first.country !== 'DE'
+    : (first?.country && first.country !== 'DE') || isZobMainlineStop
       ? results.find((p) => p.country === 'DE' && isCityPlace(p, queryLower))
       : undefined;
 
@@ -246,10 +258,12 @@ export async function geocode(text: string, signal: AbortSignal, limit = 8): Pro
   // Keep explicit stations, addresses and POIs in the provider's order.
   if (city) {
     let preferred = pickBestStation(results, city);
-    const hasMainline = preferred?.modes?.some((m) => MAINLINE_RAIL_MODES.has(m));
+    const hasMainline = !!preferred?.modes?.some((m) => MAINLINE_RAIL_MODES.has(m));
+    const needsZobUpgrade = !queryMentionsZob && /\bzob\b/i.test(preferred?.name ?? '');
     // If a German city's main station was crowded out of the top-10 global results
-    // (e.g. "Halle" returns only "Halle Zoo" in DE), query "<area> Hbf" once.
-    if (!hasMainline && city.country === 'DE') {
+    // (e.g. "Halle" returns only "Halle Zoo" in DE) or surfaced under a ZOB synonym
+    // (e.g. "Hannover ZOB"), query "<area> Hbf" once.
+    if ((!hasMainline || needsZobUpgrade) && city.country === 'DE') {
       const targetName = areaName(city.areas) || city.name || trimmed;
       try {
         const extra = await request<RawGeocode[]>(
@@ -259,7 +273,8 @@ export async function geocode(text: string, signal: AbortSignal, limit = 8): Pro
         );
         if (Array.isArray(extra)) {
           const fallback = pickBestStation(extra, city);
-          if (fallback?.modes?.some((m) => MAINLINE_RAIL_MODES.has(m))) {
+          const fallbackMainline = !!fallback?.modes?.some((m) => MAINLINE_RAIL_MODES.has(m));
+          if (fallbackMainline && (!needsZobUpgrade || !/\bzob\b/i.test(fallback?.name ?? ''))) {
             preferred = fallback;
           }
         }
@@ -727,7 +742,8 @@ function planParams(q: PlanQuery): Record<string, string> {
     toPlace: placeParam(q.to),
     time: q.time.toISOString(),
     arriveBy: String(q.arriveBy),
-    numItineraries: '6',
+    numItineraries: '10',
+    minTransferTime: '4',
     withFares: 'true',
     transitModes: [...q.modes].join(','),
   };

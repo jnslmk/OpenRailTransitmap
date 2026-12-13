@@ -133,6 +133,25 @@ export const STRESS_ROUTES: RouteSpec[] = [
   { from: 'Braunschweig', to: 'Celle' },
 ];
 
+export const GERMANY_ROUTES: RouteSpec[] = [
+  { from: 'Hamburg', to: 'Kiel' },
+  { from: 'Rostock', to: 'Berlin' },
+  { from: 'Berlin', to: 'Dresden' },
+  { from: 'Leipzig', to: 'Erfurt' },
+  { from: 'Magdeburg', to: 'Hannover' },
+  { from: 'Dortmund', to: 'Düsseldorf' },
+  { from: 'Köln', to: 'Saarbrücken' },
+  { from: 'Trier', to: 'Frankfurt' },
+  { from: 'Kassel', to: 'Würzburg' },
+  { from: 'Nürnberg', to: 'Regensburg' },
+  { from: 'München', to: 'Passau' },
+  { from: 'Augsburg', to: 'Stuttgart' },
+  { from: 'Stuttgart', to: 'Konstanz' },
+  { from: 'Hamburg', to: 'München' },
+  { from: 'Dresden', to: 'Köln' },
+  { from: 'Lüneburg', to: 'Lübeck' },
+];
+
 // ---------------------------------------------------------------------------
 // DB Vendo client
 // ---------------------------------------------------------------------------
@@ -349,6 +368,23 @@ export function deduplicateConnections(connections: OracleConnection[]): OracleC
   return [...byKey.values()];
 }
 
+/**
+ * DB Vendo may return connections departing slightly before the requested
+ * `queryTime`, whereas MOTIS strictly searches `>= queryTime` for departure
+ * queries. Drop pre-queryTime DB entries so comparisons stay aligned.
+ */
+export function filterConnectionsFromQueryTime(
+  connections: OracleConnection[],
+  queryTimeIso: string,
+): OracleConnection[] {
+  const queryMs = new Date(queryTimeIso).getTime();
+  if (Number.isNaN(queryMs)) return connections;
+  return connections.filter((c) => {
+    const depMs = new Date(c.departure).getTime();
+    return Number.isNaN(depMs) || depMs >= queryMs;
+  });
+}
+
 export async function dbPlan(
   from: OracleLocation,
   to: OracleLocation,
@@ -406,7 +442,7 @@ export async function dbPlan(
   const parsed = (data.verbindungen ?? [])
     .map(parseDbConnection)
     .filter((c): c is OracleConnection => c !== null);
-  return deduplicateConnections(parsed);
+  return filterConnectionsFromQueryTime(deduplicateConnections(parsed), timeIso);
 }
 
 // ---------------------------------------------------------------------------
@@ -461,6 +497,34 @@ function normaliseLine(line: string): string {
   return line.replace(/\s+/g, '').toUpperCase();
 }
 
+function normaliseStationName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/hauptbahnhof/g, 'hbf')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function isSameStation(a: string, b: string): boolean {
+  const na = normaliseStationName(a);
+  return na.length > 0 && na === normaliseStationName(b);
+}
+
+/**
+ * True when `appConn` Pareto-dominates (or matches) `dbConn`: departs at or
+ * after `dbConn`, arrives at or before `dbConn`, and requires no more transfers.
+ */
+export function connectionDominates(appConn: OracleConnection, dbConn: OracleConnection): boolean {
+  const appDep = new Date(appConn.departure).getTime();
+  const dbDep = new Date(dbConn.departure).getTime();
+  const appArr = new Date(appConn.arrival).getTime();
+  const dbArr = new Date(dbConn.arrival).getTime();
+  if (Number.isNaN(appDep) || Number.isNaN(dbDep) || Number.isNaN(appArr) || Number.isNaN(dbArr)) {
+    return false;
+  }
+  return appDep >= dbDep && appArr <= dbArr && appConn.transfers <= dbConn.transfers;
+}
+
 export function connectionMatches(dbConn: OracleConnection, appConn: OracleConnection): boolean {
   const depDiffMin = Math.abs(
     (new Date(dbConn.departure).getTime() - new Date(appConn.departure).getTime()) / 60000,
@@ -478,10 +542,10 @@ export function connectionMatches(dbConn: OracleConnection, appConn: OracleConne
       .filter((l) => l.transit && l.line)
       .map((l) => normaliseLine(l.line));
     if (dbLines.length > 0 && dbLines.length === appLines.length) {
-      return dbLines.every((l, i) => l === appLines[i]);
+      if (dbLines.every((l, i) => l === appLines[i])) return true;
     }
   }
-  return false;
+  return connectionDominates(appConn, dbConn);
 }
 
 export function diagnoseWalkAndTransfers(connections: OracleConnection[]): string[] {
@@ -491,8 +555,16 @@ export function diagnoseWalkAndTransfers(connections: OracleConnection[]): strin
     const first = legs[0];
     const last = legs[legs.length - 1];
     if (
-      (first && !first.transit && first.mode === 'WALK' && first.durationMin >= 5) ||
-      (last && !last.transit && last.mode === 'WALK' && last.durationMin >= 5)
+      (first &&
+        !first.transit &&
+        first.mode === 'WALK' &&
+        first.durationMin >= 5 &&
+        !isSameStation(first.from, first.to)) ||
+      (last &&
+        !last.transit &&
+        last.mode === 'WALK' &&
+        last.durationMin >= 5 &&
+        !isSameStation(last.from, last.to))
     ) {
       flags.add('ACCESS_EGRESS_WALK');
     }
@@ -500,9 +572,7 @@ export function diagnoseWalkAndTransfers(connections: OracleConnection[]): strin
     for (let i = 1; i < legs.length - 1; i++) {
       const leg = legs[i];
       if (!leg.transit && leg.mode === 'WALK') {
-        const sameStation =
-          leg.from.trim().toLowerCase() === leg.to.trim().toLowerCase() && leg.from.length > 0;
-        if (!sameStation && leg.durationMin >= 8) {
+        if (!isSameStation(leg.from, leg.to) && leg.durationMin >= 8) {
           flags.add('CROSS_STATION_WALK');
         }
       }
@@ -585,7 +655,8 @@ export function compareConnections(
   ) {
     flags.push('ZOB_LABEL');
   }
-  flags.push(...diagnoseWalkAndTransfers(ours.connections));
+  const diagnosticWindow = ours.connections.slice(0, Math.max(6, db.connections.length));
+  flags.push(...diagnoseWalkAndTransfers(diagnosticWindow));
 
   return {
     route,
@@ -878,7 +949,7 @@ export function parseCliArgs(argv: string[]): {
   comparePath: string | null;
 } {
   const customRoutes: RouteSpec[] = [];
-  let suite: 'default' | 'stress' | 'all' = 'default';
+  let suite: 'default' | 'stress' | 'germany' | 'all' = 'default';
   let time = nextWeekdayMorningIso();
   let regionalOnly = false;
   let outJson: string | null = null;
@@ -896,8 +967,8 @@ export function parseCliArgs(argv: string[]): {
       customRoutes.push({ from: parts[0], to: parts[1] });
     } else if (arg === '--suite' && argv[i + 1]) {
       const val = argv[++i];
-      if (val === 'default' || val === 'stress' || val === 'all') suite = val;
-      else throw new Error(`Invalid --suite "${val}". Expected default, stress, or all.`);
+      if (val === 'default' || val === 'stress' || val === 'germany' || val === 'all') suite = val;
+      else throw new Error(`Invalid --suite "${val}". Expected default, stress, germany, or all.`);
     } else if (arg === '--time' && argv[i + 1]) {
       time = argv[++i];
     } else if (arg === '--regional-only') {
@@ -913,10 +984,12 @@ export function parseCliArgs(argv: string[]): {
 
   const suiteRoutes =
     suite === 'all'
-      ? [...DEFAULT_ROUTES, ...STRESS_ROUTES]
+      ? [...DEFAULT_ROUTES, ...STRESS_ROUTES, ...GERMANY_ROUTES]
       : suite === 'stress'
         ? STRESS_ROUTES
-        : DEFAULT_ROUTES;
+        : suite === 'germany'
+          ? GERMANY_ROUTES
+          : DEFAULT_ROUTES;
 
   return {
     routes: customRoutes.length ? customRoutes : suiteRoutes,
