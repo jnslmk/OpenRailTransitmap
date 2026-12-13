@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { geocode, plan, placeFromLonLat, LiveDataError, type PlanQuery } from './routing.ts';
+import {
+  bookingLink,
+  geocode,
+  isDeutschlandTicketEligible,
+  plan,
+  placeFromLonLat,
+  LiveDataError,
+  type Itinerary,
+  type PlanQuery,
+} from './routing.ts';
 
 test('city searches prefer their main railway station without replacing specific places', async (t) => {
   const areas = [{ name: 'Berlin', adminLevel: 4, default: true }];
@@ -73,6 +82,66 @@ test('city searches prefer their main railway station without replacing specific
   const poi = { ...city, category: 'tourism', name: 'Berlin Museum' };
   response = [poi, main];
   assert.equal((await geocode('Berlin', signal))[0].name, poi.name);
+});
+
+test('german city queries beat foreign homonyms and fall back to Hbf lookup when mainline station is missing', async (t) => {
+  const halleSaaleAreas = [{ name: 'Halle (Saale)', adminLevel: 6, default: true }];
+  const halleBeStop = {
+    type: 'STOP',
+    name: 'Halle',
+    id: 'be-sncb_S8814308',
+    lat: 50.733,
+    lon: 4.241,
+    country: 'BE',
+    areas: [{ name: 'Halle', adminLevel: 8, default: true }],
+    modes: ['REGIONAL_RAIL', 'SUBURBAN', 'BUS'],
+  };
+  const halleDeCity = {
+    type: 'PLACE',
+    category: 'place_6',
+    name: 'Halle',
+    lat: 51.482,
+    lon: 11.969,
+    country: 'DE',
+    areas: halleSaaleAreas,
+  };
+  const halleZoo = {
+    type: 'STOP',
+    name: 'Halle Zoo',
+    id: 'de-DELFI_de:15002:8080610',
+    lat: 51.503,
+    lon: 11.969,
+    country: 'DE',
+    areas: halleSaaleAreas,
+    modes: ['SUBURBAN'],
+  };
+  const halleHbf = {
+    type: 'STOP',
+    name: 'Halle (Saale), Hauptbahnhof',
+    id: 'de-DELFI_de:15002:8010159',
+    lat: 51.477,
+    lon: 11.987,
+    country: 'DE',
+    areas: halleSaaleAreas,
+    modes: ['HIGHSPEED_RAIL', 'LONG_DISTANCE', 'REGIONAL_RAIL', 'SUBURBAN'],
+  };
+
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.includes('type=STOP')) {
+      return Promise.resolve(Response.json([halleHbf]));
+    }
+    return Promise.resolve(Response.json([halleBeStop, halleDeCity, halleZoo]));
+  });
+
+  const signal = new AbortController().signal;
+  const [resolved] = await geocode('Halle', signal, 3);
+  assert.equal(resolved.name, 'Halle (Saale), Hauptbahnhof');
+  assert.equal(resolved.stopId, 'de-DELFI_de:15002:8010159');
+  assert.equal(calls.length, 2);
+  assert.match(calls[1], /text=Halle\+%28Saale%29\+Hbf/);
 });
 
 const routeQuery = (name: string): PlanQuery => ({
@@ -238,4 +307,83 @@ test('a cancelled refresh does not cache a late response over the next search', 
   await assert.rejects(refresh, { name: 'AbortError' });
   assert.equal((await plan(q, signal)).itineraries[0].legs[0].line, 'RE9');
   assert.equal(fetch.mock.callCount(), 3);
+});
+
+test('plan parses MOTIS fareTransfers and builds bahn.de / FlixBus booking links', async (t) => {
+  const q = routeQuery('Fares');
+  q.from.lon = 9.737;
+  t.mock.method(Date, 'now', () => 40_000);
+  t.mock.method(globalThis, 'fetch', () =>
+    Promise.resolve(
+      Response.json({
+        itineraries: [
+          {
+            startTime: '2026-12-14T08:58:00Z',
+            endTime: '2026-12-14T11:23:00Z',
+            transfers: 1,
+            fareTransfers: [
+              {
+                effectiveFareLegProducts: [[[{ price: { amount: 43.99, currency: 'EUR' } }]]],
+              },
+            ],
+            legs: [
+              {
+                mode: 'HIGHSPEED_RAIL',
+                routeShortName: 'ICE 652',
+                agencyName: 'DB Fernverkehr AG',
+                from: {
+                  name: 'Braunschweig Hbf',
+                  lat: 52.2521,
+                  lon: 10.5402,
+                  departure: '2026-12-14T08:58:00Z',
+                },
+                to: {
+                  name: 'Oldenburg(Oldb) Hbf',
+                  lat: 53.1443,
+                  lon: 8.2227,
+                  arrival: '2026-12-14T11:23:00Z',
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    ),
+  );
+
+  const signal = new AbortController().signal;
+  const { itineraries } = await plan(q, signal);
+  const it = itineraries[0];
+  assert.deepEqual(it.fare, { amount: 43.99, currency: 'EUR', partial: false });
+  assert.equal(isDeutschlandTicketEligible(it), false);
+
+  const link = bookingLink(it);
+  assert.ok(link);
+  assert.equal(link.provider, 'bahn');
+  assert.match(link.url, /^https:\/\/www\.bahn\.de\/buchung\/fahrplan\/suche#/);
+  const hash = new URLSearchParams(link.url.split('#')[1]);
+  assert.equal(hash.get('so'), 'Braunschweig Hbf');
+  assert.equal(hash.get('zo'), 'Oldenburg(Oldb) Hbf');
+  assert.equal(hash.get('hd'), '2026-12-14T09:58:00');
+  assert.equal(hash.get('vm'), null);
+
+  const regionalIt: Itinerary = {
+    ...it,
+    legs: [{ ...it.legs[0], mode: 'REGIONAL_RAIL', line: 'RE60', operator: 'WestfalenBahn' }],
+  };
+  assert.equal(isDeutschlandTicketEligible(regionalIt), true);
+  const regionalLink = bookingLink(regionalIt);
+  assert.ok(regionalLink);
+  const regionalHash = new URLSearchParams(regionalLink.url.split('#')[1]);
+  assert.equal(regionalHash.get('vm'), '03,04,05,06,07,08,09');
+
+  const flixCoachIt: Itinerary = {
+    ...it,
+    legs: [{ ...it.legs[0], mode: 'COACH', line: 'FlixBus 182', operator: 'FlixBus' }],
+  };
+  assert.equal(isDeutschlandTicketEligible(flixCoachIt), false);
+  assert.deepEqual(bookingLink(flixCoachIt), {
+    url: 'https://shop.flixbus.de/',
+    provider: 'flix',
+  });
 });
