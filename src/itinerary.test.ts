@@ -41,6 +41,7 @@ const itinerary = (legs: Leg[]): Itinerary => ({
   legs,
   bikeSeconds: 0,
   direct: false,
+  fare: null,
 });
 
 test('journey changes group only transit connections and retain their leg colours without geometry', () => {

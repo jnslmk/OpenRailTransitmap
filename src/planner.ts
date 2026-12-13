@@ -31,8 +31,11 @@
 import { textOn } from '../shared/lnvg.ts';
 import { t } from './strings.ts';
 import {
+  bookingLink,
   geocode,
+  isDeutschlandTicketEligible,
   plan,
+  type ItineraryFare,
   MODE_GROUPS,
   FARE_MODES,
   ALL_TRANSIT_MODES,
@@ -861,6 +864,17 @@ function interchangeDetail(change: Interchange): HTMLElement {
   return row;
 }
 
+function formatFare(fare: ItineraryFare): string {
+  try {
+    return new Intl.NumberFormat('de-DE', {
+      style: 'currency',
+      currency: fare.currency,
+    }).format(fare.amount);
+  } catch {
+    return `${fare.amount.toFixed(2)} ${fare.currency}`;
+  }
+}
+
 function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   const s = t();
   const wrap = el('div', `itin-wrap${host.state.selected === index ? ' open' : ''}`);
@@ -884,6 +898,20 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   head.append(
     el('span', 'itin-transfers', s.planTransfers(journeyView(itinerary).interchanges.length)),
   );
+  const dTicket = isDeutschlandTicketEligible(itinerary);
+  if (itinerary.fare) {
+    head.append(
+      el(
+        'span',
+        'itin-fare',
+        itinerary.fare.partial
+          ? s.planPricePartial(formatFare(itinerary.fare))
+          : formatFare(itinerary.fare),
+      ),
+    );
+  } else if (dTicket) {
+    head.append(el('span', 'itin-fare is-dticket', s.planDTicketBadge));
+  }
   row.appendChild(head);
 
   if (itinerary.direct) {
@@ -910,6 +938,28 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   wrap.appendChild(row);
 
   if (host.state.selected === index) {
+    const ticket = bookingLink(itinerary);
+    if (!itinerary.direct && ticket) {
+      const bar = el('div', 'itin-ticket');
+      const costText = itinerary.fare
+        ? itinerary.fare.partial
+          ? s.planPricePartial(formatFare(itinerary.fare))
+          : s.planPriceFrom(formatFare(itinerary.fare))
+        : dTicket
+          ? s.planDTicketNote
+          : ticket.provider === 'flix'
+            ? s.planPriceCheckFlix
+            : s.planPriceCheck;
+      bar.appendChild(el('span', 'itin-ticket-cost', costText));
+      const a = document.createElement('a');
+      a.className = 'itin-ticket-link';
+      a.href = ticket.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = ticket.provider === 'flix' ? s.planBuyTicketFlix : s.planBuyTicketBahn;
+      bar.appendChild(a);
+      wrap.appendChild(bar);
+    }
     const list = el('ul', 'leg-list');
     if (!itinerary.direct) wrap.appendChild(el('p', 'journey-colour-note', s.planJourneyColours));
     const view = journeyView(itinerary);
