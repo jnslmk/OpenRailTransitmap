@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   compareConnections,
+  connectionDominates,
   connectionMatches,
   deduplicateConnections,
   diagnoseWalkAndTransfers,
+  filterConnectionsFromQueryTime,
   formatDiffSection,
   isDbMetaStation,
   parseCliArgs,
@@ -219,6 +221,62 @@ test('connectionMatches and compareConnections score matching journeys accuratel
   assert.equal(cmp.metrics.matchedDbConnections, 1);
   assert.deepEqual(cmp.metrics.flags, []);
 
+  // A walk/transfer quirk far outside the top-6 comparison window (e.g. slot #7+)
+  // should not pollute flags for an otherwise clean corridor.
+  const lateDetour: OracleConnection = {
+    ...appConn,
+    legs: [
+      {
+        transit: true,
+        mode: 'REGIONAL_RAIL',
+        line: 'RE3',
+        from: 'Frankfurt Hbf',
+        to: 'Frankfurt Flughafen Regionalbahnhof',
+        departure: '2026-12-14T10:54:00Z',
+        arrival: '2026-12-14T11:05:00Z',
+        durationMin: 11,
+      },
+      {
+        transit: false,
+        mode: 'WALK',
+        line: '',
+        from: 'Frankfurt Flughafen Regionalbahnhof',
+        to: 'Frankfurt Flughafen Fernbahnhof',
+        departure: '2026-12-14T11:05:00Z',
+        arrival: '2026-12-14T11:15:00Z',
+        durationMin: 10,
+      },
+      {
+        transit: true,
+        mode: 'HIGHSPEED_RAIL',
+        line: 'ICE 225',
+        from: 'Frankfurt Flughafen Fernbahnhof',
+        to: 'Stuttgart Hbf',
+        departure: '2026-12-14T11:20:00Z',
+        arrival: '2026-12-14T12:34:00Z',
+        durationMin: 74,
+      },
+    ],
+  };
+  const cmpWindowed = compareConnections(
+    { from: 'Frankfurt', to: 'Stuttgart' },
+    '2026-12-14T09:00:00+01:00',
+    false,
+    {
+      from: { name: 'Frankfurt(Main)Hbf', id: '1', lat: 50.107, lon: 8.663, kind: 'ST' },
+      to: { name: 'Stuttgart Hbf', id: '2', lat: 48.784, lon: 9.182, kind: 'ST' },
+      connections: [dbConn],
+      error: null,
+    },
+    {
+      from: { name: 'Frankfurt (M) Hbf', id: 'a', lat: 50.107, lon: 8.663, kind: 'STOP' },
+      to: { name: 'Stuttgart Hbf', id: 'b', lat: 48.784, lon: 9.182, kind: 'STOP' },
+      connections: [appConn, appConn, appConn, appConn, appConn, appConn, lateDetour],
+      error: null,
+    },
+  );
+  assert.deepEqual(cmpWindowed.metrics.flags, []);
+
   const report: OracleReport = {
     generatedAt: '2026-12-14T08:00:00Z',
     queryTime: '2026-12-14T09:00:00+01:00',
@@ -238,10 +296,176 @@ test('parseCliArgs handles --suite, --route, --regional-only, and --compare', ()
     '--time',
     '2026-12-14T09:00:00+01:00',
   ]);
-  assert.equal(opts.routes.length, 12);
+  assert.equal(opts.routes.length, 28);
   assert.equal(opts.regionalOnly, true);
   assert.equal(opts.comparePath, '.work/r1.json');
 
+  const germany = parseCliArgs(['--suite', 'germany']);
+  assert.equal(germany.routes.length, 16);
+
   const custom = parseCliArgs(['--route', 'Halle -> Berlin']);
   assert.deepEqual(custom.routes, [{ from: 'Halle', to: 'Berlin' }]);
+});
+
+test('filterConnectionsFromQueryTime drops pre-queryTime departures and keeps at/after', () => {
+  const mk = (departure: string): OracleConnection => ({
+    departure,
+    arrival: '2026-12-14T11:00:00+01:00',
+    durationMin: 120,
+    transfers: 0,
+    legs: [],
+    price: null,
+  });
+
+  const before = mk('2026-12-14T08:58:00+01:00');
+  const exact = mk('2026-12-14T09:00:00+01:00');
+  const after = mk('2026-12-14T09:15:00+01:00');
+  const invalid = mk('not-a-timestamp');
+
+  const filtered = filterConnectionsFromQueryTime(
+    [before, exact, after, invalid],
+    '2026-12-14T09:00:00+01:00',
+  );
+  assert.deepEqual(
+    filtered.map((c) => c.departure),
+    [exact.departure, after.departure, invalid.departure],
+  );
+});
+
+test('connectionDominates and connectionMatches accept Pareto-dominating app connections', () => {
+  const mk = (departure: string, arrival: string, transfers: number): OracleConnection => ({
+    departure,
+    arrival,
+    durationMin: Math.round((new Date(arrival).getTime() - new Date(departure).getTime()) / 60000),
+    transfers,
+    legs: [],
+    price: null,
+  });
+
+  // DB slower option: 09:21–13:41 with 1 transfer
+  const dbSlow = mk('2026-12-14T09:21:00+01:00', '2026-12-14T13:41:00+01:00', 1);
+  // App faster option: 09:55–13:15 with 1 transfer (departs later, arrives earlier, <= transfers)
+  const appDominating = mk('2026-12-14T09:55:00+01:00', '2026-12-14T13:15:00+01:00', 1);
+  assert.equal(connectionDominates(appDominating, dbSlow), true);
+  assert.equal(connectionMatches(dbSlow, appDominating), true);
+
+  // Same departure, faster arrival, fewer transfers (e.g. direct vs 1-chg)
+  const db1Chg = mk('2026-12-14T09:28:00+01:00', '2026-12-14T15:06:00+01:00', 1);
+  const appDirect = mk('2026-12-14T09:28:00+01:00', '2026-12-14T14:05:00+01:00', 0);
+  assert.equal(connectionDominates(appDirect, db1Chg), true);
+  assert.equal(connectionMatches(db1Chg, appDirect), true);
+
+  // App arrives later -> does NOT dominate or match
+  const appLaterArr = mk('2026-12-14T09:55:00+01:00', '2026-12-14T13:50:00+01:00', 1);
+  assert.equal(connectionDominates(appLaterArr, dbSlow), false);
+  assert.equal(connectionMatches(dbSlow, appLaterArr), false);
+
+  // App departs earlier (outside 5m window) -> does NOT dominate or match
+  const appEarlierDep = mk('2026-12-14T09:10:00+01:00', '2026-12-14T13:15:00+01:00', 1);
+  assert.equal(connectionDominates(appEarlierDep, dbSlow), false);
+  assert.equal(connectionMatches(dbSlow, appEarlierDep), false);
+
+  // App needs more transfers -> does NOT dominate or match
+  const appMoreTransfers = mk('2026-12-14T09:55:00+01:00', '2026-12-14T13:15:00+01:00', 2);
+  assert.equal(connectionDominates(appMoreTransfers, dbSlow), false);
+  assert.equal(connectionMatches(dbSlow, appMoreTransfers), false);
+});
+
+test('diagnoseWalkAndTransfers normalizes Hauptbahnhof/Hbf aliases while flagging genuine walks', () => {
+  const transitLeg = {
+    transit: true,
+    mode: 'REGIONAL_FAST_RAIL',
+    line: 'RE 3',
+    from: 'München Hbf',
+    to: 'Passau Hbf',
+    departure: '2026-12-14T09:24:00Z',
+    arrival: '2026-12-14T11:45:00Z',
+    durationMin: 141,
+  };
+
+  // Intra-station alias walk at origin should NOT be flagged
+  const intraStationAccess: OracleConnection = {
+    departure: '2026-12-14T09:19:00Z',
+    arrival: '2026-12-14T11:45:00Z',
+    durationMin: 146,
+    transfers: 0,
+    legs: [
+      {
+        transit: false,
+        mode: 'WALK',
+        line: '',
+        from: 'München Hauptbahnhof',
+        to: 'München Hbf',
+        departure: '2026-12-14T09:19:00Z',
+        arrival: '2026-12-14T09:24:00Z',
+        durationMin: 5,
+      },
+      transitLeg,
+    ],
+    price: null,
+  };
+  assert.deepEqual(diagnoseWalkAndTransfers([intraStationAccess]), []);
+
+  // Intra-station alias transfer walk (>= 8m) should NOT be flagged as CROSS_STATION_WALK
+  const intraStationTransfer: OracleConnection = {
+    departure: '2026-12-14T08:00:00Z',
+    arrival: '2026-12-14T11:45:00Z',
+    durationMin: 225,
+    transfers: 1,
+    legs: [
+      {
+        ...transitLeg,
+        from: 'Augsburg Hbf',
+        to: 'München Hauptbahnhof',
+        departure: '2026-12-14T08:00:00Z',
+        arrival: '2026-12-14T09:10:00Z',
+        durationMin: 70,
+      },
+      {
+        transit: false,
+        mode: 'WALK',
+        line: '',
+        from: 'München Hauptbahnhof',
+        to: 'München Hbf',
+        departure: '2026-12-14T09:10:00Z',
+        arrival: '2026-12-14T09:19:00Z',
+        durationMin: 9,
+      },
+      transitLeg,
+    ],
+    price: null,
+  };
+  assert.deepEqual(diagnoseWalkAndTransfers([intraStationTransfer]), []);
+
+  // Genuine access walk to a different station MUST remain flagged
+  for (const [from, to] of [
+    ['Hamburg Hauptbahnhof', 'Hamburg central bus station'],
+    ['Trier, Hauptbahnhof', 'Trier, Balduinsbrunnen/Hbf'],
+    ['Konstanz Hafen', 'Konstanz Bahnhof'],
+  ]) {
+    const genuineAccess: OracleConnection = {
+      departure: '2026-12-14T09:18:00Z',
+      arrival: '2026-12-14T11:45:00Z',
+      durationMin: 147,
+      transfers: 0,
+      legs: [
+        {
+          transit: false,
+          mode: 'WALK',
+          line: '',
+          from,
+          to,
+          departure: '2026-12-14T09:18:00Z',
+          arrival: '2026-12-14T09:24:00Z',
+          durationMin: 6,
+        },
+        transitLeg,
+      ],
+      price: null,
+    };
+    assert.ok(
+      diagnoseWalkAndTransfers([genuineAccess]).includes('ACCESS_EGRESS_WALK'),
+      `expected ACCESS_EGRESS_WALK for ${from} -> ${to}`,
+    );
+  }
 });

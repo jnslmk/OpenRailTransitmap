@@ -144,6 +144,127 @@ test('german city queries beat foreign homonyms and fall back to Hbf lookup when
   assert.match(calls[1], /text=Halle\+%28Saale%29\+Hbf/);
 });
 
+test('german city searches upgrade ZOB synonym labels to Hauptbahnhof without rewriting explicit ZOB queries', async (t) => {
+  const hannoverAreas = [{ name: 'Hannover', adminLevel: 8, default: true }];
+  const hannoverCity = {
+    type: 'PLACE',
+    category: 'place_6',
+    name: 'Hannover',
+    lat: 52.374,
+    lon: 9.738,
+    country: 'DE',
+    areas: hannoverAreas,
+  };
+  const hannoverZob = {
+    type: 'STOP',
+    name: 'Hannover ZOB',
+    id: 'de-DELFI_de:03241:8000152',
+    lat: 52.377,
+    lon: 9.742,
+    country: 'DE',
+    areas: hannoverAreas,
+    modes: ['HIGHSPEED_RAIL', 'LONG_DISTANCE', 'REGIONAL_RAIL', 'SUBURBAN', 'BUS'],
+  };
+  const hannoverHbf = {
+    ...hannoverZob,
+    name: 'Hannover Hauptbahnhof',
+  };
+
+  const ulmAreas = [{ name: 'Ulm', adminLevel: 8, default: true }];
+  const ulmCity = {
+    type: 'PLACE',
+    category: 'place_6',
+    name: 'Ulm',
+    lat: 48.398,
+    lon: 9.991,
+    country: 'DE',
+    areas: ulmAreas,
+  };
+  const ulmZob = {
+    type: 'STOP',
+    name: 'Ulm ZOB',
+    id: 'de-DELFI_de:08421:8000170',
+    lat: 48.399,
+    lon: 9.982,
+    country: 'DE',
+    areas: ulmAreas,
+    modes: ['HIGHSPEED_RAIL', 'LONG_DISTANCE', 'REGIONAL_RAIL', 'BUS'],
+  };
+  const ulmHbf = {
+    ...ulmZob,
+    name: 'Ulm, Hauptbahnhof',
+  };
+  const ulmOst = {
+    type: 'STOP',
+    name: 'Ulm Ost',
+    id: 'de-DELFI_de:08421:1056',
+    lat: 48.407,
+    lon: 10.011,
+    country: 'DE',
+    areas: ulmAreas,
+    modes: ['REGIONAL_RAIL'],
+  };
+
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL) => {
+    const url = String(input);
+    calls.push(url);
+    const params = new URL(url).searchParams;
+    const text = params.get('text') ?? '';
+    const type = params.get('type');
+    if (type === 'STOP' && text === 'Hannover Hbf') {
+      return Promise.resolve(Response.json([hannoverHbf]));
+    }
+    if (type === 'STOP' && text === 'Ulm Hbf') {
+      return Promise.resolve(Response.json([ulmHbf]));
+    }
+    if (text === 'Hannover') {
+      return Promise.resolve(Response.json([hannoverCity, hannoverZob]));
+    }
+    if (text === 'Ulm') {
+      // Include a regional-only sibling stop (Ulm Ost) to ensure the long-distance
+      // ZOB cluster still wins and gets upgraded to Ulm, Hauptbahnhof.
+      return Promise.resolve(Response.json([ulmZob, ulmCity, ulmOst]));
+    }
+    if (text === 'Hannover ZOB') {
+      return Promise.resolve(Response.json([hannoverZob, hannoverCity]));
+    }
+    return Promise.resolve(Response.json([]));
+  });
+
+  const signal = new AbortController().signal;
+
+  // 1. PLACE first + ZOB mainline STOP upgrades to Hauptbahnhof
+  const hannoverResults = await geocode('Hannover', signal, 3);
+  assert.equal(hannoverResults[0].name, 'Hannover Hauptbahnhof');
+  assert.equal(hannoverResults[0].stopId, hannoverHbf.id);
+  assert.equal(
+    hannoverResults.filter((p) => p.stopId === hannoverHbf.id).length,
+    1,
+    'upgraded stop replaces the ZOB entry without duplicating it',
+  );
+  assert.equal(calls.length, 2);
+  assert.match(calls[1], /text=Hannover\+Hbf/);
+  assert.match(calls[1], /type=STOP/);
+
+  // 2. ZOB mainline STOP first + matching German PLACE second upgrades to Hauptbahnhof
+  calls.length = 0;
+  const ulmResults = await geocode('Ulm', signal, 3);
+  assert.equal(ulmResults[0].name, 'Ulm, Hauptbahnhof');
+  assert.equal(ulmResults[0].stopId, ulmHbf.id);
+  assert.equal(ulmResults.filter((p) => p.stopId === ulmHbf.id).length, 1);
+  assert.equal(calls.length, 2);
+  assert.match(calls[1], /text=Ulm\+Hbf/);
+  assert.match(calls[1], /type=STOP/);
+
+  // 3. Explicit "Hannover ZOB" search does NOT rewrite to Hauptbahnhof
+  calls.length = 0;
+  const explicitZob = await geocode('Hannover ZOB', signal, 3);
+  assert.equal(explicitZob[0].name, 'Hannover ZOB');
+  assert.equal(explicitZob[0].stopId, hannoverZob.id);
+  assert.equal(calls.length, 1);
+});
+
 const routeQuery = (name: string): PlanQuery => ({
   from: placeFromLonLat(9.732, 52.376, name),
   to: placeFromLonLat(10.2, 52.35, 'Destination'),
@@ -386,4 +507,23 @@ test('plan parses MOTIS fareTransfers and builds bahn.de / FlixBus booking links
     url: 'https://shop.flixbus.de/',
     provider: 'flix',
   });
+});
+
+test('plan requests minTransferTime=4 and numItineraries=10', async (t) => {
+  const q = routeQuery('PlanParams');
+  q.from.lon = 9.738;
+  t.mock.method(Date, 'now', () => 50_000);
+  const urls: string[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL) => {
+    urls.push(String(input));
+    return Promise.resolve(Response.json(routeResponse('ICE 1')));
+  });
+
+  const signal = new AbortController().signal;
+  await plan(q, signal);
+
+  assert.equal(urls.length, 1);
+  const params = new URL(urls[0]).searchParams;
+  assert.equal(params.get('minTransferTime'), '4');
+  assert.equal(params.get('numItineraries'), '10');
 });
