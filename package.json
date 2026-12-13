@@ -18,6 +18,7 @@
     "resolve:logos": "tsx pipeline/logos.ts --resolve",
     "log:closures": "tsx pipeline/closures.ts --log",
     "build:tiles": "bash pipeline/tiles.sh",
+    "oracle:db": "tsx pipeline/oracle-db.ts",
     "pipeline": "npm run fetch && npm run extract && npm run build:closures && npm run build:coach && npm run build:data && npm run build:fonts && npm run build:logos && npm run build:tiles && npm run publish:data",
     "publish:data": "cp data/lines.json data/punctuality.json data/operator-logos.json public/",
     "dev": "vite",

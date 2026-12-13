@@ -179,6 +179,14 @@ export interface Strings {
   planDeparture: string;
   planTimeUnknown: string;
   planJourneyColours: string;
+  planDTicketBadge: string;
+  planDTicketNote: string;
+  planPriceFrom: (price: string) => string;
+  planPricePartial: (price: string) => string;
+  planPriceCheck: string;
+  planPriceCheckFlix: string;
+  planBuyTicketBahn: string;
+  planBuyTicketFlix: string;
   planDirectionsFrom: string;
   planDirectionsTo: string;
   planAttribution: string;
@@ -422,6 +430,14 @@ const STRINGS: Strings = {
   planTimeUnknown: 'Time not published',
   planJourneyColours:
     'Colours identify journey legs, not official line colours. Select a leg or change to see it on the map.',
+  planDTicketBadge: 'D-Ticket',
+  planDTicketNote: 'Included in Deutschland-Ticket',
+  planPriceFrom: (price) => `From ${price}`,
+  planPricePartial: (price) => `Partial fare ${price}`,
+  planPriceCheck: 'Live price on bahn.de',
+  planPriceCheckFlix: 'Live price on FlixBus',
+  planBuyTicketBahn: 'Buy ticket on bahn.de ↗',
+  planBuyTicketFlix: 'Buy ticket on FlixBus ↗',
   planDirectionsFrom: 'Directions from here',
   planDirectionsTo: 'Directions to here',
   planAttribution: 'Routing: <a href="https://transitous.org">Transitous</a>',

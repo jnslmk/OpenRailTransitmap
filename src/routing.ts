@@ -185,35 +185,99 @@ function toPlace(raw: RawGeocode): Place | null {
   };
 }
 
+const MAINLINE_RAIL_MODES = new Set([
+  'HIGHSPEED_RAIL',
+  'LONG_DISTANCE',
+  'REGIONAL_FAST_RAIL',
+  'REGIONAL_RAIL',
+  'NIGHT_RAIL',
+]);
+
+const RAIL_STOP_MODES = new Set([...MAINLINE_RAIL_MODES, 'SUBURBAN']);
+
+function isCityPlace(raw: RawGeocode | undefined, queryLower: string): boolean {
+  return (
+    raw?.type === 'PLACE' &&
+    /^(place_|city$|town$|village$|hamlet$)/.test(raw.category ?? '') &&
+    !!raw.name?.toLocaleLowerCase('de').startsWith(queryLower)
+  );
+}
+
+function pickBestStation(results: RawGeocode[], city: RawGeocode): RawGeocode | undefined {
+  const cityArea = areaName(city.areas);
+  const stations = results.filter(
+    (p) =>
+      p.type === 'STOP' &&
+      p.id &&
+      p.country === city.country &&
+      areaName(p.areas) === cityArea &&
+      p.modes?.some((mode) => RAIL_STOP_MODES.has(mode)),
+  );
+  if (!stations.length) return undefined;
+  const mainline = stations.filter((p) => p.modes?.some((m) => MAINLINE_RAIL_MODES.has(m)));
+  const pool = mainline.length ? mainline : stations;
+  return (
+    pool.find(
+      (p) => /\b(hbf|hauptbahnhof)\b/i.test(p.name ?? '') && !/\bzob\b/i.test(p.name ?? ''),
+    ) ??
+    pool.find((p) => /\b(hbf|hauptbahnhof)\b/i.test(p.name ?? '')) ??
+    pool.find((p) => !/\bzob\b/i.test(p.name ?? '')) ??
+    pool[0]
+  );
+}
+
 export async function geocode(text: string, signal: AbortSignal, limit = 8): Promise<Place[]> {
-  if (!text.trim()) return [];
+  const trimmed = text.trim();
+  if (!trimmed) return [];
   const raw = await request<RawGeocode[]>('/geocode', { text, language: 'de' }, signal);
-  const results = Array.isArray(raw) ? raw : [];
-  const city = results[0];
+  const results = Array.isArray(raw) ? [...raw] : [];
+  const queryLower = trimmed.toLocaleLowerCase('de');
+
+  // Prefer a German city place over a foreign homonym stop (e.g. "Halle" returns
+  // Halle, Belgium first, pushing Halle (Saale) into second place).
+  const first = results[0];
+  const city = isCityPlace(first, queryLower)
+    ? first
+    : first?.country && first.country !== 'DE'
+      ? results.find((p) => p.country === 'DE' && isCityPlace(p, queryLower))
+      : undefined;
+
   // A city centre is a geocoder's best hit, but not a rail journey's best end.
   // Keep explicit stations, addresses and POIs in the provider's order.
-  if (
-    city?.type === 'PLACE' &&
-    /^(place_|city$|town$|village$|hamlet$)/.test(city.category ?? '') &&
-    city.name?.toLocaleLowerCase('de').startsWith(text.trim().toLocaleLowerCase('de'))
-  ) {
-    const stations = results.filter(
-      (p) =>
-        p.type === 'STOP' &&
-        p.id &&
-        p.country === city.country &&
-        areaName(p.areas) === areaName(city.areas) &&
-        p.modes?.some((mode) =>
-          ['HIGHSPEED_RAIL', 'LONG_DISTANCE', 'REGIONAL_RAIL', 'SUBURBAN', 'NIGHT_RAIL'].includes(
-            mode,
-          ),
-        ),
-    );
-    const preferred =
-      stations.find((p) => /\b(hbf|hauptbahnhof)\b/i.test(p.name ?? '')) ?? stations[0];
+  if (city) {
+    let preferred = pickBestStation(results, city);
+    const hasMainline = preferred?.modes?.some((m) => MAINLINE_RAIL_MODES.has(m));
+    // If a German city's main station was crowded out of the top-10 global results
+    // (e.g. "Halle" returns only "Halle Zoo" in DE), query "<area> Hbf" once.
+    if (!hasMainline && city.country === 'DE') {
+      const targetName = areaName(city.areas) || city.name || trimmed;
+      try {
+        const extra = await request<RawGeocode[]>(
+          '/geocode',
+          { text: `${targetName} Hbf`, language: 'de', type: 'STOP' },
+          signal,
+        );
+        if (Array.isArray(extra)) {
+          const fallback = pickBestStation(extra, city);
+          if (fallback?.modes?.some((m) => MAINLINE_RAIL_MODES.has(m))) {
+            preferred = fallback;
+          }
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        // Fallback lookup is best-effort; keep initial results on network error.
+      }
+    }
     if (preferred) {
-      results.splice(results.indexOf(preferred), 1);
+      const existingIdx = results.findIndex((p) => p.id && p.id === preferred.id);
+      if (existingIdx >= 0) results.splice(existingIdx, 1);
       results.unshift(preferred);
+    } else if (city !== first) {
+      const cityIdx = results.indexOf(city);
+      if (cityIdx > 0) {
+        results.splice(cityIdx, 1);
+        results.unshift(city);
+      }
     }
   }
   return results
@@ -321,6 +385,12 @@ export interface Leg {
   path: [number, number][];
 }
 
+export interface ItineraryFare {
+  amount: number;
+  currency: string;
+  partial: boolean;
+}
+
 export interface Itinerary {
   id: string;
   start: Date;
@@ -332,6 +402,8 @@ export interface Itinerary {
   bikeSeconds: number;
   /** True when there is no transit at all: cycled or walked the whole way. */
   direct: boolean;
+  /** Fare from the routing feed when published, or null when omitted. */
+  fare: ItineraryFare | null;
 }
 
 export interface PlanResult {
@@ -415,12 +487,23 @@ interface RawLeg {
   legGeometry?: RawGeometry;
 }
 
+interface RawFareProduct {
+  amount?: number;
+  currency?: string;
+  price?: { amount?: number; currency?: string };
+}
+
+interface RawFareTransfer {
+  effectiveFareLegProducts?: RawFareProduct[][][];
+}
+
 interface RawItinerary {
   duration?: number;
   startTime?: string;
   endTime?: string;
   transfers?: number;
   legs?: RawLeg[];
+  fareTransfers?: RawFareTransfer[];
 }
 
 interface RawPlanResponse {
@@ -483,6 +566,42 @@ function toLeg(raw: RawLeg): Leg {
 
 const BIKE_MODES = new Set(['BIKE', 'RENTAL', 'BIKE_RENTAL']);
 
+function parseFareTransfers(transfers: RawFareTransfer[] | undefined): ItineraryFare | null {
+  if (!transfers?.length) return null;
+  let total = 0;
+  let currency: string | null = null;
+  let pricedLegs = 0;
+  let totalLegs = 0;
+
+  for (const transfer of transfers) {
+    for (const legGroup of transfer?.effectiveFareLegProducts ?? []) {
+      if (!Array.isArray(legGroup)) continue;
+      totalLegs++;
+      let cheapest: { amount: number; currency: string } | null = null;
+      for (const product of legGroup.flat()) {
+        const amount = product?.price?.amount ?? product?.amount;
+        const curr = product?.price?.currency ?? product?.currency;
+        if (typeof amount === 'number' && Number.isFinite(amount) && amount >= 0 && curr) {
+          if (!cheapest || amount < cheapest.amount) cheapest = { amount, currency: curr };
+        }
+      }
+      if (cheapest) {
+        if (currency && currency !== cheapest.currency) return null;
+        currency = cheapest.currency;
+        total += cheapest.amount;
+        pricedLegs++;
+      }
+    }
+  }
+
+  if (!pricedLegs || !currency) return null;
+  return {
+    amount: Math.round(total * 100) / 100,
+    currency,
+    partial: pricedLegs < totalLegs,
+  };
+}
+
 function toItinerary(raw: RawItinerary, index: number): Itinerary | null {
   const start = toDate(raw.startTime);
   const end = toDate(raw.endTime);
@@ -502,6 +621,99 @@ function toItinerary(raw: RawItinerary, index: number): Itinerary | null {
     legs,
     bikeSeconds,
     direct: !legs.some((l) => l.transit),
+    fare: parseFareTransfers(raw.fareTransfers),
+  };
+}
+
+const DTICKET_MODES = new Set([
+  'REGIONAL_RAIL',
+  'REGIONAL_FAST_RAIL',
+  'SUBURBAN',
+  'METRO',
+  'SUBWAY',
+  'TRAM',
+  'BUS',
+  'FERRY',
+]);
+
+/** True when every transit leg is local/regional public transport covered by Deutschland-Ticket. */
+export function isDeutschlandTicketEligible(itinerary: Itinerary): boolean {
+  const transitLegs = itinerary.legs.filter((l) => l.transit);
+  if (!transitLegs.length) return false;
+  return transitLegs.every(
+    (l) => DTICKET_MODES.has(l.mode) && !/\bflix/i.test(l.operator) && !/^flx\b/i.test(l.line),
+  );
+}
+
+function formatBerlinLocalIso(date: Date): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Berlin',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00';
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}:${get('second')}`;
+}
+
+export interface BookingLink {
+  url: string;
+  provider: 'bahn' | 'flix';
+}
+
+/**
+ * Construct a direct booking/search link for an itinerary so the user can check
+ * live prices and purchase tickets in one click.
+ */
+export function bookingLink(itinerary: Itinerary): BookingLink | null {
+  const transitLegs = itinerary.legs.filter((l) => l.transit);
+  if (!transitLegs.length) return null;
+
+  const allFlixCoach = transitLegs.every(
+    (l) =>
+      (l.mode === 'COACH' && /\bflix/i.test(`${l.operator} ${l.line}`)) ||
+      /\bflixbus\b/i.test(l.operator),
+  );
+  if (allFlixCoach) {
+    return { url: 'https://shop.flixbus.de/', provider: 'flix' };
+  }
+
+  const first = transitLegs[0].from;
+  const last = transitLegs[transitLegs.length - 1].to;
+  const fromName = first.name.trim();
+  const toName = last.name.trim();
+  if (!fromName || !toName) return null;
+
+  const soid = `A=1@O=${fromName}@X=${Math.round(first.lon * 1_000_000)}@Y=${Math.round(first.lat * 1_000_000)}@`;
+  const zoid = `A=1@O=${toName}@X=${Math.round(last.lon * 1_000_000)}@Y=${Math.round(last.lat * 1_000_000)}@`;
+  const departureTime = first.actual ?? first.scheduled ?? itinerary.start;
+
+  const hash = new URLSearchParams({
+    sts: 'true',
+    so: fromName,
+    zo: toName,
+    soid,
+    zoid,
+    sot: 'ST',
+    zot: 'ST',
+    hd: formatBerlinLocalIso(departureTime),
+    hza: 'D',
+    kl: '2',
+    r: '13:16:KLASSENLOS:1',
+    dlt: 'false',
+    dltv: 'false',
+  });
+  if (isDeutschlandTicketEligible(itinerary)) {
+    hash.set('vm', '03,04,05,06,07,08,09');
+  }
+
+  return {
+    url: `https://www.bahn.de/buchung/fahrplan/suche#${hash.toString()}`,
+    provider: 'bahn',
   };
 }
 
@@ -515,7 +727,8 @@ function planParams(q: PlanQuery): Record<string, string> {
     toPlace: placeParam(q.to),
     time: q.time.toISOString(),
     arriveBy: String(q.arriveBy),
-    numItineraries: '5',
+    numItineraries: '6',
+    withFares: 'true',
     transitModes: [...q.modes].join(','),
   };
 
