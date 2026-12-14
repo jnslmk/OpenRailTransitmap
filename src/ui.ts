@@ -176,6 +176,19 @@ export function renderChrome(o: ChromeOptions) {
     if (event.target instanceof HTMLElement) lastFocus = event.target;
   });
   window.matchMedia('(max-width: 820px)').addEventListener('change', syncWorkspaceLayout);
+  window
+    .matchMedia('(max-height: 500px) and (max-width: 960px)')
+    .addEventListener('change', syncWorkspaceLayout);
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (
+      !document.querySelector('#detail.open') ||
+      document.querySelector('.bundle-picker, dialog[open], [role="dialog"]')
+    )
+      return;
+    inspectorClose?.();
+    event.preventDefault();
+  });
   window.matchMedia('(max-width: 1199px)').addEventListener('change', syncWorkspaceLayout);
   syncWorkspaceLayout();
 }
@@ -238,7 +251,9 @@ function sheetHandle(): HTMLElement {
     dragged = true;
     // Up asks for more room, down for less: the gesture names the direction,
     // so the sheet takes the nearest state that way.
-    opts.onSheetMode(dy < 0 ? 'expanded' : 'peek');
+    const modes: ChromeMode[] = ['peek', 'full', 'expanded'];
+    const index = Math.max(0, modes.indexOf(opts.state.chrome));
+    opts.onSheetMode(modes[Math.max(0, Math.min(2, index + (dy < 0 ? 1 : -1)))]);
   });
   btn.onclick = () => {
     if (dragged) return;
@@ -288,7 +303,16 @@ function syncSheetSummary() {
   const summary = inspectorTitle ?? (opts.state.tab === 'plan' ? s.sheetPlan : s.panelPeek);
   const action = opts.state.chrome === 'peek' ? s.expandPanel : s.collapsePanel;
   const text = handleEl.querySelector('.sheet-label');
-  if (text) text.textContent = opts.state.chrome === 'peek' ? summary : action;
+  if (text) {
+    text.replaceChildren();
+    const line = opts.state.selected ? opts.byId.get(opts.state.selected) : undefined;
+    if (opts.state.chrome === 'peek' && line && inspectorTitle) {
+      const badge = el('span', 'badge sheet-badge', line.ref);
+      badge.style.background = line.colour;
+      badge.style.color = textOn(line.colour);
+      text.append(badge, document.createTextNode(` ${summary}`));
+    } else text.textContent = opts.state.chrome === 'peek' ? summary : action;
+  }
   handleEl.title = action;
   handleEl.setAttribute('aria-label', `${summary} \u2014 ${action}`);
   handleEl.setAttribute('aria-expanded', String(opts.state.chrome !== 'peek'));
@@ -428,7 +452,7 @@ function syncModes() {
     // Until the map has settled once there is nothing in view to count, so the
     // national total stands in.
     const n = inView ? (inView.get(mode) ?? 0) : (opts.registry.counts.byMode[mode] ?? 0);
-    const visible = !on || pinnedModes.has(mode) || n > 0;
+    const visible = drawsNoOperator(opts.state.operators) || !on || pinnedModes.has(mode) || n > 0;
 
     row.hidden = !visible;
     box.checked = on;
@@ -774,6 +798,22 @@ function tabBar(): HTMLElement {
     b.dataset.tab = tab;
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-selected', String(on));
+    b.id = `tab-${tab}`;
+    b.setAttribute('aria-controls', `panel-${tab}`);
+    b.tabIndex = on ? 0 : -1;
+    b.onkeydown = (event) => {
+      const tabs: Tab[] = ['explore', 'plan'];
+      const index = tabs.indexOf(tab);
+      let next: number;
+      if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+      else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      opts.onTab(tabs[next]);
+      document.getElementById(`tab-${tabs[next]}`)?.focus();
+    };
     b.onclick = () => opts.onTab(tab);
     bar.appendChild(b);
   });
@@ -796,6 +836,7 @@ function buildSidebar() {
   root.innerHTML = '';
 
   const head = el('div', 'workspace-head');
+  head.appendChild(el('h1', 'sr-only', 'OpenRailTransitmap'));
   head.appendChild(tabBar());
 
   // --- search ---------------------------------------------------------------
@@ -824,6 +865,9 @@ function buildSidebar() {
   const body = el('div', 'workspace-body');
 
   exploreBody = el('div', 'explore-body');
+  exploreBody.id = 'panel-explore';
+  exploreBody.setAttribute('role', 'tabpanel');
+  exploreBody.setAttribute('aria-labelledby', 'tab-explore');
   const linesBox = el('div', 'panel');
   linesBox.appendChild(lineHeading(s.linesInView));
   lineList = el('div', 'line-list');
@@ -832,6 +876,9 @@ function buildSidebar() {
   exploreBody.appendChild(linesBox);
 
   planRoot = el('div', 'plan-root');
+  planRoot.id = 'panel-plan';
+  planRoot.setAttribute('role', 'tabpanel');
+  planRoot.setAttribute('aria-labelledby', 'tab-plan');
   renderPlanner(planRoot, opts.plannerHost);
 
   body.append(exploreBody, planRoot, buildFooter());
@@ -851,6 +898,7 @@ function syncTab() {
     const on = button.dataset.tab === opts.state.tab;
     button.classList.toggle('on', on);
     button.setAttribute('aria-selected', String(on));
+    button.tabIndex = on ? 0 : -1;
   });
   if (exploreBody) exploreBody.hidden = plan;
   if (planRoot) planRoot.hidden = !plan;
@@ -1351,7 +1399,7 @@ function openInspector(title: string, identity: HTMLElement[]): HTMLElement {
 function closeInspector() {
   const host = document.getElementById('detail')!;
   inspectorTitle = null;
-  host.removeAttribute('aria-label');
+  host.setAttribute('aria-label', 'Selection details');
   announce('');
   shownKey = null;
   inspectorClose = null;
@@ -1380,6 +1428,12 @@ function rememberWorkspaceScroll() {
 function syncWorkspaceLayout() {
   const sidebar = document.getElementById('sidebar');
   if (!sidebar) return;
+  const app = document.getElementById('app')!;
+  const map = document.getElementById('map')!;
+  const sheet = app.querySelector<HTMLElement>('.sheet-controls')!;
+  const phone = window.matchMedia('(max-width: 820px) and (min-height: 501px)').matches;
+  if (phone && app.firstElementChild !== map) app.prepend(map, sheet);
+  else if (!phone && app.firstElementChild !== sidebar) app.prepend(sidebar, map, sheet);
   const visible = sidebar.getClientRects().length > 0;
   if (visible && !workspaceVisible) {
     const head = sidebar.querySelector<HTMLElement>('.workspace-head');
@@ -1451,7 +1505,11 @@ function announce(text: string) {
 
 function updateLocator() {
   const box = document.querySelector<HTMLElement>('.line-location');
-  if (box) box.hidden = !inViewLines || inViewLines.has(box.dataset.line!);
+  if (box) {
+    box.hidden = false;
+    const note = box.querySelector('span');
+    if (note) note.hidden = !inViewLines || inViewLines.has(box.dataset.line!);
+  }
 }
 
 function lineLocator(line: LineRecord) {
