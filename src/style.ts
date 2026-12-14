@@ -76,7 +76,7 @@ const bandOffset: ExpressionSpecification = [
   'interpolate',
   ['linear'],
   ['zoom'],
-  ...[...BUNDLE_SPREAD_STOPS.map(([z]) => z), LD_COLLAPSE_START]
+  ...[...new Set([...BUNDLE_SPREAD_STOPS.map(([z]) => z), LD_COLLAPSE_START])]
     .sort((a, b) => a - b)
     .flatMap((z) => [
       z,
@@ -369,7 +369,7 @@ export function routeBadgeFilter(modes: readonly Mode[]): ExpressionSpecificatio
 
 // Symbol layout expressions use array literals, so quantise half-band slots and
 // zoom buckets. Text offsets are in ems and line placement uses the y axis.
-const badgeOffsetFor = (collapsed: boolean) =>
+const badgeOffsetFor = (collapsed: boolean | 'auto') =>
   [
     'step',
     ['zoom'],
@@ -380,7 +380,17 @@ const badgeOffsetFor = (collapsed: boolean) =>
         'match',
         [
           'round',
-          ['*', ['coalesce', ...(collapsed ? [['get', 'offsetC']] : []), ['get', 'offset'], 0], 2],
+          [
+            '*',
+            [
+              'coalesce',
+              collapsed === true || (collapsed === 'auto' && z < LD_COLLAPSE_END)
+                ? ['coalesce', ['get', 'offsetC'], ['get', 'offset']]
+                : ['get', 'offset'],
+              0,
+            ],
+            2,
+          ],
         ],
         ...Array.from({ length: 97 }, (_, i) => i - 48).flatMap((half) => [
           half,
@@ -421,7 +431,7 @@ function badgeLayer(): LayerSpecification {
       'text-font': FONT_BOLD,
       'text-size': ['interpolate', ['linear'], ['zoom'], 9, 9, 13, 12],
       'text-padding': 8,
-      'text-offset': badgeOffsetFor(false),
+      'text-offset': badgeOffsetFor('auto'),
       'text-allow-overlap': false,
       'text-rotation-alignment': 'map',
       'text-pitch-alignment': 'viewport',
@@ -458,7 +468,9 @@ function collapsedBadgeLayer(): LayerSpecification {
       ...base.layout,
       'text-field': ['to-string', ['get', 'ldCount']],
       'text-offset': badgeOffsetFor(true),
-      'text-padding': 28,
+      'text-padding': 12,
+      'text-allow-overlap': true,
+      'text-ignore-placement': true,
       'symbol-spacing': 400,
     },
   };
@@ -690,11 +702,11 @@ const LABEL_EM = 12;
 const radialEm = (span: number, size: number) => (pillLength(span) * size) / 2 / LABEL_EM + 0.45;
 
 /** Clearance follows the same zoom curve as the bar's size. */
-const byLength = (size: number): ExpressionSpecification =>
+const byLength = (size: number, collapsed: boolean): ExpressionSpecification =>
   [
     'interpolate',
     ['linear'],
-    ['number', ['get', 'span']],
+    ['number', collapsed ? ['coalesce', ['get', 'spanC'], ['get', 'span']] : ['get', 'span']],
     1,
     radialEm(1, size),
     64,
@@ -703,14 +715,23 @@ const byLength = (size: number): ExpressionSpecification =>
 
 const nameOffset = (rank: number): ExpressionSpecification => {
   const [, full] = pillZooms(rank);
+  const stops = new Map<number, number | ExpressionSpecification>();
+  if (rank === 1) stops.set(full - 1, 0.9);
+  stops.set(full, byLength(sizeAt(full), full < LD_COLLAPSE_END));
+  for (const [z, size] of PILL_SIZE_STOPS) {
+    if (z > full) stops.set(z, byLength(size, z < LD_COLLAPSE_END));
+  }
+  if (full < LD_COLLAPSE_START) {
+    stops.set(LD_COLLAPSE_START, byLength(sizeAt(LD_COLLAPSE_START), true));
+  }
+  if (full < LD_COLLAPSE_END) {
+    stops.set(LD_COLLAPSE_END, byLength(sizeAt(LD_COLLAPSE_END), false));
+  }
   return [
     'interpolate',
     ['linear'],
     ['zoom'],
-    ...(rank === 1 ? [full - 1, 0.9] : []),
-    full,
-    byLength(sizeAt(full)),
-    ...PILL_SIZE_STOPS.filter(([z]) => z > full).flatMap(([z, size]) => [z, byLength(size)]),
+    ...[...stops.entries()].sort(([a], [b]) => a - b).flatMap(([z, value]) => [z, value]),
   ] as ExpressionSpecification;
 };
 
@@ -1516,4 +1537,5 @@ export const ROUTE_LAYER_IDS = [
   ...MODES.map((m) => `taper-${m}-casing`),
   ...MODES.map((m) => `taper-${m}-highlight`),
   'route-badges',
+  'ld-count-badges',
 ];

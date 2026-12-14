@@ -16,6 +16,7 @@ import {
   highlightOpacity,
   STATION_FILTERS,
   STOP_MARK_LAYERS,
+  ROUTE_LAYER_IDS,
 } from './style.ts';
 import { PILL_PITCH, PILL_THICKNESS, pillLength } from './stopmarks.ts';
 
@@ -539,19 +540,32 @@ test('collapsed corridor offsets and station bars use the compact frame', () => 
   const band = evaluate(layer('route-longdistance').paint!['line-offset']);
   const centre = evaluate(layer('stop-marks-r0').layout!['icon-offset']);
   const image = evaluate(layer('stop-marks-r0').layout!['icon-image']);
+  const badge = evaluate(layer('route-badges').layout!['text-offset']);
+  const countBadge = evaluate(layer('ld-count-badges').layout!['text-offset']);
+  const label = evaluate(layer('stop-labels-r0').layout!['text-radial-offset']);
   const p = { offset: 8, offsetC: 1, mid: 8, midC: 1, span: 31, spanC: 3 };
   for (const zoom of [12, 13.5]) {
     assert.equal(band(zoom, p), band(zoom, { offset: 1 }));
     assert.deepEqual(centre(zoom, p), centre(zoom, { mid: 1 }));
     assert.equal(image(zoom, p), 'stop-pill-3');
+    assert.deepEqual(badge(13, p), badge(13, { offset: 1 }));
+    assert.deepEqual(countBadge(zoom, p), countBadge(zoom, { offset: 1 }));
+    assert.equal(label(13, { span: 31, spanC: 3 }), label(13, { span: 3, spanC: 3 }));
   }
   for (const zoom of [14, 15]) {
     assert.equal(band(zoom, p), band(zoom, { offset: 8 }));
     assert.deepEqual(centre(zoom, p), centre(zoom, { mid: 8 }));
     assert.equal(image(zoom, p), 'stop-pill-31');
+    assert.equal(label(zoom, { span: 31, spanC: 3 }), label(zoom, { span: 31, spanC: 31 }));
   }
   assert.ok((band(13.75, p) as number) > (band(13.75, { offset: 1 }) as number));
   assert.ok((band(13.75, p) as number) < (band(13.75, { offset: 8 }) as number));
+  assert.deepEqual(badge(14, p), badge(14, { offset: 8 }));
+  assert.ok(ROUTE_LAYER_IDS.includes('ld-count-badges'));
+  const collapsedLayout = layer('ld-count-badges').layout!;
+  assert.equal(collapsedLayout['text-allow-overlap'], true);
+  assert.equal(collapsedLayout['text-ignore-placement'], true);
+  assert.equal(layer('ld-count-badges').filter === undefined, false);
 });
 
 test('coincident dimmed corridor strokes composite to the target opacity', () => {

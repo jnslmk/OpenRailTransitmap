@@ -346,6 +346,9 @@ async function main() {
       shownItinerary && state.tab === 'plan'
         ? ['*', highlightOpacity(state.selected, hoveredLine), 0.14]
         : highlightOpacity(state.selected, hoveredLine);
+    const filteredOperators = !drawsEveryOperator(state.operators);
+    const opacityFor = (value: number | ExpressionSpecification, mode: Mode) =>
+      mode === 'longdistance' && !filteredOperators ? collapsedOpacity(value) : value;
     for (const mode of MODES) {
       for (const prefix of ['route', 'taper']) {
         const cap = state.selected || hoveredLine || quiet < 1 ? 'butt' : 'round';
@@ -354,17 +357,13 @@ async function main() {
           if (map.getLayer(id)) map.setLayoutProperty(id, 'line-cap', cap);
         }
         if (map.getLayer(`${prefix}-${mode}`)) {
-          map.setPaintProperty(
-            `${prefix}-${mode}`,
-            'line-opacity',
-            mode === 'longdistance' ? collapsedOpacity(op) : op,
-          );
+          map.setPaintProperty(`${prefix}-${mode}`, 'line-opacity', opacityFor(op, mode));
         }
         if (map.getLayer(`${prefix}-${mode}-casing`)) {
           map.setPaintProperty(
             `${prefix}-${mode}-casing`,
             'line-opacity',
-            mode === 'longdistance' ? collapsedOpacity(casingOp) : casingOp,
+            opacityFor(casingOp, mode),
           );
         }
         if (map.getLayer(`${prefix}-${mode}-highlight`)) {
@@ -373,7 +372,10 @@ async function main() {
       }
     }
     if (map.getLayer('route-badges')) map.setPaintProperty('route-badges', 'text-opacity', op);
-    applyFocusLayers(op, hl);
+    if (map.getLayer('ld-count-badges')) {
+      map.setPaintProperty('ld-count-badges', 'text-opacity', op);
+    }
+    applyFocusLayers(op, hl, quiet >= 1);
   }
 
   /**
@@ -382,12 +384,12 @@ async function main() {
    * cannot stack into knots; the focused line stays opaque, and without round
    * caps every seam along it would show as a white notch.
    */
-  function applyFocusLayers(op: unknown, hl: unknown) {
+  function applyFocusLayers(op: unknown, hl: unknown, enabled = true) {
     const ids = [...new Set([state.selected, hoveredLine].filter((id): id is string => !!id))];
     const focused: ExpressionSpecification = ['in', ['get', 'line'], ['literal', ids]];
     const notTaper: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
     for (const mode of MODES) {
-      const visible = ids.length > 0 && state.modes.has(mode);
+      const visible = enabled && ids.length > 0 && state.modes.has(mode);
       for (const prefix of ['route', 'taper']) {
         const base = `${prefix}-${mode}`;
         const filter: ExpressionSpecification =
@@ -637,7 +639,7 @@ async function main() {
     map.setLayoutProperty(
       'ld-count-badges',
       'visibility',
-      state.modes.has('longdistance') ? 'visible' : 'none',
+      state.modes.has('longdistance') && drawsEveryOperator(state.operators) ? 'visible' : 'none',
     );
     const countFilter = collapsedBadgeFilter();
     map.setFilter(
@@ -1513,6 +1515,7 @@ async function main() {
           textColour: p.textColour,
           operator: p.operator,
           network: p.network,
+          ...(p.ldCount != null ? { ldCount: p.ldCount } : {}),
         },
       });
     }
@@ -1691,7 +1694,7 @@ async function main() {
     ...STATION_LAYERS.filter((id) => map.getLayer(id)),
     ...CLOSURE_HIT_LAYER_IDS.filter((id) => map.getLayer(id)),
     ...routeLayers.filter((id) => map.getLayer(id)),
-    ...['route-badges'].filter((id) => map.getLayer(id)),
+    ...['route-badges', 'ld-count-badges'].filter((id) => map.getLayer(id)),
   ];
 
   map.on('click', (e) => {
@@ -1754,18 +1757,22 @@ async function main() {
       }
     }
     const hasRoute = hits.some(
-      (f) => routeLayers.includes(f.layer.id) || f.layer.id === 'route-badges',
+      (f) =>
+        routeLayers.includes(f.layer.id) ||
+        f.layer.id === 'route-badges' ||
+        f.layer.id === 'ld-count-badges',
     );
     const station = hits.find((f) => {
       if (!STATION_LAYERS.includes(f.layer.id)) return false;
       if (!f.layer.id.startsWith('stop-labels-') || !hasRoute || f.geometry.type !== 'Point')
         return true;
       const anchor = map.project(f.geometry.coordinates as [number, number]);
-      const half =
-        (Math.max(0, Number(f.properties.span ?? 1) - 1) *
-          BUNDLE_PITCH_PX *
-          spreadAt(map.getZoom())) /
-        2;
+      const zoom = map.getZoom();
+      const span =
+        zoom < LD_COLLAPSE_END
+          ? Number(f.properties.spanC ?? f.properties.span ?? 1)
+          : Number(f.properties.span ?? 1);
+      const half = (Math.max(0, span - 1) * BUNDLE_PITCH_PX * spreadAt(zoom)) / 2;
       return Math.hypot(anchor.x - e.point.x, anchor.y - e.point.y) <= Math.max(18, half + 10);
     });
     if (station) {
@@ -1785,7 +1792,12 @@ async function main() {
     const seen = new Set<string>();
     const routeLines: LineRecord[] = [];
     for (const f of hits) {
-      if (!routeLayers.includes(f.layer.id) && f.layer.id !== 'route-badges') continue;
+      if (
+        !routeLayers.includes(f.layer.id) &&
+        f.layer.id !== 'route-badges' &&
+        f.layer.id !== 'ld-count-badges'
+      )
+        continue;
       const id = String(f.properties.line);
       if (seen.has(id)) continue;
       seen.add(id);
