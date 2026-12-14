@@ -11,3 +11,7 @@ Use the five default triage roles. See `docs/agents/triage-labels.md` before app
 ### Domain docs
 
 Single-context layout. Read `docs/agents/domain.md` before domain exploration or implementation planning.
+
+### Visual verification
+
+After implementing user-visible changes, capture screenshots of the affected behavior (including relevant desktop/mobile states) and include them in the final response.
