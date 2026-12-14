@@ -164,6 +164,12 @@ A row matches a line when **both** hold:
    (qualifier-preserving exact names first, then equal-base and fuzzy matches
    with geographic qualifier checks and an ambiguity guard).
 
+Operator and platform qualifiers such as `(KVG)` are not geographic, and a
+different base name cannot be rescued by them. Fuzzy matches also check the
+winning candidate's town and directional suffix: a north or south stop is not
+substituted for another town or the opposite direction, and a bare generic
+`Bahnhof` cannot stand in for a named town.
+
 Where two lines with the same ref genuinely call at the same station, the row is
 **dropped, not guessed at** — a wrong attribution silently corrupts a published
 score in a way nothing downstream can detect.
