@@ -2,6 +2,7 @@
 
 import { MODES, MODE_SPECS, textOn, type Mode } from '../shared/lnvg.ts';
 import { matchingLines, refKey } from './search.ts';
+import { withOperatorAliases } from './logos.ts';
 import { t } from './strings.ts';
 import type { LineRecord, Registry } from './main.ts';
 import {
@@ -642,7 +643,7 @@ export function setVisibleOperators(counts: Map<string, number>) {
 
 /** Called once, when the logo manifest arrives. */
 export function setOperatorLogos(logos: Map<string, string>) {
-  operatorLogos = logos;
+  operatorLogos = withOperatorAliases(logos);
   // Rows built before the manifest landed have an empty mark waiting for it.
   for (const [name, row] of operatorRows) fillOperatorMark(row, name);
   syncLogoAttribution();

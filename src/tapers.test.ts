@@ -1,7 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BUNDLE_PITCH_PX, spreadAt } from '../shared/lnvg.ts';
-import { buildSmoothTaperCurve, cosineEase, fromMercatorPx, toMercatorPx } from './tapers.ts';
+import {
+  buildSmoothTaperCurve,
+  cosineEase,
+  fromMercatorPx,
+  mergeTaperPieces,
+  toMercatorPx,
+} from './tapers.ts';
 
 test('Mercator pixel round-trip preserves coordinates', () => {
   const pt: [number, number] = [9.8013, 52.3109];
@@ -65,4 +71,59 @@ test('buildSmoothTaperCurve matches exact right-hand bandOffset at both ends', (
     const curY = toMercatorPx(curve[i], zoom)[1];
     assert.ok(curY > prevY, `step ${i} not monotonic`);
   }
+});
+
+test('taper piece stitching preserves curved vertices with reversing projection', () => {
+  const anchorA: [number, number] = [0, 0];
+  const anchorB: [number, number] = [10, 0];
+  // Projection along the chord runs 0, 6, 4, 10: the middle vertex projects
+  // backwards but must stay verbatim in the rendered geometry.
+  const curved: [number, number][] = [
+    [0, 0],
+    [6, 1],
+    [4, 2],
+    [10, 0],
+  ];
+  assert.deepEqual(mergeTaperPieces([curved], anchorA, anchorB), curved);
+});
+
+test('taper piece stitching skips only the overlapping prefix and keeps curve tails', () => {
+  const anchorA: [number, number] = [0, 0];
+  const anchorB: [number, number] = [10, 0];
+  const first: [number, number][] = [
+    [0, 0],
+    [3, 1],
+    [5, 0],
+  ];
+  const second: [number, number][] = [
+    [4, -1],
+    [6, 2],
+    [8, 1],
+    [10, 0],
+  ];
+  const reversed: [number, number][] = [...second].reverse();
+  const merged = mergeTaperPieces([first, reversed], anchorA, anchorB);
+  assert.deepEqual(merged, [
+    [0, 0],
+    [3, 1],
+    [5, 0],
+    [6, 2],
+    [8, 1],
+    [10, 0],
+  ]);
+});
+
+test('unclipped curved taper is reusable without anchors as its longest piece', () => {
+  const a: [number, number][] = [
+    [0, 0],
+    [1, 1],
+    [2, 0],
+  ];
+  const longer: [number, number][] = [
+    [0, 0],
+    [5, 3],
+    [4, 4],
+    [10, 0],
+  ];
+  assert.deepEqual(mergeTaperPieces([a, longer]), longer);
 });

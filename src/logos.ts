@@ -9,6 +9,8 @@
  * neither, and the operator panel then shows what it always showed: names.
  */
 
+import { normalizeOperatorName } from './operators.ts';
+
 export interface LogoEntry {
   /** Filename under `logos/`, e.g. `db-regio-logo-1a2b3c.svg`. */
   file: string;
@@ -28,17 +30,28 @@ let loaded: Promise<Map<string, string>> | null = null;
  * Fetched once per session and shared: the panel asks for it on every redraw,
  * and the answer cannot change under a running tab.
  */
+export function withOperatorAliases(logos: Map<string, string>): Map<string, string> {
+  const indexed = new Map(logos);
+  for (const [name, src] of logos) {
+    const normalized = normalizeOperatorName(name);
+    // Keep a raw manifest key when it exists; normalized aliases are fallback.
+    if (normalized && !indexed.has(normalized)) indexed.set(normalized, src);
+  }
+  return indexed;
+}
+
 export function loadLogos(base: string): Promise<Map<string, string>> {
   loaded ??= fetch(`${base}operator-logos.json`)
     .then((r) => (r.ok ? (r.json() as Promise<LogoManifest>) : {}))
     .catch((): LogoManifest => ({}))
-    .then(
-      (manifest) =>
+    .then((manifest) =>
+      withOperatorAliases(
         new Map(
           Object.entries(manifest)
             .filter(([, entry]) => entry?.file)
             .map(([operator, entry]) => [operator, `${base}logos/${entry.file}`]),
         ),
+      ),
     );
   return loaded;
 }

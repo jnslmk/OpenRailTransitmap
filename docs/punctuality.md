@@ -170,7 +170,9 @@ accepted only for the same base town, including the historical Münster
 `(b Dieburg)` / `(Hessen)` alias. Fuzzy matches also check the winning
 candidate's town and directional suffix: a north, south, east or west stop is
 not substituted for another town or the opposite direction, and a bare generic
-`Bahnhof` cannot stand in for a named town.
+`Bahnhof` cannot stand in for a named town. Explicit line-station aliases cover
+real stops omitted from an OSM line relation (RE2 Geisingen, RE72 Aichstetten)
+without suffix-matching a different town's station.
 
 Where two lines with the same ref genuinely call at the same station, the row is
 **dropped, not guessed at** — a wrong attribution silently corrupts a published
