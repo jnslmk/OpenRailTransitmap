@@ -460,8 +460,8 @@ certain about: **347 lines and 337 stops nationally**, against the 16,462
 `pipeline/coach.ts` reads FlixBus's own GTFS — a 32 MB zip, cached 12 hours,
 parsed with a ~70-line ZIP reader rather than a new dependency — and writes a
 snapshot in the shape `closures.ts` established. `build.ts` reads that snapshot
-and merges coach into `routes.geojsonl`, `stations.geojsonl` and
-`data/lines.json`, which is what buys selection, search, the legend, the mode
+and merges coach into `routes.geojsonl`, the per-tier station outputs
+(`stations-z{z}.geojsonl` and `public/stations.json`) and `data/lines.json`, which is what buys selection, search, the legend, the mode
 filter, the line panel and deep links without a line of new UI code.
 
 Five decisions worth recording:

@@ -67,6 +67,60 @@ export function cosineEase(t: number): number {
 }
 
 /**
+ * Merge tile-clipped pieces of one taper into one polyline. Projection onto
+ * the anchor chord is used only to orient and order pieces; each piece's own
+ * vertices are kept verbatim, and only the overlapping prefix of a following
+ * piece is dropped. Curved or hairpin tapers whose projection reverses along
+ * the path must not lose vertices to the chord filter.
+ */
+export function mergeTaperPieces(
+  pieces: readonly LngLat[][],
+  anchorA?: LngLat,
+  anchorB?: LngLat,
+): LngLat[] {
+  const nonEmpty = pieces.filter((piece) => piece.length > 0);
+  if (!nonEmpty.length) return [];
+  if (!anchorA || !anchorB) {
+    const length = (piece: LngLat[]) =>
+      piece
+        .slice(1)
+        .reduce(
+          (total, point, i) => total + Math.hypot(point[0] - piece[i][0], point[1] - piece[i][1]),
+          0,
+        );
+    return [
+      ...nonEmpty.reduce((longest, piece) => (length(piece) > length(longest) ? piece : longest)),
+    ];
+  }
+  const [ax, ay] = anchorA;
+  const [bx, by] = anchorB;
+  const projection = (c: LngLat) => (c[0] - ax) * (bx - ax) + (c[1] - ay) * (by - ay);
+  const sorted = nonEmpty
+    .map((piece) =>
+      projection(piece[0]) > projection(piece[piece.length - 1]) ? [...piece].reverse() : piece,
+    )
+    .sort((a, b) => projection(a[0]) - projection(b[0]));
+  const coords: LngLat[] = [];
+  const append = (pts: readonly LngLat[]) => {
+    for (const point of pts) {
+      const last = coords[coords.length - 1];
+      if (!last || Math.hypot(point[0] - last[0], point[1] - last[1]) >= 1e-5) coords.push(point);
+    }
+  };
+  for (const piece of sorted) {
+    if (!coords.length) {
+      append(piece);
+      continue;
+    }
+    const end = projection(coords[coords.length - 1]);
+    let start = 0;
+    while (start < piece.length && projection(piece[start]) <= end + 1e-12) start++;
+    if (start < piece.length) append(piece.slice(start));
+  }
+  return coords;
+}
+
+/**
  * Build a smooth displaced [lon, lat][] curve for one taper feature at `zoom`.
  * `anchorA` and `anchorB` are the full unclipped endpoints (`ax, ay, bx, by`)
  * so a feature clipped at a vector-tile boundary still evaluates its true

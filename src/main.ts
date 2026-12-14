@@ -100,7 +100,7 @@ import {
   normalizeOperatorName,
   drawsEveryOperator,
 } from './operators.ts';
-import { buildSmoothTaperCurve, type LngLat } from './tapers.ts';
+import { buildSmoothTaperCurve, mergeTaperPieces, type LngLat } from './tapers.ts';
 import './styles.css';
 
 /** Vite injects the Pages sub-path here; ensures tile/glyph URLs resolve. */
@@ -1432,48 +1432,11 @@ async function main() {
         ay = Number(p.ay),
         bx = Number(p.bx),
         by = Number(p.by);
-      const projection = (c: LngLat) => (c[0] - ax) * (bx - ax) + (c[1] - ay) * (by - ay);
-      const validAnchors = [ax, ay, bx, by].every(Number.isFinite);
-      const sorted = validAnchors
-        ? pieces
-            .map((piece) =>
-              projection(piece[0]) > projection(piece[piece.length - 1])
-                ? [...piece].reverse()
-                : piece,
-            )
-            .sort((a, b) => projection(a[0]) - projection(b[0]))
-        : [];
-      const coords: LngLat[] = [];
-      let end = -Infinity;
-      for (const piece of sorted) {
-        for (const point of piece) {
-          const pos = projection(point);
-          if (
-            pos <= end + 1e-12 ||
-            (coords.length &&
-              Math.hypot(
-                point[0] - coords[coords.length - 1][0],
-                point[1] - coords[coords.length - 1][1],
-              ) < 1e-5)
-          )
-            continue;
-          coords.push(point);
-          end = pos;
-        }
-      }
-      if (!validAnchors) {
-        const length = (piece: LngLat[]) =>
-          piece
-            .slice(1)
-            .reduce(
-              (total, point, i) =>
-                total + Math.hypot(point[0] - piece[i][0], point[1] - piece[i][1]),
-              0,
-            );
-        coords.push(
-          ...pieces.reduce((longest, piece) => (length(piece) > length(longest) ? piece : longest)),
-        );
-      }
+      const anchorA: LngLat | undefined =
+        Number.isFinite(ax) && Number.isFinite(ay) ? [ax, ay] : undefined;
+      const anchorB: LngLat | undefined =
+        Number.isFinite(bx) && Number.isFinite(by) ? [bx, by] : undefined;
+      const coords = mergeTaperPieces(pieces, anchorA, anchorB);
       const blend = Math.max(
         0,
         Math.min(1, (zoom - LD_COLLAPSE_START) / (LD_COLLAPSE_END - LD_COLLAPSE_START)),
@@ -1493,11 +1456,6 @@ async function main() {
       const up = interpolateOffset(p.offsetUp, p.offsetUpC);
       const down = interpolateOffset(p.offsetDown, p.offsetDownC);
       if (!Number.isFinite(up) || !Number.isFinite(down)) continue;
-
-      const anchorA: LngLat | undefined =
-        Number.isFinite(ax) && Number.isFinite(ay) ? [ax, ay] : undefined;
-      const anchorB: LngLat | undefined =
-        Number.isFinite(bx) && Number.isFinite(by) ? [bx, by] : undefined;
 
       const smooth = buildSmoothTaperCurve(coords, up, down, zoom, anchorA, anchorB);
       if (smooth.length < 2) continue;
