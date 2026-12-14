@@ -577,7 +577,10 @@ async function main() {
       }
     }
     // Operator is a data-driven filter rather than a layer toggle.
-    const byOperator = operatorExpression(state.operators);
+    const byOperator = operatorExpression(
+      state.operators,
+      registry.lines.map((line) => line.operator),
+    );
     const modeFilter = routeBadgeFilter([...state.modes]);
     map.setFilter(
       'route-badges',
