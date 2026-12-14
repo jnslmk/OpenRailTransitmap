@@ -150,11 +150,8 @@ test('a bar is as long as the bands it covers', () => {
 });
 
 test('a rank 0 bar is exact as soon as the spread is big enough to be exact', () => {
-  // Rank 0 crosses over to bars at z7, where the spread has collapsed so far
-  // that a bar drawn at it would be a speck - so below z8.5 the bar is drawn
-  // larger than its bands and is an approximation (see the next test). From the
-  // crossing up it is the same exact mechanism every other tier uses, and the
-  // compensation in `icon-offset` has to have gone back to 1 to leave it alone.
+  // Once spread exceeds the size floor, the bar follows the same exact
+  // mechanism as every other tier and its offset compensation is 1.
   const size = evaluate(layer('stop-marks-r0').layout!['icon-size']);
   const offset = evaluate(layer('stop-marks-r0').layout!['icon-offset']);
   const band = evaluate(layer('route-regional').paint!['line-offset']);
@@ -184,7 +181,7 @@ test('and between those zooms it still lies across the lines it names', () => {
 
   // Outermost band ordinals a rank 0 stop might cover, worst cases first: a
   // stop at one edge of a 24-band trunk is where the drift is largest.
-  for (const zoom of [6.5, 7.4, 7.99, 8.4, 9.6]) {
+  for (const zoom of [8, 8.4, 9.6]) {
     for (const [lo, hi] of [
       [-23, 0],
       [-11.5, 11.5],
@@ -209,20 +206,20 @@ test('and between those zooms it still lies across the lines it names', () => {
 });
 
 test('nothing changes size as a rank 0 dot becomes a rank 0 bar', () => {
-  // The changeover swaps the shape and must not swap the size with it: at z7
+  // The changeover swaps the shape and must not swap the size with it: at z8
   // the dot is exactly as wide as the bar is thick, so the mark stays put and
   // only fills out. This is what pins the icon-size floor to its value.
   const radius = evaluate(layer('stop-dots-r0').paint!['circle-radius']);
   const size = evaluate(layer('stop-marks-r0').layout!['icon-size']);
-  const dotWidth = 2 * (radius(7, {}) as number);
-  const barThickness = (size(7, {}) as number) * PILL_THICKNESS;
+  const dotWidth = 2 * (radius(8, {}) as number);
+  const barThickness = (size(8, {}) as number) * PILL_THICKNESS;
   assert.ok(
     Math.abs(dotWidth - barThickness) < 1e-6,
     `dot is ${dotWidth} across, bar is ${barThickness} thick`,
   );
 });
 
-test('rank 0 changes over at z7 and the other tiers still change over at z11', () => {
+test('rank 0 changes over at z8 and the other tiers still change over at z11', () => {
   const changeover = (rank: number) => ({
     dotsEnd: (layer(`stop-dots-r${rank}`) as unknown as { maxzoom: number }).maxzoom,
     barAt: (z: number) => evaluate(layer(`stop-marks-r${rank}`).paint!['icon-opacity'])(z, {}),
@@ -230,10 +227,13 @@ test('rank 0 changes over at z7 and the other tiers still change over at z11', (
   });
 
   const main = changeover(0);
-  assert.equal(main.dotsEnd, 7);
+  assert.equal(main.dotsEnd, 8);
   assert.equal(main.barAt(6.4), 0);
-  assert.equal(main.barAt(7), 1);
-  assert.equal(main.dotAt(7), 0);
+  assert.equal(main.barAt(7.4), 0);
+  assert.ok(Math.abs((main.barAt(7.7) as number) - 0.5) < 1e-9);
+  assert.ok(Math.abs((main.dotAt(7.7) as number) - 0.5) < 1e-9);
+  assert.equal(main.barAt(8), 1);
+  assert.equal(main.dotAt(8), 0);
 
   // Rank 1 is the only other tier drawn as a dot first: ranks 2 and 3 are not
   // on the map at all until z11 and z12, by which time the bar is the mark.
@@ -263,7 +263,7 @@ test('every tier has a mark layer, and its name comes later than its mark', () =
     // bar has no name and would otherwise stop being drawn at the label zoom.
     assert.equal((marks as { maxzoom?: number }).maxzoom, undefined);
     assert.equal((marks as { minzoom?: number }).minzoom, tier.mark);
-    assert.equal((labels as { minzoom?: number }).minzoom, tier.label);
+    assert.equal((labels as { minzoom?: number }).minzoom, tier.rank === 0 ? 9.5 : tier.label);
   }
 });
 
@@ -420,4 +420,48 @@ test('the vector basemap shows rail tracks under routes without duplicating plac
     'rail tracks sit below route bands',
   );
   assert.deepEqual(layer('basemap-street-names').layout?.['text-font'], ['Fira Sans Regular']);
+});
+
+test('station labels partition bearings and stay in the runtime filter lists', () => {
+  for (const tier of STOP_TIERS) {
+    const normal = `stop-labels-r${tier.rank}`;
+    const ew = `${normal}-ew`;
+    const a = evaluate(STATION_FILTERS[normal]);
+    const b = evaluate(STATION_FILTERS[ew]);
+    assert.ok(STOP_MARK_LAYERS.includes(ew));
+    assert.deepEqual(layer(normal).layout!['text-variable-anchor'], [
+      'left',
+      'right',
+      'top',
+      'bottom',
+    ]);
+    assert.deepEqual(layer(ew).layout!['text-variable-anchor'], ['top', 'bottom', 'left', 'right']);
+    for (const bearing of [-270, -45, 0, 44, 45, 90, 135, 136, 180, 270, 450]) {
+      const p = { rank: tier.rank, primary: 1, bearing };
+      const horizontal = ((bearing % 180) + 180) % 180;
+      assert.equal(b(12, p), horizontal >= 45 && horizontal <= 135);
+      assert.equal(a(12, p), !b(12, p));
+    }
+  }
+});
+
+test('city labels get collision priority and station names grow with bars', () => {
+  assert.equal(layer('city-labels').layout!['text-padding'], 12);
+  assert.ok(
+    style.layers.findIndex((l) => l.id === 'city-labels') >
+      style.layers.findIndex((l) => l.id === 'stop-labels-r0'),
+  );
+  const offset = evaluate(layer('stop-labels-r0').layout!['text-radial-offset']);
+  assert.ok((offset(10, { span: 8 }) as number) > (offset(9, { span: 8 }) as number));
+});
+
+test('tram marks and labels use the smaller muted sprite', () => {
+  for (const id of ['stop-marks-r3', 'stop-labels-r3', 'stop-labels-r3-ew']) {
+    assert.equal(evaluate(layer(id).layout!['icon-image'])(13, { span: 3 }), 'stop-pill-muted-3');
+    assert.equal(layer(id).paint!['icon-halo-color'], '#5a5a5a');
+    assert.ok(
+      (evaluate(layer(id).layout!['icon-size'])(13, {}) as number) <
+        (evaluate(layer('stop-marks-r2').layout!['icon-size'])(13, {}) as number),
+    );
+  }
 });
