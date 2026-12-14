@@ -8,7 +8,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createExpression, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import { STOP_TIERS, stopRank } from '../shared/lnvg.ts';
-import { buildStyle, servedByModes, STATION_FILTERS, STOP_MARK_LAYERS } from './style.ts';
+import {
+  buildStyle,
+  servedByModes,
+  selectionOpacity,
+  highlightOpacity,
+  STATION_FILTERS,
+  STOP_MARK_LAYERS,
+} from './style.ts';
 import { PILL_PITCH, PILL_THICKNESS, pillLength } from './stopmarks.ts';
 
 const style = buildStyle({ base: '/' });
@@ -33,6 +40,26 @@ test('the style validates', () => {
     validateStyleMin(style as never).map((e) => e.message),
     [],
   );
+});
+
+test('selectionOpacity and highlightOpacity lift hovered lines cleanly', () => {
+  const opHoverOnly = evaluate(selectionOpacity(null, 1, 0.1, 'regional|vbb|re1'));
+  assert.equal(opHoverOnly(10, { line: 'regional|vbb|re1' }), 1);
+  assert.equal(opHoverOnly(10, { line: 'regional|vbb|re2' }), 0.45);
+
+  const opBoth = evaluate(selectionOpacity('regional|vbb|re1', 1, 0.1, 'regional|vbb|re2'));
+  assert.equal(opBoth(10, { line: 'regional|vbb|re1' }), 1);
+  assert.equal(opBoth(10, { line: 'regional|vbb|re2' }), 0.85);
+  assert.equal(opBoth(10, { line: 'regional|vbb|re3' }), 0.1);
+
+  const hlHoverOnly = evaluate(highlightOpacity(null, 'regional|vbb|re1'));
+  assert.equal(hlHoverOnly(10, { line: 'regional|vbb|re1' }), 1);
+  assert.equal(hlHoverOnly(10, { line: 'regional|vbb|re2' }), 0);
+
+  const hlBoth = evaluate(highlightOpacity('regional|vbb|re1', 'regional|vbb|re2'));
+  assert.equal(hlBoth(10, { line: 'regional|vbb|re1' }), 1);
+  assert.equal(hlBoth(10, { line: 'regional|vbb|re2' }), 0.9);
+  assert.equal(hlBoth(10, { line: 'regional|vbb|re3' }), 0);
 });
 
 test('and still validates once the mode filter is folded into it', () => {

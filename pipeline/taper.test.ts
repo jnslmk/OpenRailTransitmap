@@ -93,10 +93,10 @@ test('slotOffset puts an even-sized bundle on half pitches, an odd one on whole'
   }
 });
 
-test('taperLengthM is 40m for tram and 80m for everything else', () => {
-  assert.equal(taperLengthM('tram'), 40);
+test('taperLengthM is 80m for tram and 220m for everything else', () => {
+  assert.equal(taperLengthM('tram'), 80);
   for (const mode of ['subway', 'suburban', 'regional', 'longdistance'] as const) {
-    assert.equal(taperLengthM(mode), 80);
+    assert.equal(taperLengthM(mode), 220);
   }
 });
 
@@ -104,21 +104,21 @@ test('taperLengthM lengthens the ramp in proportion to the move', () => {
   // Slots are compacted per segment, so a line whose inboard neighbours leave
   // together moves several bands at one junction. Ramping that over the same
   // ground as a one-band move is what makes a staircase read as a step.
-  assert.equal(taperLengthM('regional', 2), 160);
-  assert.equal(taperLengthM('tram', 2), 80);
+  assert.equal(taperLengthM('regional', 2), 440);
+  assert.equal(taperLengthM('tram', 2), 160);
 });
 
 test('taperLengthM never asks for less than a one-pitch ramp', () => {
   // A parity slide is half a pitch - the smallest move there is, and the one
   // that most wants a gentle ramp rather than a proportionally tiny one.
-  assert.equal(taperLengthM('regional', 0.5), 80);
-  assert.equal(taperLengthM('regional', 0), 80);
+  assert.equal(taperLengthM('regional', 0.5), 220);
+  assert.equal(taperLengthM('regional', 0), 220);
 });
 
 test('taperLengthM caps the ramp so a wide move cannot reach the next junction', () => {
-  assert.equal(taperLengthM('regional', 3), 240);
-  assert.equal(taperLengthM('regional', 9), 240);
-  assert.equal(taperLengthM('tram', 9), 120);
+  assert.equal(taperLengthM('regional', 3), 660);
+  assert.equal(taperLengthM('regional', 9), 660);
+  assert.equal(taperLengthM('tram', 9), 240);
 });
 
 test('taperLengthM reads the size of the move, not its direction', () => {
@@ -145,11 +145,10 @@ test('fitTaperLength leaves the majority of the shortest chain untapered', () =>
 });
 
 test('fitTaperLength refuses a ramp too short to see', () => {
-  // Under a pixel at z13, the highest zoom the tiles carry - as is the step
-  // it would replace, so there is nothing to smooth.
-  assert.equal(fitTaperLength(10, 500, 80), 0);
-  assert.equal(fitTaperLength(14, 500, 80), 0);
-  assert.ok(fitTaperLength(15, 500, 80) > 0);
+  // Under MIN_TAPER_M (4 m), there is nothing left to trim on the parent chain.
+  assert.equal(fitTaperLength(3, 500, 80), 0);
+  assert.equal(fitTaperLength(4, 500, 80), 0);
+  assert.ok(fitTaperLength(6, 500, 80) > 0);
 });
 
 test('fitTaperLength never returns more than was asked for', () => {
@@ -157,31 +156,29 @@ test('fitTaperLength never returns more than was asked for', () => {
 });
 
 test('taperSteps holds the step size rather than the step count', () => {
-  // Three steps across a six-pitch move would jump two bands at a time and
-  // read as three hard steps; the count grows so no riser exceeds 0.75 of a
-  // pitch until the cap.
+  // The count grows so no riser exceeds 0.25 of a pitch until the cap of 16.
   for (const delta of [0.5, 1, 2, 3, 4, 6, 12]) {
     const n = taperSteps(delta);
     assert.ok(n >= TAPER_STEPS, `delta=${delta} steps=${n}`);
-    assert.ok(n <= 8, `delta=${delta} steps=${n}`);
-    if (n < 8) assert.ok(Math.abs(delta) / n <= 0.75 + 1e-9, `delta=${delta} steps=${n}`);
+    assert.ok(n <= 16, `delta=${delta} steps=${n}`);
+    if (n < 16) assert.ok(Math.abs(delta) / n <= 0.25 + 1e-9, `delta=${delta} steps=${n}`);
   }
 });
 
 test('taperSteps keeps every riser wider than the occupied-slot nudge', () => {
-  // buildTaper nudges a step 0.2 of a pitch along the ramp to clear an
+  // buildTaper nudges a step 0.08 of a pitch along the ramp to clear an
   // occupied slot, and relies on that being smaller than one riser to keep
   // the staircase monotonic. Only a move wider than a pitch is ever nudged.
   for (let delta = 1; delta <= 20; delta += 0.5) {
-    assert.ok(delta / taperSteps(delta) > 0.2, `delta=${delta}`);
+    assert.ok(delta / taperSteps(delta) > 0.08, `delta=${delta}`);
   }
 });
 
-test('taperMinzoom matches the pixel arithmetic for both taper lengths', () => {
-  // At ~51 degrees latitude, a 40 m (tram) taper crosses one pixel between
-  // z11 (sub-pixel) and z12 (~1.7 px); an 80 m taper between z10 and z11.
-  assert.equal(taperMinzoom(40), 12);
-  assert.equal(taperMinzoom(80), 11);
+test('taperMinzoom brings tapers in as bundles fan out from z8+', () => {
+  // 80 m rail tapers ship from z8 (when bundles visibly spread); 40 m tram
+  // tapers ship one zoom later at z9.
+  assert.equal(taperMinzoom(40), 9);
+  assert.equal(taperMinzoom(80), 8);
 });
 
 test('taperMinzoom is monotonically stricter for a shorter taper', () => {
@@ -383,27 +380,30 @@ test('resolveTapers pairs a line through a busy junction despite an unrelated br
     ]),
   );
 
-  assert.equal(result.staircases.length, 3);
+  assert.equal(result.staircases.length, TAPER_STEPS);
   assert.ok(result.staircases.every(({ lineId }) => lineId === 'main'));
-  assert.deepEqual(result.trims.get(0)?.get(0)?.get('main'), { startM: 0, endM: 40 });
-  assert.deepEqual(result.trims.get(1)?.get(0)?.get('main'), { startM: 40, endM: 0 });
+  const trim0 = result.trims.get(0)?.get(0)?.get('main');
+  const trim1 = result.trims.get(1)?.get(0)?.get('main');
+  assert.ok(trim0 && trim0.startM === 0 && Math.abs(trim0.endM - 80) < 0.01);
+  assert.ok(trim1 && Math.abs(trim1.startM - 80) < 0.01 && trim1.endM === 0);
   assert.deepEqual(result.diagnostics, {
     tapered: 1,
     skippedAmbiguous: 0,
     skippedShort: 0,
     skippedCollision: 0,
-    shortened: 0,
+    shortened: 1,
     occupiedLanding: 0,
   });
 });
 
-test('resolveTapers distinguishes a three-way ambiguity from one-sided lines', () => {
+test('resolveTapers pairs the straight-through trunk at a 3-way T-junction and skips symmetric forks', () => {
   const before = eastward(10.52, 52.26, 200);
   const junction = before[before.length - 1];
   const east = eastward(junction[0], junction[1], 200);
   const north: Coord[] = [junction, [junction[0], junction[1] + 200 * M_LAT]];
 
-  const ambiguous = resolveTapers(
+  // Straight-through eastbound trunk + orthogonal north branch -> tapers the trunk.
+  const through = resolveTapers(
     [
       segment(['main'], before, [['main', 0]]),
       segment(['main'], east, [['main', 1]]),
@@ -411,8 +411,23 @@ test('resolveTapers distinguishes a three-way ambiguity from one-sided lines', (
     ],
     new Map([['main', 'regional']]),
   );
-  assert.equal(ambiguous.staircases.length, 0);
-  assert.equal(ambiguous.diagnostics.skippedAmbiguous, 1);
+  assert.equal(through.diagnostics.tapered, 1);
+  assert.equal(through.diagnostics.skippedAmbiguous, 0);
+  assert.equal(through.staircases.length, TAPER_STEPS);
+
+  // Symmetric 120-degree Y-fork has no dominant straight-through pair -> ambiguous.
+  const ne: Coord[] = [junction, [junction[0] + 100 * M_LON, junction[1] + 173 * M_LAT]];
+  const se: Coord[] = [junction, [junction[0] + 100 * M_LON, junction[1] - 173 * M_LAT]];
+  const symmetric = resolveTapers(
+    [
+      segment(['main'], before, [['main', 0]]),
+      segment(['main'], ne, [['main', 1]]),
+      segment(['main'], se, [['main', -1]]),
+    ],
+    new Map([['main', 'regional']]),
+  );
+  assert.equal(symmetric.staircases.length, 0);
+  assert.equal(symmetric.diagnostics.skippedAmbiguous, 1);
 
   const oneSided = resolveTapers(
     [segment(['ending'], before, [['ending', 0]]), segment(['starting'], east, [['starting', 0]])],
@@ -444,8 +459,10 @@ test('resolveTapers reverses chains and slot signs, but skips a canonical no-op'
   assert.equal(reversed.diagnostics.tapered, 1);
   assert.ok(reversed.staircases[0].step.offset > -1);
   assert.ok(reversed.staircases.at(-1)!.step.offset < 0);
-  assert.deepEqual(reversed.trims.get(0)?.get(0)?.get('main'), { startM: 40, endM: 0 });
-  assert.deepEqual(reversed.trims.get(1)?.get(0)?.get('main'), { startM: 40, endM: 0 });
+  const rev0 = reversed.trims.get(0)?.get(0)?.get('main');
+  const rev1 = reversed.trims.get(1)?.get(0)?.get('main');
+  assert.ok(rev0 && Math.abs(rev0.startM - 80) < 0.01 && rev0.endM === 0);
+  assert.ok(rev1 && Math.abs(rev1.startM - 80) < 0.01 && rev1.endM === 0);
 
   const noOp = resolveTapers(
     [segment(['main'], east, [['main', 1]]), segment(['main'], west, [['main', -1]])],
@@ -465,7 +482,7 @@ test('resolveTapers fits a short ramp and reports the shortened geometry', () =>
     new Map([['main', 'regional']]),
   );
 
-  assert.equal(result.staircases.length, 3);
+  assert.equal(result.staircases.length, TAPER_STEPS);
   assert.equal(result.diagnostics.shortened, 1);
   assert.equal(result.diagnostics.skippedShort, 0);
   const beforeTrim = result.trims.get(0)?.get(0)?.get('main');
@@ -506,7 +523,89 @@ test('resolveTapers keeps two end tapers within one chain and leaves another pai
   assert.ok(centralTrim.startM + centralTrim.endM <= 0.8 * chainLengthM(central) + 1e-9);
   assert.equal(result.diagnostics.tapered, 3);
   assert.equal(result.diagnostics.skippedCollision, 0);
-  assert.equal(result.staircases.filter(({ lineId }) => lineId === 'other').length, 3);
-  assert.deepEqual(result.trims.get(3)?.get(0)?.get('other'), { startM: 0, endM: 40 });
-  assert.deepEqual(result.trims.get(4)?.get(0)?.get('other'), { startM: 40, endM: 0 });
+  assert.equal(result.staircases.filter(({ lineId }) => lineId === 'other').length, TAPER_STEPS);
+  const other0 = result.trims.get(3)?.get(0)?.get('other');
+  const other1 = result.trims.get(4)?.get(0)?.get('other');
+  assert.ok(
+    other0 && other0.startM === 0 && Math.abs(other0.endM - 0.4 * chainLengthM(otherBefore)) < 0.01,
+  );
+  assert.ok(
+    other1 && Math.abs(other1.startM - 0.4 * chainLengthM(otherBefore)) < 0.01 && other1.endM === 0,
+  );
+});
+
+test('resolveTapers bridges a collapsed-track split where the same line continues ~16m away', () => {
+  const north = eastward(10.52, 52.26, 300);
+  const gapStart = north[north.length - 1];
+  // 16m lateral/longitudinal offset between collapsed parallel tracks:
+  const south = eastward(gapStart[0] + 10 * M_LON, gapStart[1] + 12 * M_LAT, 300);
+  const result = resolveTapers(
+    [segment(['re2'], north, [['re2', 4.5]]), segment(['re2'], south, [['re2', -0.5]])],
+    new Map([['re2', 'regional']]),
+  );
+  assert.equal(result.diagnostics.tapered, 1);
+  assert.equal(result.curves.length, 1);
+  assert.equal(result.curves[0].up, 4.5);
+  assert.equal(result.curves[0].down, -0.5);
+});
+
+test('resolveTapers bridges wide heavy-rail station throats (~85m) but does not false-bridge distant tram tracks', () => {
+  const approach = eastward(10.52, 52.26, 300);
+  const end = approach[approach.length - 1];
+  const throat = eastward(end[0] + 60 * M_LON, end[1] + 60 * M_LAT, 300); // ~85m
+
+  const rail = resolveTapers(
+    [segment(['ice1'], approach, [['ice1', 2]]), segment(['ice1'], throat, [['ice1', -1]])],
+    new Map([['ice1', 'longdistance']]),
+  );
+  assert.equal(rail.diagnostics.tapered, 1);
+  assert.equal(rail.curves.length, 1);
+
+  const tram = resolveTapers(
+    [segment(['t1'], approach, [['t1', 1]]), segment(['t1'], throat, [['t1', 0]])],
+    new Map([['t1', 'tram']]),
+  );
+  assert.equal(tram.diagnostics.tapered, 0);
+});
+
+test('resolveTapers emits a zero-trim direct bridge when a collapsed-track split hits a very short stub', () => {
+  const stub = eastward(10.52, 52.26, 3); // < MIN_TAPER_M, cannot be trimmed
+  const stubEnd = stub[stub.length - 1];
+  const next = eastward(stubEnd[0] + 15 * M_LON, stubEnd[1] + 8 * M_LAT, 300);
+  const result = resolveTapers(
+    [segment(['s4'], stub, [['s4', 1]]), segment(['s4'], next, [['s4', -1]])],
+    new Map([['s4', 'suburban']]),
+  );
+  assert.equal(result.diagnostics.tapered, 1);
+  assert.equal(result.diagnostics.skippedShort, 0);
+  assert.equal(result.curves.length, 1);
+  assert.deepEqual(result.trims.get(0)?.get(0)?.get('s4'), { startM: 0, endM: 0 });
+});
+
+test('resolveTapers does not bridge opposing U-turn parallel tracks', () => {
+  const a = eastward(10.52, 52.26, 300);
+  const aEnd = a[a.length - 1];
+  // Parallel track 20m north running in the same eastbound direction -> their
+  // ends at the east side both point west (throughScore = -1, not a continuation).
+  const b = eastward(10.52, 52.26 + 20 * M_LAT, 300);
+  assert.ok(Math.abs(b[b.length - 1][0] - aEnd[0]) < 1e-6);
+  const result = resolveTapers(
+    [segment(['re1'], a, [['re1', 0]]), segment(['re1'], b, [['re1', 1]])],
+    new Map([['re1', 'regional']]),
+  );
+  assert.equal(result.diagnostics.tapered, 0);
+});
+
+test('resolveTapers bridges a collapsed-track split between two chains in the same bundle segment', () => {
+  const c1 = eastward(10.52, 52.26, 300);
+  const end = c1[c1.length - 1];
+  const c2 = eastward(end[0] + 15 * M_LON, end[1] + 10 * M_LAT, 300);
+  const sameSeg: TaperSegment = {
+    lineIds: ['re2'],
+    chains: [c1, c2],
+    slots: new Map([['re2', 0]]),
+  };
+  const result = resolveTapers([sameSeg], new Map([['re2', 'regional']]));
+  assert.equal(result.diagnostics.tapered, 1);
+  assert.equal(result.curves.length, 1);
 });

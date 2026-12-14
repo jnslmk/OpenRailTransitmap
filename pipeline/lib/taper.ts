@@ -18,6 +18,7 @@
  */
 
 import type { Mode } from '../../shared/lnvg.ts';
+import { endDirection } from './orient.ts';
 import { endpointKey, metres, type Coord } from './track.ts';
 
 export type { Coord };
@@ -76,8 +77,8 @@ export function slotOffset(i: number, n: number): number {
  * until it reads as the hard step the taper exists to remove. Length scales
  * with the move so the ramp holds roughly one angle whatever it spans.
  */
-const TRAM_TAPER_M = 40;
-const OTHER_TAPER_M = 80;
+const TRAM_TAPER_M = 80;
+const OTHER_TAPER_M = 220;
 
 /**
  * Ceiling on that scaling, in pitches. A wide move is nearly always a line
@@ -108,12 +109,10 @@ export function taperLengthM(mode: Mode, slotDelta = 1): number {
 const MAX_CHAIN_SHARE = 0.4;
 
 /**
- * Shortest ramp worth drawing. The tiles stop at z13, where a metre is about
- * a twelfth of a pixel, so below this the staircase - and equally the hard
- * step it would replace - is under one pixel at every zoom that ships. There
- * is nothing to smooth at that size.
+ * Shortest ramp worth trimming parent chains for. Lowered to 4 m so short
+ * station-throat switch stubs still get a smooth S-curve instead of a hard step.
  */
-const MIN_TAPER_M = 12;
+const MIN_TAPER_M = 4;
 
 /**
  * The ramp length a junction can actually afford: what it asked for, or as
@@ -145,44 +144,35 @@ export function fitTaperLength(upM: number, downM: number, wantM: number): numbe
  */
 const MERCATOR_M_PER_PX_AT_EQUATOR_Z0 = 156543.03392;
 const REFERENCE_LAT_DEG = 51;
+/** Bundles begin visibly fanning out at z8; tapers ship from there onward. */
+const MIN_TAPER_ZOOM = 8;
+/** Lead-in zooms below the 1px along-track threshold so lateral jumps smooth out at z8–z10. */
+const TAPER_ZOOM_LEAD = 3;
 
 export function taperMinzoom(lengthM: number): number {
   const mPerPxAtZ0 =
     MERCATOR_M_PER_PX_AT_EQUATOR_Z0 * Math.cos((REFERENCE_LAT_DEG * Math.PI) / 180);
-  return Math.ceil(Math.log2(mPerPxAtZ0 / lengthM));
+  return Math.max(MIN_TAPER_ZOOM, Math.ceil(Math.log2(mPerPxAtZ0 / lengthM)) - TAPER_ZOOM_LEAD);
 }
 
 /**
- * How many steps approximate one taper's ramp. Even at the tile build's own
- * maximum zoom (13), the longer (80 m, non-tram) taper is only ~6.6 px end to
- * end, and the shorter (40 m, tram) one ~3.3 px - both below `taperMinzoom`
- * at every zoom below that, where they are not drawn at all. Five steps
- * across a handful of pixels resolves finer than the display can show and
- * multiplies the feature count for comparatively little visible gain; three
- * is enough to read as a diagonal rather than a single hard step, at a
- * noticeably lower tiling cost.
+ * Minimum steps per taper ramp. Six steps with round caps keep every riser
+ * well under a quarter of a band width on 1-pitch moves so consecutive round
+ * caps overlap cleanly into a smooth diagonal even at z14.
  */
-export const TAPER_STEPS = 3;
+export const TAPER_STEPS = 6;
 
 /**
  * Widest sideways move one step may make, in pitches.
- *
- * Three steps is enough for the one- and two-pitch moves that make up almost
- * every junction, but it is a step *count*, not a step *size*: spread over a
- * six-pitch move the same three steps jump two bands each, and the staircase
- * reads as three hard steps instead of one. Holding the step size instead
- * keeps the tread-to-riser ratio roughly constant, so a wide ramp looks like
- * a long diagonal rather than a coarser one. Three quarters of a pitch keeps
- * every riser below a band's width.
+ * At <= 0.25 pitch per step, consecutive round-capped segments overlap by
+ * ~75% of their width instead of reading as discrete stair-step teeth.
  */
-const MAX_STEP_PITCH = 0.75;
+const MAX_STEP_PITCH = 0.25;
 
 /**
- * Hard cap on the step count. A ramp is a handful of pixels end to end even
- * at z13, so past this the extra features resolve finer than the display can
- * show; the very widest moves accept a slightly coarser stair instead.
+ * Hard cap on the step count to keep vector tile sizes bounded on wide merges.
  */
-const MAX_TAPER_STEPS = 8;
+const MAX_TAPER_STEPS = 16;
 
 /** How many steps a `slotDelta`-pitch move gets. */
 export function taperSteps(slotDelta: number): number {
@@ -290,7 +280,7 @@ export interface TaperStep {
  * exactly one pitch, and the nudge would move the step onto the next occupied
  * slot instead of off one.
  */
-const NUDGE_PITCH = 0.2;
+const NUDGE_PITCH = 0.08;
 
 /**
  * Whether `v` sits exactly on a slot another line rests at, strictly between
@@ -348,9 +338,15 @@ export function buildTaper(
   const cutDown = trimEnd(downChain, half, true);
   if (!cutUp || !cutDown) return null; // defensive: the length check above should prevent this
 
-  // cutUp.cut runs up to the junction; cutDown.cut runs on from it - drop the
-  // duplicate junction point where they meet.
-  const path = cutUp.cut.concat(cutDown.cut.slice(1));
+  // cutUp.cut runs up to the upstream end; cutDown.cut runs on from the
+  // downstream start. Drop the duplicate vertex when they coincide, or keep
+  // both when bridging a small collapsed-track offset seam.
+  const upEnd = cutUp.cut[cutUp.cut.length - 1];
+  const downStart = cutDown.cut[0];
+  const sameJunction = metres(upEnd, downStart) < 0.5;
+  const path = sameJunction
+    ? cutUp.cut.concat(cutDown.cut.slice(1))
+    : cutUp.cut.concat(cutDown.cut);
   const pieces = splitByLength(path, steps);
 
   const step = (slotDown - slotUp) / pieces.length; // one step's span, signed
@@ -412,6 +408,15 @@ export interface ResolvedTaperStep {
   step: TaperStep;
 }
 
+export interface ResolvedSmoothTaper {
+  lineId: string;
+  bundle: number;
+  minzoom: number;
+  path: Coord[];
+  up: number;
+  down: number;
+}
+
 export interface TaperTrim {
   startM: number;
   endM: number;
@@ -428,6 +433,7 @@ export interface TaperDiagnostics {
 
 export interface TaperResolution {
   staircases: ResolvedTaperStep[];
+  curves: ResolvedSmoothTaper[];
   trims: Map<number, Map<number, Map<string, TaperTrim>>>;
   diagnostics: TaperDiagnostics;
 }
@@ -442,6 +448,7 @@ interface Candidate {
   lineId: string;
   bundle: number;
   steps: TaperStep[];
+  path: Coord[];
   minzoom: number;
   up: number;
   down: number;
@@ -457,6 +464,63 @@ interface Candidate {
 
 const trimKey = (segIdx: number, chainIdx: number, lineId: string) =>
   `${segIdx}:${chainIdx}:${lineId}`;
+
+/** Minimum collinearity (cos ~35°) for pairing the straight-through trunk at a 3-way junction. */
+const THROUGH_JUNCTION_ALIGN = 0.82;
+/** Minimum margin by which the straight-through pair must beat the next-best pair. */
+const THROUGH_JUNCTION_MARGIN = 0.25;
+
+/**
+ * At a 3-way junction for one line, pick the unambiguous straight-through pair
+ * (highest collinearity passing through the junction) if one clearly dominates.
+ */
+function pickThroughPair(
+  segments: readonly TaperSegment[],
+  bySeg: ReadonlyMap<number, EndRef[]>,
+  relevant: readonly number[],
+): [number, number] | null {
+  if (relevant.length !== 3) return null;
+  const dirs = relevant.map((segIdx) => {
+    const [ref] = bySeg.get(segIdx)!;
+    const d = endDirection(segments[segIdx].chains[ref.chainIdx], ref.atStart);
+    // Outward unit vector pointing away from the junction along this segment.
+    return ref.atStart ? d : ([-d[0], -d[1]] as [number, number]);
+  });
+
+  // Two segments continue straight through a junction when their outward
+  // directions are opposite (dot product close to -1 -> throughScore close to +1).
+  const pairs: { a: number; b: number; score: number }[] = [];
+  for (let i = 0; i < 3; i++) {
+    for (let j = i + 1; j < 3; j++) {
+      const score = -(dirs[i][0] * dirs[j][0] + dirs[i][1] * dirs[j][1]);
+      pairs.push({ a: relevant[i], b: relevant[j], score });
+    }
+  }
+  pairs.sort((x, y) => y.score - x.score);
+  if (
+    pairs[0].score >= THROUGH_JUNCTION_ALIGN &&
+    pairs[0].score - pairs[1].score >= THROUGH_JUNCTION_MARGIN
+  ) {
+    return [pairs[0].a, pairs[0].b];
+  }
+  return null;
+}
+
+/** Mode-aware maximum distance (metres) for bridging a collapsed-track split. */
+export function nearJunctionM(mode: Mode): number {
+  if (mode === 'tram') return 45;
+  if (mode === 'subway') return 65;
+  return 110;
+}
+
+/**
+ * Minimum through-alignment for near-junction bridging: tighter junctions
+ * (<= 45 m) allow curved switches up to ~81 deg (0.15); wider station-throat
+ * bridges (45-110 m) require straighter alignment (0.35) to avoid false bridges
+ * across parallel loops.
+ */
+const NEAR_JUNCTION_ALIGN_CLOSE = 0.15;
+const NEAR_JUNCTION_ALIGN_WIDE = 0.35;
 
 /**
  * Resolve the slot changes between already-gathered bundle segments.
@@ -483,9 +547,114 @@ export function resolveTapers(
   });
 
   const candidates: Candidate[] = [];
+  const pairedEnds = new Set<string>();
+  const connectedChainPairs = new Set<string>();
+  const chainKey = (ref: EndRef) => `${ref.segIdx}:${ref.chainIdx}`;
+  const chainPairTag = (lineId: string, a: EndRef, b: EndRef) => {
+    const ka = chainKey(a);
+    const kb = chainKey(b);
+    return ka < kb ? `${lineId}:${ka}|${kb}` : `${lineId}:${kb}|${ka}`;
+  };
+  const endTag = (lineId: string, ref: EndRef) =>
+    `${lineId}:${ref.segIdx}:${ref.chainIdx}:${ref.atStart ? 0 : 1}`;
   let skippedAmbiguous = 0;
   let skippedShort = 0;
   let shortened = 0;
+
+  const tryAddCandidate = (lineId: string, refA: EndRef, refB: EndRef, allowSameSlot: boolean) => {
+    const segmentA = segments[refA.segIdx];
+    const segmentB = segments[refB.segIdx];
+    const slotA = segmentA.slots.get(lineId)!;
+    const slotB = segmentB.slots.get(lineId)!;
+    const upSlot = refA.atStart ? -slotA : slotA;
+    const downSlot = refB.atStart ? slotB : -slotB;
+    if (!allowSameSlot && upSlot === downSlot) return;
+
+    const chainA = segmentA.chains[refA.chainIdx];
+    const chainB = segmentB.chains[refB.chainIdx];
+    const upChain = refA.atStart ? [...chainA].reverse() : chainA;
+    const downChain = refB.atStart ? chainB : [...chainB].reverse();
+    const delta = downSlot - upSlot;
+    const mode = modes.get(lineId)!;
+    const wantM = taperLengthM(mode, delta);
+    const lengthM = fitTaperLength(chainLengthM(upChain), chainLengthM(downChain), wantM);
+
+    // When a near-junction seam involves a very short switch stub (< MIN_TAPER_M)
+    // that cannot be trimmed, emit a zero-trim direct bridge curve with tiny
+    // tangent-aligned lead-in/lead-out points so endpoint normals stay
+    // perpendicular to the parent tracks instead of skewing along the gap chord.
+    if (lengthM === 0) {
+      if (allowSameSlot) {
+        const upEnd = upChain[upChain.length - 1];
+        const downStart = downChain[0];
+        const gapM = metres(upEnd, downStart);
+        if (gapM > 0.5) {
+          const upDir = endDirection(upChain, false);
+          const downDir = endDirection(downChain, true);
+          const stubM = Math.min(1, gapM * 0.2);
+          const cosUp = Math.cos((upEnd[1] * Math.PI) / 180) || 1;
+          const cosDown = Math.cos((downStart[1] * Math.PI) / 180) || 1;
+          const leadIn: Coord = [
+            upEnd[0] + (upDir[0] * stubM) / (111320 * cosUp),
+            upEnd[1] + (upDir[1] * stubM) / 111320,
+          ];
+          const leadOut: Coord = [
+            downStart[0] - (downDir[0] * stubM) / (111320 * cosDown),
+            downStart[1] - (downDir[1] * stubM) / 111320,
+          ];
+          const directPath: Coord[] = [upEnd, leadIn, leadOut, downStart];
+          candidates.push({
+            lineId,
+            bundle: segmentA.lineIds.length,
+            steps: [{ coords: directPath, offset: (upSlot + downSlot) / 2 }],
+            path: directPath,
+            minzoom: taperMinzoom(Math.max(gapM, 40)),
+            up: upSlot,
+            down: downSlot,
+            aIdx: refA.segIdx,
+            aChainIdx: refA.chainIdx,
+            aFromStart: refA.atStart,
+            aHalf: 0,
+            bIdx: refB.segIdx,
+            bChainIdx: refB.chainIdx,
+            bFromStart: refB.atStart,
+            bHalf: 0,
+          });
+          return;
+        }
+      }
+      skippedShort++;
+      return;
+    }
+    if (lengthM < wantM) shortened++;
+    const steps = buildTaper(upChain, downChain, upSlot, downSlot, lengthM, taperSteps(delta));
+    if (!steps) {
+      skippedShort++;
+      return;
+    }
+    const path: Coord[] = [...steps[0].coords];
+    for (let k = 1; k < steps.length; k++) {
+      path.push(...steps[k].coords.slice(1));
+    }
+
+    candidates.push({
+      lineId,
+      bundle: segmentA.lineIds.length,
+      steps,
+      path,
+      minzoom: taperMinzoom(lengthM),
+      up: upSlot,
+      down: downSlot,
+      aIdx: refA.segIdx,
+      aChainIdx: refA.chainIdx,
+      aFromStart: refA.atStart,
+      aHalf: lengthM / 2,
+      bIdx: refB.segIdx,
+      bChainIdx: refB.chainIdx,
+      bFromStart: refB.atStart,
+      bHalf: lengthM / 2,
+    });
+  };
 
   for (const refs of byEnd.values()) {
     const bySeg = new Map<number, EndRef[]>();
@@ -505,56 +674,113 @@ export function resolveTapers(
     for (const lineId of linesHere) {
       const relevant = segIdxs.filter((segIdx) => segments[segIdx].lineIds.includes(lineId));
       if (relevant.length < 2) continue;
-      if (relevant.length > 2 || relevant.some((segIdx) => bySeg.get(segIdx)!.length > 1)) {
+      if (relevant.some((segIdx) => bySeg.get(segIdx)!.length > 1)) {
+        for (const segIdx of relevant) {
+          for (const ref of bySeg.get(segIdx)!) pairedEnds.add(endTag(lineId, ref));
+        }
         skippedAmbiguous++;
         continue;
       }
 
-      const [idxA, idxB] = relevant;
-      const segmentA = segments[idxA];
-      const segmentB = segments[idxB];
-      const [refA] = bySeg.get(idxA)!;
-      const [refB] = bySeg.get(idxB)!;
-      const slotA = segmentA.slots.get(lineId)!;
-      const slotB = segmentB.slots.get(lineId)!;
-      const upSlot = refA.atStart ? -slotA : slotA;
-      const downSlot = refB.atStart ? slotB : -slotB;
-      if (upSlot === downSlot) continue;
-
-      const chainA = segmentA.chains[refA.chainIdx];
-      const chainB = segmentB.chains[refB.chainIdx];
-      const upChain = refA.atStart ? [...chainA].reverse() : chainA;
-      const downChain = refB.atStart ? chainB : [...chainB].reverse();
-      const delta = downSlot - upSlot;
-      const wantM = taperLengthM(modes.get(lineId)!, delta);
-      const lengthM = fitTaperLength(chainLengthM(upChain), chainLengthM(downChain), wantM);
-      if (lengthM === 0) {
-        skippedShort++;
-        continue;
-      }
-      if (lengthM < wantM) shortened++;
-      const steps = buildTaper(upChain, downChain, upSlot, downSlot, lengthM, taperSteps(delta));
-      if (!steps) {
-        skippedShort++;
-        continue;
+      let pair: [number, number];
+      if (relevant.length === 2) {
+        pair = [relevant[0], relevant[1]];
+      } else {
+        const through = pickThroughPair(segments, bySeg, relevant);
+        if (!through) {
+          for (const segIdx of relevant) {
+            for (const ref of bySeg.get(segIdx)!) pairedEnds.add(endTag(lineId, ref));
+          }
+          skippedAmbiguous++;
+          continue;
+        }
+        pair = through;
       }
 
-      candidates.push({
-        lineId,
-        bundle: segmentA.lineIds.length,
-        steps,
-        minzoom: taperMinzoom(lengthM),
-        up: upSlot,
-        down: downSlot,
-        aIdx: idxA,
-        aChainIdx: refA.chainIdx,
-        aFromStart: refA.atStart,
-        aHalf: lengthM / 2,
-        bIdx: idxB,
-        bChainIdx: refB.chainIdx,
-        bFromStart: refB.atStart,
-        bHalf: lengthM / 2,
-      });
+      const [refA] = bySeg.get(pair[0])!;
+      const [refB] = bySeg.get(pair[1])!;
+      // Mark all ends of this line at the junction as handled so a 3rd branch
+      // at a resolved T-junction cannot leak into the near-junction pass.
+      for (const segIdx of relevant) {
+        for (const ref of bySeg.get(segIdx)!) pairedEnds.add(endTag(lineId, ref));
+      }
+      connectedChainPairs.add(chainPairTag(lineId, refA, refB));
+      tryAddCandidate(lineId, refA, refB, false);
+    }
+  }
+
+  // Second pass: pair remaining unpaired ends of the same line that sit across
+  // a small collapsed-track split (e.g. a 2-track regional line splitting off a
+  // 4-track trunk 15-30 m away) so lines don't visually end in mid-air.
+  const unpairedByLine = new Map<
+    string,
+    { ref: EndRef; coord: Coord; outDir: [number, number] }[]
+  >();
+  segments.forEach((segment, segIdx) => {
+    segment.chains.forEach((chain, chainIdx) => {
+      for (const atStart of [true, false]) {
+        const ref: EndRef = { segIdx, chainIdx, atStart };
+        const coord = atStart ? chain[0] : chain[chain.length - 1];
+        const d = endDirection(chain, atStart);
+        const outDir: [number, number] = atStart ? d : [-d[0], -d[1]];
+        for (const lineId of segment.lineIds) {
+          if (pairedEnds.has(endTag(lineId, ref))) continue;
+          const list = unpairedByLine.get(lineId);
+          if (list) list.push({ ref, coord, outDir });
+          else unpairedByLine.set(lineId, [{ ref, coord, outDir }]);
+        }
+      }
+    });
+  });
+
+  for (const [lineId, ends] of unpairedByLine) {
+    if (ends.length < 2) continue;
+    const maxDist = nearJunctionM(modes.get(lineId) ?? 'regional');
+    const nearPairs: { i: number; j: number; dist: number }[] = [];
+    for (let i = 0; i < ends.length; i++) {
+      for (let j = i + 1; j < ends.length; j++) {
+        if (
+          ends[i].ref.segIdx === ends[j].ref.segIdx &&
+          ends[i].ref.chainIdx === ends[j].ref.chainIdx
+        ) {
+          continue;
+        }
+        if (connectedChainPairs.has(chainPairTag(lineId, ends[i].ref, ends[j].ref))) {
+          continue;
+        }
+        const dist = metres(ends[i].coord, ends[j].coord);
+        if (dist <= 0.5 || dist > maxDist) continue;
+        const throughScore = -(
+          ends[i].outDir[0] * ends[j].outDir[0] +
+          ends[i].outDir[1] * ends[j].outDir[1]
+        );
+        const minAlign = dist <= 45 ? NEAR_JUNCTION_ALIGN_CLOSE : NEAR_JUNCTION_ALIGN_WIDE;
+        if (throughScore < minAlign) continue;
+
+        // Ensure the two ends are facing toward each other (or nearly abreast
+        // on a parallel track split), never two outer termini pointing away
+        // from each other across a short intermediate segment.
+        const cosLat = Math.cos((((ends[i].coord[1] + ends[j].coord[1]) / 2) * Math.PI) / 180);
+        const gx = (ends[j].coord[0] - ends[i].coord[0]) * 111320 * cosLat;
+        const gy = (ends[j].coord[1] - ends[i].coord[1]) * 111320;
+        const gLen = Math.hypot(gx, gy) || 1;
+        const ux = gx / gLen;
+        const uy = gy / gLen;
+        // Exit tangent leaving end i is -outDir[i]; leaving end j is -outDir[j].
+        const exitTowardJ = -(ends[i].outDir[0] * ux + ends[i].outDir[1] * uy);
+        const exitTowardI = ends[j].outDir[0] * ux + ends[j].outDir[1] * uy;
+        if (dist > 25 && (exitTowardJ < -0.25 || exitTowardI < -0.25)) continue;
+
+        nearPairs.push({ i, j, dist });
+      }
+    }
+    nearPairs.sort((a, b) => a.dist - b.dist);
+    const used = new Set<number>();
+    for (const { i, j } of nearPairs) {
+      if (used.has(i) || used.has(j)) continue;
+      used.add(i);
+      used.add(j);
+      tryAddCandidate(lineId, ends[i].ref, ends[j].ref, true);
     }
   }
 
@@ -590,6 +816,7 @@ export function resolveTapers(
   };
 
   const staircases: ResolvedTaperStep[] = [];
+  const curves: ResolvedSmoothTaper[] = [];
   let tapered = 0;
   let skippedCollision = 0;
   let occupiedLanding = 0;
@@ -615,6 +842,14 @@ export function resolveTapers(
       candidate.bFromStart,
       candidate.bHalf,
     );
+    curves.push({
+      lineId: candidate.lineId,
+      bundle: candidate.bundle,
+      minzoom: candidate.minzoom,
+      path: candidate.path,
+      up: candidate.up,
+      down: candidate.down,
+    });
     for (const step of candidate.steps) {
       if (onOccupiedSlot(step.offset, candidate.up, candidate.down)) occupiedLanding++;
       staircases.push({
@@ -629,6 +864,7 @@ export function resolveTapers(
 
   return {
     staircases,
+    curves,
     trims,
     diagnostics: {
       tapered,

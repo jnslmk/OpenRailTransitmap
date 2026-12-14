@@ -53,7 +53,7 @@ fi
 # further down keep the default - a mark is a symbol, drawn from its anchor in
 # screen space rather than clipped to the tile square, so it has nothing to
 # lose at an edge.
-BUFFER="$(cat "$BUILD/tile-buffer" 2>/dev/null || echo 41)"
+BUFFER="$(cat "$BUILD/tile-buffer" 2>/dev/null || echo 48)"
 echo "==> tile buffer: $BUFFER"
 
 echo "==> building the route and station layers"

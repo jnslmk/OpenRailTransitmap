@@ -186,37 +186,35 @@ export function normaliseColour(raw: string | undefined): string | null {
 /**
  * One band's pitch in screen pixels at the reference scale (offset factor 1).
  *
- * Every bundled band is one nominal regional weight wide, so mixed-mode bundles
- * stay aligned, and 1.02 leaves a hairline between neighbours. Both the route
- * bands and the station marks that span them measure in this unit, so it lives
- * here rather than in either of them.
+ * Every bundled band is spaced at 1.24x the nominal regional weight so that
+ * even adjacent long-distance bands retain a clear, visible hairline gap from
+ * z8 upward over both raster and vector basemaps. Both the route bands and the
+ * station marks that span them measure in this unit, so it lives here rather
+ * than in either of them.
  */
-export const BUNDLE_PITCH_PX = MODE_SPECS.regional.weightPt * PT_TO_PX * 1.02;
+export const BUNDLE_PITCH_PX = MODE_SPECS.regional.weightPt * PT_TO_PX * 1.24;
 
 /**
  * How line weights grow with zoom, and how far a bundle fans out at each -
  * two curves the style paints from and the tile build has to know about, so
  * they live beside the pitch they are measured in rather than in either.
  *
- * The spread deliberately does *not* follow the width curve. Germany's busiest
- * corridors carry 20+ lines; at national zoom a proportional spread turns those
- * into wide coloured blobs that read as noise, so the offset collapses to zero
- * below z6 and bundles stack on the true alignment, which is what the reference
- * poster does at that scale. The bands fan out again as soon as there is room.
+ * From z8 upward, the spread curve stays ahead of the weight curve so adjacent
+ * bands never slam into one another into an undifferentiated colour wall.
  */
 export const LINE_WEIGHT_STOPS: readonly [number, number][] = [
-  [5, 0.45],
-  [8, 0.7],
-  [11, 1.0],
-  [14, 1.6],
+  [5, 0.35],
+  [8, 0.45],
+  [11, 0.72],
+  [14, 1.15],
 ];
 
 export const BUNDLE_SPREAD_STOPS: readonly [number, number][] = [
   [5, 0],
   [6, 0.08],
-  [8, 0.4],
+  [8, 0.55],
   [11, 1.0],
-  [14, 1.6],
+  [14, 1.55],
 ];
 
 /** A zoom-keyed factor table, read the way MapLibre reads an `interpolate`. */

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { journeyView } from './itinerary.ts';
+import { journeyView, snappedLegPaths, legOverlapOffsets, pathMidpoint } from './itinerary.ts';
 import type { Itinerary, Leg, LegPlace } from './routing.ts';
 
 const place = (name: string, lon = 9.73): LegPlace => ({
@@ -99,4 +99,75 @@ test('journey changes group only transit connections and retain their leg colour
   for (let i = 1; i < longer.length; i++) assert.notEqual(longer[i].colour, longer[i - 1].colour);
   assert.deepEqual(journeyView(itinerary([leg(origin, end, false)])).interchanges, []);
   assert.deepEqual(journeyView(itinerary([leg(a, end)])).interchanges, []);
+});
+
+test('snappedLegPaths closes small MOTIS platform gaps between consecutive legs', () => {
+  const a = place('A', 9.7);
+  const b1 = place('B', 9.73);
+  const b2 = place('B', 9.7305); // ~34m east of b1
+  const c = place('C', 9.78);
+  const leg1 = {
+    ...leg(a, b1, true),
+    path: [
+      [9.7, 52.37],
+      [9.73, 52.37],
+    ] as [number, number][],
+  };
+  const leg2 = {
+    ...leg(b2, c, true),
+    path: [
+      [9.7305, 52.37],
+      [9.78, 52.37],
+    ] as [number, number][],
+  };
+  const view = journeyView(itinerary([leg1, leg2]));
+  const paths = snappedLegPaths(view);
+  assert.deepEqual(paths[0][paths[0].length - 1], paths[1][0]);
+  assert.deepEqual(paths[0][paths[0].length - 1], view.interchanges[0].at);
+});
+
+test('legOverlapOffsets separates transit legs sharing a corridor and leaves distinct legs at 0', () => {
+  const a = place('A', 9.7);
+  const b = place('B', 9.74);
+  const c = place('C', 9.8);
+  const sharedA = {
+    ...leg(a, b, true),
+    path: [
+      [9.7, 52.37],
+      [9.72, 52.37],
+      [9.74, 52.37],
+    ] as [number, number][],
+  };
+  const sharedB = {
+    ...leg(b, a, true),
+    path: [
+      [9.74, 52.37],
+      [9.72, 52.37],
+      [9.7, 52.37],
+    ] as [number, number][],
+  };
+  const separate = {
+    ...leg(b, c, true),
+    path: [
+      [9.74, 52.37],
+      [9.77, 52.37],
+      [9.8, 52.37],
+    ] as [number, number][],
+  };
+  const view = journeyView(itinerary([sharedA, sharedB, separate]));
+  const paths = snappedLegPaths(view);
+  const offsets = legOverlapOffsets(view.legs, paths);
+  assert.equal(offsets.get(0), -0.5);
+  assert.equal(offsets.get(1), 0.5);
+  assert.equal(offsets.get(2), 0);
+});
+
+test('pathMidpoint returns the distance midpoint along a polyline', () => {
+  const mid = pathMidpoint([
+    [9.7, 52.37],
+    [9.72, 52.37],
+    [9.8, 52.37],
+  ]);
+  assert.ok(mid);
+  assert.ok(Math.abs(mid[0] - 9.75) < 1e-4, `expected ~9.75, got ${mid[0]}`);
 });

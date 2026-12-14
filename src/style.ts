@@ -77,52 +77,120 @@ const bandOffset: ExpressionSpecification = [
 ] as ExpressionSpecification;
 
 /**
- * Selection is expressed as a paint expression rather than feature-state:
- * there are thousands of route features, and swapping one expression per layer
- * is far cheaper than setting state on each of them.
- * `selected === null` means nothing is selected and everything paints normally.
+ * Selection and hover emphasis expressed as paint expressions rather than
+ * feature-state: there are thousands of route features, and swapping one
+ * expression per layer is far cheaper than setting state on each of them.
+ * `selected === null && hovered === null` means everything paints normally.
  */
 export function selectionOpacity(
   selected: string | null,
   base = 1,
   dimmed = 0.1,
+  hovered: string | null = null,
 ): number | ExpressionSpecification {
-  if (!selected) return base;
-  return ['case', ['==', ['get', 'line'], selected], base, dimmed];
+  if (!selected && !hovered) return base;
+  if (selected && hovered && hovered !== selected) {
+    return [
+      'case',
+      ['==', ['get', 'line'], selected],
+      base,
+      ['==', ['get', 'line'], hovered],
+      Math.max(dimmed, base * 0.85),
+      dimmed,
+    ];
+  }
+  if (selected) {
+    return ['case', ['==', ['get', 'line'], selected], base, dimmed];
+  }
+  return ['case', ['==', ['get', 'line'], hovered], base, base * 0.45];
 }
 
-/** Visible only for the selected line - used for the white lift-off casing. */
-export function highlightOpacity(selected: string | null): number | ExpressionSpecification {
-  if (!selected) return 0;
-  return ['case', ['==', ['get', 'line'], selected], 1, 0];
+/** Visible for the selected or hovered line - used for the white lift-off casing. */
+export function highlightOpacity(
+  selected: string | null,
+  hovered: string | null = null,
+): number | ExpressionSpecification {
+  if (!selected && !hovered) return 0;
+  if (selected && hovered && hovered !== selected) {
+    return ['case', ['==', ['get', 'line'], selected], 1, ['==', ['get', 'line'], hovered], 0.9, 0];
+  }
+  const target = selected ?? hovered;
+  return ['case', ['==', ['get', 'line'], target], 1, 0];
 }
+
+const NOT_TAPER: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
 
 function routeLayers(): LayerSpecification[] {
   // Reverse so higher-order modes are appended last and paint on top.
   const ordered = [...MODES].sort((a, b) => MODE_SPECS[a].order - MODE_SPECS[b].order);
 
-  return ordered.flatMap((mode: Mode): LayerSpecification[] => {
+  // Draw all subtle white separator casings underneath all coloured route bands
+  // so no mode's casing ever bites into an adjacent mode at a junction/crossing.
+  const casings: LayerSpecification[] = ordered.flatMap((mode: Mode): LayerSpecification[] => {
     const spec = MODE_SPECS[mode];
+    const casingFactor = mode === 'longdistance' ? 1.28 : 1.34;
+    const basePaint = {
+      'line-color': LNVG.white,
+      'line-width': scaled(spec.weightPt, casingFactor),
+      'line-opacity': selectionOpacity(null, 0.85, 0.08),
+    };
     return [
-      // A white casing under the selected line only, to lift it off the bundle.
+      {
+        id: `route-${mode}-casing`,
+        type: 'line',
+        source: 'rail',
+        'source-layer': 'routes',
+        minzoom: Math.max(spec.minzoom, 8),
+        filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { ...basePaint, 'line-offset': bandOffset },
+      },
+      {
+        id: `taper-${mode}-casing`,
+        type: 'line',
+        source: 'smooth-tapers',
+        minzoom: Math.max(spec.minzoom, 8),
+        filter: ['==', ['get', 'mode'], mode],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: basePaint,
+      },
+    ];
+  });
+
+  const bands: LayerSpecification[] = ordered.flatMap((mode: Mode): LayerSpecification[] => {
+    const spec = MODE_SPECS[mode];
+    const highlightPaint = {
+      'line-color': LNVG.white,
+      'line-width': scaled(spec.weightPt, HIGHLIGHT_FACTOR),
+      'line-opacity': highlightOpacity(null),
+    };
+    const strokePaint = {
+      'line-color': ['get', 'colour'] as ExpressionSpecification,
+      'line-width': scaled(spec.weightPt),
+      'line-opacity': selectionOpacity(null),
+      // Only a mode that does not run on rails carries one; see MODE_SPECS.
+      ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
+    };
+    return [
+      // A white casing under the selected or hovered line, to lift it off the bundle.
       {
         id: `route-${mode}-highlight`,
         type: 'line',
         source: 'rail',
         'source-layer': 'routes',
         minzoom: spec.minzoom,
-        filter: ['==', ['get', 'mode'], mode],
-        // Round caps: route features are emitted per bundle segment, so one
-        // logical line is drawn as many chains that meet end to end. Where two
-        // consecutive chains sit at the same offset, a butt cap leaves a
-        // hairline notch at the join, and round caps close it.
+        filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': LNVG.white,
-          'line-width': scaled(spec.weightPt, HIGHLIGHT_FACTOR),
-          'line-offset': bandOffset,
-          'line-opacity': highlightOpacity(null),
-        },
+        paint: { ...highlightPaint, 'line-offset': bandOffset },
+      },
+      {
+        id: `taper-${mode}-highlight`,
+        type: 'line',
+        source: 'smooth-tapers',
+        minzoom: spec.minzoom,
+        filter: ['==', ['get', 'mode'], mode],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: highlightPaint,
       },
       {
         id: `route-${mode}`,
@@ -130,24 +198,29 @@ function routeLayers(): LayerSpecification[] {
         source: 'rail',
         'source-layer': 'routes',
         minzoom: spec.minzoom,
+        filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { ...strokePaint, 'line-offset': bandOffset },
+      },
+      {
+        id: `taper-${mode}`,
+        type: 'line',
+        source: 'smooth-tapers',
+        minzoom: spec.minzoom,
         filter: ['==', ['get', 'mode'], mode],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': ['get', 'colour'] as ExpressionSpecification,
-          'line-width': scaled(spec.weightPt),
-          'line-offset': bandOffset,
-          'line-opacity': selectionOpacity(null),
-          // Only a mode that does not run on rails carries one; see MODE_SPECS.
-          ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
-        },
+        paint: strokePaint,
       },
     ];
   });
+
+  return [...casings, ...bands];
 }
 
 export function routeBadgeFilter(modes: readonly Mode[]): ExpressionSpecification {
   return [
     'all',
+    NOT_TAPER,
     ['has', 'ref'],
     ['!=', ['get', 'ref'], ''],
     [
@@ -574,8 +647,8 @@ function stationLayers(): LayerSpecification[] {
         'text-color': muted
           ? MUTED_INK
           : (['case', ['==', ['get', 'coachOnly'], 1], MUTED_INK, INK] as ExpressionSpecification),
-        'text-halo-color': LNVG.ground,
-        'text-halo-width': 1.6,
+        'text-halo-color': LNVG.white,
+        'text-halo-width': 1.8,
       },
     });
   }
@@ -1107,6 +1180,10 @@ export function buildStyle({ base }: StyleOptions): StyleSpecification {
     glyphs: `${base}fonts/{fontstack}/{range}.pbf`,
     sources: {
       rail: { type: 'vector', url: `pmtiles://${base}tiles/rail.pmtiles` },
+      'smooth-tapers': {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      },
       basemap: { type: 'vector', url: BASEMAP_TILEJSON },
       places: { type: 'geojson', data: `${base}places.geojson` },
     },
@@ -1131,6 +1208,10 @@ export function buildStyle({ base }: StyleOptions): StyleSpecification {
 /** Layer ids that carry per-line features, for filtering and feature-state. */
 export const ROUTE_LAYER_IDS = [
   ...MODES.map((m) => `route-${m}`),
+  ...MODES.map((m) => `route-${m}-casing`),
   ...MODES.map((m) => `route-${m}-highlight`),
+  ...MODES.map((m) => `taper-${m}`),
+  ...MODES.map((m) => `taper-${m}-casing`),
+  ...MODES.map((m) => `taper-${m}-highlight`),
   'route-badges',
 ];
