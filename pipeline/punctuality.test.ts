@@ -768,13 +768,38 @@ test('qualified suffix fragments and bare generic stations stay unsafe in revers
     );
     assert.equal(ix.match('re1', feed), null, `${feed} / ${wrong}`);
   }
-  // A nearby-town "b/bei" qualifier is the documented baseline exception.
+  // A nearby-town "b/bei" qualifier is the documented baseline exception only
+  // when it qualifies the candidate, not the feed.
   const near = buildIndex(
     { a: ['Burg (b Magdeburg)'] },
     () => 'regional',
     () => 'RE1',
   );
   assert.equal(near.match('re1', 'Berlin-Charlottenburg'), 'a');
+  const feedQualified = buildIndex(
+    { a: ['Bauerbach'] },
+    () => 'suburban',
+    () => 'S4',
+  );
+  assert.equal(feedQualified.match('s4', 'Auerbach (b Mosbach)'), null);
+});
+
+test('explicit line aliases recover real missing OSM stops without suffix bleed', () => {
+  const registry = JSON.parse(readFileSync('data/lines.json', 'utf8')) as {
+    lines: { id: string; ref: string; mode: string }[];
+  };
+  const stations = JSON.parse(readFileSync('data/line-stations.json', 'utf8')) as Record<
+    string,
+    string[]
+  >;
+  const lines = new Map(registry.lines.map((line) => [line.id, line]));
+  const ix = buildIndex(
+    stations,
+    (id) => lines.get(id)?.mode,
+    (id) => lines.get(id)?.ref,
+  );
+  assert.equal(ix.match('re2', 'Geisingen'), 'regional|kvv;tgo;vsb;vhb|re 2');
+  assert.equal(ix.match('re72', 'Aichstetten'), 'regional||re 72');
 });
 
 test('lowercase St matches Sankt like the full feed spelling', () => {
@@ -816,7 +841,7 @@ test('weighted real-feed replay retains baseline coverage', () => {
       moved.push(`${ref} / ${station}: ${expected} -> ${actual} (${count})`);
   }
   assert.deepEqual(moved, [], 'baseline feed rows moved to another line');
-  // Stricter directional/cross-town checks additionally drop ~1.8k rows that
-  // the baseline wrongly attributed to another town's West/Nord/Süd/Ost stop.
-  assert.ok(lost <= 18000, `lost ${lost} baseline feed rows`);
+  // Stricter cross-town/directional/glued-suffix/generic-Bahnhof checks add
+  // ~1.8k rows that the baseline wrongly attributed to another line.
+  assert.ok(lost <= 17600, `lost ${lost} baseline feed rows`);
 });
