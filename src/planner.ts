@@ -35,7 +35,6 @@ import {
   geocode,
   isDeutschlandTicketEligible,
   plan,
-  type ItineraryFare,
   MODE_GROUPS,
   FARE_MODES,
   ALL_TRANSIT_MODES,
@@ -47,6 +46,21 @@ import {
   type FareFilter,
 } from './routing.ts';
 import { journeyView, type JourneyLeg, type Interchange, type JourneyFocus } from './itinerary.ts';
+import {
+  formatFareAmount,
+  loadBahnCard,
+  resolveItineraryFare,
+  saveBahnCard,
+  type BahnCard,
+  type FareDisplay,
+} from './fares.ts';
+import { formatMinutes, type PunctualityFile } from './punctuality.ts';
+import {
+  assessItineraryReliability,
+  type JourneyReliability,
+  type LegReliability,
+  type TransferReliability,
+} from './journey-reliability.ts';
 
 // ---------------------------------------------------------------------------
 // State
@@ -116,6 +130,8 @@ let status: 'idle' | 'loading' | 'error' | 'empty' = 'idle';
 let statusDetail = '';
 let inFlight: AbortController | null = null;
 let focusedPart: JourneyFocus = null;
+let bahnCard: BahnCard = 'none';
+let punctualityData: PunctualityFile | null = null;
 
 /**
  * What is currently in each place field, including text the rider has typed but
@@ -615,6 +631,19 @@ function buildForm(): HTMLElement {
   };
   box.appendChild(fare);
 
+  const cardSelect = el('select', 'select plan-bahncard');
+  for (const cardId of ['none', 'bc25', 'bc50', 'bc100'] as const) {
+    cardSelect.appendChild(new Option(s.planBahnCardOptions[cardId], cardId));
+  }
+  cardSelect.value = bahnCard;
+  cardSelect.setAttribute('aria-label', s.planBahnCard);
+  cardSelect.onchange = () => {
+    bahnCard = cardSelect.value as BahnCard;
+    saveBahnCard(bahnCard);
+    redraw();
+  };
+  box.appendChild(cardSelect);
+
   const chips = el('div', 'row');
   for (const group of MODE_GROUPS) {
     const on = state.groups.has(group.key);
@@ -749,7 +778,13 @@ function delayMinutes(scheduled: Date | null, actual: Date | null): number {
   return Math.round((actual.getTime() - scheduled.getTime()) / 60000);
 }
 
-function legDetail({ leg, index, number, colour }: JourneyLeg): HTMLElement {
+function punctualityColour(onTime: number): string {
+  const scaled = Math.min(1, Math.max(0, (onTime - 0.5) / 0.5));
+  const hue = Math.round(scaled * 120);
+  return `hsl(${hue} 70% 42%)`;
+}
+
+function legDetail({ leg, index, number, colour }: JourneyLeg, rel?: LegReliability): HTMLElement {
   const s = t();
   const li = el('li', `leg${leg.transit ? '' : ' leg-street'}`);
   li.dataset.leg = String(index);
@@ -815,6 +850,16 @@ function legDetail({ leg, index, number, colour }: JourneyLeg): HTMLElement {
     if (leg.realTime && late > 0) {
       flags.appendChild(el('span', 'flag flag-bad', s.planDelayed(late)));
     }
+    if (rel?.scored && rel.onTime !== null) {
+      const pct = Math.round(rel.onTime * 100);
+      const pill = el('span', 'flag flag-reliability');
+      const dot = el('span', 'punct-swatch');
+      dot.style.backgroundColor = punctualityColour(rel.onTime);
+      pill.append(dot, el('span', '', s.planLegOnTime(pct)));
+      const stationHint = [rel.fromStation, rel.toStation].filter(Boolean).join(' → ');
+      if (stationHint) pill.title = stationHint;
+      flags.appendChild(pill);
+    }
     if (leg.url) {
       const a = document.createElement('a');
       a.className = 'flag flag-link';
@@ -850,7 +895,7 @@ function syncFocusedPart(): void {
   }
 }
 
-function interchangeDetail(change: Interchange): HTMLElement {
+function interchangeDetail(change: Interchange, transfer?: TransferReliability): HTMLElement {
   const s = t();
   const row = el('li', 'interchange');
   const button = el('button', 'interchange-select');
@@ -867,6 +912,19 @@ function interchangeDetail(change: Interchange): HTMLElement {
     content.appendChild(
       el('span', 'interchange-walk', `${s.planWalk} ${duration(change.walkingSeconds)}`),
     );
+  }
+  if (transfer) {
+    const mins = Math.round(transfer.transferMinutes);
+    const catchRow = el('span', `interchange-catch is-${transfer.risk}`);
+    if (transfer.catchProbability !== null) {
+      const pct = Math.round(transfer.catchProbability * 100);
+      const swatch = el('span', 'punct-swatch');
+      swatch.style.backgroundColor = punctualityColour(transfer.catchProbability);
+      catchRow.append(swatch, el('span', '', s.planTransferCatch(pct, mins)));
+    } else {
+      catchRow.textContent = s.planTransferUnknown(mins);
+    }
+    content.appendChild(catchRow);
   }
   const details = el('span', 'interchange-details');
   for (const [label, place] of [
@@ -885,15 +943,96 @@ function interchangeDetail(change: Interchange): HTMLElement {
   return row;
 }
 
-function formatFare(fare: ItineraryFare): string {
-  try {
-    return new Intl.NumberFormat('de-DE', {
-      style: 'currency',
-      currency: fare.currency,
-    }).format(fare.amount);
-  } catch {
-    return `${fare.amount.toFixed(2)} ${fare.currency}`;
+function fareBadgeText(fare: FareDisplay): string {
+  const s = t();
+  const formatted = formatFareAmount(fare.amount, fare.currency);
+  if (fare.kind === 'published') {
+    return fare.partial ? s.planPricePartial(formatted) : formatted;
   }
+  if (fare.card === 'bc100') return formatted;
+  return s.planPriceEstBadge(formatted);
+}
+
+function reliabilityPanel(reliability: JourneyReliability, meta: PunctualityFile): HTMLElement {
+  const s = t();
+  const box = el('section', 'itin-reliability');
+  const firstLeg = reliability.legs[0];
+  const dayLabel = firstLeg ? (s.planDayOfWeek[firstLeg.dayOfWeek] ?? '') : '';
+  const todLabel = firstLeg ? s.planTimeOfDay[firstLeg.timeOfDay] : '';
+  const contextText = [dayLabel, todLabel].filter(Boolean).join(' · ');
+
+  const head = el('div', 'punct-head');
+  head.append(el('h3', '', s.planReliability));
+  if (contextText) head.append(el('span', 'punct-window', contextText));
+  box.appendChild(head);
+
+  const { overall } = reliability;
+  if (overall.onTime === null) {
+    box.appendChild(el('p', 'muted', s.planReliabilityUnavailable));
+    return box;
+  }
+
+  const pct = Math.round(overall.onTime * 100);
+  const headline = el('div', 'punct-headline');
+  headline.append(
+    el('span', 'punct-pct', `${pct}%`),
+    el('span', 'punct-unit', s.planReliabilityOnTime(meta.onTimeThresholdMin)),
+  );
+  box.appendChild(headline);
+
+  if (overall.allTransfersCatchProbability !== null) {
+    const catchPct = Math.round(overall.allTransfersCatchProbability * 100);
+    const catchSummary = el('div', 'itin-rel-transfers');
+    const dot = el('span', 'punct-swatch');
+    dot.style.backgroundColor = punctualityColour(overall.allTransfersCatchProbability);
+    catchSummary.append(dot, el('span', '', s.planAllTransfersCatch(catchPct)));
+    box.appendChild(catchSummary);
+  }
+
+  if (overall.bands.length) {
+    const bar = el('div', 'punct-bands');
+    bar.setAttribute('aria-hidden', 'true');
+    const legend = el('div', 'punct-legend');
+    for (const band of overall.bands) {
+      const seg = el('span', `punct-band punct-band-${band.key}`);
+      seg.style.width = `${band.share * 100}%`;
+      bar.appendChild(seg);
+      const item = el('div', 'punct-legend-item');
+      const share = band.share < 0.0005 ? '<0.1%' : `${(band.share * 100).toFixed(1)}%`;
+      item.append(
+        el('span', `punct-swatch punct-band-${band.key}`),
+        el('span', '', s.band[band.key]),
+        el('span', 'punct-value', share),
+      );
+      legend.appendChild(item);
+    }
+    box.append(bar, legend);
+  }
+
+  if (overall.median !== null && overall.p90 !== null) {
+    const mins = (v: number) => s.minutesLate(formatMinutes(v, meta.bucketEdges));
+    const facts = el('dl', 'detail-meta punct-facts');
+    facts.append(
+      el('dt', '', s.typicalDelay),
+      el('dd', '', mins(overall.median)),
+      el('dt', '', s.oneInTen),
+      el('dd', '', s.atLeast(mins(overall.p90))),
+    );
+    box.appendChild(facts);
+  }
+
+  const notes: string[] = [];
+  if (reliability.scoredLegs < reliability.totalTransitLegs) {
+    notes.push(s.planReliabilityPartial(reliability.scoredLegs, reliability.totalTransitLegs));
+  }
+  if (reliability.legs.some((l) => l.scored && l.temporalSource === 'adjusted')) {
+    notes.push(s.planReliabilityAdjustedNote);
+  }
+  if (notes.length) {
+    box.appendChild(el('p', 'itin-rel-note muted', notes.join(' · ')));
+  }
+
+  return box;
 }
 
 function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
@@ -920,17 +1059,22 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
     el('span', 'itin-transfers', s.planTransfers(journeyView(itinerary).interchanges.length)),
   );
   const dTicket = isDeutschlandTicketEligible(itinerary);
-  if (itinerary.fare) {
-    head.append(
-      el(
-        'span',
-        'itin-fare',
-        itinerary.fare.partial
-          ? s.planPricePartial(formatFare(itinerary.fare))
-          : formatFare(itinerary.fare),
-      ),
+  const fareDisplay = resolveItineraryFare(itinerary, bahnCard);
+  if (fareDisplay) {
+    const badge = el(
+      'span',
+      `itin-fare${fareDisplay.kind === 'estimated' ? ' is-estimated' : ''}`,
+      fareBadgeText(fareDisplay),
     );
-  } else if (dTicket) {
+    if (fareDisplay.kind === 'estimated') {
+      const cardShort = s.planBahnCardShort[fareDisplay.card];
+      badge.title = cardShort
+        ? `${s.planPriceEst(formatFareAmount(fareDisplay.amount, fareDisplay.currency), cardShort)} — ${s.planPriceEstNote}`
+        : s.planPriceEstNote;
+    }
+    head.append(badge);
+  }
+  if (dTicket) {
     head.append(el('span', 'itin-fare is-dticket', s.planDTicketBadge));
   }
   row.appendChild(head);
@@ -962,16 +1106,31 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
     const ticket = bookingLink(itinerary);
     if (!itinerary.direct && ticket) {
       const bar = el('div', 'itin-ticket');
-      const costText = itinerary.fare
-        ? itinerary.fare.partial
-          ? s.planPricePartial(formatFare(itinerary.fare))
-          : s.planPriceFrom(formatFare(itinerary.fare))
-        : dTicket
-          ? s.planDTicketNote
-          : ticket.provider === 'flix'
-            ? s.planPriceCheckFlix
-            : s.planPriceCheck;
-      bar.appendChild(el('span', 'itin-ticket-cost', costText));
+      const costWrap = el('div', 'itin-ticket-info');
+      let costText: string;
+      if (fareDisplay?.kind === 'published') {
+        const formatted = formatFareAmount(fareDisplay.amount, fareDisplay.currency);
+        costText = fareDisplay.partial ? s.planPricePartial(formatted) : s.planPriceFrom(formatted);
+      } else if (fareDisplay?.kind === 'estimated') {
+        const cardLabel =
+          fareDisplay.card !== 'none' ? s.planBahnCardOptions[fareDisplay.card] : '';
+        costText =
+          fareDisplay.card === 'bc100'
+            ? s.planPriceEstFree(cardLabel)
+            : s.planPriceEst(formatFareAmount(fareDisplay.amount, fareDisplay.currency), cardLabel);
+      } else if (dTicket) {
+        costText = s.planDTicketNote;
+      } else {
+        costText = ticket.provider === 'flix' ? s.planPriceCheckFlix : s.planPriceCheck;
+      }
+      costWrap.appendChild(el('span', 'itin-ticket-cost', costText));
+      if (dTicket && fareDisplay) {
+        costWrap.appendChild(el('span', 'itin-ticket-sub', s.planDTicketAlso));
+      }
+      if (fareDisplay?.kind === 'estimated') {
+        costWrap.appendChild(el('span', 'itin-ticket-sub', s.planPriceEstNote));
+      }
+      bar.appendChild(costWrap);
       const a = document.createElement('a');
       a.className = 'itin-ticket-link';
       a.href = ticket.url;
@@ -981,13 +1140,24 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
       bar.appendChild(a);
       wrap.appendChild(bar);
     }
+
+    const reliability =
+      !itinerary.direct && punctualityData
+        ? assessItineraryReliability(itinerary, punctualityData)
+        : null;
+    if (reliability && punctualityData) {
+      wrap.appendChild(reliabilityPanel(reliability, punctualityData));
+    }
+
     const list = el('ul', 'leg-list');
     if (!itinerary.direct) wrap.appendChild(el('p', 'journey-colour-note', s.planJourneyColours));
     const view = journeyView(itinerary);
+    const legRelByIndex = new Map(reliability?.legs.map((l) => [l.legIndex, l]) ?? []);
+    const transferRelByNum = new Map(reliability?.transfers.map((tr) => [tr.number, tr]) ?? []);
     for (const leg of view.legs) {
-      list.appendChild(legDetail(leg));
+      list.appendChild(legDetail(leg, legRelByIndex.get(leg.index)));
       const change = view.interchanges.find((c) => c.arrivalIndex === leg.index);
-      if (change) list.appendChild(interchangeDetail(change));
+      if (change) list.appendChild(interchangeDetail(change, transferRelByNum.get(change.number)));
     }
     // The arrival has no leg of its own, and a journey that does not say when
     // it ends is not an itinerary.
@@ -1056,6 +1226,7 @@ function redraw(): void {
   const overview = mount.querySelector<HTMLButtonElement>('.itin:focus')?.dataset.itinerary;
   const sliderFocused = !!mount.querySelector('.plan-range:focus');
   const refreshFocused = !!mount.querySelector('.plan-refresh:focus');
+  const bahnCardFocused = !!mount.querySelector('.plan-bahncard:focus');
   mount.innerHTML = '';
   const results = buildResults();
   results.id = 'journey-results';
@@ -1087,6 +1258,9 @@ function redraw(): void {
   if (refreshFocused) {
     mount.querySelector<HTMLButtonElement>('.plan-refresh')?.focus({ preventScroll: true });
   }
+  if (bahnCardFocused) {
+    mount.querySelector<HTMLSelectElement>('.plan-bahncard')?.focus({ preventScroll: true });
+  }
   // Selection and arriving route results rebuild the form without ending typing.
   if (focused) {
     const input = mount.querySelector<HTMLInputElement>(`input[name="${focused.name}"]`);
@@ -1098,7 +1272,14 @@ function redraw(): void {
 export function renderPlanner(container: HTMLElement, h: PlannerHost): void {
   host = h;
   mount = container;
+  bahnCard = loadBahnCard();
   redraw();
+}
+
+/** Supply loaded punctuality data so selected journeys display delay & transfer reliability. */
+export function setPlannerPunctuality(file: PunctualityFile | null): void {
+  punctualityData = file;
+  if (result) redraw();
 }
 
 /**

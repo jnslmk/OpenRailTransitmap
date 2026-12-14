@@ -25,6 +25,8 @@ import {
   BUCKET_EDGES,
   bucketOf,
   quantile,
+  timeOfDayBand,
+  berlinDayOfWeek,
 } from './punctuality.ts';
 
 // ---------------------------------------------------------------------------
@@ -435,4 +437,81 @@ test('a station with no realtime is dropped, not published as perfect', () => {
   const measured = new Aggregator();
   for (let i = 0; i < 569; i++) measured.add('l', 'Rottenbach', i === 0 ? 2 : 0, false);
   assert.equal(measured.result().l.aggregate.onTime, 1);
+});
+
+// ---------------------------------------------------------------------------
+// Temporal breakdowns (Berlin local time-of-day and day-of-week)
+// ---------------------------------------------------------------------------
+
+test('classifies Berlin-local time-of-day bands across CET and CEST', () => {
+  // Winter (CET = UTC+1): 05:30 Berlin = 04:30 UTC
+  assert.equal(timeOfDayBand(at('2026-01-15T04:30:00Z')), 'night');
+  assert.equal(timeOfDayBand(at('2026-01-15T05:00:00Z')), 'morning'); // 06:00 Berlin
+  assert.equal(timeOfDayBand(at('2026-01-15T08:59:00Z')), 'morning'); // 09:59 Berlin
+  assert.equal(timeOfDayBand(at('2026-01-15T09:00:00Z')), 'midday'); // 10:00 Berlin
+  assert.equal(timeOfDayBand(at('2026-01-15T14:00:00Z')), 'afternoon'); // 15:00 Berlin
+  assert.equal(timeOfDayBand(at('2026-01-15T19:00:00Z')), 'evening'); // 20:00 Berlin
+  assert.equal(timeOfDayBand(at('2026-01-15T22:59:00Z')), 'evening'); // 23:59 Berlin
+  assert.equal(timeOfDayBand(at('2026-01-15T23:00:00Z')), 'night'); // 00:00 Berlin next day
+
+  // Summer (CEST = UTC+2): 08:00 UTC = 10:00 Berlin (midday), 22:30 UTC = 00:30 Berlin (night)
+  assert.equal(timeOfDayBand(at('2026-07-15T08:00:00Z')), 'midday');
+  assert.equal(timeOfDayBand(at('2026-07-15T22:30:00Z')), 'night');
+});
+
+test('computes Berlin-local day of week with 0=Mon..6=Sun', () => {
+  // 2026-01-12 is a Monday
+  assert.equal(berlinDayOfWeek(at('2026-01-12T12:00:00Z')), 0); // Mon
+  assert.equal(berlinDayOfWeek(at('2026-01-16T12:00:00Z')), 4); // Fri
+  assert.equal(berlinDayOfWeek(at('2026-01-17T12:00:00Z')), 5); // Sat
+  assert.equal(berlinDayOfWeek(at('2026-01-18T12:00:00Z')), 6); // Sun
+  // 23:30 UTC on Sunday in CET is 00:30 Monday in Berlin
+  assert.equal(berlinDayOfWeek(at('2026-01-18T23:30:00Z')), 0);
+});
+
+test('aggregates byTimeOfDay and byDayOfWeek per line and network-wide with reporting floor', () => {
+  const agg = new Aggregator();
+  // Monday morning (08:00 Berlin = 07:00 UTC in Jan): 120 departures, 20% late
+  const monMorning = at('2026-01-12T07:00:00Z');
+  for (let i = 0; i < 120; i++) {
+    agg.add('l1', 'A', i < 24 ? 10 : 1, false, monMorning);
+  }
+  // Friday afternoon (17:00 Berlin = 16:00 UTC in Jan): 100 departures, 50% late
+  const friAfternoon = at('2026-01-16T16:00:00Z');
+  for (let i = 0; i < 100; i++) {
+    agg.add('l1', 'A', i < 50 ? 12 : 1, false, friAfternoon);
+  }
+  // Thin night bucket below MIN_TEMPORAL_SAMPLES (should be omitted)
+  const sunNight = at('2026-01-18T02:00:00Z');
+  for (let i = 0; i < Aggregator.MIN_TEMPORAL_SAMPLES - 1; i++) {
+    agg.add('l1', 'A', 2, false, sunNight);
+  }
+
+  const line = agg.result().l1;
+  assert.ok(line.byTimeOfDay);
+  assert.equal(line.byTimeOfDay.morning?.onTime, 0.8);
+  assert.equal(line.byTimeOfDay.morning?.n, 120);
+  assert.equal(line.byTimeOfDay.afternoon?.onTime, 0.5);
+  assert.equal(line.byTimeOfDay.afternoon?.n, 100);
+  assert.equal(line.byTimeOfDay.night, undefined, 'below MIN_TEMPORAL_SAMPLES is omitted');
+
+  assert.ok(line.byDayOfWeek);
+  assert.equal(line.byDayOfWeek['0']?.onTime, 0.8);
+  assert.equal(line.byDayOfWeek['4']?.onTime, 0.5);
+  assert.equal(line.byDayOfWeek['6'], undefined);
+
+  const net = agg.networkTemporal();
+  assert.equal(net.byTimeOfDay?.morning?.onTime, 0.8);
+  assert.equal(net.byTimeOfDay?.afternoon?.onTime, 0.5);
+  assert.equal(net.byDayOfWeek?.['0']?.onTime, 0.8);
+  assert.equal(net.byDayOfWeek?.['4']?.onTime, 0.5);
+});
+
+test('omits byTimeOfDay and byDayOfWeek when plannedTime is never supplied', () => {
+  const agg = new Aggregator();
+  fill(agg, 'l', 'A', 250, 25);
+  const line = agg.result().l;
+  assert.equal(line.byTimeOfDay, undefined);
+  assert.equal(line.byDayOfWeek, undefined);
+  assert.deepEqual(agg.networkTemporal(), {});
 });

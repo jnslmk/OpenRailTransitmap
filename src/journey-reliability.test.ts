@@ -1,0 +1,560 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  assessItineraryReliability,
+  timeOfDayBand,
+  berlinDayOfWeek,
+} from './journey-reliability.ts';
+import type { Itinerary, Leg, LegPlace } from './routing.ts';
+import type { LineScore, PunctualityFile } from './punctuality.ts';
+
+const EDGES = [...Array.from({ length: 21 }, (_, i) => i), 21, 31, 46, 61, 91];
+
+function makeHist(entries: [min: number, count: number][]): number[] {
+  const h = new Array<number>(EDGES.length).fill(0);
+  for (const [min, count] of entries) {
+    let idx = EDGES.length - 1;
+    for (let i = 0; i < EDGES.length; i++) {
+      if (i + 1 === EDGES.length || min < EDGES[i + 1]) {
+        idx = i;
+        break;
+      }
+    }
+    h[idx] += count;
+  }
+  return h;
+}
+
+function makePlace(name: string, time: Date | null): LegPlace {
+  return {
+    name,
+    stopId: null,
+    lon: 10,
+    lat: 52,
+    scheduled: time,
+    actual: time,
+    track: null,
+    tz: 'Europe/Berlin',
+  };
+}
+
+function makeLeg(opts: {
+  mode: string;
+  transit?: boolean;
+  line: string;
+  from: string;
+  to: string;
+  start: Date;
+  end: Date;
+}): Leg {
+  return {
+    mode: opts.mode,
+    transit: opts.transit ?? true,
+    line: opts.line,
+    headsign: opts.to,
+    operator: 'DB',
+    colour: null,
+    from: makePlace(opts.from, opts.start),
+    to: makePlace(opts.to, opts.end),
+    seconds: Math.round((opts.end.getTime() - opts.start.getTime()) / 1000),
+    metres: null,
+    realTime: false,
+    cancelled: false,
+    bikesAllowed: null,
+    reservationRequired: false,
+    intermediateStops: 0,
+    url: '',
+    path: [],
+  };
+}
+
+function makeItinerary(legs: Leg[]): Itinerary {
+  const start = legs[0]?.from.scheduled ?? new Date('2026-01-14T10:00:00Z');
+  const end = legs[legs.length - 1]?.to.scheduled ?? start;
+  const transitCount = legs.filter((l) => l.transit).length;
+  return {
+    id: 'test-itin',
+    start,
+    end,
+    seconds: Math.round((end.getTime() - start.getTime()) / 1000),
+    transfers: Math.max(0, transitCount - 1),
+    legs,
+    bikeSeconds: 0,
+    direct: transitCount === 0,
+    fare: null,
+  };
+}
+
+function makePunctuality(
+  lines: Record<string, LineScore>,
+  extra?: Partial<Pick<PunctualityFile, 'byTimeOfDay' | 'byDayOfWeek'>>,
+): PunctualityFile {
+  return {
+    generated: '2026-08-18',
+    source: 'test',
+    attribution: 'test',
+    window: { from: '2025-08', to: '2026-07', months: 12 },
+    onTimeThresholdMin: 6,
+    bucketEdges: EDGES,
+    lines,
+    ...extra,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Berlin-local temporal helpers
+// ---------------------------------------------------------------------------
+
+test('timeOfDayBand and berlinDayOfWeek respect Europe/Berlin DST and Mon=0..Sun=6', () => {
+  // 2026-01-12 is Monday (CET = UTC+1)
+  assert.equal(timeOfDayBand(new Date('2026-01-12T04:59:00Z')), 'night'); // 05:59 Berlin
+  assert.equal(timeOfDayBand(new Date('2026-01-12T05:00:00Z')), 'morning'); // 06:00 Berlin
+  assert.equal(timeOfDayBand(new Date('2026-01-12T09:00:00Z')), 'midday'); // 10:00 Berlin
+  assert.equal(timeOfDayBand(new Date('2026-01-12T14:00:00Z')), 'afternoon'); // 15:00 Berlin
+  assert.equal(timeOfDayBand(new Date('2026-01-12T19:00:00Z')), 'evening'); // 20:00 Berlin
+  assert.equal(berlinDayOfWeek(new Date('2026-01-12T09:00:00Z')), 0); // Mon
+  assert.equal(berlinDayOfWeek(new Date('2026-01-18T09:00:00Z')), 6); // Sun
+  // 2026-07-17 is Friday (CEST = UTC+2): 22:15 UTC = 00:15 Saturday Berlin
+  assert.equal(timeOfDayBand(new Date('2026-07-17T22:15:00Z')), 'night');
+  assert.equal(berlinDayOfWeek(new Date('2026-07-17T22:15:00Z')), 5); // Sat
+});
+
+// ---------------------------------------------------------------------------
+// Leg matching (regional, suburban, ambiguous, long-distance composite)
+// ---------------------------------------------------------------------------
+
+test('disambiguates shared regional/suburban refs using station names and Hbf variants', () => {
+  const hannoverS1: LineScore = {
+    aggregate: { onTime: 0.9, median: 1, p90: 5, n: 5000, cancelRate: 0.01 },
+    hist: makeHist([
+      [0, 2500],
+      [1, 1500],
+      [4, 455],
+      [8, 495],
+    ]),
+    stations: {
+      'Hannover Hbf': { onTime: 0.88, median: 1, p90: 6, n: 2500 },
+      Wunstorf: { onTime: 0.92, median: 1, p90: 4, n: 2500 },
+    },
+  };
+  const berlinS1: LineScore = {
+    aggregate: { onTime: 0.85, median: 2, p90: 7, n: 8000, cancelRate: 0.02 },
+    hist: makeHist([
+      [0, 3000],
+      [2, 3664],
+      [9, 1176],
+    ]),
+    stations: {
+      'Berlin Hbf': { onTime: 0.85, median: 2, p90: 7, n: 4000 },
+      'Potsdam Hbf': { onTime: 0.85, median: 2, p90: 7, n: 4000 },
+    },
+  };
+
+  const punctuality = makePunctuality({
+    'suburban|s-bahn hannover|s1': hannoverS1,
+    'suburban|s-bahn berlin|s1': berlinS1,
+  });
+
+  // Leg uses full "Hauptbahnhof" spelling and parenthetical in line badge
+  const itin = makeItinerary([
+    makeLeg({
+      mode: 'SUBURBAN',
+      line: 'S 1 (Nord)',
+      from: 'Hannover Hauptbahnhof',
+      to: 'Wunstorf',
+      start: new Date('2026-01-14T10:00:00Z'), // Wed 11:00 Berlin (midday)
+      end: new Date('2026-01-14T10:25:00Z'),
+    }),
+  ]);
+
+  const rel = assessItineraryReliability(itin, punctuality);
+  assert.equal(rel.scoredLegs, 1);
+  assert.equal(rel.legs[0].matchedLineId, 'suburban|s-bahn hannover|s1');
+  assert.equal(rel.legs[0].fromStation, 'Hannover Hbf');
+  assert.equal(rel.legs[0].toStation, 'Wunstorf');
+  assert.equal(rel.legs[0].temporalSource, 'adjusted');
+});
+
+test('returns unscored when two regional lines equally match the same ref and stations', () => {
+  const score: LineScore = {
+    aggregate: { onTime: 0.8, median: 2, p90: 8, n: 1000, cancelRate: 0.01 },
+    hist: makeHist([
+      [0, 400],
+      [2, 392],
+      [10, 198],
+    ]),
+    stations: {
+      'Hannover Hbf': { onTime: 0.8, median: 2, p90: 8, n: 500 },
+      'Braunschweig Hbf': { onTime: 0.8, median: 2, p90: 8, n: 500 },
+    },
+  };
+  const punctuality = makePunctuality({
+    'regional|op-a|re 1': score,
+    'regional|op-b|re 1': score,
+  });
+
+  const itin = makeItinerary([
+    makeLeg({
+      mode: 'REGIONAL_RAIL',
+      line: 'RE 1',
+      from: 'Hannover Hbf',
+      to: 'Braunschweig Hbf',
+      start: new Date('2026-01-14T10:00:00Z'),
+      end: new Date('2026-01-14T10:45:00Z'),
+    }),
+  ]);
+
+  const rel = assessItineraryReliability(itin, punctuality);
+  assert.equal(rel.scoredLegs, 0);
+  assert.equal(rel.legs[0].scored, false);
+  assert.equal(rel.legs[0].matchedLineId, null);
+  assert.equal(rel.overall.onTime, null);
+});
+
+test('long-distance train number falls back to sample-weighted composite of lines serving the station pair', () => {
+  // Two ICE lines share Berlin Hbf <-> München Hbf with different sample sizes and punctuality.
+  const ice18: LineScore = {
+    aggregate: { onTime: 0.6, median: 5, p90: 25, n: 1000, cancelRate: 0.05 },
+    hist: makeHist([
+      [0, 270],
+      [3, 300],
+      [12, 280],
+      [25, 100],
+    ]),
+    stations: {
+      'Berlin Hbf': { onTime: 0.65, median: 4, p90: 20, n: 500 },
+      'München Hbf': { onTime: 0.55, median: 6, p90: 30, n: 500 },
+    },
+  };
+  const ice28: LineScore = {
+    aggregate: { onTime: 0.8, median: 2, p90: 12, n: 3000, cancelRate: 0.01 },
+    hist: makeHist([
+      [0, 1200],
+      [2, 1176],
+      [10, 494],
+      [25, 100],
+    ]),
+    stations: {
+      'Berlin Hbf': { onTime: 0.82, median: 2, p90: 10, n: 1500 },
+      'München Hbf': { onTime: 0.78, median: 2, p90: 14, n: 1500 },
+    },
+  };
+
+  const punctuality = makePunctuality({
+    'longdistance|db|ice 18': ice18,
+    'longdistance|db|ice 28': ice28,
+  });
+
+  // MOTIS returns train number "ICE 545", which doesn't match "ice 18" or "ice 28"
+  const itin = makeItinerary([
+    makeLeg({
+      mode: 'HIGHSPEED_RAIL',
+      line: 'ICE 545',
+      from: 'Berlin Hauptbahnhof',
+      to: 'München Hauptbahnhof',
+      start: new Date('2026-01-13T10:00:00Z'), // Tue 11:00 Berlin (midday)
+      end: new Date('2026-01-13T14:00:00Z'),
+    }),
+  ]);
+
+  const rel = assessItineraryReliability(itin, punctuality);
+  assert.equal(rel.scoredLegs, 1);
+  assert.equal(rel.legs[0].scored, true);
+  assert.deepEqual(rel.legs[0].matchedLineIds, [
+    'longdistance|db|ice 18',
+    'longdistance|db|ice 28',
+  ]);
+  assert.equal(rel.legs[0].n, 4000);
+  // Sample-weighted aggregate onTime before temporal adj is ~0.751 (3x weight on 0.80, 1x on 0.60)
+  // Tuesday midday multiplier is 1.02 * 1.00 = 1.02 -> ~0.766
+  assert.ok(rel.legs[0].onTime! > 0.72 && rel.legs[0].onTime! < 0.82);
+  // Band shares must sum to 1
+  const bandSum = rel.legs[0].bands.reduce((s, b) => s + b.share, 0);
+  assert.ok(Math.abs(bandSum - 1) < 1e-9);
+});
+
+// ---------------------------------------------------------------------------
+// Measured vs empirical temporal adjustments
+// ---------------------------------------------------------------------------
+
+test('uses measured byTimeOfDay and byDayOfWeek when present and falls back to empirical multipliers otherwise', () => {
+  const baseLine: LineScore = {
+    aggregate: { onTime: 0.8, median: 2, p90: 10, n: 2000, cancelRate: 0.02 },
+    hist: makeHist([
+      [0, 800],
+      [2, 768],
+      [10, 392],
+    ]),
+    stations: {
+      'Hamburg Hbf': { onTime: 0.8, median: 2, p90: 10, n: 1000 },
+      'Bremen Hbf': { onTime: 0.8, median: 2, p90: 10, n: 1000 },
+    },
+  };
+
+  const withMeasured: LineScore = {
+    ...baseLine,
+    byTimeOfDay: {
+      afternoon: { onTime: 0.64, median: 4, p90: 16, n: 400 }, // 0.8x aggregate
+    },
+    byDayOfWeek: {
+      '4': { onTime: 0.72, median: 3, p90: 14, n: 300 }, // 0.9x aggregate
+    },
+  };
+
+  // Friday 17:00 Berlin = 16:00 UTC in Jan
+  const friAfternoon = makeItinerary([
+    makeLeg({
+      mode: 'REGIONAL_RAIL',
+      line: 'RE 4',
+      from: 'Hamburg Hbf',
+      to: 'Bremen Hbf',
+      start: new Date('2026-01-16T16:00:00Z'),
+      end: new Date('2026-01-16T17:10:00Z'),
+    }),
+  ]);
+  // Sunday 12:00 Berlin = 11:00 UTC in Jan
+  const sunMidday = makeItinerary([
+    makeLeg({
+      mode: 'REGIONAL_RAIL',
+      line: 'RE 4',
+      from: 'Hamburg Hbf',
+      to: 'Bremen Hbf',
+      start: new Date('2026-01-18T11:00:00Z'),
+      end: new Date('2026-01-18T12:10:00Z'),
+    }),
+  ]);
+
+  const measuredRel = assessItineraryReliability(
+    friAfternoon,
+    makePunctuality({ 'regional|metronom|re 4': withMeasured }),
+  );
+  assert.equal(measuredRel.legs[0].temporalSource, 'measured');
+  // 0.8 * (0.64/0.8) * (0.72/0.8) = 0.8 * 0.8 * 0.9 = 0.576
+  assert.equal(measuredRel.legs[0].onTime, 0.576);
+
+  // Without measured temporal data, empirical fallback applies
+  const adjustedFri = assessItineraryReliability(
+    friAfternoon,
+    makePunctuality({ 'regional|metronom|re 4': baseLine }),
+  );
+  const adjustedSun = assessItineraryReliability(
+    sunMidday,
+    makePunctuality({ 'regional|metronom|re 4': baseLine }),
+  );
+  assert.equal(adjustedFri.legs[0].temporalSource, 'adjusted');
+  assert.equal(adjustedSun.legs[0].temporalSource, 'adjusted');
+  assert.ok(
+    adjustedFri.legs[0].onTime! < adjustedSun.legs[0].onTime!,
+    'Friday afternoon should be less punctual than Sunday midday',
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Transfer catch probability and overall multi-leg reliability
+// ---------------------------------------------------------------------------
+
+test('computes transfer catch probability from empirical histogram, arrival station, walk buffer, and cancelRate', () => {
+  // Leg 1 arrives at Hannover Hbf (worse than line average), Leg 2 departs from Hannover Hbf.
+  const leg1Line: LineScore = {
+    aggregate: { onTime: 0.8, median: 2, p90: 12, n: 1000, cancelRate: 0.05 },
+    // 950 ran: 500 at 0 min, 260 at 3 min (760/950 = 0.80 onTime), 95 at 10 min, 95 in 21-30 min bucket
+    hist: makeHist([
+      [0, 500],
+      [3, 260],
+      [10, 95],
+      [25, 95],
+    ]),
+    stations: {
+      Göttingen: { onTime: 0.9, median: 1, p90: 6, n: 500 },
+      'Hannover Hbf': { onTime: 0.7, median: 3, p90: 15, n: 500 },
+    },
+  };
+  const leg2Line: LineScore = {
+    aggregate: { onTime: 0.9, median: 1, p90: 5, n: 2000, cancelRate: 0.01 },
+    hist: makeHist([
+      [0, 1200],
+      [2, 582],
+      [8, 198],
+    ]),
+    stations: {
+      'Hannover Hbf': { onTime: 0.9, median: 1, p90: 5, n: 1000 },
+      'Bremen Hbf': { onTime: 0.9, median: 1, p90: 5, n: 1000 },
+    },
+  };
+
+  // Use neutral measured temporal data (= 1.0 ratio) to isolate station + histogram math
+  const neutralTemporal = {
+    byTimeOfDay: { midday: { onTime: 0.8, median: 2, p90: 10, n: 500 } },
+    byDayOfWeek: { '2': { onTime: 0.8, median: 2, p90: 10, n: 500 } },
+  };
+  const punctuality = makePunctuality({
+    'regional|metronom|re 2': { ...leg1Line, ...neutralTemporal },
+    'regional|db|re 8': {
+      ...leg2Line,
+      byTimeOfDay: { midday: { onTime: 0.9, median: 1, p90: 5, n: 500 } },
+      byDayOfWeek: { '2': { onTime: 0.9, median: 1, p90: 5, n: 500 } },
+    },
+  });
+
+  // Tight zero-walk transfer: 4 min window -> 1 min default walk buffer -> 3 min slack
+  const tightItin = makeItinerary([
+    makeLeg({
+      mode: 'REGIONAL_RAIL',
+      line: 'RE 2',
+      from: 'Göttingen',
+      to: 'Hannover Hbf',
+      start: new Date('2026-01-14T10:00:00Z'), // Wed 11:00 Berlin (midday)
+      end: new Date('2026-01-14T11:00:00Z'),
+    }),
+    makeLeg({
+      mode: 'REGIONAL_RAIL',
+      line: 'RE 8',
+      from: 'Hannover Hbf',
+      to: 'Bremen Hbf',
+      start: new Date('2026-01-14T11:04:00Z'),
+      end: new Date('2026-01-14T12:15:00Z'),
+    }),
+  ]);
+
+  const tightRel = assessItineraryReliability(tightItin, punctuality);
+  assert.equal(tightRel.totalTransfers, 1);
+  assert.equal(tightRel.scoredTransfers, 1);
+  assert.equal(tightRel.transfers[0].transferMinutes, 4);
+  assert.equal(tightRel.transfers[0].walkMinutes, 1);
+  assert.equal(tightRel.transfers[0].slackMinutes, 3);
+  // Arrival station Hannover Hbf has onTime = 0.70, all on-time mass is in buckets 0 and 3 (<= 3 min).
+  // So P(delay <= 3) = 0.70, times (1 - cancelRate=0.05) = 0.665 -> 'tight' (0.65..0.85)
+  assert.equal(tightRel.transfers[0].catchProbability, 0.665);
+  assert.equal(tightRel.transfers[0].risk, 'tight');
+  assert.equal(tightRel.overall.allTransfersCatchProbability, 0.665);
+  // Overall onTime = 0.665 * 0.9 = 0.5985 -> 0.599
+  assert.equal(tightRel.overall.onTime, 0.599);
+  // Overall cancelRate = 1 - (1 - 0.05) * (1 - 0.01) = 0.0595
+  assert.equal(tightRel.overall.cancelRate, 0.0595);
+
+  // Comfortable transfer with 5-min walk leg and 30-min window -> 25 min slack (midpoint of 21-30 bucket)
+  const comfyItin = makeItinerary([
+    makeLeg({
+      mode: 'REGIONAL_RAIL',
+      line: 'RE 2',
+      from: 'Göttingen',
+      to: 'Hannover Hbf',
+      start: new Date('2026-01-14T10:00:00Z'),
+      end: new Date('2026-01-14T11:00:00Z'),
+    }),
+    makeLeg({
+      mode: 'WALK',
+      transit: false,
+      line: '',
+      from: 'Hannover Hbf',
+      to: 'Hannover Hbf',
+      start: new Date('2026-01-14T11:00:00Z'),
+      end: new Date('2026-01-14T11:05:00Z'),
+    }),
+    makeLeg({
+      mode: 'REGIONAL_RAIL',
+      line: 'RE 8',
+      from: 'Hannover Hbf',
+      to: 'Bremen Hbf',
+      start: new Date('2026-01-14T11:30:00Z'),
+      end: new Date('2026-01-14T12:40:00Z'),
+    }),
+  ]);
+
+  const comfyRel = assessItineraryReliability(comfyItin, punctuality);
+  assert.equal(comfyRel.transfers[0].transferMinutes, 30);
+  assert.equal(comfyRel.transfers[0].walkMinutes, 5);
+  assert.equal(comfyRel.transfers[0].slackMinutes, 25);
+  // Late mass = 0.30 split equally between bucket 10 (0.15) and bucket 21-30 (0.15).
+  // At slack=25, 5/10 of bucket 21-30 is caught: P(delay <= 25) = 0.70 + 0.15 + 0.075 = 0.925.
+  // Times (1 - 0.05) = 0.87875 -> 0.879 -> 'comfortable'
+  assert.equal(comfyRel.transfers[0].catchProbability, 0.879);
+  assert.equal(comfyRel.transfers[0].risk, 'comfortable');
+
+  // Risky transfer: 1 min window -> 0 min slack -> only bucket 0 caught
+  const riskyItin = makeItinerary([
+    makeLeg({
+      mode: 'REGIONAL_RAIL',
+      line: 'RE 2',
+      from: 'Göttingen',
+      to: 'Hannover Hbf',
+      start: new Date('2026-01-14T10:00:00Z'),
+      end: new Date('2026-01-14T11:00:00Z'),
+    }),
+    makeLeg({
+      mode: 'REGIONAL_RAIL',
+      line: 'RE 8',
+      from: 'Hannover Hbf',
+      to: 'Bremen Hbf',
+      start: new Date('2026-01-14T11:01:00Z'),
+      end: new Date('2026-01-14T12:10:00Z'),
+    }),
+  ]);
+  const riskyRel = assessItineraryReliability(riskyItin, punctuality);
+  assert.equal(riskyRel.transfers[0].slackMinutes, 0);
+  assert.equal(riskyRel.transfers[0].risk, 'risky');
+  assert.ok(riskyRel.transfers[0].catchProbability! < 0.65);
+});
+
+test('handles unscored final leg and direct non-transit itineraries gracefully', () => {
+  const reLine: LineScore = {
+    aggregate: { onTime: 0.85, median: 1, p90: 7, n: 1000, cancelRate: 0.02 },
+    hist: makeHist([
+      [0, 500],
+      [2, 333],
+      [10, 147],
+    ]),
+    stations: {
+      'Hannover Hbf': { onTime: 0.85, median: 1, p90: 7, n: 500 },
+      Celle: { onTime: 0.85, median: 1, p90: 7, n: 500 },
+    },
+    byTimeOfDay: { midday: { onTime: 0.85, median: 1, p90: 7, n: 300 } },
+    byDayOfWeek: { '2': { onTime: 0.85, median: 1, p90: 7, n: 300 } },
+  };
+  const punctuality = makePunctuality({ 'regional|metronom|re 2': reLine });
+
+  // Leg 1 RE 2 (scored) -> Leg 2 local BUS (unscored)
+  const mixedItin = makeItinerary([
+    makeLeg({
+      mode: 'REGIONAL_RAIL',
+      line: 'RE 2',
+      from: 'Hannover Hbf',
+      to: 'Celle',
+      start: new Date('2026-01-14T10:00:00Z'),
+      end: new Date('2026-01-14T10:25:00Z'),
+    }),
+    makeLeg({
+      mode: 'BUS',
+      line: 'Bus 100',
+      from: 'Celle',
+      to: 'Celle Schloss',
+      start: new Date('2026-01-14T10:35:00Z'),
+      end: new Date('2026-01-14T10:45:00Z'),
+    }),
+  ]);
+  const mixedRel = assessItineraryReliability(mixedItin, punctuality);
+  assert.equal(mixedRel.scoredLegs, 1);
+  assert.equal(mixedRel.totalTransitLegs, 2);
+  assert.equal(mixedRel.scoredTransfers, 1);
+  assert.equal(mixedRel.legs[1].scored, false);
+  assert.ok(mixedRel.overall.onTime !== null && mixedRel.overall.onTime > 0);
+
+  // Direct walk itinerary
+  const walkItin = makeItinerary([
+    makeLeg({
+      mode: 'WALK',
+      transit: false,
+      line: '',
+      from: 'A',
+      to: 'B',
+      start: new Date('2026-01-14T10:00:00Z'),
+      end: new Date('2026-01-14T10:15:00Z'),
+    }),
+  ]);
+  const walkRel = assessItineraryReliability(walkItin, punctuality);
+  assert.equal(walkRel.totalTransitLegs, 0);
+  assert.equal(walkRel.scoredLegs, 0);
+  assert.equal(walkRel.overall.onTime, null);
+  assert.deepEqual(walkRel.overall.bands, []);
+});
