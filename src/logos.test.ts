@@ -22,10 +22,7 @@ test('every manifest-backed line operator resolves a logo after normalization', 
     const normalized = normalizeOperatorName(operator);
     if (!raw.has(operator) && !normalizedKeys.has(normalized)) continue;
     checked++;
-    assert.ok(
-      logos.get(operator) ?? logos.get(normalized),
-      `no logo resolved for ${operator} (${normalized})`,
-    );
+    assert.ok(logos.get(normalized), `no logo resolved for ${operator} (${normalized})`);
   }
   assert.ok(checked >= 200, `only checked ${checked} manifest-backed operators`);
   for (const [operator, src] of raw) assert.equal(logos.get(operator), src);

@@ -78,7 +78,13 @@ export function mergeTaperPieces(
   anchorA?: LngLat,
   anchorB?: LngLat,
 ): LngLat[] {
-  const nonEmpty = pieces.filter((piece) => piece.length > 0);
+  const nonEmpty = pieces
+    .map((piece) =>
+      piece.filter(
+        (point, i) => i === 0 || point[0] !== piece[i - 1][0] || point[1] !== piece[i - 1][1],
+      ),
+    )
+    .filter((piece) => piece.length > 0);
   if (!nonEmpty.length) return [];
   if (!anchorA || !anchorB) {
     const length = (piece: LngLat[]) =>
@@ -95,16 +101,19 @@ export function mergeTaperPieces(
   const [ax, ay] = anchorA;
   const [bx, by] = anchorB;
   const projection = (c: LngLat) => (c[0] - ax) * (bx - ax) + (c[1] - ay) * (by - ay);
-  const sorted = nonEmpty
-    .map((piece) =>
-      projection(piece[0]) > projection(piece[piece.length - 1]) ? [...piece].reverse() : piece,
-    )
-    .sort((a, b) => projection(a[0]) - projection(b[0]));
+  const oriented = nonEmpty.map((piece) =>
+    projection(piece[0]) > projection(piece[piece.length - 1]) ? [...piece].reverse() : piece,
+  );
+  const sorted = oriented.sort((a, b) => projection(a[0]) - projection(b[0]));
   const coords: LngLat[] = [];
+  const coordKey = (p: LngLat) => `${p[0].toFixed(9)},${p[1].toFixed(9)}`;
+  const latestIndex = new Map<string, number>();
   const append = (pts: readonly LngLat[]) => {
     for (const point of pts) {
       const last = coords[coords.length - 1];
-      if (!last || Math.hypot(point[0] - last[0], point[1] - last[1]) >= 1e-5) coords.push(point);
+      if (last && last[0] === point[0] && last[1] === point[1]) continue;
+      latestIndex.set(coordKey(point), coords.length);
+      coords.push(point);
     }
   };
   for (const piece of sorted) {
@@ -112,9 +121,27 @@ export function mergeTaperPieces(
       append(piece);
       continue;
     }
-    const end = projection(coords[coords.length - 1]);
+    // Match shared vertices against the already-merged path. Identical tile
+    // duplicates and clipped overlaps share original vertices, so this keeps
+    // curved tails verbatim without retracing an overlapping suffix/prefix.
+    let lastPathIndex = -1;
+    let lastPieceIndex = -1;
+    for (let i = 0; i < piece.length; i++) {
+      const hit = latestIndex.get(coordKey(piece[i]));
+      if (hit !== undefined && hit >= lastPathIndex) {
+        lastPathIndex = hit;
+        lastPieceIndex = i;
+      }
+    }
+    if (lastPieceIndex >= 0) {
+      if (lastPieceIndex + 1 < piece.length) append(piece.slice(lastPieceIndex + 1));
+      continue;
+    }
+    // No shared original vertex (e.g. only clipping-boundary points overlap):
+    // fall back to advancing past the furthest chord projection already drawn.
+    const furthest = coords.reduce((max, p) => Math.max(max, projection(p)), -Infinity);
     let start = 0;
-    while (start < piece.length && projection(piece[start]) <= end + 1e-12) start++;
+    while (start < piece.length && projection(piece[start]) <= furthest + 1e-12) start++;
     if (start < piece.length) append(piece.slice(start));
   }
   return coords;
