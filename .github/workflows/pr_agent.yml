@@ -44,6 +44,10 @@ jobs:
           CONFIG.FALLBACK_MODELS: '["openai/ChatGPT/gpt-6-luna", "openai/OpenCode-Go/mimo-v2.6-pro"]'
           CONFIG.CUSTOM_MODEL_MAX_TOKENS: '128000'
           CONFIG.AI_TIMEOUT: '90'
+          # Reasoning-enabled ChatGPT accepts only the default temperature.
+          CONFIG__TEMPERATURE: '1'
+          # Move to the next model after a timeout instead of waiting twice.
+          CONFIG__RETRY_SAME_MODEL_ON_TIMEOUT: 'false'
           CONFIG.REASONING_EFFORT: low
           OPENAI.KEY: ${{ secrets.LITELLM_API_KEY }}
           OPENAI.API_BASE: https://litellm.lemke.dev/v1
