@@ -737,12 +737,14 @@ test('a single fuzzy candidate cannot pull a row to another town or direction', 
     ['Sonneberg (Thür) Nord', 'Sonneberg Hbf'],
     ['Biberach Süd', 'Biberach Nord'],
   ]) {
-    const ix = buildIndex(
-      { a: [wrong] },
-      () => 'regional',
-      () => 'RB56',
-    );
-    assert.equal(ix.match('rb56', feed), null, `${feed} / ${wrong}`);
+    for (const stops of [[wrong], [wrong, 'Fulda']]) {
+      const ix = buildIndex(
+        { a: stops },
+        () => 'regional',
+        () => 'RB56',
+      );
+      assert.equal(ix.match('rb56', feed), null, `${feed} / ${stops.join(', ')}`);
+    }
   }
   const ix = buildIndex(
     { a: ['Kahl (KVG)'], b: ['Biberach Süd'] },
@@ -751,6 +753,38 @@ test('a single fuzzy candidate cannot pull a row to another town or direction', 
   );
   assert.equal(ix.match('rb56', 'Kahl (Main)'), 'a');
   assert.equal(ix.match('rb56', 'Biberach Süd'), 'b');
+});
+
+test('qualified suffix fragments and bare generic stations stay unsafe in reverse', () => {
+  for (const [feed, wrong] of [
+    ['Würzburg Hbf', 'Burg (Dithm)'],
+    ['Nürnberg Hbf', 'Berg (Pfalz)'],
+    ['Frankfurt (Main) Hbf', 'Bahnhof (S-Bahn)'],
+  ]) {
+    const ix = buildIndex(
+      { a: [wrong, 'Fulda'] },
+      () => 'regional',
+      () => 'RE1',
+    );
+    assert.equal(ix.match('re1', feed), null, `${feed} / ${wrong}`);
+  }
+  // A nearby-town "b/bei" qualifier is the documented baseline exception.
+  const near = buildIndex(
+    { a: ['Burg (b Magdeburg)'] },
+    () => 'regional',
+    () => 'RE1',
+  );
+  assert.equal(near.match('re1', 'Berlin-Charlottenburg'), 'a');
+});
+
+test('lowercase St matches Sankt like the full feed spelling', () => {
+  const ix = buildIndex(
+    { a: ['Sankt Wendel'] },
+    () => 'regional',
+    () => 'RE1',
+  );
+  assert.equal(ix.match('re1', 'St. Wendel'), 'a');
+  assert.equal(ix.match('re1', 'st Wendel'), 'a');
 });
 
 test('weighted real-feed replay retains baseline coverage', () => {

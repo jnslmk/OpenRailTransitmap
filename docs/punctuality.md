@@ -165,9 +165,11 @@ A row matches a line when **both** hold:
    with geographic qualifier checks and an ambiguity guard).
 
 Operator and platform qualifiers such as `(KVG)` are not geographic, and a
-different base name cannot be rescued by them. Fuzzy matches also check the
-winning candidate's town and directional suffix: a north or south stop is not
-substituted for another town or the opposite direction, and a bare generic
+different base name cannot be rescued by them. Named geographic aliases are
+accepted only for the same base town, including the historical Münster
+`(b Dieburg)` / `(Hessen)` alias. Fuzzy matches also check the winning
+candidate's town and directional suffix: a north, south, east or west stop is
+not substituted for another town or the opposite direction, and a bare generic
 `Bahnhof` cannot stand in for a named town.
 
 Where two lines with the same ref genuinely call at the same station, the row is
