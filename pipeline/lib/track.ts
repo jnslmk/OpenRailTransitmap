@@ -176,14 +176,14 @@ function stitchChains(chains: Coord[][], snapM: number): Coord[][] {
 
 /** A grid of line segments, queried for "is this point within `tol` of any of them". */
 class SegmentIndex {
-  private readonly cells = new Map<string, [Coord, Coord][]>();
+  private readonly cells = new Map<string, [Coord, Coord, number][]>();
 
   /** One cell is ~100 m tall and ~60 m wide in Germany - wider than any tolerance here. */
   private static readonly CELL = 0.0009;
 
-  add(g: Coord[]): void {
+  add(g: Coord[], tag = -1): void {
     for (let i = 1; i < g.length; i++) {
-      const seg: [Coord, Coord] = [g[i - 1], g[i]];
+      const seg: [Coord, Coord, number] = [g[i - 1], g[i], tag];
       const cx0 = Math.floor(Math.min(seg[0][0], seg[1][0]) / SegmentIndex.CELL);
       const cx1 = Math.floor(Math.max(seg[0][0], seg[1][0]) / SegmentIndex.CELL);
       const cy0 = Math.floor(Math.min(seg[0][1], seg[1][1]) / SegmentIndex.CELL);
@@ -199,8 +199,8 @@ class SegmentIndex {
     }
   }
 
-  /** True when `p` lies within `tol` metres of an indexed segment. */
-  covers(p: Coord, tol: number): boolean {
+  /** True when `p` lies within `tol` metres of an indexed segment (optionally excluding tags). */
+  covers(p: Coord, tol: number, excluded?: ReadonlySet<number>): boolean {
     const cx = Math.floor(p[0] / SegmentIndex.CELL);
     const cy = Math.floor(p[1] / SegmentIndex.CELL);
     // Project to metres once, so the point-segment maths is plain Euclidean.
@@ -211,6 +211,7 @@ class SegmentIndex {
     for (let i = -1; i <= 1; i++) {
       for (let j = -1; j <= 1; j++) {
         for (const seg of this.cells.get(`${cx + i}:${cy + j}`) ?? []) {
+          if (excluded?.has(seg[2])) continue;
           const ax = seg[0][0] * lonScale,
             ay = seg[0][1] * M_PER_DEG;
           const dx = seg[1][0] * lonScale - ax,
@@ -282,7 +283,8 @@ function bearing(from: Coord, to: Coord): number {
  *
  * `canonical` is how lines sharing a corridor end up on the *same* track. Run
  * over the whole network first, this returns one track per corridor; passed back
- * in per line, those ways are kept outright and everything else is measured
+ * in per line, those ways are walked first (while still collapsing any parallel
+ * canonical duplicates within `toleranceM`) and everything else is measured
  * against them. Without it each line picks its own track and two lines down one
  * street land a track's width apart, which loses the bundling that draws them as
  * neat parallel bands. A way of the line's that the canonical choice does not
@@ -293,8 +295,9 @@ function bearing(from: Coord, to: Coord): number {
 export interface CollapseOptions {
   /**
    * The network-wide choice of track, from a first pass over every way any line
-   * uses. Ways in it are kept outright and everything else is measured against
-   * them, which is what puts lines sharing a corridor on the same ways.
+   * uses. Ways in it are walked first (deduplicated per line within `toleranceM`)
+   * and everything else is measured against them, which is what puts lines
+   * sharing a corridor on the same ways.
    */
   canonical?: ReadonlySet<string>;
   /** How many lines run over a way; the busier track is the one worth keeping. */
@@ -336,56 +339,148 @@ export function collapseParallelTracks(
     return longer !== 0 ? longer : a < b ? -1 : 1; // id break keeps rebuilds identical
   });
 
-  // The network-wide choice comes first and unconditionally: it is already free
-  // of duplicates, and everything below is then measured against it.
-  for (const id of bestFirst) {
-    if (!canonical?.has(id)) continue;
-    decided.add(id);
-    kept.push(id);
-    index.add(geom.get(id)!);
+  const walk = (allowed: (id: string) => boolean) => {
+    for (const seed of bestFirst) {
+      if (decided.has(seed) || !allowed(seed)) continue;
+      // Depth-first from the seed so we follow one track through the corridor.
+      const stack = [seed];
+      while (stack.length > 0) {
+        const id = stack.pop()!;
+        if (decided.has(id) || !allowed(id)) continue;
+        decided.add(id);
+
+        const g = geom.get(id)!;
+        if (samplePoints(g, toleranceM).every((p) => index.covers(p, toleranceM))) {
+          dropped.push(id);
+          continue;
+        }
+        kept.push(id);
+        index.add(g);
+
+        // Push both ends' neighbours straightest-last, so the straightest pops first.
+        const ends: [Coord, Coord][] = [
+          [g[g.length - 1], g[g.length - 2]],
+          [g[0], g[1]],
+        ];
+        for (const [node, inbound] of ends) {
+          const arriving = bearing(inbound, node);
+          const neighbours = (byEnd.get(endpointKey(node)) ?? [])
+            .filter((n) => n !== id && !decided.has(n) && allowed(n))
+            .map((n) => {
+              const ng = geom.get(n)!;
+              const leaving =
+                endpointKey(ng[0]) === endpointKey(node)
+                  ? bearing(ng[0], ng[1])
+                  : bearing(ng[ng.length - 1], ng[ng.length - 2]);
+              const turn = Math.abs(arriving - leaving);
+              return { id: n, turn: turn > Math.PI ? 2 * Math.PI - turn : turn };
+            })
+            .sort((a, b) => b.turn - a.turn);
+          for (const n of neighbours) stack.push(n.id);
+        }
+      }
+    }
+  };
+
+  // Prefer the network-wide choice first so lines sharing a corridor land on
+  // the same ways, while still collapsing parallel duplicates that both made it
+  // into `canonical` (e.g. a multi-track corridor where adjacent tracks are
+  // each canonical for different bundles).
+  if (canonical) walk((id) => canonical.has(id));
+  walk(() => true);
+
+  // A short `canonical` stub kept in pass 1 can end up completely covered by a
+  // longer non-canonical track kept in pass 2 (e.g. a 60 m main-trunk way 6 m
+  // from a line's continuous 3 km S-Bahn track). Prune disconnected kept
+  // components whose every point is covered by other kept components.
+  if (canonical && kept.length > 1) {
+    const pruned = pruneCoveredComponents(kept, geom, toleranceM);
+    if (pruned.length > 0) {
+      const prunedSet = new Set(pruned);
+      const remaining = kept.filter((id) => !prunedSet.has(id));
+      kept.length = 0;
+      kept.push(...remaining);
+      dropped.push(...pruned);
+    }
   }
 
-  for (const seed of bestFirst) {
-    if (decided.has(seed)) continue;
-    // Depth-first from the seed so we follow one track through the corridor.
-    const stack = [seed];
-    while (stack.length > 0) {
-      const id = stack.pop()!;
-      if (decided.has(id)) continue;
-      decided.add(id);
+  return kept.concat(reconnectors(kept, dropped, geom, 2 * toleranceM));
+}
 
-      const g = geom.get(id)!;
-      if (samplePoints(g, toleranceM).every((p) => index.covers(p, toleranceM))) {
-        dropped.push(id);
-        continue;
-      }
-      kept.push(id);
-      index.add(g);
-
-      // Push both ends' neighbours straightest-last, so the straightest pops first.
-      const ends: [Coord, Coord][] = [
-        [g[g.length - 1], g[g.length - 2]],
-        [g[0], g[1]],
-      ];
-      for (const [node, inbound] of ends) {
-        const arriving = bearing(inbound, node);
-        const neighbours = (byEnd.get(endpointKey(node)) ?? [])
-          .filter((n) => n !== id && !decided.has(n))
-          .map((n) => {
-            const ng = geom.get(n)!;
-            const leaving =
-              endpointKey(ng[0]) === endpointKey(node)
-                ? bearing(ng[0], ng[1])
-                : bearing(ng[ng.length - 1], ng[ng.length - 2]);
-            const turn = Math.abs(arriving - leaving);
-            return { id: n, turn: turn > Math.PI ? 2 * Math.PI - turn : turn };
-          })
-          .sort((a, b) => b.turn - a.turn);
-        for (const n of neighbours) stack.push(n.id);
+/**
+ * Return ways belonging to disconnected kept components that are 100% covered
+ * within `toleranceM` by the *other* kept components, shortest components first.
+ * Checking whole components (never individual links inside one component) keeps
+ * every continuous track intact while dropping floating parallel islands.
+ */
+function pruneCoveredComponents(
+  kept: readonly string[],
+  geom: Map<string, Coord[]>,
+  toleranceM: number,
+): string[] {
+  const parent = new Map<string, string>();
+  const find = (id: string): string => {
+    let root = id;
+    while (parent.get(root) !== root) root = parent.get(root)!;
+    while (parent.get(id) !== root) {
+      const next = parent.get(id)!;
+      parent.set(id, root);
+      id = next;
+    }
+    return root;
+  };
+  const claimed = new Map<string, string>();
+  for (const id of kept) {
+    parent.set(id, id);
+    const g = geom.get(id)!;
+    for (const end of [g[0], g[g.length - 1]]) {
+      const key = endpointKey(end);
+      const owner = claimed.get(key);
+      if (owner) {
+        const a = find(id),
+          b = find(owner);
+        if (a !== b) parent.set(a, b);
+      } else {
+        claimed.set(key, id);
       }
     }
   }
-  return kept.concat(reconnectors(kept, dropped, geom, 2 * toleranceM));
+
+  const groups = new Map<string, string[]>();
+  for (const id of kept) {
+    const root = find(id);
+    const list = groups.get(root);
+    if (list) list.push(id);
+    else groups.set(root, [id]);
+  }
+  if (groups.size < 2) return [];
+
+  const comps = [...groups.values()].map((ids, idx) => ({
+    tag: idx,
+    ids,
+    len: ids.reduce((sum, id) => sum + wayLength(geom.get(id)!), 0),
+    key: [...ids].sort()[0],
+  }));
+  comps.sort((a, b) => a.len - b.len || (a.key < b.key ? -1 : 1));
+
+  const compIndex = new SegmentIndex();
+  for (const c of comps) {
+    for (const id of c.ids) compIndex.add(geom.get(id)!, c.tag);
+  }
+
+  const excluded = new Set<number>();
+  const pruned: string[] = [];
+  for (const c of comps) {
+    excluded.add(c.tag);
+    const covered = c.ids.every((id) =>
+      samplePoints(geom.get(id)!, toleranceM).every((p) =>
+        compIndex.covers(p, toleranceM, excluded),
+      ),
+    );
+    if (covered) pruned.push(...c.ids);
+    else excluded.delete(c.tag);
+  }
+  return pruned;
 }
 
 /**
