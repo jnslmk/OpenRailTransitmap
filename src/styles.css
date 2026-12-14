@@ -2433,7 +2433,8 @@ details.filter-disclosure > summary:focus-visible,
   box-shadow: none;
 }
 
-.maplibregl-ctrl-group button:focus {
+.maplibregl-ctrl-group button:focus,
+.maplibregl-ctrl-group button:focus:focus-visible {
   box-shadow: none;
 }
 
@@ -2486,15 +2487,33 @@ details.filter-disclosure > summary:focus-visible,
     border-top: 0;
     border-left: 1px solid var(--grey);
   }
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button:focus:first-child {
+    border-radius: 4px 0 0 4px;
+  }
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button:focus:last-child {
+    border-radius: 0 4px 4px 0;
+  }
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button:focus:only-child {
+    border-radius: inherit;
+  }
+  /* Open above the control row, leaving a small gap clear of it. */
   .map-credits-sources {
     right: 0;
-    bottom: calc(100% + 40px);
-    max-height: max(0px, calc(100cqh - 68px));
+    bottom: calc(100% + 46px);
+    max-height: max(0px, calc(100cqh - 74px));
   }
   @media (pointer: coarse) {
     .map-credits-sources {
-      bottom: calc(100% + 50px);
-      max-height: max(0px, calc(100cqh - 98px));
+      bottom: calc(100% + 58px);
+      max-height: max(0px, calc(100cqh - 106px));
+    }
+  }
+  /* Too short for room above the row: the open credits cover it instead,
+     at a height that can still be read. */
+  @container (max-height: 220px) {
+    .map-credits-sources {
+      bottom: calc(100% + 4px);
+      max-height: max(0px, calc(100cqh - 52px));
     }
   }
 }
