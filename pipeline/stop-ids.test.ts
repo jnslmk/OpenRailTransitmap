@@ -928,3 +928,14 @@ test('a zero-budget build reuses an isolated cache without fetching untried stat
   assert.equal(result.budgetUsed, 0);
   assert.equal(fetch.mock.callCount(), 0);
 });
+
+test('geographic qualifiers do not match a different town', () => {
+  for (const [a, b] of [
+    ['Neustadt (Dosse)', 'Neustadt am Rübenberge'],
+    ['Bergheim (Erft)', 'Bergheim bei Salzburg'],
+    ['Mühlhausen (Thür)', 'Mühlhausen (Enz)'],
+  ]) {
+    assert.equal(namesMatch(a, b), false);
+    assert.equal(namesMatch(b, a), false);
+  }
+});

@@ -410,6 +410,28 @@ function comparableNames(a: string, b: string): [string, string] {
 }
 
 export function namesMatch(a: string, b: string): boolean {
+  // Geographic parentheticals distinguish towns; do not compare a stripped
+  // town prefix against a different, longer town name.
+  const qualifiers = (s: string) =>
+    [...s.matchAll(/\(([^)]+)\)/g)]
+      .map((m) => normaliseName(m[1], true))
+      .filter((q) => !['tief', 'oben', 's bahn', 'u'].includes(q));
+  const qa = qualifiers(a),
+    qb = qualifiers(b);
+  if (
+    qa.length &&
+    qb.length &&
+    !qa.some((x) => qb.some((y) => tokensMatch(x.split(' '), y.split(' '))))
+  )
+    return false;
+  const differentTown = (qualified: string, other: string) => {
+    const match = qualified.match(/^([^()]+)\(([^)]+)\)/);
+    if (!match || !qualifiers(qualified).length) return false;
+    const base = normaliseName(match[1]);
+    const target = normaliseName(other);
+    return !!base && target.startsWith(`${base} `) && !namesEqual(qualified, other);
+  };
+  if (differentTown(a, b) || differentTown(b, a)) return false;
   const [na, nb] = comparableNames(a, b);
   if (!na || !nb) return false;
   if (na === nb) return true;

@@ -515,3 +515,21 @@ test('omits byTimeOfDay and byDayOfWeek when plannedTime is never supplied', () 
   assert.equal(line.byDayOfWeek, undefined);
   assert.deepEqual(agg.networkTemporal(), {});
 });
+
+test('geographic qualifiers cannot attribute a row to a different town', () => {
+  const lines = {
+    a: ['Neustadt am Rübenberge', 'Bergheim bei Salzburg'],
+    b: ['Neustadt (Dosse)', 'Mühlhausen (Thür)'],
+  };
+  const ix = buildIndex(
+    lines,
+    () => 'regional',
+    () => 'RE8',
+  );
+  assert.equal(ix.match('re8', 'Neustadt (Dosse)'), 'b');
+  assert.equal(ix.match('re8', 'Neustadt (Holst)'), null);
+  assert.equal(ix.match('re8', 'Bergheim (Erft)'), null);
+  assert.equal(ix.match('re8', 'Mühlhausen (Enz)'), null);
+  const ld = buildLongDistanceIndex(lines, () => 'longdistance');
+  assert.equal(ld.match(['Neustadt (Dosse)', 'Bergheim (Erft)']), null);
+});
