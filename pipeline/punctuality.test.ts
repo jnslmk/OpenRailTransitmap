@@ -723,6 +723,36 @@ test('ambiguous fuzzy rows cannot jump to a different town', () => {
   }
 });
 
+test('a single fuzzy candidate cannot pull a row to another town or direction', () => {
+  for (const [feed, wrong] of [
+    ['Biberach Süd', 'Südkreuz (Ringbahn)'],
+    ['Neustadt Süd', 'Hauptbahnhof Süd'],
+    ['Steinach Süd', 'Hauptbahnhof Süd'],
+    ['Halle-Neustadt', 'Neustadt(Kr Marburg)'],
+    ['Halle-Neustadt', 'Neustadt (Schwarzwald)'],
+    ['Halle-Neustadt', 'Neustadt'],
+    ['Burg (Dithm)', 'Würzburg Hbf'],
+    ['Münster (Westf) Hbf', 'Bahnhof'],
+    ['Kahla (Thür)', 'Kahl (KVG)'],
+    ['Sonneberg (Thür) Nord', 'Sonneberg Hbf'],
+    ['Biberach Süd', 'Biberach Nord'],
+  ]) {
+    const ix = buildIndex(
+      { a: [wrong] },
+      () => 'regional',
+      () => 'RB56',
+    );
+    assert.equal(ix.match('rb56', feed), null, `${feed} / ${wrong}`);
+  }
+  const ix = buildIndex(
+    { a: ['Kahl (KVG)'], b: ['Biberach Süd'] },
+    () => 'regional',
+    () => 'RB56',
+  );
+  assert.equal(ix.match('rb56', 'Kahl (Main)'), 'a');
+  assert.equal(ix.match('rb56', 'Biberach Süd'), 'b');
+});
+
 test('weighted real-feed replay retains baseline coverage', () => {
   const registry = JSON.parse(readFileSync('data/lines.json', 'utf8')) as {
     lines: { id: string; ref: string; mode: string }[];
@@ -744,6 +774,15 @@ test('weighted real-feed replay retains baseline coverage', () => {
     (id) => lines.get(id)?.ref,
   );
   let lost = 0;
-  for (const [ref, station, count] of rows) if (!ix.match(ref, station)) lost += count;
-  assert.ok(lost <= 16000, `lost ${lost} baseline feed rows`);
+  const moved: string[] = [];
+  for (const [ref, station, count, expected] of rows) {
+    const actual = ix.match(ref, station);
+    if (!actual) lost += count;
+    else if (actual !== expected)
+      moved.push(`${ref} / ${station}: ${expected} -> ${actual} (${count})`);
+  }
+  assert.deepEqual(moved, [], 'baseline feed rows moved to another line');
+  // Stricter directional/cross-town checks additionally drop ~1.8k rows that
+  // the baseline wrongly attributed to another town's West/Nord/Süd/Ost stop.
+  assert.ok(lost <= 18000, `lost ${lost} baseline feed rows`);
 });

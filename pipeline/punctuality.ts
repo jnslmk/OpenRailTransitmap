@@ -82,11 +82,11 @@ function punctualityNamesMatch(a: string, b: string): boolean {
   // Unlike stop-ID resolution, this join has no distance check. Preserve
   // geographic qualifiers and compare them before using the looser matcher.
   const parts = (s: string) => {
-    const qualifier = [...s.matchAll(/\(([^)]+)\)/g)]
-      .map((m) => normaliseName(m[1], true))
+    const rawQualifier = [...s.matchAll(/\(([^)]+)\)/g)].map((m) => normaliseName(m[1], true));
+    const qualifier = rawQualifier
       // Platform descriptions and railway operators are not locations.
       .filter((q) => !/^(?:tief\w*|oben|s bahn|u|kvg|db|hzl|akn)$/.test(q));
-    return { qualifier, base: normaliseName(s) };
+    return { qualifier, rawQualifier, base: normaliseName(s), full: normaliseName(s, true) };
   };
   const expand = (s: string) =>
     s
@@ -137,7 +137,34 @@ function punctualityNamesMatch(a: string, b: string): boolean {
     return !qualified.qualifier.some((q) => compatible(q, tail));
   };
   if (conflicts(pa, pb) || conflicts(pb, pa)) return false;
-  return namesMatch(a.replace(/\bSt\b/g, 'Sankt'), b.replace(/\bSt\b/g, 'Sankt'));
+  // A bare generic station word says nothing about which town it belongs to.
+  if ((pa.full === 'bahnhof') !== (pb.full === 'bahnhof') && pa.full !== pb.full) {
+    const generic = pa.full === 'bahnhof' ? pa : pb;
+    const other = generic === pa ? pb : pa;
+    if (generic.full === 'bahnhof' && other.full !== 'bahnhof') return false;
+  }
+  if (!!pa.qualifier.length !== !!pb.qualifier.length) {
+    const qualified = pa.qualifier.length ? pa : pb;
+    const other = pa.qualifier.length ? pb : pa;
+    if (qualified.base !== other.base) {
+      // A shorter qualified name cannot be stretched across a longer word that
+      // merely ends in it ("Burg (Dithm)" -> "Würzburg").
+      if (
+        qualified === pb &&
+        other.base.endsWith(qualified.base) &&
+        !other.base.endsWith(` ${qualified.base}`)
+      )
+        return false;
+      // A filtered-out operator/platform qualifier does not make a different
+      // base name safe ("Kahla (Thür)" -> "Kahl (KVG)").
+      const operatorOnly = (p: typeof pa) => p.rawQualifier.length > 0 && p.qualifier.length === 0;
+      if (operatorOnly(other)) {
+        const mainStation = other.full === 'hauptbahnhof' || other.full.startsWith('hauptbahnhof ');
+        if (!mainStation) return false;
+      }
+    }
+  }
+  return namesMatch(a.replace(/\bSt\b/gi, 'Sankt'), b.replace(/\bSt\b/gi, 'Sankt'));
 }
 
 function safeAmbiguousFuzzy(feed: string, candidate: string): boolean {
@@ -151,17 +178,55 @@ function safeAmbiguousFuzzy(feed: string, candidate: string): boolean {
     source.length > 0 &&
     target.length > 0 &&
     (source[0] === target[0] ||
-      (source.length > 1 && source.slice(1).join(' ') === target.join(' ')))
+      (source.length > 1 &&
+        !(target.length === 1 && /^(?:nord|sued|ost|west)$/.test(target[0])) &&
+        source.slice(1).join(' ') === target.join(' ')))
   );
 }
 
-// A qualified directional stop is not a different directional stop or Hbf.
+function bareHyphenRemainder(feed: string, candidate: string): boolean {
+  if (!feed.includes('-') || feed.includes('(')) return false;
+  const source = normaliseName(feed.replace(/\bSt\b/gi, 'Sankt'))
+    .split(' ')
+    .filter(Boolean);
+  const target = normaliseName(candidate.replace(/\bSt\b/gi, 'Sankt'))
+    .split(' ')
+    .filter(Boolean);
+  return (
+    source.length > 1 &&
+    target.length === 1 &&
+    source[0] !== target[0] &&
+    source.slice(1).join(' ') === target.join(' ')
+  );
+}
+
+// A directional stop is not a different town, a different directional stop,
+// or a townless Hbf.
 function conflictsDirectionalStop(feed: string, candidate: string): boolean {
-  const direction = /\)\s+(nord|süd|ost|west)$/i.exec(feed);
+  const parenthesised = /\)\s+(nord|süd|ost|west)$/i.exec(feed);
+  if (parenthesised) {
+    const town = normaliseName(feed.replace(/\)\s+(nord|süd|ost|west)$/i, ')'));
+    const name = normaliseName(candidate);
+    return !name.startsWith(`${town} `) || !name.endsWith(` ${normaliseName(parenthesised[1])}`);
+  }
+  const direction = /\s+(nord|süd|ost|west)$/i.exec(feed);
   if (!direction) return false;
-  const town = normaliseName(feed.replace(/\)\s+(nord|süd|ost|west)$/i, ')'));
-  const name = normaliseName(candidate);
-  return !name.startsWith(`${town} `) || !name.endsWith(` ${normaliseName(direction[1])}`);
+  const wanted = normaliseName(direction[1]);
+  const tokens = (s: string) => normaliseName(s, true).split(' ').filter(Boolean);
+  const sides = new Set(['nord', 'sued', 'ost', 'west']);
+  const feedTokens = tokens(feed);
+  const sourceBase = feedTokens.slice(0, -1).filter((t) => !sides.has(t));
+  const candidateTokens = tokens(candidate);
+  const last = candidateTokens[candidateTokens.length - 1];
+  const candidateSide =
+    last === 'nord' || last === 'sued' || last === 'ost' || last === 'west' ? last : null;
+  if (candidateSide && candidateSide !== wanted) return true;
+  if (candidateSide === wanted) return false;
+  const overlap = candidateTokens.some((t) => t.length >= 3 && sourceBase.includes(t));
+  if (overlap) return false;
+  // A candidate whose only shared word is the direction suffix is not the
+  // same stop ("Biberach Süd" vs "Südkreuz", "Neustadt Süd" vs "Hauptbahnhof Süd").
+  return !candidateTokens.includes(wanted) || !candidateTokens.some((t) => t.length >= 3);
 }
 
 // ---------------------------------------------------------------------------
@@ -431,14 +496,28 @@ export function buildIndex(
         ? oldExact
         : candidates.filter((c) => c.raw.some((n) => namesMatch(n, stationName)));
       const winner = candidates.find((c) => c.id === matched)!;
+      const risky = winner.raw.every((n) => {
+        if (bareHyphenRemainder(stationName, n)) return true;
+        const direction = /\s+(nord|süd|ost|west)$/i.exec(stationName);
+        if (!direction || /\)\s+(?:nord|süd|ost|west)$/i.test(stationName)) return false;
+        const sides = new Set(['nord', 'sued', 'ost', 'west']);
+        const bag = (s: string) =>
+          normaliseName(s, true)
+            .split(' ')
+            .filter((t) => t && !sides.has(t));
+        const sourceBase = bag(stationName);
+        const candidateTokens = bag(n);
+        return !candidateTokens.some((t) => t.length >= 3 && sourceBase.includes(t));
+      });
       if (
-        (oldMatches.length <= 1 && (!oldMatches.length || oldMatches[0].id === matched)) ||
-        winner.raw.some(
-          (n) =>
-            !conflictsDirectionalStop(stationName, n) &&
-            punctualityNamesMatch(n, stationName) &&
-            safeAmbiguousFuzzy(stationName, n),
-        )
+        !risky &&
+        ((oldMatches.length <= 1 && (!oldMatches.length || oldMatches[0].id === matched)) ||
+          winner.raw.some(
+            (n) =>
+              !conflictsDirectionalStop(stationName, n) &&
+              punctualityNamesMatch(n, stationName) &&
+              safeAmbiguousFuzzy(stationName, n),
+          ))
       )
         return matched;
       stats.ambiguous++;
