@@ -127,3 +127,23 @@ test('unclipped curved taper is reusable without anchors as its longest piece', 
   ];
   assert.deepEqual(mergeTaperPieces([a, longer]), longer);
 });
+
+test('identical duplicate curved pieces with a trailing vertex below the interior maximum are not retraced', () => {
+  const anchorA: [number, number] = [0, 0];
+  const anchorB: [number, number] = [10, 0];
+  // Projections: 0, 8, 6 — the final vertex lies behind the interior maximum.
+  const curved: [number, number][] = [
+    [0, 0],
+    [8, 1],
+    [6, 2],
+  ];
+  assert.deepEqual(mergeTaperPieces([curved, curved], anchorA, anchorB), curved);
+  const extended: [number, number][] = [
+    [0, 0],
+    [8, 1],
+    [6, 2],
+    [9, 0],
+    [12, 0],
+  ];
+  assert.deepEqual(mergeTaperPieces([curved, extended], anchorA, anchorB), extended);
+});
