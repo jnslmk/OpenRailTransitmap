@@ -3,8 +3,8 @@
 # Stage 3: GeoJSON -> PMTiles.
 #
 # One archive - rail.pmtiles, holding the route bands, the stations and the
-# stop marks. The ground under them is the OpenStreetMap raster, fetched by the
-# browser from openstreetmap.org, so there is no basemap to tile here.
+# stop marks. The ground under them is the OpenFreeMap vector basemap, fetched
+# by the browser from tiles.openfreemap.org, so there is no basemap to tile here.
 #
 # It is not committed. CI builds it and uploads it with the Pages artifact
 # (see .github/workflows/build.yml).

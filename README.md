@@ -151,10 +151,12 @@ GitHub Pages and rebuilt nightly.
   `?ui=expanded`).
 - **Own location**, with an accuracy circle and continuous tracking, and a
   compass that puts the map back to north after an accidental twist.
-- **The OpenStreetMap standard raster underneath**, heavily desaturated and
-  half-transparent so the rail bands still dominate, and so a tram stop can be
-  placed on an actual street. The interface is English; station and line names
-  stay as OSM has them, in German.
+- **A minimal OpenFreeMap vector basemap underneath**, tuned to the light-grey
+  ground so the rail bands dominate, with classic dashed railway tracks beneath
+  the routes and muted street names at high zoom (so a tram stop can be placed
+  on an actual street). Place, POI, and station labels are omitted from the
+  basemap so they never duplicate the overlay. The interface is English;
+  station and line names stay as OSM has them, in German.
 - **Clear city labels at regional zooms**, drawn above the railway bands with
   dark type and white halos. Population thresholds favour larger cities when
   zoomed out; collision handling avoids crowded names. These geographic labels
@@ -504,8 +506,9 @@ instead of taking it over, is in
 ## Attribution and licensing
 
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors,
-licensed under the **ODbL**. The raster basemap uses openstreetmap.org tiles
-and is subject to the OSMF tile usage policy.
+licensed under the **ODbL**. The vector basemap uses
+[OpenFreeMap](https://openfreemap.org/) tiles ([OpenMapTiles](https://openmaptiles.org/)
+schema).
 The map keeps its OSM credit visible in a quiet bottom-right text strip. Its
 keyboard-accessible **Credits** disclosure lists other map sources without
 covering the map on load, including in map-only and fullscreen views. Journey
