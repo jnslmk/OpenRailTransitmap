@@ -7,12 +7,13 @@ Run an evidence-backed, multi-persona audit of the live OpenRailTransitmap web a
 
 ## Procedure
 
-1. **Build fresh local assets and start the dev server.**
-   Ensure `public/tiles/rail.pmtiles`, `public/fonts/`, and `public/logos/` exist for the checked-out revision:
+1. **Verify dependencies, build fresh local assets, and start the dev server.**
+   Ensure dependencies, `public/tiles/rail.pmtiles`, `public/fonts/`, and `public/logos/` are ready for the checked-out revision:
+   - Confirm `node_modules/`, `e2e/node_modules/`, and a Playwright Chromium binary exist (symlink from a sibling checkout whose lockfiles match, or run `npm ci`, `npm --prefix e2e ci`, and `npx --prefix e2e playwright install chromium`).
    - Reuse a shared `.work/extract`, `public/fonts`, and `public/logos` via symlinks when available; otherwise run `npm run fetch && npm run extract` and `npm run build:fonts && npm run build:logos`.
-   - Run `STOP_ID_BUDGET=0 npm run build:data && npm run build:tiles && npm run publish:data`, then restore tracked `data/` files (`git checkout -- data/`).
+   - Check `git status --short data/` first so pre-existing edits under `data/` are preserved (stash or record them beforehand). Run `STOP_ID_BUDGET=0 npm run build:data && npm run build:tiles && npm run publish:data`, then restore only the tracked `data/` files dirtied by the local build.
    - Start Vite on a dedicated port (`npx vite --host 127.0.0.1 --port 5179 --strictPort`).
-   *Done when:* `public/tiles/rail.pmtiles` reflects HEAD, `public/fonts/` contains glyph PBFs, and `http://127.0.0.1:5179/` returns HTTP 200.
+   *Done when:* Playwright launches Chromium, `public/tiles/rail.pmtiles` reflects HEAD, `public/fonts/` contains glyph PBFs, and `http://127.0.0.1:5179/` returns HTTP 200.
 
 2. **Select personas and dispatch independent reviewer subagents.**
    Read [`personas.md`](personas.md) for the seven specialized reviewer personas, their test matrices, hub coordinates, and deliverable contract. Run all seven for a full release audit, or select the relevant subset (Personas 1–3 for map rendering and touch selection; Personas 4–7 for user stories and accessibility). Stagger launches into waves of 3–4 subagents when provider rate limits apply.
