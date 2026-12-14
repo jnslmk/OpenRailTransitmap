@@ -937,21 +937,15 @@ function interchangeDetail(change: Interchange, transfer?: TransferReliability):
   const number = el('span', 'interchange-number', String(change.number));
   number.setAttribute('aria-hidden', 'true');
   const content = el('span', 'interchange-body');
-  content.appendChild(
-    el(
-      'span',
-      'interchange-label',
-      s.planChange(
-        change.number,
-        change.label.replace(/\b(?:START|END)\b/gi, (name) =>
-          resolvePlaceName(
-            name,
-            /^start$/i.test(name) ? host.state.from?.name : host.state.to?.name,
-          ),
-        ),
-      ),
-    ),
-  );
+  const placeName = (name: string) =>
+    name === 'START' || name === 'END'
+      ? resolvePlaceName(name, name === 'START' ? host.state.from?.name : host.state.to?.name)
+      : name;
+  const label =
+    change.label === change.arrival.name
+      ? placeName(change.arrival.name)
+      : `${placeName(change.arrival.name)} → ${placeName(change.departure.name)}`;
+  content.appendChild(el('span', 'interchange-label', s.planChange(change.number, label)));
   if (change.hasWalking) {
     content.appendChild(
       el('span', 'interchange-walk', `${s.planWalk} ${duration(change.walkingSeconds)}`),

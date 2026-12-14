@@ -78,6 +78,7 @@ import {
   snappedLegPaths,
   legOverlapOffsets,
   divergingAltPoint,
+  pathLength,
   resolvePlaceName,
   BIKE_LEG_COLOUR,
   type JourneyFocus,
@@ -848,6 +849,7 @@ async function main() {
       const view = journeyView(it);
       const paths = snappedLegPaths(view);
       let longestPath: [number, number][] = [];
+      let longestLength = 0;
       for (const coords of paths) {
         if (coords.length < 2) continue;
         features.push({
@@ -855,7 +857,11 @@ async function main() {
           geometry: { type: 'LineString', coordinates: coords },
           properties: { kind: 'alt-line', altIndex: index },
         });
-        if (coords.length > longestPath.length) longestPath = coords;
+        const length = pathLength(coords);
+        if (length > longestLength) {
+          longestPath = coords;
+          longestLength = length;
+        }
       }
       const mid = divergingAltPoint(
         longestPath,
@@ -1001,7 +1007,7 @@ async function main() {
         'line-dasharray': [0.35, 1.45],
       },
     });
-    // Cycling legs: crisp dashed Railway Blue.
+    // Cycling legs use a dashed, muted blue-grey stroke.
     map.addLayer({
       id: 'itinerary-bike',
       type: 'line',
@@ -1424,6 +1430,7 @@ async function main() {
           name: p.name,
           mode: p.mode,
           colour: p.colour,
+          textColour: p.textColour,
           operator: p.operator,
           network: p.network,
         },
