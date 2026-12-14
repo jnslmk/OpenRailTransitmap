@@ -205,6 +205,7 @@ async function main() {
     <details>
       <summary>Credits</summary>
       <div class="map-credits-sources">
+        <p>Basemap: <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a></p>
         <p>Map rendering: <a href="https://maplibre.org/">MapLibre</a></p>
       </div>
     </details>`;
