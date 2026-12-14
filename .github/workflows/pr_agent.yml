@@ -1,0 +1,50 @@
+name: PR Agent
+
+# AI review (describe + review) on PRs, plus /review, /describe, /improve, /ask
+# comment commands. LLM runs through the LiteLLM gateway; the key is the
+# LITELLM_API_KEY repo secret (budget- and rate-capped).
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+jobs:
+  pr_agent:
+    # Skip bots and fork PRs (no secrets there). Comment commands only from
+    # owner/members/collaborators: every command spends LLM budget.
+    if: >-
+      github.event.sender.type != 'Bot' && (
+        (github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository) || (
+          github.event_name == 'issue_comment' &&
+          github.event.issue.pull_request &&
+          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+        )
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    concurrency:
+      group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - name: PR Agent
+        # Pinned to v0.51.0; bump deliberately.
+        uses: the-pr-agent/pr-agent@e34269a5faca6de7c5ef29b0a8eee417ee3019d0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CONFIG.MODEL: openai/default-text
+          CONFIG.FALLBACK_MODELS: '[]'
+          CONFIG.CUSTOM_MODEL_MAX_TOKENS: "128000"
+          CONFIG.AI_TIMEOUT: "300"
+          CONFIG.REASONING_EFFORT: low
+          OPENAI.KEY: ${{ secrets.LITELLM_API_KEY }}
+          OPENAI.API_BASE: https://litellm.lemke.dev/v1
+          github_action_config.auto_describe: "true"
+          github_action_config.auto_review: "true"
+          github_action_config.auto_improve: "false"
