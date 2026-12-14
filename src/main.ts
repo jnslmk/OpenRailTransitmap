@@ -57,6 +57,7 @@ import {
 } from './ui.ts';
 import {
   setPlannerPlace,
+  setPlannerPunctuality,
   restorePlannerResult,
   selectPlannerItinerary,
   focusPlannerPart,
@@ -329,6 +330,7 @@ async function main() {
     if (retry) setCoverage(undefined);
     void loadPunctuality(BASE, retry).then((file) => {
       setCoverage(file);
+      setPlannerPunctuality(file);
       if (file) markPunctualityUsed();
     });
   }
