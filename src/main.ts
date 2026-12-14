@@ -271,6 +271,7 @@ async function main() {
     if (e.key === 'Escape' && credits.open) {
       credits.open = false;
       credits.querySelector('summary')?.focus();
+      e.preventDefault();
     }
   });
   document.addEventListener('pointerdown', (e) => {
@@ -1360,11 +1361,16 @@ async function main() {
         bx = Number(p.bx),
         by = Number(p.by);
       const projection = (c: LngLat) => (c[0] - ax) * (bx - ax) + (c[1] - ay) * (by - ay);
-      const sorted = pieces
-        .map((piece) =>
-          projection(piece[0]) > projection(piece[piece.length - 1]) ? [...piece].reverse() : piece,
-        )
-        .sort((a, b) => projection(a[0]) - projection(b[0]));
+      const validAnchors = [ax, ay, bx, by].every(Number.isFinite);
+      const sorted = validAnchors
+        ? pieces
+            .map((piece) =>
+              projection(piece[0]) > projection(piece[piece.length - 1])
+                ? [...piece].reverse()
+                : piece,
+            )
+            .sort((a, b) => projection(a[0]) - projection(b[0]))
+        : [];
       const coords: LngLat[] = [];
       let end = -Infinity;
       for (const piece of sorted) {
@@ -1382,6 +1388,19 @@ async function main() {
           coords.push(point);
           end = pos;
         }
+      }
+      if (!validAnchors) {
+        const length = (piece: LngLat[]) =>
+          piece
+            .slice(1)
+            .reduce(
+              (total, point, i) =>
+                total + Math.hypot(point[0] - piece[i][0], point[1] - piece[i][1]),
+              0,
+            );
+        coords.push(
+          ...pieces.reduce((longest, piece) => (length(piece) > length(longest) ? piece : longest)),
+        );
       }
       const up = Number(p.offsetUp);
       const down = Number(p.offsetDown);
@@ -1424,6 +1443,9 @@ async function main() {
           features.push(old);
       }
     }
+    features.sort((a, b) =>
+      String(a.properties?.taperId).localeCompare(String(b.properties?.taperId)),
+    );
     cachedTapers = features;
     const dataKey = JSON.stringify(cachedTapers);
     if (dataKey !== taperDataKey) {
@@ -1586,6 +1608,10 @@ async function main() {
   ];
 
   map.on('click', (e) => {
+    if (!bundlePicker.hidden) {
+      closeBundlePicker();
+      return;
+    }
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     const layers = clickable();
     if (!layers.length) return;
@@ -1684,16 +1710,7 @@ async function main() {
       (a, b) => Number(badgeIds.has(b.id)) - Number(badgeIds.has(a.id)) || compareLines(a, b),
     );
     if (routeLines.length === 0) {
-      if (!bundlePicker.hidden) {
-        closeBundlePicker();
-        return;
-      }
-      closeBundlePicker();
-      if (shownItinerary && state.tab === 'plan' && focusedJourneyPart) {
-        focusPlannerPart(null);
-      } else {
-        select(null);
-      }
+      select(null);
       return;
     }
 
@@ -1883,10 +1900,11 @@ async function main() {
       kind: station.stopId ? 'STOP' : 'PLACE',
     };
     setPlannerPlace(dir, place);
-    // Focus follows the reader to the field they just filled, rather than
-    // staying on the search row or the badge the Plan tab has just hidden.
+    // Focus the empty counterpart, or the field just filled when both are set.
     const fields = document.querySelectorAll<HTMLInputElement>('.plan-root .plan-field input');
-    fields[dir === 'from' ? 1 : 0]?.focus();
+    const filled = dir === 'from' ? 0 : 1;
+    const counterpart = fields[1 - filled];
+    (counterpart && !counterpart.value.trim() ? counterpart : fields[filled])?.focus();
     persist();
   }
 

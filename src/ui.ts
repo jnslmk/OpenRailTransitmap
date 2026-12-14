@@ -183,7 +183,11 @@ export function renderChrome(o: ChromeOptions) {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     if (
       !document.querySelector('#detail.open') ||
-      document.querySelector('.bundle-picker, dialog[open], [role="dialog"]')
+      [
+        ...document.querySelectorAll(
+          '.bundle-picker:not([hidden]), dialog[open], [role="dialog"]:not([hidden]), .map-credits-more[open]',
+        ),
+      ].some((element) => element.getClientRects().length > 0)
     )
       return;
     inspectorClose?.();
@@ -1340,6 +1344,7 @@ function openInspector(title: string, identity: HTMLElement[]): HTMLElement {
   const workspace = document.getElementById('sidebar')!;
   if (
     active instanceof HTMLElement &&
+    active !== document.body &&
     !host.contains(active) &&
     (!host.classList.contains('open') || workspace.getClientRects().length)
   ) {
