@@ -14,6 +14,7 @@
  * a perpendicular offset ordinal.
  */
 
+import { lineBounds, type RouteFeature } from './lib/line-bounds.ts';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { createReadStream } from 'node:fs';
@@ -800,7 +801,7 @@ async function main() {
   );
 
   // --- emit route features --------------------------------------------------
-  const features: unknown[] = [];
+  const features: RouteFeature[] = [];
   /** The widest slot emitted, which is what the tile buffer is cut for below. */
   let maxAbsOffset = 0;
   segInfos.forEach((seg, segIdx) => {
@@ -1259,6 +1260,7 @@ async function main() {
 
   // --- write ----------------------------------------------------------------
   await writeFeatures(`${OUT}/routes.geojsonl`, features);
+  writeFileSync('public/line-bounds.json', JSON.stringify(lineBounds(features)));
   await writeFeatures(`${OUT}/stations.geojsonl`, stationFeatures);
 
   // The marks go out one file per tier, keyed by the zoom that tier appears at,

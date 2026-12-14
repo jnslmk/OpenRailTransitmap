@@ -24,9 +24,9 @@ stations is needed.
 |---|---|
 | Per-line station lists (the join key) | `pipeline/build.ts` → `data/line-stations.json` |
 | Download, join, aggregate | `pipeline/punctuality.ts` → `data/punctuality.json` |
-| Tests | `pipeline/punctuality.test.ts` (`npm test`) |
+| Tests | `pipeline/punctuality.test.ts` and `src/punctuality.test.ts` (`npm test`) |
 | Client seam | `src/punctuality.ts` |
-| Rendering | `src/ui.ts:setLinePunctuality`, wired in `src/main.ts:showPunctuality` |
+| Rendering | `src/main.ts:refreshCoverage` supplies the list and inspector through `src/ui.ts:setCoverage` |
 | Refresh | `npm run build:punctuality`, then commit `data/punctuality.json` |
 | Publish | `npm run publish:data` (CI step "Publish committed data to the site") |
 
@@ -35,8 +35,7 @@ stations is needed.
 `piebro/deutsche-bahn-data` on HuggingFace — the maintained successor to Daniel
 Kriesel's 36C3 "BahnMining" dataset. Polls DB's Timetables + StaDa APIs and
 publishes monthly Parquet. License **CC BY 4.0**, so Deutsche Bahn is credited
-in the sidebar footer and in the map's attribution control from the first score
-shown.
+in the sidebar footer and in the map's attribution control when coverage loads.
 
 Files `monthly_processed_data/data-YYYY-MM.parquet`, 2024-07 onwards. ~100 MB
 each to 2025-10 (**top-100 stations only**), ~600 MB from 2025-11 (**all
@@ -252,18 +251,17 @@ single-month probe above, so the true reach is at least what's measured here.
   which collides far too readily to attribute safely; that one stays
   deferred — the data model is not mode-specific, so widening scope means
   solving its ref problem, nothing else.
-- **On time:** departure delay `< 6 min`, DB's own "pünktlich" threshold, so the
-  number is comparable with the ones DB publishes.
-- **Reported statistics:** on-time share, **median** ("typically X min late"),
-  **p90** ("1 train in 10"), and cancel rate — per line *and* per station. No
-  mean, no standard deviation; see the distribution section above.
-- **The band bar** splits all scheduled departures into to-the-minute /
-  under 6 / 6–15 / 16+ / cancelled. The first two sum to exactly the published
-  on-time share, so the bar cannot disagree with the headline percentage; the
-  segments sum to the whole timetable, so cancellations cannot be quietly
-  dropped from the picture.
-- **Cancellations** count in `n` and against `cancelRate`, but are excluded from
-  the delay histogram: a train that never ran has no departure delay.
+- **The headline and station rows** measure departures that ran. A departure
+  counts as on time when it left less than six minutes late. The median and
+  90th percentile also use departures that ran.
+- **The bar** divides each count by all scheduled departures (`n`). Its bands
+  cover zero minutes late, 1–5 minutes, 6–15 minutes, 16 minutes or more, and
+  cancellations. The first two bands therefore show the share of the whole
+  timetable that ran on time. For example, if 80 out of 100 departures ran
+  and 60 were on time, the headline reads 75% and those bands total 60%.
+- **Cancellations** have no departure delay. The client subtracts the histogram
+  total from `n` to recover their exact count. The file also provides a rounded
+  `cancelRate` for the line as a whole.
 - **Early departures clamp to zero** — a minute-resolution artefact must not net
   off real lateness.
 - **Reporting floors.** A line needs `MIN_LINE_SAMPLES = 200`. A station needs

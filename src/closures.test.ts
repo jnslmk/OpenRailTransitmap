@@ -14,7 +14,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseClosure, progressOn, projectSearchUrl, endMoved } from './closures.ts';
+import { parseClosure, planStatus, progressOn, projectSearchUrl, endMoved } from './closures.ts';
 import { bandOf, spanDays } from '../shared/closures.ts';
 
 /** A tile feature's properties, as flat as MapLibre hands them over. */
@@ -44,8 +44,17 @@ function props(over: Record<string, unknown> = {}): Record<string, unknown> {
 // Length
 // ---------------------------------------------------------------------------
 
+test('only a plan dated today in Germany can show time remaining', () => {
+  const now = new Date('2026-10-03T22:30:00Z'); // Already 4 October in Germany.
+  assert.equal(planStatus('2026-10-04', '2026-10-04', now), 'current');
+  assert.equal(planStatus('2026-10-03', '2026-10-05', now), 'snapshot');
+  assert.equal(planStatus('', '2026-10-05', now), 'snapshot');
+  assert.equal(planStatus('2026-10-02', '2026-10-03', now), 'past');
+});
+
 test('the day count and the band are read straight off the tile', () => {
-  const c = parseClosure(props(), false);
+  const c = parseClosure(props({ day: '2026-10-03' }), false);
+  assert.equal(c.day, '2026-10-03');
   assert.equal(c.days, 122);
   assert.equal(c.band, 'months');
 });

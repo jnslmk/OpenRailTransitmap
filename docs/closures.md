@@ -373,13 +373,15 @@ ranges apart.
 
 ## How much is left
 
-The panel leads with the length and what remains of it — "4 months", "3 months
-left" — over a bar of the possession as currently planned. Elapsed is dark, what
-is left is the hazard yellow, and the whole thing is measured against **the day
-the tiles describe**, not the reader's clock. The overlay is a build-time
-reading; a bar on browser time could report a possession finished while the map
-is still drawing it as in force, and one clock for the whole overlay is worth
-more than a few hours of freshness on a scale whose unit is days.
+The panel dates the construction plan above the planned span. The bar shows
+progress on **the day the tiles describe**. Dark marks elapsed days and hazard
+yellow marks the days remaining in that plan. The hours in Details also refer
+to the plan date.
+
+The countdown appears only when the plan date is today in Germany. Once the
+planned end date has passed, the panel labels the plan as past and directs
+readers to DB InfraGO for current restrictions. The end date alone cannot
+confirm that the line reopened.
 
 Under a week there is no bar. Seven days is three fat blocks that say less than
 the two dates either side of them, so a short possession gets the dates.

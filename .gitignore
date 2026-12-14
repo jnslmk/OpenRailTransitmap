@@ -10,6 +10,7 @@ public/lines.json
 public/punctuality.json
 public/operator-logos.json
 public/places.geojson
+public/line-bounds.json
 
 # implement-review run ledgers
 .implement-review/

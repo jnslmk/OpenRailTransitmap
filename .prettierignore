@@ -5,6 +5,7 @@ public/tiles/
 public/fonts/
 public/logos/
 public/lines.json
+public/line-bounds.json
 public/punctuality.json
 public/operator-logos.json
 data/

@@ -44,7 +44,8 @@ import {
   unpinModes,
   setLiveAttributionUsed,
   setVisibleLines,
-  setLinePunctuality,
+  setCoverage,
+  syncLineControls,
   setPunctualityAttributionUsed,
   setVisibleClosures,
   setVisibleOperators,
@@ -74,8 +75,8 @@ import { ChromeToggleControl, labelControls, ZoomReadoutControl, DEBUG } from '.
 import { fetchDepartures, LiveDataError, type Departure } from './live.ts';
 import { loadPunctuality } from './punctuality.ts';
 import { loadLogos } from './logos.ts';
-import { parseClosure } from './closures.ts';
-import { operatorExpression, operatorKey } from './operators.ts';
+import { parseClosure, type ClosureRecord } from './closures.ts';
+import { operatorExpression, operatorKey, withOperator, operatorShown } from './operators.ts';
 import { buildSmoothTaperCurve, type LngLat } from './tapers.ts';
 import './styles.css';
 
@@ -215,7 +216,6 @@ async function main() {
   attribution.className = 'maplibregl-ctrl map-credits';
   attribution.innerHTML = `
     <span>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors</span>
-    <span aria-hidden="true">·</span>
     <details>
       <summary>Credits</summary>
       <div class="map-credits-sources">
@@ -313,31 +313,53 @@ async function main() {
     applyRouteEmphasis();
   }
 
-  function applySelection() {
+  function applySelection(stationName?: string) {
+    syncLineControls();
     applyRouteEmphasis();
     applyStationFilters();
     // A closure or a station owns the column while it is open: repainting the
     // line panel under it would be a second answer to the same click.
     if (shownClosure || shownStation) return;
     const line = state.selected ? (byId.get(state.selected) ?? null) : null;
-    renderLinePanel(line, { onClose: () => select(null) });
-    if (line) showPunctuality(line.id);
+    renderLinePanel(line, { onClose: () => select(null), stationName });
   }
 
-  /**
-   * The score file is fetched on the first selection and cached by
-   * punctuality.ts, so this is a no-op read on every selection after it. The
-   * guard is against the first one: the panel may have moved on to another
-   * line - or closed - while the file was in flight, and a late response must
-   * not paint one line's record under another line's name.
-   */
-  function showPunctuality(lineId: string) {
-    void loadPunctuality(BASE).then((file) => {
-      if (state.selected !== lineId) return;
-      const score = file?.lines[lineId] ?? null;
-      setLinePunctuality(lineId, score, file);
-      if (score) markPunctualityUsed();
+  // Wait for the map before requesting the shared list and inspector evidence.
+  function refreshCoverage(retry = false) {
+    if (retry) setCoverage(undefined);
+    void loadPunctuality(BASE, retry).then((file) => {
+      setCoverage(file);
+      if (file) markPunctualityUsed();
     });
+  }
+
+  type BoundsIndex = Record<string, [number, number, number, number]>;
+  let boundsIndex: BoundsIndex | undefined;
+  async function locateLine(line: LineRecord) {
+    if (!boundsIndex) {
+      const response = await fetch(`${BASE}line-bounds.json`, {
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw new Error(`Route bounds request failed (${response.status})`);
+      boundsIndex = (await response.json()) as BoundsIndex;
+    }
+    const bounds = boundsIndex[line.id];
+    if (!bounds || state.selected !== line.id) return false;
+    if (state.chrome === 'expanded' && window.matchMedia('(max-width:820px)').matches) {
+      setChrome('full');
+      const app = document.getElementById('app')!;
+      await Promise.allSettled(app.getAnimations().map((animation) => animation.finished));
+      if (state.selected !== line.id) return false;
+      map.resize();
+    }
+    const camera = map.cameraForBounds(bounds, { padding: 36, maxZoom: 14 });
+    if (!camera?.center || camera.zoom === undefined) return false;
+    map.easeTo({
+      center: camera.center,
+      zoom: Math.max(camera.zoom, MODE_SPECS[line.mode].minzoom),
+      duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 450,
+    });
+    return true;
   }
 
   /**
@@ -447,6 +469,7 @@ async function main() {
 
   function applyFilters() {
     if (normalizeSelection(state, byId)) applySelection();
+    else syncLineControls();
     for (const mode of MODES) {
       const on = state.modes.has(mode);
       for (const id of [
@@ -507,6 +530,7 @@ async function main() {
     const c = map.getCenter();
     const key =
       `${c.lng.toFixed(3)}/${c.lat.toFixed(3)}/${map.getZoom().toFixed(2)}/` +
+      `${map.getCanvas().width}x${map.getCanvas().height}/` +
       `${[...state.modes].sort().join(',')}/${operatorKey(state.operators)}/${state.closures}`;
     if (key === legendKey) return;
     legendKey = key;
@@ -574,28 +598,32 @@ async function main() {
   function countClosures() {
     const layers = CLOSURE_HIT_LAYER_IDS.filter((id) => map.getLayer(id));
     if (!layers.length || !state.closures) {
-      setVisibleClosures(0);
+      setVisibleClosures([]);
       return;
     }
 
-    const ids = new Set<string>();
+    const records = new Map<string, ClosureRecord>();
     for (const f of map.queryRenderedFeatures({ layers })) {
-      ids.add(String(f.properties.id));
+      const id = String(f.properties.id);
+      if (!records.has(id))
+        records.set(id, parseClosure(f.properties, f.geometry.type === 'Point'));
     }
-    setVisibleClosures(ids.size);
-    if (ids.size) markClosuresUsed();
+    setVisibleClosures(
+      [...records.values()].sort((a, b) => a.section.localeCompare(b.section, 'de')),
+    );
+    if (records.size) markClosuresUsed();
   }
 
   map.on('idle', refreshLegend);
 
-  function select(id: string | null) {
+  function select(id: string | null, stationName?: string) {
     state.selected = id;
     // One selection at a time: a line takes the column from a closure or a
     // station rather than stacking under it.
     shownClosure = null;
     shownStation = null;
     supersedeDepartures();
-    applySelection();
+    applySelection(stationName);
     if (id) revealSheet();
     else restoreSheet();
     persist();
@@ -1045,10 +1073,12 @@ async function main() {
         '.maplibregl-ctrl-top-right .maplibregl-ctrl-group, .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group',
       )) {
       const rect = control.getBoundingClientRect();
-      if (rect.width) controlInset = Math.max(controlInset, mapRect.right - rect.left);
+      if (rect.width && rect.width < mapRect.width / 3 && mapRect.height > 332)
+        controlInset = Math.max(controlInset, mapRect.right - rect.left);
     }
+    const pad = Math.min(64, mapRect.height / 5, mapRect.width / 5);
     map.fitBounds(bounds, {
-      padding: { top: 64, bottom: 48, left: 64, right: 64 + controlInset },
+      padding: { top: pad, bottom: Math.min(48, pad), left: pad, right: pad + controlInset },
       maxZoom,
       duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600,
     });
@@ -1413,7 +1443,7 @@ async function main() {
     const closure = hits.find((f) => CLOSURE_HIT_LAYER_IDS.includes(f.layer.id));
     if (closure) {
       closeBundlePicker();
-      showClosure(closure);
+      showClosure(parseClosure(closure.properties, closure.geometry.type === 'Point'));
       return;
     }
 
@@ -1496,8 +1526,7 @@ async function main() {
     if (e.key === 'Escape' && !bundlePicker.hidden) closeBundlePicker();
   });
 
-  function showClosure(f: MapGeoJSONFeature) {
-    const record = parseClosure(f.properties, f.geometry.type === 'Point');
+  function showClosure(record: ClosureRecord) {
     const hadSelection = state.selected !== null;
     state.selected = null;
     shownStation = null;
@@ -1573,7 +1602,6 @@ async function main() {
     map.flyTo({ center: station.at, zoom: Math.max(map.getZoom(), 12) });
     renderStationPanel(station, {
       onClose: closeStation,
-      onLine: (id) => select(id),
       onDirections: (dir, st) => planFrom(st, dir),
       loadDepartures: (container) => loadDepartures(container, station),
     });
@@ -1663,7 +1691,7 @@ async function main() {
         window.clearTimeout(timer);
         if (token !== liveToken) return;
         // Quiet degrade either way - the inspector works without departures,
-        // plus a brief note, no retry. But only a LiveDataError (a bad
+        // with a retry scoped to this station. But only a LiveDataError (a bad
         // status, a network failure, an unparseable body - see live.ts) or
         // our own timeout abort is an *expected* reason for this to fail.
         // Anything else is a bug in the render path, and swallowing it here
@@ -1676,6 +1704,11 @@ async function main() {
         container.innerHTML = departuresSection(
           `<p class="muted">${t().departuresUnavailable}</p>`,
         );
+        const retry = document.createElement('button');
+        retry.className = 'text-action';
+        retry.textContent = t().retry;
+        retry.onclick = () => loadDepartures(container, station);
+        container.appendChild(retry);
       });
   }
 
@@ -1700,6 +1733,7 @@ async function main() {
 
   renderChrome({
     registry,
+    byId,
     state,
     plannerHost,
     onTab: (tab: Tab) => {
@@ -1724,11 +1758,19 @@ async function main() {
       applyClosures();
     },
     onSheetMode: (mode) => setChrome(mode),
-    onSelect: (id) => {
-      select(id);
-      const l = byId.get(id);
-      if (l) setStatus(`${l.ref} — ${l.name}`);
+    onSelect: (id, stationName) => {
+      const line = byId.get(id);
+      if (!line) return;
+      if (!state.modes.has(line.mode) || !operatorShown(state.operators, line.operator)) {
+        state.modes.add(line.mode);
+        state.operators = withOperator(state.operators, line.operator, true);
+        applyFilters();
+      }
+      select(id, stationName);
     },
+    onLocateLine: locateLine,
+    onRetryScores: () => refreshCoverage(true),
+    onOpenClosure: showClosure,
     onOpenStation: (station) => openStation(station),
     searchStations: (q) => searchStations(map, q, byId),
   });
@@ -1745,6 +1787,7 @@ async function main() {
     applySelection();
     scheduleSmoothTapers();
     readClosureDay();
+    refreshCoverage();
     document.body.classList.add('ready');
     // A shared link that names both ends carries no geometry, only the query
     // that produced it, so the journey has to be asked for again to be drawn.
@@ -1806,6 +1849,11 @@ function searchStations(map: MLMap, query: string, byId: Map<string, LineRecord>
       seen.add(name);
       return true;
     })
+    .sort(
+      (a, b) =>
+        Number(String(b.properties.name).toLowerCase() === q) -
+        Number(String(a.properties.name).toLowerCase() === q),
+    )
     .slice(0, 8)
     .map((f) =>
       stationRecord(

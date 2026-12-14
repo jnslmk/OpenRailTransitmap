@@ -409,6 +409,17 @@ async function journeyLegibility(page) {
           });
           await ready(page);
           await page.waitForSelector('.interchange-select');
+          if (surface === 'mobile') {
+            const jump = page.locator('.plan-jump');
+            check(await jump.isVisible(), 'journey count is visible above the phone form');
+            await jump.click();
+            check(
+              await page
+                .locator('#journey-results')
+                .evaluate((el) => document.activeElement === el),
+              'jump moves focus to the journeys',
+            );
+          }
           await page.waitForFunction(
             () =>
               window.__map.queryRenderedFeatures({
@@ -438,8 +449,8 @@ async function journeyLegibility(page) {
             details,
           );
           check(
-            /Arrive · 09:20 · Lehrte · Pl. 2/.test(details) &&
-              /Depart · 09:25 · Lehrte tram · Pl. 4/.test(details),
+            /Arrive, 09:20, Lehrte, Pl. 2/.test(details) &&
+              /Depart, 09:25, Lehrte tram, Pl. 4/.test(details),
             'connection times and platforms',
             details,
           );
@@ -733,6 +744,22 @@ async function journeyLegibility(page) {
         await page.goto(`${BASE}?tab=plan`, { waitUntil: 'load' });
         await ready(page);
         check(await refresh.isDisabled(), 'refresh requires both endpoints');
+        const slider = page.locator('.plan-range');
+        const carry = page.locator('.plan-bike input[type="checkbox"]');
+        await carry.check();
+        await slider.press('Home');
+        check(
+          (await carry.isDisabled()) && !(await carry.isChecked()),
+          'No bike clears and disables carriage immediately',
+        );
+        check(!new URL(page.url()).searchParams.has('carry'), 'walking link omits carriage');
+        await slider.press('End');
+        eq(
+          await slider.getAttribute('aria-valuetext'),
+          '1 h 30 min',
+          '90 minutes has a single interpretation',
+        );
+        check(await carry.isEnabled(), 'cycling enables carriage without needing endpoints');
       },
     );
     releaseRefresh?.();

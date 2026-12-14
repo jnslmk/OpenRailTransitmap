@@ -131,7 +131,7 @@ export function fallbackColour(key: string, mode: Mode): string {
 
 /**
  * Readable label colour for a badge painted `colour` (a `#rrggbb` value):
- * white on a dark line, near-black on a light one. The threshold is the
+ * white on a dark line, black on a light one. The threshold is the
  * luminance at which contrast against white and against black is equal, so
  * every badge picks whichever of the two it actually reads better on -
  * needed because line colours span the full range from `#006531` to a pale
@@ -146,7 +146,7 @@ export function textOn(colour: string): string {
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   };
   const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
-  return luminance > 0.179 ? '#1a1a1a' : '#ffffff';
+  return luminance > Math.sqrt(0.05 * 1.05) - 0.05 ? '#000000' : '#ffffff';
 }
 
 /** Normalise an OSM `colour` value to `#rrggbb`, or null if unusable. */
