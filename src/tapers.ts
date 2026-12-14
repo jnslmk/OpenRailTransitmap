@@ -116,6 +116,26 @@ export function mergeTaperPieces(
       coords.push(point);
     }
   };
+  const onMergedPath = (point: LngLat) => {
+    // Vector-tile clipping quantises boundary points to the tile grid (about
+    // 0.6 m at z14), so containment tolerates a few metres.
+    const tolerance2 = 2.5e-5 ** 2;
+    for (let i = 1; i < coords.length; i++) {
+      const a = coords[i - 1];
+      const b = coords[i];
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len2 = dx * dx + dy * dy;
+      const t =
+        len2 === 0
+          ? 0
+          : Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / len2));
+      const qx = a[0] + t * dx;
+      const qy = a[1] + t * dy;
+      if ((point[0] - qx) ** 2 + (point[1] - qy) ** 2 <= tolerance2) return true;
+    }
+    return false;
+  };
   for (const piece of sorted) {
     if (!coords.length) {
       append(piece);
@@ -134,7 +154,15 @@ export function mergeTaperPieces(
       }
     }
     if (lastPieceIndex >= 0) {
-      if (lastPieceIndex + 1 < piece.length) append(piece.slice(lastPieceIndex + 1));
+      const rest = piece.slice(lastPieceIndex + 1);
+      if (rest.length) {
+        const furthest = coords.reduce((max, p) => Math.max(max, projection(p)), -Infinity);
+        const extendsBeyond =
+          lastPathIndex === coords.length - 1 ||
+          rest.some((p) => projection(p) > furthest + 1e-12) ||
+          !onMergedPath(rest[rest.length - 1]);
+        if (extendsBeyond) append(rest);
+      }
       continue;
     }
     // No shared original vertex (e.g. only clipping-boundary points overlap):
