@@ -19,6 +19,8 @@ import type {
 } from 'maplibre-gl';
 import {
   BUNDLE_PITCH_PX,
+  LD_COLLAPSE_START,
+  LD_COLLAPSE_END,
   BUNDLE_SPREAD_STOPS,
   HIGHLIGHT_FACTOR,
   LINE_WEIGHT_STOPS,
@@ -74,7 +76,18 @@ const bandOffset: ExpressionSpecification = [
   'interpolate',
   ['linear'],
   ['zoom'],
-  ...BUNDLE_SPREAD_STOPS.flatMap(([z, f]) => [z, ['*', ['get', 'offset'], BUNDLE_PITCH_PX * f]]),
+  ...[...BUNDLE_SPREAD_STOPS.map(([z]) => z), LD_COLLAPSE_START]
+    .sort((a, b) => a - b)
+    .flatMap((z) => [
+      z,
+      [
+        '*',
+        z < LD_COLLAPSE_END
+          ? ['coalesce', ['get', 'offsetC'], ['get', 'offset']]
+          : ['get', 'offset'],
+        BUNDLE_PITCH_PX * spreadAt(z),
+      ],
+    ]),
 ] as ExpressionSpecification;
 
 /**
@@ -104,6 +117,29 @@ export function selectionOpacity(
     return ['case', ['==', ['get', 'line'], selected], base, dimmed];
   }
   return ['case', ['==', ['get', 'line'], hovered], base, base * 0.45];
+}
+
+/** Correct compositing of coincident strokes using the tile's corridor count.
+ * The count includes operators hidden by filters, so a partially filtered band
+ * may appear fainter until zoom 14. */
+export function collapsedOpacity(
+  opacity: number | ExpressionSpecification,
+): ExpressionSpecification {
+  const corrected: ExpressionSpecification = [
+    'case',
+    ['>=', ['coalesce', ['get', 'ldCount'], 0], 3],
+    ['-', 1, ['^', ['-', 1, opacity], ['/', 1, ['get', 'ldCount']]]],
+    opacity,
+  ];
+  return [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    LD_COLLAPSE_START,
+    corrected,
+    LD_COLLAPSE_END,
+    opacity,
+  ];
 }
 
 /** Visible for the selected or hovered line - used for the white lift-off casing. */
@@ -310,6 +346,12 @@ export function routeBadgeFilter(modes: readonly Mode[]): ExpressionSpecificatio
   return [
     'all',
     NOT_TAPER,
+    [
+      'any',
+      ['!=', ['get', 'mode'], 'longdistance'],
+      ['<', ['coalesce', ['get', 'ldCount'], 0], 3],
+      ['>=', ['zoom'], LD_COLLAPSE_END],
+    ],
     ['!=', ['coalesce', ['get', 'taperFallback'], 0], 1],
     ['has', 'ref'],
     ['!=', ['get', 'ref'], ''],
@@ -327,26 +369,30 @@ export function routeBadgeFilter(modes: readonly Mode[]): ExpressionSpecificatio
 
 // Symbol layout expressions use array literals, so quantise half-band slots and
 // zoom buckets. Text offsets are in ems and line placement uses the y axis.
-const badgeOffset = [
-  'step',
-  ['zoom'],
-  ['literal', [0, 0]],
-  ...Array.from({ length: 10 }, (_, i) => i + 9).flatMap((z) => [
-    z,
-    [
-      'match',
-      ['round', ['*', ['coalesce', ['get', 'offset'], 0], 2]],
-      ...Array.from({ length: 97 }, (_, i) => i - 48).flatMap((half) => [
-        half,
+const badgeOffsetFor = (collapsed: boolean) =>
+  [
+    'step',
+    ['zoom'],
+    ['literal', [0, 0]],
+    ...Array.from({ length: 10 }, (_, i) => i + 9).flatMap((z) => [
+      z,
+      [
+        'match',
         [
-          'literal',
-          [0, ((half / 2) * BUNDLE_PITCH_PX * spreadAt(z)) / (z < 13 ? 9 + (z - 9) * 0.75 : 12)],
+          'round',
+          ['*', ['coalesce', ...(collapsed ? [['get', 'offsetC']] : []), ['get', 'offset'], 0], 2],
         ],
-      ]),
-      ['literal', [0, 0]],
-    ],
-  ]),
-] as ExpressionSpecification;
+        ...Array.from({ length: 97 }, (_, i) => i - 48).flatMap((half) => [
+          half,
+          [
+            'literal',
+            [0, ((half / 2) * BUNDLE_PITCH_PX * spreadAt(z)) / (z < 13 ? 9 + (z - 9) * 0.75 : 12)],
+          ],
+        ]),
+        ['literal', [0, 0]],
+      ],
+    ]),
+  ] as ExpressionSpecification;
 
 /** Line-number badges: white text on a thick coloured halo reads as a chip. */
 function badgeLayer(): LayerSpecification {
@@ -375,7 +421,7 @@ function badgeLayer(): LayerSpecification {
       'text-font': FONT_BOLD,
       'text-size': ['interpolate', ['linear'], ['zoom'], 9, 9, 13, 12],
       'text-padding': 8,
-      'text-offset': badgeOffset,
+      'text-offset': badgeOffsetFor(false),
       'text-allow-overlap': false,
       'text-rotation-alignment': 'map',
       'text-pitch-alignment': 'viewport',
@@ -385,6 +431,35 @@ function badgeLayer(): LayerSpecification {
       'text-halo-color': ['get', 'colour'] as ExpressionSpecification,
       'text-halo-width': 2.4,
       'text-opacity': selectionOpacity(null),
+    },
+  };
+}
+
+/** Count is the tile's unfiltered corridor total, including hidden operators. */
+export function collapsedBadgeFilter(): ExpressionSpecification {
+  return [
+    'all',
+    NOT_TAPER,
+    ['==', ['get', 'mode'], 'longdistance'],
+    ['>=', ['coalesce', ['get', 'ldCount'], 0], 3],
+    ['!=', ['coalesce', ['get', 'taperFallback'], 0], 1],
+    ['>=', ['coalesce', ['get', 'lenM'], MIN_BADGE_SEGMENT_M], MIN_BADGE_SEGMENT_M],
+  ];
+}
+
+function collapsedBadgeLayer(): LayerSpecification {
+  const base = badgeLayer() as SymbolLayerSpecification;
+  return {
+    ...base,
+    id: 'ld-count-badges',
+    maxzoom: LD_COLLAPSE_END,
+    filter: collapsedBadgeFilter(),
+    layout: {
+      ...base.layout,
+      'text-field': ['to-string', ['get', 'ldCount']],
+      'text-offset': badgeOffsetFor(true),
+      'text-padding': 28,
+      'symbol-spacing': 400,
     },
   };
 }
@@ -519,9 +594,9 @@ const spreadFactor: ExpressionSpecification = [
  * alignment rather than to a wrong band.
  */
 const HALF_BANDS = 48;
-const centreTable = (ratio: number) => [
+const centreTable = (ratio: number, collapsed = false) => [
   'match',
-  ['round', ['*', ['get', 'mid'], 2]],
+  ['round', ['*', collapsed ? ['coalesce', ['get', 'midC'], ['get', 'mid']] : ['get', 'mid'], 2]],
   ...Array.from({ length: 2 * HALF_BANDS + 1 }, (_, i) => i - HALF_BANDS).flatMap((half) => [
     half,
     ['literal', [(half / 2) * PILL_PITCH * ratio, 0]],
@@ -555,17 +630,23 @@ const bucketRatio = (z: number) => spreadAt(z) / sizeAt(z);
 const barCentre = [
   'step',
   ['zoom'],
-  centreTable(bucketRatio(CENTRE_STEPS[0])),
-  ...CENTRE_STEPS.flatMap((z) => [z, centreTable(bucketRatio(z === 7 ? 7.7 : z + 1))]),
+  centreTable(bucketRatio(CENTRE_STEPS[0]), true),
+  ...CENTRE_STEPS.flatMap((z) => [z, centreTable(bucketRatio(z === 7 ? 7.7 : z + 1), true)]),
+  LD_COLLAPSE_END,
+  centreTable(1),
 ] as unknown as ExpressionSpecification;
+
+const pillImage = (prefix: string): ExpressionSpecification => [
+  'step',
+  ['zoom'],
+  ['concat', prefix, ['to-string', ['round', ['coalesce', ['get', 'spanC'], ['get', 'span']]]]],
+  LD_COLLAPSE_END,
+  ['concat', prefix, ['to-string', ['round', ['get', 'span']]]],
+];
 
 /** Everything that puts a bar on its bands, shared by the two layers that do. */
 const barLayout: SymbolLayerSpecification['layout'] = {
-  'icon-image': [
-    'concat',
-    PILL_IMAGE_PREFIX,
-    ['to-string', ['round', ['get', 'span']]],
-  ] as ExpressionSpecification,
+  'icon-image': pillImage(PILL_IMAGE_PREFIX),
   'icon-size': spreadFactor,
   'icon-offset': barCentre,
   'icon-rotate': ['get', 'bearing'] as ExpressionSpecification,
@@ -790,18 +871,20 @@ function stationLayers(): LayerSpecification[] {
         tier.rank === 3
           ? {
               ...barLayout,
-              'icon-image': [
-                'concat',
-                MUTED_PILL_IMAGE_PREFIX,
-                ['to-string', ['round', ['get', 'span']]],
-              ],
+              'icon-image': pillImage(MUTED_PILL_IMAGE_PREFIX),
               'icon-size': [
                 'interpolate',
                 ['linear'],
                 ['zoom'],
                 ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * 0.85]),
               ],
-              'icon-offset': centreTable(1 / 0.85) as ExpressionSpecification,
+              'icon-offset': [
+                'step',
+                ['zoom'],
+                centreTable(1 / 0.85, true),
+                LD_COLLAPSE_END,
+                centreTable(1 / 0.85),
+              ] as unknown as ExpressionSpecification,
             }
           : barLayout,
       paint: {
@@ -828,18 +911,20 @@ function stationLayers(): LayerSpecification[] {
           ...barLayout,
           ...(muted
             ? {
-                'icon-image': [
-                  'concat',
-                  MUTED_PILL_IMAGE_PREFIX,
-                  ['to-string', ['round', ['get', 'span']]],
-                ] as ExpressionSpecification,
+                'icon-image': pillImage(MUTED_PILL_IMAGE_PREFIX),
                 'icon-size': [
                   'interpolate',
                   ['linear'],
                   ['zoom'],
                   ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * 0.85]),
                 ] as ExpressionSpecification,
-                'icon-offset': centreTable(1 / 0.85) as ExpressionSpecification,
+                'icon-offset': [
+                  'step',
+                  ['zoom'],
+                  centreTable(1 / 0.85, true),
+                  LD_COLLAPSE_END,
+                  centreTable(1 / 0.85),
+                ] as unknown as ExpressionSpecification,
               }
             : {}),
           'text-field': ['get', 'name'],
@@ -1414,6 +1499,7 @@ export function buildStyle({ base }: StyleOptions): StyleSpecification {
   style.layers.push(
     ...routeLayers(),
     badgeLayer(),
+    collapsedBadgeLayer(),
     ...closureLayers(),
     ...stationLayers(),
     cityLayer(),
