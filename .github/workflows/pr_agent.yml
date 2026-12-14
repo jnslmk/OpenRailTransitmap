@@ -39,12 +39,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CONFIG.MODEL: openai/default-text
-          CONFIG.FALLBACK_MODELS: '[]'
-          CONFIG.CUSTOM_MODEL_MAX_TOKENS: "128000"
-          CONFIG.AI_TIMEOUT: "300"
+          # default-text already has a gateway-side chain (-> ChatGPT/gpt-6-luna);
+          # these cover client-side stalls, which the gateway cannot see.
+          CONFIG.FALLBACK_MODELS: '["openai/ChatGPT/gpt-6-luna", "openai/OpenCode-Go/mimo-v2.6-pro"]'
+          CONFIG.CUSTOM_MODEL_MAX_TOKENS: '128000'
+          CONFIG.AI_TIMEOUT: '90'
           CONFIG.REASONING_EFFORT: low
           OPENAI.KEY: ${{ secrets.LITELLM_API_KEY }}
           OPENAI.API_BASE: https://litellm.lemke.dev/v1
-          github_action_config.auto_describe: "true"
-          github_action_config.auto_review: "true"
-          github_action_config.auto_improve: "false"
+          github_action_config.auto_describe: 'true'
+          github_action_config.auto_review: 'true'
+          github_action_config.auto_improve: 'false'
