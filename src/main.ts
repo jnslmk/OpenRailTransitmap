@@ -14,14 +14,18 @@ import {
   textOn,
   spreadAt,
   BUNDLE_PITCH_PX,
+  LD_COLLAPSE_START,
+  LD_COLLAPSE_END,
   type Mode,
 } from '../shared/lnvg.ts';
 import {
   buildStyle,
   selectionOpacity,
+  collapsedOpacity,
   highlightOpacity,
   servedByModes,
   routeBadgeFilter,
+  collapsedBadgeFilter,
   STATION_FILTERS,
   STOP_MARK_LAYERS,
   CLOSURE_LAYER_IDS,
@@ -350,10 +354,18 @@ async function main() {
           if (map.getLayer(id)) map.setLayoutProperty(id, 'line-cap', cap);
         }
         if (map.getLayer(`${prefix}-${mode}`)) {
-          map.setPaintProperty(`${prefix}-${mode}`, 'line-opacity', op);
+          map.setPaintProperty(
+            `${prefix}-${mode}`,
+            'line-opacity',
+            mode === 'longdistance' ? collapsedOpacity(op) : op,
+          );
         }
         if (map.getLayer(`${prefix}-${mode}-casing`)) {
-          map.setPaintProperty(`${prefix}-${mode}-casing`, 'line-opacity', casingOp);
+          map.setPaintProperty(
+            `${prefix}-${mode}-casing`,
+            'line-opacity',
+            mode === 'longdistance' ? collapsedOpacity(casingOp) : casingOp,
+          );
         }
         if (map.getLayer(`${prefix}-${mode}-highlight`)) {
           map.setPaintProperty(`${prefix}-${mode}-highlight`, 'line-opacity', hl);
@@ -622,6 +634,16 @@ async function main() {
       registry.lines.map((line) => line.operator),
     );
     const modeFilter = routeBadgeFilter([...state.modes]);
+    map.setLayoutProperty(
+      'ld-count-badges',
+      'visibility',
+      state.modes.has('longdistance') ? 'visible' : 'none',
+    );
+    const countFilter = collapsedBadgeFilter();
+    map.setFilter(
+      'ld-count-badges',
+      (byOperator ? ['all', countFilter, byOperator] : countFilter) as never,
+    );
     map.setFilter(
       'route-badges',
       (byOperator ? ['all', modeFilter, byOperator] : modeFilter) as never,
@@ -1450,8 +1472,24 @@ async function main() {
           ...pieces.reduce((longest, piece) => (length(piece) > length(longest) ? piece : longest)),
         );
       }
-      const up = Number(p.offsetUp);
-      const down = Number(p.offsetDown);
+      const blend = Math.max(
+        0,
+        Math.min(1, (zoom - LD_COLLAPSE_START) / (LD_COLLAPSE_END - LD_COLLAPSE_START)),
+      );
+      const interpolateOffset = (actual: unknown, collapsed: unknown) => {
+        const value = Number(actual);
+        const compact = collapsed == null ? value : Number(collapsed);
+        // Match the style's interpolation of displacement, including pitch spread.
+        const compactDisplacement = compact * spreadAt(LD_COLLAPSE_START);
+        const expandedDisplacement = value * spreadAt(LD_COLLAPSE_END);
+        return zoom <= LD_COLLAPSE_START
+          ? compact
+          : zoom >= LD_COLLAPSE_END
+            ? value
+            : (compactDisplacement * (1 - blend) + expandedDisplacement * blend) / spreadAt(zoom);
+      };
+      const up = interpolateOffset(p.offsetUp, p.offsetUpC);
+      const down = interpolateOffset(p.offsetDown, p.offsetDownC);
       if (!Number.isFinite(up) || !Number.isFinite(down)) continue;
 
       const anchorA: LngLat | undefined =

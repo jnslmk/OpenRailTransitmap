@@ -225,6 +225,9 @@ export const LINE_WEIGHT_STOPS: readonly [number, number][] = [
   [14, 1.15],
 ];
 
+export const LD_COLLAPSE_START = 13.5;
+export const LD_COLLAPSE_END = 14;
+
 export const BUNDLE_SPREAD_STOPS: readonly [number, number][] = [
   [5, 0],
   [6, 0.08],
