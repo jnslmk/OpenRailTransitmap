@@ -249,8 +249,10 @@ test('rank 0 changes over at z8 and the other tiers still change over at z11', (
   assert.equal(main.dotsEnd, 8);
   assert.equal(main.barAt(6.4), 0);
   assert.equal(main.barAt(7.4), 0);
-  assert.ok(Math.abs((main.barAt(7.7) as number) - 0.5) < 1e-9);
-  assert.ok(Math.abs((main.dotAt(7.7) as number) - 0.5) < 1e-9);
+  assert.equal(main.barAt(7.6), 0);
+  assert.equal(main.dotAt(7.6), 1);
+  assert.equal(main.barAt(7.8), 1);
+  assert.equal(main.dotAt(7.8), 0);
   assert.equal(main.barAt(8), 1);
   assert.equal(main.dotAt(8), 0);
 
@@ -282,7 +284,7 @@ test('every tier has a mark layer, and its name comes later than its mark', () =
     // bar has no name and would otherwise stop being drawn at the label zoom.
     assert.equal((marks as { maxzoom?: number }).maxzoom, undefined);
     assert.equal((marks as { minzoom?: number }).minzoom, tier.mark);
-    assert.equal((labels as { minzoom?: number }).minzoom, tier.rank === 0 ? 9.5 : tier.label);
+    assert.equal((labels as { minzoom?: number }).minzoom, tier.label);
   }
 });
 
@@ -482,5 +484,33 @@ test('tram marks and labels use the smaller muted sprite', () => {
       (evaluate(layer(id).layout!['icon-size'])(13, {}) as number) <
         (evaluate(layer('stop-marks-r2').layout!['icon-size'])(13, {}) as number),
     );
+  }
+});
+
+test('station names hide only while a matching city is eligible', () => {
+  const visible = evaluate(STATION_FILTERS['stop-labels-r0']);
+  const base = { rank: 0, primary: 1, bearing: 0 };
+  for (const z of [8, 9, 11]) {
+    assert.equal(visible(z, { ...base, cityPop: 500000, cityIsCity: 1 }), false);
+    assert.equal(visible(z, base), true);
+  }
+  assert.equal(visible(12, { ...base, cityPop: 500000, cityIsCity: 1 }), true);
+  assert.equal(visible(8, { ...base, cityPop: 30000 }), true);
+  assert.equal(visible(9, { ...base, cityPop: 30000 }), false);
+  assert.equal(visible(8, { ...base, cityPop: 0, cityIsCity: 1 }), false);
+  assert.equal(visible(8, { ...base, cityPop: 0, cityIsCity: 0 }), true);
+});
+
+test('route badge displacement follows the band slot and route seams use butt caps', () => {
+  const badge = layer('route-badges').layout!;
+  const offset = evaluate(badge['text-offset']);
+  assert.equal(badge['text-rotation-alignment'], 'map');
+  assert.deepEqual(offset(13, { offset: 0 }), [0, 0]);
+  const positive = offset(13, { offset: 2 }) as number[];
+  const negative = offset(13, { offset: -2 }) as number[];
+  assert.ok(positive[1] > 0);
+  assert.equal(positive[1], -negative[1]);
+  for (const id of ['route-regional', 'route-regional-casing', 'route-regional-highlight']) {
+    assert.equal(layer(id).layout!['line-cap'], 'butt');
   }
 });

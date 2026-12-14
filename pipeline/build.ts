@@ -14,6 +14,7 @@
  * a perpendicular offset ordinal.
  */
 
+import { cityLabelMatcher } from './lib/citylabels.ts';
 import { lineBounds, type RouteFeature } from './lib/line-bounds.ts';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -1367,7 +1368,9 @@ async function main() {
   console.log(`==> ${stationFeatures.length} stations (${servedCount} with at least one line)`);
 
   const byRank = new Map<number, number>();
+  const matchCityLabel = cityLabelMatcher(places);
   const markFeatures = stationFeatures.flatMap((f) => {
+    const city = matchCityLabel(f.properties.name, f.geometry.coordinates);
     if (!f.properties.lineCount) return [];
     const rank = f.properties.rank;
     byRank.set(rank, (byRank.get(rank) ?? 0) + 1);
@@ -1397,6 +1400,8 @@ async function main() {
       properties: {
         station: f.properties.id,
         name: f.properties.name,
+        cityPop: city?.properties.population ?? -1,
+        cityIsCity: city?.properties.place === 'city' ? 1 : 0,
         // The lines *this bar* covers, not the station's - so switching a mode
         // off takes away the bars that were only ever about that mode.
         lines: m.lines.join(','),
