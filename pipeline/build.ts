@@ -31,7 +31,7 @@ import {
   type Mode,
 } from '../shared/lnvg.ts';
 import { chainWays, collapseParallelTracks, type Coord } from './lib/track.ts';
-import { resolveTapers, slotOffset, trimEnd } from './lib/taper.ts';
+import { dampTransientBumps, resolveTapers, slotOffset, trimEnd } from './lib/taper.ts';
 import { coorientChains } from './lib/orient.ts';
 import { buildStopMarks, type MarkBundle } from './lib/stopmarks.ts';
 import { buildRailGraph, nearestNode, routeBetween, metres, type RailWay } from './lib/railpath.ts';
@@ -725,17 +725,31 @@ async function main() {
   // itself to the chains it has rather than giving up on the short ones: the
   // change a rider sees is a line easing across into its new band, which is
   // legible, rather than a gap that is not.
-  const segSlots: Map<string, number>[] = segInfos.map(
+  const lineModes = new Map<string, Mode>();
+  for (const [lineId, line] of lines) lineModes.set(lineId, line.mode);
+
+  const initialSlots: Map<string, number>[] = segInfos.map(
     (seg) => new Map(seg.lineIds.map((id, idx) => [id, slotOffset(idx, seg.lineIds.length)])),
   );
+  const { segments: dampedSegments, damped: dampedBumps } = dampTransientBumps(
+    segInfos.map((segment, segIdx) => ({ ...segment, slots: initialSlots[segIdx] })),
+    lineModes,
+  );
+  if (dampedBumps > 0) {
+    console.log(`==> ${dampedBumps} short transient bundle bumps damped`);
+  }
+  segInfos.length = 0;
+  const segSlots: ReadonlyMap<string, number>[] = [];
+  for (const seg of dampedSegments) {
+    segInfos.push({ lineIds: [...seg.lineIds], chains: [...seg.chains] });
+    segSlots.push(seg.slots);
+  }
   const slotFor = (segIdx: number, lineId: string) => segSlots[segIdx].get(lineId)!;
 
   {
-    // Slots spanned vs lines actually present, per segment: 0 is the property
-    // compaction exists to hold - every segment draws exactly as wide as its
-    // own membership. Kept as a check rather than a measurement, since a
-    // non-zero value here would mean the ranking and the lattice had drifted
-    // apart.
+    // Slots spanned vs lines actually present, per segment: 0 for compacted
+    // segments, and >0 only on short damped dips (A -> A \ X -> A) where the
+    // continuing lines hold their flanking slots across a brief passing track.
     let gapMax = 0;
     segInfos.forEach((seg, segIdx) => {
       if (seg.lineIds.length === 0) return;
@@ -777,8 +791,6 @@ async function main() {
   // Gathering stays in this pipeline because it owns the stitched corridor
   // geometry. Pairing, orientation and trim-collision decisions live behind
   // taper.ts's resolveTapers seam, where direct consumers can exercise them.
-  const lineModes = new Map<string, Mode>();
-  for (const [lineId, line] of lines) lineModes.set(lineId, line.mode);
   const {
     curves,
     trims,
@@ -1131,11 +1143,14 @@ async function main() {
   // rather than re-derived from the index here: the mark has to sit on the
   // same lattice the route features were emitted on, whatever that lattice
   // turns out to be, and half-pitch centring means the index alone is not it.
-  const markBundles: MarkBundle[] = segInfos.map((seg, segIdx) => ({
-    lineIds: seg.lineIds,
-    chains: seg.chains,
-    slots: seg.lineIds.map((id) => slotFor(segIdx, id)),
-  }));
+  const markBundles: MarkBundle[] = segInfos.map((seg, segIdx) => {
+    const ordered = [...seg.lineIds].sort((a, b) => slotFor(segIdx, a) - slotFor(segIdx, b));
+    return {
+      lineIds: ordered,
+      chains: seg.chains,
+      slots: ordered.map((id) => slotFor(segIdx, id)),
+    };
+  });
 
   const marks = buildStopMarks(
     markBundles,

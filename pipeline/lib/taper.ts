@@ -523,6 +523,167 @@ const NEAR_JUNCTION_ALIGN_CLOSE = 0.15;
 const NEAR_JUNCTION_ALIGN_WIDE = 0.35;
 
 /**
+ * Maximum length of a transient A -> B -> A bundle bump whose slot shift is
+ * damped so the continuing trunk does not jog out and immediately back in.
+ * Trams use a tighter cap because real tram junctions sit a block apart.
+ */
+const MAX_TRANSIENT_BUMP_RAIL_M = 150;
+const MAX_TRANSIENT_BUMP_TRAM_M = 60;
+
+/** Minimum straight-through collinearity (cos ~60 deg) at both ends of a bump. */
+const TRANSIENT_BUMP_ALIGN = 0.5;
+
+export interface DampResult {
+  segments: TaperSegment[];
+  damped: number;
+}
+
+/**
+ * Damp short transient `A -> B -> A` bundle bumps before taper resolution.
+ *
+ * When a short chain (`<= 150 m` rail / `<= 60 m` tram) sits straight between
+ * two chains of the exact same flanking bundle `A` — either because an extra
+ * line briefly shares a switch way (`A -> A ∪ X -> A`) or because one line
+ * briefly diverges onto a passing track (`A -> A \ X -> A`) — compacting `B`
+ * to its own size forces every continuing line in `A` to taper out and right
+ * back in. Keeping `A`'s lines on their flanking slots across `B` (and placing
+ * any extra lines `X` outboard of `A`) eliminates the visual pinch without
+ * dropping any geometry or overlapping any two lines on the same slot.
+ */
+export function dampTransientBumps(
+  segments: readonly TaperSegment[],
+  modes: ReadonlyMap<string, Mode>,
+): DampResult {
+  const byEnd = new Map<string, EndRef[]>();
+  segments.forEach((segment, segIdx) => {
+    segment.chains.forEach((chain, chainIdx) => {
+      if (chain.length < 2) return;
+      for (const atStart of [true, false]) {
+        const key = endpointKey(atStart ? chain[0] : chain[chain.length - 1]);
+        const list = byEnd.get(key);
+        const ref: EndRef = { segIdx, chainIdx, atStart };
+        if (list) list.push(ref);
+        else byEnd.set(key, [ref]);
+      }
+    });
+  });
+
+  const out: TaperSegment[] = [];
+  let damped = 0;
+
+  segments.forEach((seg, segIdx) => {
+    const isTramOnly =
+      seg.lineIds.length > 0 && seg.lineIds.every((id) => modes.get(id) === 'tram');
+    const maxM = isTramOnly ? MAX_TRANSIENT_BUMP_TRAM_M : MAX_TRANSIENT_BUMP_RAIL_M;
+    const keptChains: Coord[][] = [];
+
+    seg.chains.forEach((chain) => {
+      if (chain.length < 2 || chainLengthM(chain) > maxM) {
+        keptChains.push(chain);
+        return;
+      }
+
+      const startRefs = byEnd.get(endpointKey(chain[0])) ?? [];
+      const endRefs = byEnd.get(endpointKey(chain[chain.length - 1])) ?? [];
+      const inwardDir = (c: Coord[], atStart: boolean): [number, number] => {
+        const d = endDirection(c, atStart);
+        return atStart ? d : [-d[0], -d[1]];
+      };
+      const dStart = inwardDir(chain, true);
+      const dEnd = inwardDir(chain, false);
+
+      let best: { flankIdx: number; sign: 1 | -1 } | null = null;
+      for (const sRef of startRefs) {
+        if (sRef.segIdx === segIdx) continue;
+        const flank = segments[sRef.segIdx];
+        if (flank.lineIds.length === seg.lineIds.length) continue;
+        const flankIsSubset = flank.lineIds.every((id) => seg.slots.has(id));
+        const segIsSubset = seg.lineIds.every((id) => flank.slots.has(id));
+        if (!flankIsSubset && !segIsSubset) continue;
+
+        const dFlankS = inwardDir(flank.chains[sRef.chainIdx], sRef.atStart);
+        if (dStart[0] * dFlankS[0] + dStart[1] * dFlankS[1] > -TRANSIENT_BUMP_ALIGN) continue;
+        const signStart: 1 | -1 = sRef.atStart ? -1 : 1;
+
+        for (const eRef of endRefs) {
+          if (eRef.segIdx !== sRef.segIdx || eRef.chainIdx === sRef.chainIdx) continue;
+          const dFlankE = inwardDir(flank.chains[eRef.chainIdx], eRef.atStart);
+          if (dEnd[0] * dFlankE[0] + dEnd[1] * dFlankE[1] > -TRANSIENT_BUMP_ALIGN) continue;
+          const signEnd: 1 | -1 = eRef.atStart ? 1 : -1;
+          if (signEnd !== signStart) continue;
+          // At least one flanking chain must itself exceed `maxM` so alternating
+          // short stubs (A -> B -> A -> B -> A) cannot cross-damp against each other.
+          if (
+            chainLengthM(flank.chains[sRef.chainIdx]) <= maxM &&
+            chainLengthM(flank.chains[eRef.chainIdx]) <= maxM
+          ) {
+            continue;
+          }
+
+          if (!best || flank.lineIds.length > segments[best.flankIdx].lineIds.length) {
+            best = { flankIdx: sRef.segIdx, sign: signStart };
+          }
+        }
+      }
+
+      if (!best) {
+        keptChains.push(chain);
+        return;
+      }
+
+      const flank = segments[best.flankIdx];
+      const { sign } = best;
+      const dampedSlots = new Map<string, number>();
+      let flankMin = Infinity;
+      let flankMax = -Infinity;
+      for (const id of flank.lineIds) {
+        const raw = sign * flank.slots.get(id)!;
+        const s = raw === 0 ? 0 : raw;
+        if (s < flankMin) flankMin = s;
+        if (s > flankMax) flankMax = s;
+        if (seg.slots.has(id)) dampedSlots.set(id, s);
+      }
+
+      const mid = (flankMin + flankMax) / 2;
+      const lowExtras: string[] = [];
+      const highExtras: string[] = [];
+      seg.lineIds.forEach((id, idx) => {
+        if (dampedSlots.has(id)) return;
+        const natural = sign * slotOffset(idx, seg.lineIds.length);
+        if (natural < mid) lowExtras.push(id);
+        else highExtras.push(id);
+      });
+      if (sign === -1) {
+        lowExtras.reverse();
+        highExtras.reverse();
+      }
+      lowExtras.forEach((id, i) => dampedSlots.set(id, flankMin - lowExtras.length + i));
+      highExtras.forEach((id, i) => dampedSlots.set(id, flankMax + 1 + i));
+
+      const changed = seg.lineIds.some((id) => dampedSlots.get(id) !== seg.slots.get(id));
+      if (!changed) {
+        keptChains.push(chain);
+        return;
+      }
+
+      // Keep `lineIds` ordered by ascending slot so downstream consumers such
+      // as `buildStopMarks` can assume monotonic band order.
+      const orderedLineIds = [...seg.lineIds].sort(
+        (a, b) => dampedSlots.get(a)! - dampedSlots.get(b)!,
+      );
+      out.push({ lineIds: orderedLineIds, chains: [chain], slots: dampedSlots });
+      damped++;
+    });
+
+    if (keptChains.length > 0) {
+      out.push({ lineIds: seg.lineIds, chains: keptChains, slots: seg.slots });
+    }
+  });
+
+  return { segments: out, damped };
+}
+
+/**
  * Resolve the slot changes between already-gathered bundle segments.
  *
  * Pairing and ambiguity are per line, so an unrelated branch at the same

@@ -142,6 +142,48 @@ test('does not put back a whole second track to close a gap', () => {
   assert.ok(!kept.includes('down'));
 });
 
+test('collapses a parallel canonical stub when the line already has a continuous canonical track', () => {
+  // Multi-track corridor: both the continuous S-Bahn track and a short 60 m
+  // main-line way 7 m away are in `canonical` (for different bundles). A line
+  // whose OSM relation references both must drop the redundant 60 m stub rather
+  // than drawing itself twice and bumping the adjacent trunk's bundle width.
+  const geom = geomOf({
+    sbahn: eastward(10.52, 52.26, 800),
+    mainStub: eastward(10.52 + 300 * M_LON, 52.26, 60, 7),
+  });
+  const kept = collapseParallelTracks(['sbahn', 'mainStub'], geom, 20, {
+    canonical: new Set(['sbahn', 'mainStub']),
+  });
+  assert.deepEqual(kept, ['sbahn']);
+});
+
+test('prunes a short floating canonical stub covered by a longer non-canonical track', () => {
+  // Network-wide `canonical` chose the busier main-line way (`mainStub`, 60 m)
+  // over the parallel S-Bahn track (`sbahn`, 800 m, 6 m away). Pass 1 keeps
+  // `mainStub`, pass 2 keeps `sbahn`, and the post-pass prunes the floating
+  // 60 m island so the line is not drawn twice.
+  const geom = geomOf({
+    sbahn: eastward(10.52, 52.26, 800),
+    mainStub: eastward(10.52 + 300 * M_LON, 52.26, 60, 6),
+  });
+  const kept = collapseParallelTracks(['sbahn', 'mainStub'], geom, 20, {
+    canonical: new Set(['mainStub']),
+  });
+  assert.deepEqual(kept, ['sbahn']);
+});
+
+test('does not prune a short connected link inside a single continuous track', () => {
+  const geom = geomOf({
+    left: eastward(10.52, 52.26, 400),
+    mid: eastward(10.52 + 400 * M_LON, 52.26, 35),
+    right: eastward(10.52 + 435 * M_LON, 52.26, 400),
+  });
+  const kept = collapseParallelTracks(['left', 'mid', 'right'], geom, 20, {
+    canonical: new Set(['mid']),
+  });
+  assert.deepEqual(new Set(kept), new Set(['left', 'mid', 'right']));
+});
+
 test('keeps a branch that leaves the corridor', () => {
   const geom = geomOf({
     trunk: eastward(10.52, 52.26, 800),

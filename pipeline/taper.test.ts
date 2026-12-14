@@ -8,6 +8,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Mode } from '../shared/lnvg.ts';
+import { buildStopMarks } from './lib/stopmarks.ts';
 import {
   slotOffset,
   taperLengthM,
@@ -18,6 +20,7 @@ import {
   trimEnd,
   splitByLength,
   buildTaper,
+  dampTransientBumps,
   resolveTapers,
   TAPER_STEPS,
   type Coord,
@@ -608,4 +611,270 @@ test('resolveTapers bridges a collapsed-track split between two chains in the sa
   const result = resolveTapers([sameSeg], new Map([['re2', 'regional']]));
   assert.equal(result.diagnostics.tapered, 1);
   assert.equal(result.curves.length, 1);
+});
+
+test('dampTransientBumps keeps trunk slots steady across a short A -> A+x -> A bump', () => {
+  const north = eastward(10.52, 52.26, 400);
+  const bump = eastward(north.at(-1)![0], north.at(-1)![1], 60);
+  const south = eastward(bump.at(-1)![0], bump.at(-1)![1], 400);
+  const trunk: TaperSegment = {
+    lineIds: ['a', 'b'],
+    chains: [north, south],
+    slots: new Map([
+      ['a', -0.5],
+      ['b', 0.5],
+    ]),
+  };
+  const mid: TaperSegment = {
+    lineIds: ['a', 'b', 'x'],
+    chains: [bump],
+    slots: new Map([
+      ['a', -1],
+      ['b', 0],
+      ['x', 1],
+    ]),
+  };
+  const modes = new Map<string, Mode>([
+    ['a', 'longdistance'],
+    ['b', 'longdistance'],
+    ['x', 'suburban'],
+  ]);
+  const { segments, damped } = dampTransientBumps([trunk, mid], modes);
+  assert.equal(damped, 1);
+  const dampedMid = segments.find((s) => s.lineIds.length === 3)!;
+  assert.equal(dampedMid.slots.get('a'), -0.5);
+  assert.equal(dampedMid.slots.get('b'), 0.5);
+  assert.equal(dampedMid.slots.get('x'), 1.5);
+  const tapers = resolveTapers(segments, modes);
+  assert.equal(tapers.diagnostics.tapered, 0);
+});
+
+test('dampTransientBumps keeps continuing slots steady across a short A -> A-x -> A dip', () => {
+  const north = eastward(10.52, 52.26, 400);
+  const dip = eastward(north.at(-1)![0], north.at(-1)![1], 80);
+  const south = eastward(dip.at(-1)![0], dip.at(-1)![1], 400);
+  const trunk: TaperSegment = {
+    lineIds: ['a', 'b', 'x'],
+    chains: [north, south],
+    slots: new Map([
+      ['a', -1],
+      ['b', 0],
+      ['x', 1],
+    ]),
+  };
+  const mid: TaperSegment = {
+    lineIds: ['a', 'b'],
+    chains: [dip],
+    slots: new Map([
+      ['a', -0.5],
+      ['b', 0.5],
+    ]),
+  };
+  const modes = new Map<string, Mode>([
+    ['a', 'regional'],
+    ['b', 'regional'],
+    ['x', 'regional'],
+  ]);
+  const { segments, damped } = dampTransientBumps([trunk, mid], modes);
+  assert.equal(damped, 1);
+  const dampedMid = segments.find((s) => s.lineIds.length === 2)!;
+  assert.equal(dampedMid.slots.get('a'), -1);
+  assert.equal(dampedMid.slots.get('b'), 0);
+  const tapers = resolveTapers(segments, modes);
+  assert.equal(tapers.curves.filter((c) => c.lineId !== 'x').length, 0);
+});
+
+test('dampTransientBumps leaves stretches longer than the cap untouched', () => {
+  const north = eastward(10.52, 52.26, 400);
+  const longRail = eastward(north.at(-1)![0], north.at(-1)![1], 200);
+  const south = eastward(longRail.at(-1)![0], longRail.at(-1)![1], 400);
+  const trunk: TaperSegment = {
+    lineIds: ['a', 'b'],
+    chains: [north, south],
+    slots: new Map([
+      ['a', -0.5],
+      ['b', 0.5],
+    ]),
+  };
+  const mid: TaperSegment = {
+    lineIds: ['a', 'b', 'x'],
+    chains: [longRail],
+    slots: new Map([
+      ['a', -1],
+      ['b', 0],
+      ['x', 1],
+    ]),
+  };
+  const railModes = new Map<string, Mode>([
+    ['a', 'regional'],
+    ['b', 'regional'],
+    ['x', 'regional'],
+  ]);
+  assert.equal(dampTransientBumps([trunk, mid], railModes).damped, 0);
+
+  const tramMid: TaperSegment = {
+    ...mid,
+    chains: [eastward(north.at(-1)![0], north.at(-1)![1], 80)],
+  };
+  const tramSouth = eastward(tramMid.chains[0].at(-1)![0], tramMid.chains[0].at(-1)![1], 400);
+  const tramTrunk: TaperSegment = { ...trunk, chains: [north, tramSouth] };
+  const tramModes = new Map<string, Mode>([
+    ['a', 'tram'],
+    ['b', 'tram'],
+    ['x', 'tram'],
+  ]);
+  assert.equal(dampTransientBumps([tramTrunk, tramMid], tramModes).damped, 0);
+});
+
+test('dampTransientBumps handles an oppositely oriented bump chain without mirroring', () => {
+  const north = eastward(10.52, 52.26, 400);
+  const bumpFwd = eastward(north.at(-1)![0], north.at(-1)![1], 60);
+  const south = eastward(bumpFwd.at(-1)![0], bumpFwd.at(-1)![1], 400);
+  const trunk: TaperSegment = {
+    lineIds: ['a', 'b'],
+    chains: [north, south],
+    slots: new Map([
+      ['a', -0.5],
+      ['b', 0.5],
+    ]),
+  };
+  const midReversed: TaperSegment = {
+    lineIds: ['a', 'b', 'x'],
+    chains: [[...bumpFwd].reverse()],
+    slots: new Map([
+      ['a', -1],
+      ['b', 0],
+      ['x', 1],
+    ]),
+  };
+  const modes = new Map<string, Mode>([
+    ['a', 'regional'],
+    ['b', 'regional'],
+    ['x', 'regional'],
+  ]);
+  const { segments, damped } = dampTransientBumps([trunk, midReversed], modes);
+  assert.equal(damped, 1);
+  const dampedMid = segments.find((s) => s.lineIds.length === 3)!;
+  assert.equal(dampedMid.slots.get('a'), 0.5);
+  assert.equal(dampedMid.slots.get('b'), -0.5);
+  assert.equal(dampedMid.slots.get('x'), -1.5);
+  assert.deepEqual(dampedMid.lineIds, ['x', 'b', 'a']);
+  const tapers = resolveTapers(segments, modes);
+  assert.equal(tapers.curves.filter((c) => c.lineId !== 'x').length, 0);
+});
+
+test('dampTransientBumps keeps MarkBundle ascending-slot order for reversed bumps and interior extras', () => {
+  const north = eastward(10.52, 52.26, 400);
+  const bumpFwd = eastward(north.at(-1)![0], north.at(-1)![1], 60);
+  const south = eastward(bumpFwd.at(-1)![0], bumpFwd.at(-1)![1], 400);
+  const midPt: Coord = [(bumpFwd[0][0] + bumpFwd[1][0]) / 2, bumpFwd[0][1]];
+  const modes = new Map<string, Mode>([
+    ['a', 'regional'],
+    ['b', 'regional'],
+    ['c', 'regional'],
+  ]);
+
+  // Case 1: interior extra line 'b' placed outboard of ['a', 'c'].
+  const flankAC: TaperSegment = {
+    lineIds: ['a', 'c'],
+    chains: [north, south],
+    slots: new Map([
+      ['a', -0.5],
+      ['c', 0.5],
+    ]),
+  };
+  const midABC: TaperSegment = {
+    lineIds: ['a', 'b', 'c'],
+    chains: [bumpFwd],
+    slots: new Map([
+      ['a', -1],
+      ['b', 0],
+      ['c', 1],
+    ]),
+  };
+  const res1 = dampTransientBumps([flankAC, midABC], modes);
+  const seg1 = res1.segments.find((s) => s.lineIds.length === 3)!;
+  const slots1 = seg1.lineIds.map((id) => seg1.slots.get(id)!);
+  assert.deepEqual(
+    slots1,
+    [...slots1].sort((a, b) => a - b),
+  );
+  const marks1 = buildStopMarks(
+    res1.segments.map((s) => ({
+      lineIds: [...s.lineIds],
+      chains: [...s.chains],
+      slots: s.lineIds.map((id) => s.slots.get(id)!),
+    })),
+    [{ id: 'st1', coord: midPt, served: new Set(['a', 'b', 'c']) }],
+  );
+  const st1Marks = marks1.get('st1') ?? [];
+  assert.equal(st1Marks.length, 1);
+  assert.equal(st1Marks[0].span, 3);
+
+  // Case 2: reversed bump chain flanked by odd-sized bundle (also checks -0 normalization).
+  const flankOdd: TaperSegment = {
+    lineIds: ['a', 'b', 'c'],
+    chains: [north, south],
+    slots: new Map([
+      ['a', -1],
+      ['b', 0],
+      ['c', 1],
+    ]),
+  };
+  const midRev: TaperSegment = {
+    lineIds: ['a', 'b'],
+    chains: [[...bumpFwd].reverse()],
+    slots: new Map([
+      ['a', -0.5],
+      ['b', 0.5],
+    ]),
+  };
+  const res2 = dampTransientBumps([flankOdd, midRev], modes);
+  const seg2 = res2.segments.find((s) => s.lineIds.length === 2)!;
+  assert.ok(Object.is(seg2.slots.get('b'), 0), 'zero slot must not be -0');
+  assert.deepEqual(seg2.lineIds, ['b', 'a']);
+  const marks2 = buildStopMarks(
+    res2.segments.map((s) => ({
+      lineIds: [...s.lineIds],
+      chains: [...s.chains],
+      slots: s.lineIds.map((id) => s.slots.get(id)!),
+    })),
+    [{ id: 'st2', coord: midPt, served: new Set(['a', 'b']) }],
+  );
+  const st2Marks = marks2.get('st2') ?? [];
+  assert.equal(st2Marks.length, 1);
+  assert.equal(st2Marks[0].span, 2);
+});
+
+test('dampTransientBumps does not cross-damp alternating short stubs A -> B -> A -> B -> A', () => {
+  const a1 = eastward(10.52, 52.26, 400);
+  const b1 = eastward(a1.at(-1)![0], a1.at(-1)![1], 50);
+  const a2 = eastward(b1.at(-1)![0], b1.at(-1)![1], 50);
+  const b2 = eastward(a2.at(-1)![0], a2.at(-1)![1], 50);
+  const a3 = eastward(b2.at(-1)![0], b2.at(-1)![1], 400);
+  const segA: TaperSegment = {
+    lineIds: ['a', 'b'],
+    chains: [a1, a2, a3],
+    slots: new Map([
+      ['a', -0.5],
+      ['b', 0.5],
+    ]),
+  };
+  const segB: TaperSegment = {
+    lineIds: ['a', 'b', 'x'],
+    chains: [b1, b2],
+    slots: new Map([
+      ['a', -1],
+      ['b', 0],
+      ['x', 1],
+    ]),
+  };
+  const modes = new Map<string, Mode>([
+    ['a', 'regional'],
+    ['b', 'regional'],
+    ['x', 'regional'],
+  ]);
+  const { segments, damped } = dampTransientBumps([segA, segB], modes);
+  assert.equal(damped, 2, 'only B1 and B2 should damp onto A, never A2 onto B');
+  assert.equal(resolveTapers(segments, modes).curves.filter((c) => c.lineId !== 'x').length, 0);
 });
