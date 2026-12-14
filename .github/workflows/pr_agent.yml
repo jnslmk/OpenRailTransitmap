@@ -24,7 +24,7 @@ jobs:
         )
       )
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
       issues: write
@@ -38,18 +38,30 @@ jobs:
         uses: the-pr-agent/pr-agent@e34269a5faca6de7c5ef29b0a8eee417ee3019d0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CONFIG.MODEL: openai/ChatGPT/gpt-6-luna
-          # Luna reviews a ~12k-token diff in ~19 s; default-text needs 3-5 min.
-          # The fallbacks cover quota errors and stalls the gateway cannot see.
-          CONFIG.FALLBACK_MODELS: '["openai/default-text", "openai/OpenCode-Go/mimo-v2.6-pro"]'
+          CONFIG.MODEL: openai/OpenCode-Go/deepseek-v4.1-flash
+          # DeepSeek V4.1 Flash is the preferred review model. MiMo Flash is
+          # the lighter OpenCode Go fallback; Luna is the non-Go last resort.
+          # Avoid default-text: it aliases the same DeepSeek route as primary.
+          CONFIG.FALLBACK_MODELS: '["openai/OpenCode-Go/mimo-v2.6-flash", "openai/ChatGPT/gpt-6-luna"]'
+          # CUSTOM_MODEL_MAX_TOKENS supplies the gateway model ceiling;
+          # MAX_MODEL_TOKENS clamps the effective budget to the smaller 64k.
+          # 128k-token prompts timed out at 240 s; 64k finishes comfortably.
           CONFIG.CUSTOM_MODEL_MAX_TOKENS: '128000'
+          CONFIG.MAX_MODEL_TOKENS: '64000'
           CONFIG.AI_TIMEOUT: '240'
           # Reasoning-enabled ChatGPT accepts only the default temperature.
           CONFIG__TEMPERATURE: '1'
           # Move to the next model after a timeout instead of waiting twice.
           CONFIG__RETRY_SAME_MODEL_ON_TIMEOUT: 'false'
-          # `none`: mimo-v2.6-pro answers 400 to reasoning_effort=low through the gateway.
+          # One same-model retry absorbs transient network/5xx blips; failover
+          # still happens quickly on quota errors instead of four retries.
+          CONFIG.NUM_RETRIES: '1'
+          # `none`: avoid long reasoning stalls; mimo-v2.6-pro rejects low through the gateway.
           CONFIG.REASONING_EFFORT: none
+          # Review oversized diffs in a few parallel chunks instead of dropping
+          # files silently or sending one huge prompt that can time out.
+          PR_REVIEWER.ENABLE_LARGE_PR_CHUNKING: 'true'
+          PR_REVIEWER.MAX_NUMBER_OF_CALLS: '3'
           OPENAI.KEY: ${{ secrets.LITELLM_API_KEY }}
           OPENAI.API_BASE: https://litellm.lemke.dev/v1
           github_action_config.auto_describe: 'true'
