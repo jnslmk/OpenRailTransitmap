@@ -304,6 +304,175 @@ export interface CollapseOptions {
   linesOn?: (wayId: string) => number;
 }
 
+/** Check local direction and longitudinal progress at five points of a way. */
+function alignedMonotonic(g: Coord[], h: Coord[], toleranceM: number): boolean {
+  const lengths = g.slice(1).map((p, i) => metres(g[i], p));
+  const total = lengths.reduce((a, b) => a + b, 0);
+  if (!total) return false;
+  const projections: number[] = [];
+  for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+    let remaining = total * fraction;
+    let i = 0;
+    while (i < lengths.length - 1 && remaining > lengths[i]) remaining -= lengths[i++];
+    const t = lengths[i] ? remaining / lengths[i] : 0;
+    const p: Coord = [g[i][0] + t * (g[i + 1][0] - g[i][0]), g[i][1] + t * (g[i + 1][1] - g[i][1])];
+    let bestDistance = Infinity,
+      bestPosition = 0,
+      travelled = 0,
+      aligned = false;
+    const scale = Math.cos((p[1] * Math.PI) / 180);
+    for (let j = 1; j < h.length; j++) {
+      const vx = (h[j][0] - h[j - 1][0]) * scale,
+        vy = h[j][1] - h[j - 1][1];
+      const len2 = vx * vx + vy * vy;
+      const u = len2
+        ? Math.max(
+            0,
+            Math.min(1, ((p[0] - h[j - 1][0]) * scale * vx + (p[1] - h[j - 1][1]) * vy) / len2),
+          )
+        : 0;
+      const foot: Coord = [
+        h[j - 1][0] + u * (h[j][0] - h[j - 1][0]),
+        h[j - 1][1] + u * (h[j][1] - h[j - 1][1]),
+      ];
+      const d = metres(p, foot),
+        length = metres(h[j - 1], h[j]);
+      if (d < bestDistance) {
+        bestDistance = d;
+        bestPosition = travelled + u * length;
+        aligned =
+          Math.abs(Math.cos(bearing(g[i], g[i + 1]) - bearing(h[j - 1], h[j]))) >=
+          Math.cos(Math.PI / 9);
+      }
+      travelled += length;
+    }
+    if (bestDistance > toleranceM || !aligned) return false;
+    projections.push(bestPosition);
+  }
+  const direction = Math.sign(projections[projections.length - 1] - projections[0]);
+  return (
+    direction !== 0 && projections.slice(1).every((p, i) => direction * (p - projections[i]) >= -1)
+  );
+}
+
+/** Split parallel heavy-rail ways at one another's endpoints before bundling. */
+export function splitParallelWaySpans(
+  wayIds: readonly string[],
+  geom: Map<string, Coord[]>,
+  toleranceM = 28,
+): Map<string, string[]> {
+  type Edge = { id: string; i: number; a: Coord; b: Coord };
+  const cells = new Map<string, Edge[]>();
+  const cellSize = 0.001;
+  const cuts = new Map<string, Map<number, number[]>>();
+  const vertices = new Map<string, Set<number>>();
+  for (const id of wayIds) {
+    const g = geom.get(id);
+    if (!g) continue;
+    for (let i = 1; i < g.length; i++) {
+      const edge = { id, i, a: g[i - 1], b: g[i] };
+      const x0 = Math.floor(Math.min(edge.a[0], edge.b[0]) / cellSize);
+      const x1 = Math.floor(Math.max(edge.a[0], edge.b[0]) / cellSize);
+      const y0 = Math.floor(Math.min(edge.a[1], edge.b[1]) / cellSize);
+      const y1 = Math.floor(Math.max(edge.a[1], edge.b[1]) / cellSize);
+      for (let x = x0; x <= x1; x++)
+        for (let y = y0; y <= y1; y++) {
+          const key = `${x}:${y}`;
+          const list = cells.get(key) ?? [];
+          list.push(edge);
+          cells.set(key, list);
+        }
+    }
+  }
+  for (const id of wayIds) {
+    const g = geom.get(id);
+    if (!g || g.length < 2) continue;
+    for (const [p, next] of [
+      [g[0], g[1]],
+      [g[g.length - 1], g[g.length - 2]],
+    ]) {
+      const x = Math.floor(p[0] / cellSize),
+        y = Math.floor(p[1] / cellSize);
+      const seen = new Set<Edge>();
+      for (let dx = -1; dx <= 1; dx++)
+        for (let dy = -1; dy <= 1; dy++) {
+          for (const edge of cells.get(`${x + dx}:${y + dy}`) ?? []) {
+            if (edge.id === id || seen.has(edge)) continue;
+            seen.add(edge);
+            if (
+              Math.abs(Math.cos(bearing(p, next) - bearing(edge.a, edge.b))) < Math.cos(Math.PI / 9)
+            )
+              continue;
+            const scale = Math.cos((p[1] * Math.PI) / 180);
+            const vx = (edge.b[0] - edge.a[0]) * scale,
+              vy = edge.b[1] - edge.a[1];
+            const len2 = vx * vx + vy * vy;
+            if (!len2) continue;
+            const t = ((p[0] - edge.a[0]) * scale * vx + (p[1] - edge.a[1]) * vy) / len2;
+            if (t < 0 || t > 1) continue;
+            const foot: Coord = [
+              edge.a[0] + t * (edge.b[0] - edge.a[0]),
+              edge.a[1] + t * (edge.b[1] - edge.a[1]),
+            ];
+            if (metres(p, foot) > toleranceM) continue;
+            const nearStart = metres(edge.a, foot) < 1;
+            const nearEnd = metres(edge.b, foot) < 1;
+            if (nearStart || nearEnd) {
+              const vertex = nearStart ? edge.i - 1 : edge.i;
+              if (vertex > 0 && vertex < geom.get(edge.id)!.length - 1) {
+                const indices = vertices.get(edge.id) ?? new Set<number>();
+                indices.add(vertex);
+                vertices.set(edge.id, indices);
+                if (!cuts.has(edge.id)) cuts.set(edge.id, new Map<number, number[]>());
+              }
+              continue;
+            }
+            let byEdge = cuts.get(edge.id);
+            if (!byEdge) cuts.set(edge.id, (byEdge = new Map<number, number[]>()));
+            const positions = byEdge.get(edge.i) ?? [];
+            positions.push(t);
+            byEdge.set(edge.i, positions);
+          }
+        }
+    }
+  }
+  const replacements = new Map<string, string[]>();
+  for (const [id, byEdge] of cuts) {
+    const g = geom.get(id)!;
+    const parts: Coord[][] = [];
+    let part: Coord[] = [g[0]];
+    for (let i = 1; i < g.length; i++) {
+      let previous: Coord = g[i - 1];
+      for (const t of (byEdge.get(i) ?? []).sort((a, b) => a - b)) {
+        const p: Coord = [
+          g[i - 1][0] + t * (g[i][0] - g[i - 1][0]),
+          g[i - 1][1] + t * (g[i][1] - g[i - 1][1]),
+        ];
+        if (metres(previous, p) < 1 || metres(p, g[i]) < 1) continue;
+        part.push(p);
+        parts.push(part);
+        part = [p];
+        previous = p;
+      }
+      part.push(g[i]);
+      if (vertices.get(id)?.has(i)) {
+        parts.push(part);
+        part = [g[i]];
+      }
+    }
+    if (!parts.length) continue;
+    parts.push(part);
+    const ids = parts.map((coords, i) => {
+      let newId = `${id}:span:${i}`;
+      while (geom.has(newId)) newId += ':';
+      geom.set(newId, coords);
+      return newId;
+    });
+    replacements.set(id, ids);
+  }
+  return replacements;
+}
+
 /** Map fully overlapping heavy-rail ways to a common alignment before bundling. */
 export function canonicalCorridorWays(
   wayIds: readonly string[],
@@ -344,6 +513,7 @@ export function canonicalCorridorWays(
           if (!direct && !reverse) continue;
           const diff = Math.abs(bearing(g[0], g[g.length - 1]) - bearing(h[0], h[h.length - 1]));
           if (Math.abs(Math.cos(diff)) < Math.cos((20 * Math.PI) / 180)) continue;
+          if (!alignedMonotonic(g, h, toleranceM)) continue;
           const index = new SegmentIndex();
           index.add(h);
           if (!samplePoints(g, 15).every((p) => index.covers(p, toleranceM))) continue;

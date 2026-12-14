@@ -14,6 +14,7 @@ import {
   canonicalCorridorWays,
   chainWays,
   collapseParallelTracks,
+  splitParallelWaySpans,
   type Coord,
 } from './lib/track.ts';
 
@@ -31,6 +32,40 @@ function eastward(x: number, y: number, len: number, off = 0): Coord[] {
 }
 
 const geomOf = (ways: Record<string, Coord[]>) => new Map(Object.entries(ways));
+
+test('differently segmented parallel heavy rail shares only the covered spans', () => {
+  const x = 10.52,
+    y = 52.26;
+  const geom = geomOf({
+    whole: eastward(x, y, 900),
+    a: eastward(x, y, 400, 10),
+    b: eastward(x + 400 * M_LON, y, 500, 10),
+    c: eastward(x, y, 250, 22),
+    d: eastward(x + 250 * M_LON, y, 650, 22),
+  });
+  const spans = splitParallelWaySpans([...geom.keys()], geom);
+  const expand = (id: string) => spans.get(id) ?? [id];
+  const ids = ['whole', 'a', 'b', 'c', 'd'].flatMap(expand);
+  const canonical = canonicalCorridorWays(ids, geom, (id) => (id.startsWith('whole:') ? 3 : 1));
+  const whole = expand('whole').map((id) => canonical.get(id));
+  assert.equal(whole.length, 3);
+  assert.deepEqual(
+    expand('a').map((id) => canonical.get(id)),
+    whole.slice(0, 2),
+  );
+  assert.deepEqual(
+    expand('b').map((id) => canonical.get(id)),
+    whole.slice(2),
+  );
+  assert.deepEqual(
+    expand('c').map((id) => canonical.get(id)),
+    whole.slice(0, 1),
+  );
+  assert.deepEqual(
+    expand('d').map((id) => canonical.get(id)),
+    whole.slice(1),
+  );
+});
 
 test('canonical heavy rail alignments combine nearby tracks but keep diverging and wide tracks', () => {
   const geom = geomOf({

@@ -514,6 +514,49 @@ export function buildStopMarks(
     drafts.set(st.id, remaining);
   }
 
+  // Nearby parallel bundles may describe the two tracks of the same stop.
+  // Keep the host's slot frame; ordinals from another bundle cannot be unioned.
+  const nearby = new Map<string, Draft[]>();
+  const gridSize = 0.001;
+  for (const st of orderedStations) {
+    const remaining: Draft[] = [];
+    for (const draft of drafts.get(st.id) ?? []) {
+      const x = Math.floor(draft.coord[0] / gridSize);
+      const y = Math.floor(draft.coord[1] / gridSize);
+      let host: Draft | undefined;
+      for (let dx = -1; dx <= 1 && !host; dx++) {
+        for (let dy = -1; dy <= 1 && !host; dy++) {
+          host = (nearby.get(`${x + dx}:${y + dy}`) ?? []).find((candidate) => {
+            if (candidate.bundle === draft.bundle) return false;
+            const owner = stationById.get(candidate.station)!;
+            if (
+              candidate.station !== st.id &&
+              (!st.name || !owner.name || !sameName(st.name, owner.name))
+            )
+              return false;
+            const tram = [...draft.lines, ...candidate.lines].every((id) => id.startsWith('tram|'));
+            if (!tram && !draft.lines.some((id) => candidate.lines.includes(id))) return false;
+            return (
+              metres(draft.coord, candidate.coord) <= (tram ? 25 : 45) &&
+              headingDelta(draft.bearing, candidate.bearing) <= 25
+            );
+          });
+        }
+      }
+      if (host) {
+        for (const id of draft.lines) if (!host.lines.includes(id)) host.lines.push(id);
+        if (st.id !== host.station) opts.onConsolidated?.(st.id, host.coord);
+      } else {
+        remaining.push(draft);
+        const key = `${x}:${y}`;
+        const cell = nearby.get(key) ?? [];
+        cell.push(draft);
+        nearby.set(key, cell);
+      }
+    }
+    if (drafts.has(st.id)) drafts.set(st.id, remaining);
+  }
+
   // Merge the seams: bars on one station lying along the same heading are one
   // corridor whose bundle changed composition, not two corridors. Keep the
   // host segment's own `[lo, hi]` rather than unioning slot coordinates across
