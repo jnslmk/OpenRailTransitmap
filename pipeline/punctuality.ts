@@ -67,6 +67,9 @@ import { asyncBufferFromUrl, parquetMetadataAsync, parquetReadObjects } from 'hy
 
 import { namesEqual, namesMatch, normaliseName } from './stop-ids.ts';
 
+// Alternative geographic descriptions for the same town.
+const QUALIFIER_ALIASES = [{ base: 'muenster', qualifiers: ['b dieburg', 'hessen'] }];
+
 // Preserve geographic qualifiers: stripping them makes distinct towns identical.
 function punctualityName(name: string): string {
   return normaliseName(name.replace(/\(([^)]+)\)/g, ' $1 '));
@@ -81,7 +84,8 @@ function punctualityNamesMatch(a: string, b: string): boolean {
   const parts = (s: string) => {
     const qualifier = [...s.matchAll(/\(([^)]+)\)/g)]
       .map((m) => normaliseName(m[1], true))
-      .filter((q) => !/^(?:tief\w*|oben|s bahn|u)$/.test(q));
+      // Platform descriptions and railway operators are not locations.
+      .filter((q) => !/^(?:tief\w*|oben|s bahn|u|kvg|db|hzl|akn)$/.test(q));
     return { qualifier, base: normaliseName(s) };
   };
   const expand = (s: string) =>
@@ -111,15 +115,17 @@ function punctualityNamesMatch(a: string, b: string): boolean {
     pb = parts(b);
   // The town's DB and OSM names use different, both valid, geographic
   // descriptions (near Dieburg versus the state of Hesse).
-  const muensterDieburg =
-    pa.base === 'muenster' &&
-    pb.base === 'muenster' &&
-    ((pa.qualifier.includes('b dieburg') && pb.qualifier.includes('hessen')) ||
-      (pb.qualifier.includes('b dieburg') && pa.qualifier.includes('hessen')));
+  const alias = QUALIFIER_ALIASES.some(
+    ({ base, qualifiers }) =>
+      pa.base === base &&
+      pb.base === base &&
+      qualifiers.some((q) => pa.qualifier.includes(q)) &&
+      qualifiers.some((q) => pb.qualifier.includes(q)),
+  );
   if (
     pa.qualifier.length &&
     pb.qualifier.length &&
-    !muensterDieburg &&
+    !alias &&
     !pa.qualifier.some((x) => pb.qualifier.some((y) => compatible(x, y)))
   )
     return false;
@@ -132,6 +138,30 @@ function punctualityNamesMatch(a: string, b: string): boolean {
   };
   if (conflicts(pa, pb) || conflicts(pb, pa)) return false;
   return namesMatch(a.replace(/\bSt\b/g, 'Sankt'), b.replace(/\bSt\b/g, 'Sankt'));
+}
+
+function safeAmbiguousFuzzy(feed: string, candidate: string): boolean {
+  const words = (s: string) =>
+    normaliseName(s.replace(/\bSt\b/gi, 'Sankt'))
+      .split(' ')
+      .filter(Boolean);
+  const source = words(feed);
+  const target = words(candidate);
+  return (
+    source.length > 0 &&
+    target.length > 0 &&
+    (source[0] === target[0] ||
+      (source.length > 1 && source.slice(1).join(' ') === target.join(' ')))
+  );
+}
+
+// A qualified directional stop is not a different directional stop or Hbf.
+function conflictsDirectionalStop(feed: string, candidate: string): boolean {
+  const direction = /\)\s+(nord|süd|ost|west)$/i.exec(feed);
+  if (!direction) return false;
+  const town = normaliseName(feed.replace(/\)\s+(nord|süd|ost|west)$/i, ')'));
+  const name = normaliseName(candidate);
+  return !name.startsWith(`${town} `) || !name.endsWith(` ${normaliseName(direction[1])}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -385,12 +415,35 @@ export function buildIndex(
     }
 
     for (const c of candidates) {
-      if (c.raw.some((n) => punctualityNamesMatch(n, stationName))) {
+      if (
+        c.raw.some(
+          (n) => !conflictsDirectionalStop(stationName, n) && punctualityNamesMatch(n, stationName),
+        )
+      ) {
         matched = c.id;
         count++;
       }
     }
-    if (count === 1) return matched;
+    if (count === 1) {
+      const oldName = normaliseName(stationName);
+      const oldExact = candidates.filter((c) => c.raw.some((n) => normaliseName(n) === oldName));
+      const oldMatches = oldExact.length
+        ? oldExact
+        : candidates.filter((c) => c.raw.some((n) => namesMatch(n, stationName)));
+      const winner = candidates.find((c) => c.id === matched)!;
+      if (
+        (oldMatches.length <= 1 && (!oldMatches.length || oldMatches[0].id === matched)) ||
+        winner.raw.some(
+          (n) =>
+            !conflictsDirectionalStop(stationName, n) &&
+            punctualityNamesMatch(n, stationName) &&
+            safeAmbiguousFuzzy(stationName, n),
+        )
+      )
+        return matched;
+      stats.ambiguous++;
+      return null;
+    }
     if (count > 1) stats.ambiguous++;
     return null;
   }

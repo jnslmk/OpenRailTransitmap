@@ -161,8 +161,8 @@ A row matches a line when **both** hold:
 
 1. `rowRef(line_number, train_type)` equals the line's normalised `ref`; and
 2. the row's `station_name` matches one of that line's station names
-   (`normaliseName` for the exact path, `namesMatch` from `pipeline/stop-ids.ts`
-   for the abbreviation-tolerant fallback).
+   (qualifier-preserving exact names first, then equal-base and fuzzy matches
+   with geographic qualifier checks and an ambiguity guard).
 
 Where two lines with the same ref genuinely call at the same station, the row is
 **dropped, not guessed at** — a wrong attribution silently corrupts a published
