@@ -93,10 +93,15 @@ export function defaultPlannerState(): PlannerState {
   };
 }
 
+export interface AlternativeItinerary {
+  itinerary: Itinerary;
+  index: number;
+}
+
 export interface PlannerHost {
   state: PlannerState;
-  /** Draw this itinerary on the map, or clear it. */
-  onItinerary: (itinerary: Itinerary | null) => void;
+  /** Draw this itinerary on the map (with optional alternative routes), or clear it. */
+  onItinerary: (itinerary: Itinerary | null, alternatives?: AlternativeItinerary[]) => void;
   /** Highlight a leg, or zoom to a numbered interchange. Not part of URL state. */
   onFocus: (focus: JourneyFocus) => void;
   /** Write the planner's state back into the URL. */
@@ -289,7 +294,15 @@ function runPlan(pageCursor: string | undefined, keepSelection = false, refresh 
 function showSelected(): void {
   focusedPart = null;
   const i = host.state.selected;
-  host.onItinerary(i !== null ? (result?.itineraries[i] ?? null) : null);
+  const selected = i !== null ? (result?.itineraries[i] ?? null) : null;
+  const alternatives: AlternativeItinerary[] =
+    selected && result
+      ? result.itineraries
+          .map((itinerary, index) => ({ itinerary, index }))
+          .filter(({ index }) => index !== i)
+          .slice(0, 3)
+      : [];
+  host.onItinerary(selected, alternatives);
 }
 
 // ---------------------------------------------------------------------------
@@ -1085,4 +1098,36 @@ export function clearPlannerSelection(): void {
   host.state.selected = null;
   showSelected();
   redraw();
+}
+
+/** Select an itinerary by index (e.g. clicking an alternative route on the map). */
+export function selectPlannerItinerary(index: number): void {
+  if (!host || !result || index < 0 || index >= result.itineraries.length) return;
+  if (host.state.selected === index) return;
+  host.state.selected = index;
+  showSelected();
+  host.persist();
+  redraw();
+  mount
+    ?.querySelector<HTMLElement>(`.itin[data-itinerary="${index}"]`)
+    ?.scrollIntoView({ block: 'nearest' });
+}
+
+/** Focus or toggle a leg or interchange from a map click, synced with the sidebar. */
+export function focusPlannerPart(focus: JourneyFocus): void {
+  if (!host) return;
+  if (focus === null) {
+    focusedPart = null;
+    host.onFocus(null);
+    syncFocusedPart();
+    return;
+  }
+  selectPart(focus);
+  if (focusedPart) {
+    mount
+      ?.querySelector<HTMLElement>(
+        `[data-focus-kind="${focusedPart.kind}"][data-focus-index="${focusedPart.index}"]`,
+      )
+      ?.scrollIntoView({ block: 'nearest' });
+  }
 }
