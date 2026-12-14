@@ -14,4 +14,4 @@ Single-context layout. Read `docs/agents/domain.md` before domain exploration or
 
 ### Visual verification
 
-After implementing user-visible changes, capture screenshots of the affected behavior (including relevant desktop/mobile states) and include them in the final response.
+Always capture before/after screenshots for user-visible changes (including relevant desktop/mobile states) and include them in the final response.
