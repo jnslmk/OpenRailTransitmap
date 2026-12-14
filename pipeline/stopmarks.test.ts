@@ -53,7 +53,7 @@ test('duplicate station nodes share a compatible pill and retain their covered l
   assert.equal(marks.get('2')?.length, 0);
 });
 
-test('parallel tram tracks consolidate named stops but orthogonal crossings remain', () => {
+test('parallel tram tracks with distinct lines retain their own marks', () => {
   const bundles = [
     mb(['tram|city|1'], [eastward(10, 10.01)]),
     mb(['tram|city|2'], [eastward(10, 10.01, 52.00018)]),
@@ -73,12 +73,12 @@ test('parallel tram tracks consolidate named stops but orthogonal crossings rema
     { ...station('c', [10.005, 52], ['tram|city|3']), name: 'Central', rank: 2 },
   ];
   const marks = buildStopMarks(bundles, stations);
-  assert.deepEqual(new Set(marks.get('a')![0].lines), new Set(['tram|city|1', 'tram|city|2']));
-  assert.equal(marks.get('b')?.length, 0);
+  assert.deepEqual(marks.get('a')![0].lines, ['tram|city|1']);
+  assert.deepEqual(marks.get('b')![0].lines, ['tram|city|2']);
   assert.equal(marks.get('c')?.length, 1);
 });
 
-test('parallel hub marks with a shared line and city-prefixed names consolidate', () => {
+test('parallel hub marks retain separate bands when one has an additional line', () => {
   const bundles = [
     mb(['s1'], [eastward(10, 10.01)]),
     mb(['s1', 's2'], [eastward(10, 10.01, 52.0003)]),
@@ -89,8 +89,21 @@ test('parallel hub marks with a shared line and city-prefixed names consolidate'
   ];
   const marks = buildStopMarks(bundles, stations);
   assert.equal(marks.get('a')?.length, 1);
-  assert.equal(marks.get('b')?.length, 0);
-  assert.deepEqual(new Set(marks.get('a')![0].lines), new Set(['s1', 's2']));
+  assert.equal(marks.get('b')?.length, 1);
+  assert.deepEqual(new Set(marks.get('a')![0].lines), new Set(['s1']));
+  assert.deepEqual(new Set(marks.get('b')![0].lines), new Set(['s1', 's2']));
+});
+
+test('marks visible before a taper use the fallback stub slot', () => {
+  const path = eastward(10, 10.01);
+  const marks = buildStopMarks(
+    [mb(['a'], [path])],
+    [{ ...station('1', [10.005, 52], ['a']), rank: 1 }],
+    {
+      tapers: [{ lineId: 'a', bundle: 1, minzoom: 12, path, up: 0, down: 2 }],
+    },
+  );
+  assert.equal(marks.get('1')![0].mid, 0);
 });
 
 test('a mark in a taper uses the interpolated band slot', () => {

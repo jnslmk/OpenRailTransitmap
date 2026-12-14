@@ -486,6 +486,7 @@ export interface TaperDiagnostics {
   tapered: number;
   skippedAmbiguous: number;
   skippedShort: number;
+  skippedSharp: number;
   skippedCollision: number;
   shortened: number;
   occupiedLanding: number;
@@ -983,6 +984,7 @@ export function resolveTapers(
     `${lineId}:${ref.segIdx}:${ref.chainIdx}:${ref.atStart ? 0 : 1}`;
   let skippedAmbiguous = 0;
   let skippedShort = 0;
+  let skippedSharp = 0;
   let shortened = 0;
 
   const isBundleMirrorFlip = (refA: EndRef, refB: EndRef): boolean => {
@@ -1047,7 +1049,10 @@ export function resolveTapers(
           downStart[1] - (downDir[1] * stubM) / 111320,
         ];
         const directPath: Coord[] = [upEnd, leadIn, leadOut, downStart];
-        if (hasSharpTurn(directPath)) return;
+        if (hasSharpTurn(directPath)) {
+          skippedSharp++;
+          return;
+        }
         candidates.push({
           lineId,
           bundle: segmentA.lineIds.length,
@@ -1090,7 +1095,20 @@ export function resolveTapers(
       taperSteps(delta),
     );
     if (!steps) {
-      skippedShort++;
+      const upCut = fit.upHalf
+        ? trimEnd(upChain, fit.upHalf, false)?.cut
+        : [upChain[upChain.length - 1]];
+      const downCut = fit.downHalf ? trimEnd(downChain, fit.downHalf, true)?.cut : [downChain[0]];
+      if (
+        upCut &&
+        downCut &&
+        hasSharpTurn([
+          ...upCut,
+          ...downCut.slice(metres(upCut[upCut.length - 1], downCut[0]) < 0.5 ? 1 : 0),
+        ])
+      )
+        skippedSharp++;
+      else skippedShort++;
       return;
     }
     const path: Coord[] = [...steps[0].coords];
@@ -1267,10 +1285,10 @@ export function resolveTapers(
     const trim = byLine.get(lineId) ?? { startM: 0, endM: 0 };
     if (fromStart) {
       trim.startM += metres;
-      if (metres > 0) trim.startMinzoom = minzoom;
+      if (metres > 0) trim.startMinzoom = Math.max(trim.startMinzoom ?? minzoom, minzoom);
     } else {
       trim.endM += metres;
-      if (metres > 0) trim.endMinzoom = minzoom;
+      if (metres > 0) trim.endMinzoom = Math.max(trim.endMinzoom ?? minzoom, minzoom);
     }
     byLine.set(lineId, trim);
   };
@@ -1332,6 +1350,7 @@ export function resolveTapers(
       tapered,
       skippedAmbiguous,
       skippedShort,
+      skippedSharp,
       skippedCollision,
       shortened,
       occupiedLanding,

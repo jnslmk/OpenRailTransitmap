@@ -31,6 +31,7 @@
 import type { Coord } from './track.ts';
 import { metres } from './track.ts';
 import type { ResolvedSmoothTaper } from './taper.ts';
+import { markTileZoom } from '../../shared/lnvg.ts';
 
 const M_PER_DEG = 111320;
 const DEG = 180 / Math.PI;
@@ -235,10 +236,19 @@ export function buildStopMarks(
     taperBounds.set(taper, [minX, minY, maxX, maxY]);
   }
 
-  const effectiveSlot = (id: string, anchor: Coord, bearing: number, fallback: number): number => {
+  const effectiveSlot = (
+    id: string,
+    anchor: Coord,
+    bearing: number,
+    fallback: number,
+    rank: number,
+  ): number => {
     let bestDistance = 3;
     let result = fallback;
     for (const taper of tapersByLine.get(id) ?? []) {
+      // A single mark position is shared by all zooms. Prefer the static slot
+      // if the mark appears before this taper and its fallback stubs do.
+      if (markTileZoom(rank) < taper.minzoom) continue;
       const [minX, minY, maxX, maxY] = taperBounds.get(taper)!;
       if (
         anchor[0] < minX - 0.0001 ||
@@ -445,7 +455,9 @@ export function buildStopMarks(
       for (const [first, last] of runs(flags)) {
         const slots = bundle.lineIds
           .slice(first, last + 1)
-          .map((id, i) => effectiveSlot(id, hit.coord, hit.bearing, bundle.slots[first + i]));
+          .map((id, i) =>
+            effectiveSlot(id, hit.coord, hit.bearing, bundle.slots[first + i], st.rank ?? 3),
+          );
         list.push({
           station: stId,
           bundle: bi,
@@ -528,6 +540,8 @@ export function buildStopMarks(
         for (let dy = -1; dy <= 1 && !host; dy++) {
           host = (nearby.get(`${x + dx}:${y + dy}`) ?? []).find((candidate) => {
             if (candidate.bundle === draft.bundle) return false;
+            // Different bundle slot frames cannot describe each other's bands.
+            if (draft.lines.some((id) => !candidate.lines.includes(id))) return false;
             const owner = stationById.get(candidate.station)!;
             if (
               candidate.station !== st.id &&

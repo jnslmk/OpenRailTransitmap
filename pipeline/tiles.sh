@@ -52,7 +52,7 @@ fi
 BUFFER="$(cat "$BUILD/tile-buffer" 2>/dev/null || echo 48)"
 echo "==> tile buffer: $BUFFER"
 
-echo "==> building the route and station layers"
+echo "==> building the route layer"
 tippecanoe \
   -o "$WORK/base.pmtiles" --force \
   --minimum-zoom=4 --maximum-zoom=13 \
