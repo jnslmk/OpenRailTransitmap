@@ -39,9 +39,55 @@ function eastward(x: number, y: number, len: number): Coord[] {
   ];
 }
 
+test('rejects a taper containing a reversal', () => {
+  const up: Coord[] = [
+    [10, 52.26],
+    [10 + 100 * M_LON, 52.26],
+    [10 + 80 * M_LON, 52.26],
+  ];
+  const down: Coord[] = [
+    [10 + 80 * M_LON, 52.26],
+    [10 - 100 * M_LON, 52.26],
+  ];
+  assert.equal(buildTaper(up, down, 0, 1, 100), null);
+});
+
 function segment(lineIds: string[], chain: Coord[], slots: [string, number][]): TaperSegment {
   return { lineIds, chains: [chain], slots: new Map(slots) };
 }
+
+test('reports sharp taper paths separately from short chains', () => {
+  const junction: Coord = [10.52, 52.26];
+  const before: Coord[] = [[junction[0] - 200 * M_LON, junction[1]], junction];
+  const after: Coord[] = [junction, [junction[0] - 200 * M_LON, junction[1]]];
+  const result = resolveTapers(
+    [segment(['a'], before, [['a', 0]]), segment(['a'], after, [['a', 1]])],
+    new Map([['a', 'regional']]),
+  );
+  assert.ok(result.diagnostics.skippedSharp > 0);
+  assert.equal(result.diagnostics.skippedShort, 0);
+});
+
+test('balances a large slot shift across a very short intermediate chain', () => {
+  const left = eastward(10.52, 52.26, 400);
+  const middle = eastward(left[1][0], left[1][1], 6);
+  const right = eastward(middle[1][0], middle[1][1], 400);
+  const result = dampTransientBumps(
+    [
+      segment(['a', 'left'], left, [
+        ['a', 0],
+        ['left', 1],
+      ]),
+      segment(['a'], middle, [['a', 0]]),
+      segment(['a', 'right'], right, [
+        ['a', 9],
+        ['right', 10],
+      ]),
+    ],
+    new Map([['a', 'regional']]),
+  );
+  assert.equal(result.segments.find((s) => s.chains[0] === middle)?.slots.get('a'), 4.5);
+});
 
 test('slotOffset spaces a bundle one pitch apart, whatever its size', () => {
   for (let n = 1; n <= 12; n++) {
@@ -389,10 +435,13 @@ test('resolveTapers pairs a line through a busy junction despite an unrelated br
   const trim1 = result.trims.get(1)?.get(0)?.get('main');
   assert.ok(trim0 && trim0.startM === 0 && Math.abs(trim0.endM - 80) < 0.01);
   assert.ok(trim1 && Math.abs(trim1.startM - 80) < 0.01 && trim1.endM === 0);
+  assert.equal(trim0.endMinzoom, result.curves[0].minzoom);
+  assert.equal(trim1.startMinzoom, result.curves[0].minzoom);
   assert.deepEqual(result.diagnostics, {
     tapered: 1,
     skippedAmbiguous: 0,
     skippedShort: 0,
+    skippedSharp: 0,
     skippedCollision: 0,
     shortened: 1,
     occupiedLanding: 0,
@@ -444,6 +493,7 @@ test('resolveTapers pairs the straight-through trunk at a 3-way T-junction and s
     tapered: 0,
     skippedAmbiguous: 0,
     skippedShort: 0,
+    skippedSharp: 0,
     skippedCollision: 0,
     shortened: 0,
     occupiedLanding: 0,

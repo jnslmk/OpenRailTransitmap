@@ -159,6 +159,9 @@ export interface Strings {
   planSearching: string;
   planNoPlaces: string;
   planWhen: string;
+  planTimeMode: string;
+  planOrigin: string;
+  planDestination: string;
   planLeaveNow: string;
   planDepartAt: string;
   planArriveBy: string;
@@ -464,6 +467,9 @@ const STRINGS: Strings = {
   planSearching: 'Searching…',
   planNoPlaces: 'No place of that name',
   planWhen: 'When',
+  planTimeMode: 'Departure or arrival time mode',
+  planOrigin: 'Origin',
+  planDestination: 'Destination',
   planLeaveNow: 'Leave now',
   planDepartAt: 'Depart at',
   planArriveBy: 'Arrive by',

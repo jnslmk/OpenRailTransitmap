@@ -7,12 +7,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createExpression } from '@maplibre/maplibre-gl-style-spec';
 import {
   allOperators,
   drawsEveryOperator,
   drawsNoOperator,
   noOperators,
+  normalizeOperatorName,
   operatorExpression,
   operatorKey,
   operatorShown,
@@ -28,8 +30,11 @@ const filter = (only: boolean, ...names: string[]): OperatorFilter => ({
 });
 
 /** What MapLibre would make of the filter, for a route with this operator. */
-function drawn(f: OperatorFilter): (operator: string | undefined) => boolean {
-  const expr = operatorExpression(f);
+function drawn(
+  f: OperatorFilter,
+  operators: string[] = [],
+): (operator: string | undefined) => boolean {
+  const expr = operatorExpression(f, operators);
   if (!expr) return () => true;
   const compiled = createExpression(expr);
   assert.equal(compiled.result, 'success', `did not compile: ${JSON.stringify(expr)}`);
@@ -46,6 +51,22 @@ function drawn(f: OperatorFilter): (operator: string | undefined) => boolean {
       },
     ) === true;
 }
+
+test('registry operator spellings agree with the map for inclusion and exclusion', () => {
+  const registry = JSON.parse(readFileSync('data/lines.json', 'utf8')) as {
+    lines: { operator: string }[];
+  };
+  const operators = [...new Set(registry.lines.map((line) => line.operator))];
+  for (const operator of operators) {
+    for (const only of [true, false]) {
+      const f = withOperator(only ? noOperators() : allOperators(), operator, only);
+      const map = drawn(f, operators);
+      for (const candidate of operators) {
+        assert.equal(map(candidate), operatorShown(f, candidate), `${operator} / ${candidate}`);
+      }
+    }
+  }
+});
 
 test('no filter draws everything, including a route with no operator', () => {
   const f = allOperators();
@@ -152,4 +173,27 @@ test('a link from the old single-operator drop-down still means what it said', (
 test('the signature ignores the order the reader clicked in', () => {
   assert.equal(operatorKey(filter(true, 'a', 'b')), operatorKey(filter(true, 'b', 'a')));
   assert.notEqual(operatorKey(filter(true, 'a')), operatorKey(filter(false, 'a')));
+});
+
+test('normalize common operator variants without merging regions', () => {
+  assert.equal(normalizeOperatorName('DB Regio AG Nord'), 'DB Regio Nord');
+  assert.equal(
+    normalizeOperatorName('Abellio Rail Mitteldeutschland GmbH'),
+    'Abellio Rail Mitteldeutschland',
+  );
+  assert.equal(normalizeOperatorName('National Express Rail GmbH'), 'National Express');
+  assert.notEqual(
+    normalizeOperatorName('DB Regio AG Nord'),
+    normalizeOperatorName('DB Regio Bayern'),
+  );
+  assert.equal(normalizeOperatorName('  '), '');
+  for (const name of ['DB Regio Nord', 'DB Regio AG Nord']) {
+    const f = filter(true, 'DB Regio AG Nord');
+    assert.equal(operatorShown(f, name), true);
+    assert.equal(drawn(f)(name), true);
+  }
+  assert.equal(
+    operatorKey(filter(true, 'DB Regio AG Nord')),
+    operatorKey(filter(true, 'DB Regio Nord')),
+  );
 });

@@ -19,6 +19,8 @@ import type {
 } from 'maplibre-gl';
 import {
   BUNDLE_PITCH_PX,
+  LD_COLLAPSE_START,
+  LD_COLLAPSE_END,
   BUNDLE_SPREAD_STOPS,
   HIGHLIGHT_FACTOR,
   LINE_WEIGHT_STOPS,
@@ -33,6 +35,7 @@ import {
 } from '../shared/lnvg.ts';
 import {
   PILL_IMAGE_PREFIX,
+  MUTED_PILL_IMAGE_PREFIX,
   PILL_PITCH,
   PILL_THICKNESS,
   PILL_STROKE,
@@ -73,7 +76,18 @@ const bandOffset: ExpressionSpecification = [
   'interpolate',
   ['linear'],
   ['zoom'],
-  ...BUNDLE_SPREAD_STOPS.flatMap(([z, f]) => [z, ['*', ['get', 'offset'], BUNDLE_PITCH_PX * f]]),
+  ...[...new Set([...BUNDLE_SPREAD_STOPS.map(([z]) => z), LD_COLLAPSE_START])]
+    .sort((a, b) => a - b)
+    .flatMap((z) => [
+      z,
+      [
+        '*',
+        z < LD_COLLAPSE_END
+          ? ['coalesce', ['get', 'offsetC'], ['get', 'offset']]
+          : ['get', 'offset'],
+        BUNDLE_PITCH_PX * spreadAt(z),
+      ],
+    ]),
 ] as ExpressionSpecification;
 
 /**
@@ -105,6 +119,29 @@ export function selectionOpacity(
   return ['case', ['==', ['get', 'line'], hovered], base, base * 0.45];
 }
 
+/** Correct compositing of coincident strokes using the tile's corridor count.
+ * The count includes operators hidden by filters, so a partially filtered band
+ * may appear fainter until zoom 14. */
+export function collapsedOpacity(
+  opacity: number | ExpressionSpecification,
+): ExpressionSpecification {
+  const corrected: ExpressionSpecification = [
+    'case',
+    ['>=', ['coalesce', ['get', 'ldCount'], 0], 3],
+    ['-', 1, ['^', ['-', 1, opacity], ['/', 1, ['get', 'ldCount']]]],
+    opacity,
+  ];
+  return [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    LD_COLLAPSE_START,
+    corrected,
+    LD_COLLAPSE_END,
+    opacity,
+  ];
+}
+
 /** Visible for the selected or hovered line - used for the white lift-off casing. */
 export function highlightOpacity(
   selected: string | null,
@@ -124,13 +161,20 @@ function routeLayers(): LayerSpecification[] {
   // Reverse so higher-order modes are appended last and paint on top.
   const ordered = [...MODES].sort((a, b) => MODE_SPECS[a].order - MODE_SPECS[b].order);
 
-  // Draw all subtle white separator casings underneath all coloured route bands
-  // so no mode's casing ever bites into an adjacent mode at a junction/crossing.
+  // Draw each mode's casing just beneath its bands, in mode order.
   const casings: LayerSpecification[] = ordered.flatMap((mode: Mode): LayerSpecification[] => {
     const spec = MODE_SPECS[mode];
     const casingFactor = mode === 'longdistance' ? 1.28 : 1.34;
     const basePaint = {
-      'line-color': LNVG.white,
+      'line-color':
+        mode === 'regional'
+          ? ([
+              'case',
+              ['==', ['get', 'textColour'], '#000000'],
+              '#777777',
+              LNVG.white,
+            ] as ExpressionSpecification)
+          : LNVG.white,
       'line-width': scaled(spec.weightPt, casingFactor),
       'line-opacity': selectionOpacity(null, 0.85, 0.08),
     };
@@ -140,7 +184,7 @@ function routeLayers(): LayerSpecification[] {
         type: 'line',
         source: 'rail',
         'source-layer': 'routes',
-        minzoom: Math.max(spec.minzoom, 8),
+        minzoom: mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2),
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { ...basePaint, 'line-offset': bandOffset },
@@ -149,7 +193,7 @@ function routeLayers(): LayerSpecification[] {
         id: `taper-${mode}-casing`,
         type: 'line',
         source: 'smooth-tapers',
-        minzoom: Math.max(spec.minzoom, 8),
+        minzoom: mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2),
         filter: ['==', ['get', 'mode'], mode],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: basePaint,
@@ -160,7 +204,12 @@ function routeLayers(): LayerSpecification[] {
   const bands: LayerSpecification[] = ordered.flatMap((mode: Mode): LayerSpecification[] => {
     const spec = MODE_SPECS[mode];
     const highlightPaint = {
-      'line-color': LNVG.white,
+      'line-color': [
+        'case',
+        ['==', ['get', 'textColour'], '#000000'],
+        '#555555',
+        LNVG.white,
+      ] as ExpressionSpecification,
       'line-width': scaled(spec.weightPt, HIGHLIGHT_FACTOR),
       'line-opacity': highlightOpacity(null),
     };
@@ -214,7 +263,80 @@ function routeLayers(): LayerSpecification[] {
     ];
   });
 
-  return [...casings, ...bands];
+  // Round-capped copies of the highlight and stroke, shown only for the selected
+  // or hovered line. While a selection dims the network the main layers switch
+  // to butt caps so translucent caps cannot stack into knots, but the focused
+  // line stays opaque and needs round caps to keep its seams closed. The app
+  // sets the filter and visibility; nothing matches until it does.
+  const focus: LayerSpecification[] = ordered.flatMap((mode: Mode): LayerSpecification[] => {
+    const spec = MODE_SPECS[mode];
+    const layout = { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' } as const;
+    const none: ExpressionSpecification = ['==', ['get', 'line'], ''];
+    const highlightPaint = {
+      'line-color': [
+        'case',
+        ['==', ['get', 'textColour'], '#000000'],
+        '#555555',
+        LNVG.white,
+      ] as ExpressionSpecification,
+      'line-width': scaled(spec.weightPt, HIGHLIGHT_FACTOR),
+      'line-opacity': 0,
+    };
+    const strokePaint = {
+      'line-color': ['get', 'colour'] as ExpressionSpecification,
+      'line-width': scaled(spec.weightPt),
+      'line-opacity': 0,
+      ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
+    };
+    return [
+      {
+        id: `route-${mode}-focus-highlight`,
+        type: 'line',
+        source: 'rail',
+        'source-layer': 'routes',
+        minzoom: spec.minzoom,
+        filter: none,
+        layout,
+        paint: { ...highlightPaint, 'line-offset': bandOffset },
+      },
+      {
+        id: `taper-${mode}-focus-highlight`,
+        type: 'line',
+        source: 'smooth-tapers',
+        minzoom: spec.minzoom,
+        filter: none,
+        layout,
+        paint: highlightPaint,
+      },
+      {
+        id: `route-${mode}-focus`,
+        type: 'line',
+        source: 'rail',
+        'source-layer': 'routes',
+        minzoom: spec.minzoom,
+        filter: none,
+        layout,
+        paint: { ...strokePaint, 'line-offset': bandOffset },
+      },
+      {
+        id: `taper-${mode}-focus`,
+        type: 'line',
+        source: 'smooth-tapers',
+        minzoom: spec.minzoom,
+        filter: none,
+        layout,
+        paint: strokePaint,
+      },
+    ];
+  });
+
+  return [
+    ...ordered.flatMap((_, i) => [
+      ...casings.slice(i * 2, i * 2 + 2),
+      ...bands.slice(i * 4, i * 4 + 4),
+    ]),
+    ...focus,
+  ];
 }
 
 /** Minimum route segment length (metres) that may carry a line-number badge. */
@@ -224,6 +346,13 @@ export function routeBadgeFilter(modes: readonly Mode[]): ExpressionSpecificatio
   return [
     'all',
     NOT_TAPER,
+    [
+      'any',
+      ['!=', ['get', 'mode'], 'longdistance'],
+      ['<', ['coalesce', ['get', 'ldCount'], 0], 3],
+      ['>=', ['zoom'], LD_COLLAPSE_END],
+    ],
+    ['!=', ['coalesce', ['get', 'taperFallback'], 0], 1],
     ['has', 'ref'],
     ['!=', ['get', 'ref'], ''],
     ['>=', ['coalesce', ['get', 'lenM'], MIN_BADGE_SEGMENT_M], MIN_BADGE_SEGMENT_M],
@@ -238,6 +367,43 @@ export function routeBadgeFilter(modes: readonly Mode[]): ExpressionSpecificatio
   ] as ExpressionSpecification;
 }
 
+// Symbol layout expressions use array literals, so quantise half-band slots and
+// zoom buckets. Text offsets are in ems and line placement uses the y axis.
+const badgeOffsetFor = (collapsed: boolean | 'auto') =>
+  [
+    'step',
+    ['zoom'],
+    ['literal', [0, 0]],
+    ...Array.from({ length: 10 }, (_, i) => i + 9).flatMap((z) => [
+      z,
+      [
+        'match',
+        [
+          'round',
+          [
+            '*',
+            [
+              'coalesce',
+              collapsed === true || (collapsed === 'auto' && z < LD_COLLAPSE_END)
+                ? ['coalesce', ['get', 'offsetC'], ['get', 'offset']]
+                : ['get', 'offset'],
+              0,
+            ],
+            2,
+          ],
+        ],
+        ...Array.from({ length: 97 }, (_, i) => i - 48).flatMap((half) => [
+          half,
+          [
+            'literal',
+            [0, ((half / 2) * BUNDLE_PITCH_PX * spreadAt(z)) / (z < 13 ? 9 + (z - 9) * 0.75 : 12)],
+          ],
+        ]),
+        ['literal', [0, 0]],
+      ],
+    ]),
+  ] as ExpressionSpecification;
+
 /** Line-number badges: white text on a thick coloured halo reads as a chip. */
 function badgeLayer(): LayerSpecification {
   return {
@@ -248,20 +414,64 @@ function badgeLayer(): LayerSpecification {
     minzoom: 9,
     filter: routeBadgeFilter(MODES),
     layout: {
-      'symbol-placement': 'line-center',
+      'symbol-placement': 'line',
+      'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 9, 320, 12, 200, 14, 160],
+      'symbol-sort-key': [
+        'match',
+        ['get', 'mode'],
+        'longdistance',
+        0,
+        'regional',
+        1,
+        'suburban',
+        2,
+        3,
+      ],
       'text-field': ['get', 'ref'],
       'text-font': FONT_BOLD,
       'text-size': ['interpolate', ['linear'], ['zoom'], 9, 9, 13, 12],
-      'text-padding': 28,
+      'text-padding': 8,
+      'text-offset': badgeOffsetFor('auto'),
       'text-allow-overlap': false,
-      'text-rotation-alignment': 'viewport',
+      'text-rotation-alignment': 'map',
       'text-pitch-alignment': 'viewport',
     },
     paint: {
-      'text-color': LNVG.white,
+      'text-color': ['coalesce', ['get', 'textColour'], LNVG.white],
       'text-halo-color': ['get', 'colour'] as ExpressionSpecification,
       'text-halo-width': 2.4,
       'text-opacity': selectionOpacity(null),
+    },
+  };
+}
+
+/** Count is the tile's unfiltered corridor total, including hidden operators. */
+export function collapsedBadgeFilter(): ExpressionSpecification {
+  return [
+    'all',
+    NOT_TAPER,
+    ['==', ['get', 'mode'], 'longdistance'],
+    ['>=', ['coalesce', ['get', 'ldCount'], 0], 3],
+    ['!=', ['coalesce', ['get', 'taperFallback'], 0], 1],
+    ['>=', ['coalesce', ['get', 'lenM'], MIN_BADGE_SEGMENT_M], MIN_BADGE_SEGMENT_M],
+  ];
+}
+
+function collapsedBadgeLayer(): LayerSpecification {
+  const base = badgeLayer() as SymbolLayerSpecification;
+  return {
+    ...base,
+    id: 'ld-count-badges',
+    maxzoom: LD_COLLAPSE_END,
+    filter: collapsedBadgeFilter(),
+    layout: {
+      ...base.layout,
+      'text-field': ['to-string', ['get', 'ldCount']],
+      'text-offset': badgeOffsetFor(true),
+      'text-padding': 12,
+      'text-allow-overlap': true,
+      'text-ignore-placement': true,
+      'symbol-spacing': 400,
     },
   };
 }
@@ -304,9 +514,8 @@ export function servedByModes(modes: Mode[]): ExpressionSpecification {
 // `icon-rotate`, the bar sits on its bands at every zoom without either
 // expression knowing about the other. See src/stopmarks.ts.
 //
-// Below z11 the spread deliberately collapses, so that there is nothing to span
-// and the marks are drawn as plain dots - on the corridor still, so nothing
-// moves at the changeover, only fills out.
+// At low zoom the collapsed spread calls for dots; rank 0 changes to bars
+// at z7.4–8, while the other tiers change at z11.
 // ---------------------------------------------------------------------------
 
 const INK = '#1a1a1a';
@@ -324,10 +533,10 @@ const PILL_FULL = 11;
  * nationally - is marked from z6, five zooms before anything else. A dot there
  * says a station exists; the bar says a train stops, laid across the corridor
  * at its own angle. That is the difference this map is built on, so rank 0
- * crosses over at z7 and every other tier keeps the z11 changeover, where the
+ * crosses over at z8 and every other tier keeps the z11 changeover, where the
  * stops are dense enough that bars any earlier would be a wall of white.
  */
-const PILL_EARLY: Record<number, [number, number]> = { 0: [6.4, 7] };
+const PILL_EARLY: Record<number, [number, number]> = { 0: [7.4, 8] };
 
 /** The zooms a tier's bars fade in over: first visible, then dots wholly gone. */
 const pillZooms = (rank: number): [number, number] => PILL_EARLY[rank] ?? [PILL_IN, PILL_FULL];
@@ -339,13 +548,13 @@ const TRUE_POSITION_ZOOM = 16;
  * The size a bar is *drawn* at: the bundle spread, floored.
  *
  * Below z8.5 the spread collapses towards zero so that national-scale bundles
- * read as one trunk, and at z7 it is 0.24 - a bar drawn at that would be two
+ * read as one trunk, and at z7 it is still small - a bar drawn at that would be two
  * pixels thick and two long, which is not a mark, it is a speck. So the size
  * floors at the value that makes a bar exactly as thick as the dot it replaces
  * is wide, and nothing changes size as one becomes the other.
  *
  * The price is that a floored bar is longer than the bands it covers, and it
- * is the right price. At z7 the bands are a pixel apart and nothing on the map
+ * is the right price. At low zoom the bands are close together and nothing on the map
  * is band-accurate, so a bar there cannot be read as naming six lines out of
  * eight; what it can be read as is *a stop on this corridor*, which is what the
  * dot said and is true. Its centre stays honest all the same - see `barCentre`
@@ -371,11 +580,11 @@ const sizeAt = (zoom: number): number => factorAt(PILL_SIZE_STOPS, zoom);
 
 const fadeIn = (rank: number): ExpressionSpecification => {
   const [from, to] = pillZooms(rank);
-  return ['interpolate', ['linear'], ['zoom'], from, 0, to, 1];
+  return rank === 0 ? ['step', ['zoom'], 0, (from + to) / 2, 1] : ['step', ['zoom'], 0, to, 1];
 };
 const fadeOut = (rank: number): ExpressionSpecification => {
   const [from, to] = pillZooms(rank);
-  return ['interpolate', ['linear'], ['zoom'], from, 1, to, 0];
+  return rank === 0 ? ['step', ['zoom'], 1, (from + to) / 2, 0] : ['step', ['zoom'], 1, to, 0];
 };
 
 /** `icon-size`: the factor the bundle spread uses, once it is big enough. */
@@ -397,9 +606,9 @@ const spreadFactor: ExpressionSpecification = [
  * alignment rather than to a wrong band.
  */
 const HALF_BANDS = 48;
-const centreTable = (ratio: number) => [
+const centreTable = (ratio: number, collapsed = false) => [
   'match',
-  ['round', ['*', ['get', 'mid'], 2]],
+  ['round', ['*', collapsed ? ['coalesce', ['get', 'midC'], ['get', 'mid']] : ['get', 'mid'], 2]],
   ...Array.from({ length: 2 * HALF_BANDS + 1 }, (_, i) => i - HALF_BANDS).flatMap((half) => [
     half,
     ['literal', [(half / 2) * PILL_PITCH * ratio, 0]],
@@ -414,35 +623,42 @@ const centreTable = (ratio: number) => [
  * on the band its centre ordinal names. Above the crossing the ratio is 1 and
  * this is the plain table it always was.
  *
- * Stepped on whole zooms rather than interpolated, for the reason `nameOffset`
- * gives below: a data-driven layout property is evaluated once per tile, at
+ * Stepped on whole zooms rather than interpolated: a data-driven layout
+ * property is evaluated once per tile, at
  * that tile's own integer zoom, so a whole-number step changes exactly when the
  * buckets are rebuilt anyway and an interpolate would quantise into a jump.
  *
  * Which leaves one choice to make. A bucket's offset is baked once but is shown
  * across a whole zoom of continuous spreading, so it cannot be right throughout
- * - and the ratio is therefore read at the zoom the bucket *ends* at, not the
+ * - and the ratio is usually read at the zoom the bucket *ends* at, not the
  * one it starts at. That biases the bar outwards, and outwards is the safe
  * direction: a floored bar is longer than its bands need, so a centre pushed
  * too far out still covers them, while a centre left too far in leaves the
- * outermost band of a wide trunk beyond the end of its own mark.
+ * outermost band of a wide trunk beyond the end of its own mark. In the z7
+ * bucket, the midpoint of the visible fade (z7.7) balances both edges.
  */
 const CENTRE_STEPS = [7, 8];
 const bucketRatio = (z: number) => spreadAt(z) / sizeAt(z);
 const barCentre = [
   'step',
   ['zoom'],
-  centreTable(bucketRatio(CENTRE_STEPS[0])),
-  ...CENTRE_STEPS.flatMap((z) => [z, centreTable(bucketRatio(z + 1))]),
+  centreTable(bucketRatio(CENTRE_STEPS[0]), true),
+  ...CENTRE_STEPS.flatMap((z) => [z, centreTable(bucketRatio(z === 7 ? 7.7 : z + 1), true)]),
+  LD_COLLAPSE_END,
+  centreTable(1),
 ] as unknown as ExpressionSpecification;
+
+const pillImage = (prefix: string): ExpressionSpecification => [
+  'step',
+  ['zoom'],
+  ['concat', prefix, ['to-string', ['round', ['coalesce', ['get', 'spanC'], ['get', 'span']]]]],
+  LD_COLLAPSE_END,
+  ['concat', prefix, ['to-string', ['round', ['get', 'span']]]],
+];
 
 /** Everything that puts a bar on its bands, shared by the two layers that do. */
 const barLayout: SymbolLayerSpecification['layout'] = {
-  'icon-image': [
-    'concat',
-    PILL_IMAGE_PREFIX,
-    ['to-string', ['round', ['get', 'span']]],
-  ] as ExpressionSpecification,
+  'icon-image': pillImage(PILL_IMAGE_PREFIX),
   'icon-size': spreadFactor,
   'icon-offset': barCentre,
   'icon-rotate': ['get', 'bearing'] as ExpressionSpecification,
@@ -485,17 +701,12 @@ const barPaint: SymbolLayerSpecification['paint'] = {
 const LABEL_EM = 12;
 const radialEm = (span: number, size: number) => (pillLength(span) * size) / 2 / LABEL_EM + 0.45;
 
-/**
- * ...and it steps rather than interpolates with zoom, because a symbol's layout
- * is evaluated once per tile at that tile's own zoom. A step whose thresholds
- * are whole numbers changes exactly when the buckets are rebuilt anyway, so
- * nothing jumps; an interpolate would quantise into a jump of its own.
- */
-const byLength = (size: number): ExpressionSpecification =>
+/** Clearance follows the same zoom curve as the bar's size. */
+const byLength = (size: number, collapsed: boolean): ExpressionSpecification =>
   [
     'interpolate',
     ['linear'],
-    ['number', ['get', 'span']],
+    ['number', collapsed ? ['coalesce', ['get', 'spanC'], ['get', 'span']] : ['get', 'span']],
     1,
     radialEm(1, size),
     64,
@@ -504,15 +715,55 @@ const byLength = (size: number): ExpressionSpecification =>
 
 const nameOffset = (rank: number): ExpressionSpecification => {
   const [, full] = pillZooms(rank);
-  const steps: number[] = [];
-  for (let z = Math.ceil(full); z <= 14; z++) steps.push(z);
+  const stops = new Map<number, number | ExpressionSpecification>();
+  if (rank === 1) stops.set(full - 1, 0.9);
+  stops.set(full, byLength(sizeAt(full), full < LD_COLLAPSE_END));
+  for (const [z, size] of PILL_SIZE_STOPS) {
+    if (z > full) stops.set(z, byLength(size, z < LD_COLLAPSE_END));
+  }
+  if (full < LD_COLLAPSE_START) {
+    stops.set(LD_COLLAPSE_START, byLength(sizeAt(LD_COLLAPSE_START), true));
+  }
+  if (full < LD_COLLAPSE_END) {
+    stops.set(LD_COLLAPSE_END, byLength(sizeAt(LD_COLLAPSE_END), false));
+  }
   return [
-    'step',
+    'interpolate',
+    ['linear'],
     ['zoom'],
-    0.9,
-    ...steps.flatMap((z) => [z, byLength(sizeAt(z))]),
+    ...[...stops.entries()].sort(([a], [b]) => a - b).flatMap(([z, value]) => [z, value]),
   ] as ExpressionSpecification;
 };
+
+const CITY_POPULATION_THRESHOLD: ExpressionSpecification = [
+  'step',
+  ['zoom'],
+  500000,
+  6,
+  250000,
+  7,
+  100000,
+  8,
+  50000,
+  9,
+  20000,
+];
+const cityVisible = (
+  population: ExpressionSpecification,
+  isCity: ExpressionSpecification,
+): ExpressionSpecification => [
+  'all',
+  ['<', ['zoom'], 12],
+  [
+    'any',
+    ['>=', population, CITY_POPULATION_THRESHOLD],
+    ['all', isCity, ['==', population, 0], ['>=', ['zoom'], 7]],
+  ],
+];
+const stationNameVisible: ExpressionSpecification = [
+  '!',
+  cityVisible(['coalesce', ['get', 'cityPop'], -1], ['==', ['get', 'cityIsCity'], 1]),
+];
 
 const rankIs = (rank: number): ExpressionSpecification => ['==', ['get', 'rank'], rank];
 
@@ -520,31 +771,56 @@ const primary: ExpressionSpecification = ['all', ['==', ['get', 'primary'], 1]];
 
 const dotLayer = (rank: number) => `stop-dots-r${rank}`;
 const markLayer = (rank: number) => `stop-marks-r${rank}`;
-const labelLayer = (rank: number) => `stop-labels-r${rank}`;
+const labelLayer = (rank: number, eastWest = false) =>
+  `stop-labels-r${rank}${eastWest ? '-ew' : ''}`;
+const horizontal: ExpressionSpecification = [
+  'all',
+  ['>=', ['%', ['+', ['%', ['coalesce', ['get', 'bearing'], 0], 180], 180], 180], 45],
+  ['<=', ['%', ['+', ['%', ['coalesce', ['get', 'bearing'], 0], 180], 180], 180], 135],
+];
 
 /**
  * Layers that carry a station mark, and are therefore what a click on a stop
  * has to be tested against. The name layers are in it because above a tier's
- * label zoom they are what draws the bar - the mark-only layer has ended by
- * then, so leaving them out would make the bars unclickable exactly where they
- * are largest.
+ * label zoom they also draw bars, so include them in hit testing.
  */
 export const STOP_MARK_LAYERS: string[] = STOP_TIERS.flatMap((t) => [
   ...(t.mark < pillZooms(t.rank)[1] ? [dotLayer(t.rank)] : []),
   markLayer(t.rank),
   labelLayer(t.rank),
+  labelLayer(t.rank, true),
 ]);
 
 /** Station layers and the base filter each one is built with. */
 export const STATION_FILTERS: Record<string, ExpressionSpecification> = {
   ...(Object.fromEntries(
     STOP_TIERS.flatMap((t) => [
-      ...(t.mark < pillZooms(t.rank)[1] ? [[dotLayer(t.rank), rankIs(t.rank)]] : []),
+      ...(t.mark < pillZooms(t.rank)[1]
+        ? [[dotLayer(t.rank), ['all', rankIs(t.rank), primary] as ExpressionSpecification]]
+        : []),
       [markLayer(t.rank), rankIs(t.rank)],
-      [labelLayer(t.rank), ['all', rankIs(t.rank), primary] as ExpressionSpecification],
+      [
+        labelLayer(t.rank),
+        [
+          'all',
+          rankIs(t.rank),
+          primary,
+          ['!', horizontal],
+          stationNameVisible,
+        ] as ExpressionSpecification,
+      ],
+      [
+        labelLayer(t.rank, true),
+        ['all', rankIs(t.rank), primary, horizontal, stationNameVisible] as ExpressionSpecification,
+      ],
     ]),
   ) as Record<string, ExpressionSpecification>),
-  'station-positions': ['all', ['>', ['get', 'lineCount'], 0], ['==', ['get', 'pill'], 1]],
+  'station-positions': [
+    'all',
+    ['>', ['get', 'lineCount'], 0],
+    ['==', ['get', 'pill'], 1],
+    ['>=', ['coalesce', ['get', 'pillOffsetM'], 99], 10],
+  ],
 };
 
 function stationLayers(): LayerSpecification[] {
@@ -553,7 +829,7 @@ function stationLayers(): LayerSpecification[] {
   // Rank still shows through below the changeover: a long-distance stop is a
   // little larger than the interchange beside it, as it is on the poster. Its
   // dot also has three zooms rather than five to grow over, rank 0 becoming a
-  // bar at z7, so the ramp is built per tier and ends where that tier's bar
+  // bar at z8, so the ramp is built per tier and ends where that tier's bar
   // starts - meeting the bar's drawn thickness exactly, so the changeover
   // swaps the shape and never the size.
   const dotRadius = (rank: number): ExpressionSpecification => {
@@ -582,7 +858,7 @@ function stationLayers(): LayerSpecification[] {
         'source-layer': 'stopmarks',
         minzoom: tier.mark,
         maxzoom: pillFull,
-        filter: rankIs(tier.rank),
+        filter: STATION_FILTERS[dotLayer(tier.rank)],
         paint: {
           'circle-radius': dotRadius(tier.rank),
           'circle-color': LNVG.white,
@@ -612,8 +888,31 @@ function stationLayers(): LayerSpecification[] {
       'source-layer': 'stopmarks',
       minzoom: tier.mark,
       filter: rankIs(tier.rank),
-      layout: barLayout,
-      paint: { ...barPaint, 'icon-opacity': fadeIn(tier.rank) },
+      layout:
+        tier.rank === 3
+          ? {
+              ...barLayout,
+              'icon-image': pillImage(MUTED_PILL_IMAGE_PREFIX),
+              'icon-size': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * 0.85]),
+              ],
+              'icon-offset': [
+                'step',
+                ['zoom'],
+                centreTable(1 / 0.85, true),
+                LD_COLLAPSE_END,
+                centreTable(1 / 0.85),
+              ] as unknown as ExpressionSpecification,
+            }
+          : barLayout,
+      paint: {
+        ...barPaint,
+        ...(tier.rank === 3 ? { 'icon-halo-color': MUTED_INK } : {}),
+        'icon-opacity': fadeIn(tier.rank),
+      },
     });
 
     // ...and, over the top of one of them, that same bar again with its name
@@ -621,40 +920,68 @@ function stationLayers(): LayerSpecification[] {
     // bar by being placed *with* it, as one symbol, and the second copy of an
     // opaque white bar in the same place at the same size is invisible.
     const muted = tier.rank === 3;
-    layers.push({
-      id: labelLayer(tier.rank),
-      type: 'symbol',
-      source: 'rail',
-      'source-layer': 'stopmarks',
-      minzoom: tier.label,
-      filter: STATION_FILTERS[labelLayer(tier.rank)],
-      layout: {
-        ...barLayout,
-        'text-field': ['get', 'name'],
-        'text-font': muted ? FONT_REGULAR : FONT_MEDIUM,
-        'text-size': muted
-          ? 11
-          : (['interpolate', ['linear'], ['zoom'], 9, 10, 14, 13] as ExpressionSpecification),
-        'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
-        'text-radial-offset': nameOffset(tier.rank),
-        'text-justify': 'auto',
-        // A name that cannot be fitted is dropped; the stop it belongs to is
-        // not. Losing the mark would be losing the fact that there is a stop.
-        'text-optional': true,
-      },
-      paint: {
-        ...barPaint,
-        'icon-opacity': fadeIn(tier.rank),
-        // Trams get the quieter colour by tier; a coach bay of its own gets it
-        // by being one, wherever it has been ranked. It is not a railway
-        // station and is not named as loudly as one.
-        'text-color': muted
-          ? MUTED_INK
-          : (['case', ['==', ['get', 'coachOnly'], 1], MUTED_INK, INK] as ExpressionSpecification),
-        'text-halo-color': LNVG.white,
-        'text-halo-width': 1.8,
-      },
-    });
+    for (const eastWest of [false, true])
+      layers.push({
+        id: labelLayer(tier.rank, eastWest),
+        type: 'symbol',
+        source: 'rail',
+        'source-layer': 'stopmarks',
+        minzoom: tier.label,
+        filter: STATION_FILTERS[labelLayer(tier.rank, eastWest)],
+        layout: {
+          ...barLayout,
+          ...(muted
+            ? {
+                'icon-image': pillImage(MUTED_PILL_IMAGE_PREFIX),
+                'icon-size': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * 0.85]),
+                ] as ExpressionSpecification,
+                'icon-offset': [
+                  'step',
+                  ['zoom'],
+                  centreTable(1 / 0.85, true),
+                  LD_COLLAPSE_END,
+                  centreTable(1 / 0.85),
+                ] as unknown as ExpressionSpecification,
+              }
+            : {}),
+          'text-field': ['get', 'name'],
+          'text-font': muted ? FONT_REGULAR : FONT_MEDIUM,
+          'text-size': muted
+            ? 11
+            : (['interpolate', ['linear'], ['zoom'], 9, 10, 14, 13] as ExpressionSpecification),
+          'text-variable-anchor': eastWest
+            ? ['top', 'bottom', 'left', 'right']
+            : ['left', 'right', 'top', 'bottom'],
+          'text-padding': tier.rank === 0 ? 8 : 2,
+          'text-radial-offset': nameOffset(tier.rank),
+          'text-justify': 'auto',
+          // A name that cannot be fitted is dropped; the stop it belongs to is
+          // not. Losing the mark would be losing the fact that there is a stop.
+          'text-optional': true,
+        },
+        paint: {
+          ...barPaint,
+          ...(muted ? { 'icon-halo-color': MUTED_INK } : {}),
+          'icon-opacity': fadeIn(tier.rank),
+          // Trams get the quieter colour by tier; a coach bay of its own gets it
+          // by being one, wherever it has been ranked. It is not a railway
+          // station and is not named as loudly as one.
+          'text-color': muted
+            ? MUTED_INK
+            : ([
+                'case',
+                ['==', ['get', 'coachOnly'], 1],
+                MUTED_INK,
+                INK,
+              ] as ExpressionSpecification),
+          'text-halo-color': LNVG.white,
+          'text-halo-width': 1.8,
+        },
+      });
   }
 
   // --- and, at last, where the station actually is --------------------------
@@ -686,7 +1013,7 @@ function stationLayers(): LayerSpecification[] {
         ['linear'],
         ['zoom'],
         TRUE_POSITION_ZOOM,
-        0,
+        0.35,
         TRUE_POSITION_ZOOM + 0.6,
         0.8,
       ] as ExpressionSpecification,
@@ -1143,16 +1470,7 @@ function cityLayer(): SymbolLayerSpecification {
     source: 'places',
     minzoom: 5,
     maxzoom: 12,
-    filter: [
-      'any',
-      ['>=', ['get', 'population'], ['step', ['zoom'], 500000, 6, 100000, 7, 50000, 9, 20000]],
-      [
-        'all',
-        ['==', ['get', 'place'], 'city'],
-        ['==', ['get', 'population'], 0],
-        ['>=', ['zoom'], 7],
-      ],
-    ],
+    filter: cityVisible(['get', 'population'], ['==', ['get', 'place'], 'city']),
     layout: {
       'text-field': ['get', 'name'],
       'text-font': FONT_BOLD,
@@ -1160,7 +1478,7 @@ function cityLayer(): SymbolLayerSpecification {
       'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
       'text-radial-offset': 0.7,
       'text-justify': 'auto',
-      'text-padding': 4,
+      'text-padding': 12,
       'symbol-sort-key': ['-', 0, ['get', 'population']],
     },
     paint: {
@@ -1202,6 +1520,7 @@ export function buildStyle({ base }: StyleOptions): StyleSpecification {
   style.layers.push(
     ...routeLayers(),
     badgeLayer(),
+    collapsedBadgeLayer(),
     ...closureLayers(),
     ...stationLayers(),
     cityLayer(),
@@ -1218,4 +1537,5 @@ export const ROUTE_LAYER_IDS = [
   ...MODES.map((m) => `taper-${m}-casing`),
   ...MODES.map((m) => `taper-${m}-highlight`),
   'route-badges',
+  'ld-count-badges',
 ];

@@ -28,9 +28,9 @@
  * The geocoder is debounced here, because only this module knows what a keystroke is.
  */
 
-import { textOn } from '../shared/lnvg.ts';
 import { t } from './strings.ts';
 import {
+  BIKE_MODES,
   bookingLink,
   geocode,
   isDeutschlandTicketEligible,
@@ -45,7 +45,13 @@ import {
   type TransitMode,
   type FareFilter,
 } from './routing.ts';
-import { journeyView, type JourneyLeg, type Interchange, type JourneyFocus } from './itinerary.ts';
+import {
+  journeyView,
+  resolvePlaceName,
+  type JourneyLeg,
+  type Interchange,
+  type JourneyFocus,
+} from './itinerary.ts';
 import {
   formatFareAmount,
   loadBahnCard,
@@ -75,7 +81,7 @@ import {
  * 1,321 stops against 88 at half an hour, and the returned legs plateau at 52
  * minutes - so 90 is the last step that buys anything.
  */
-export const BIKE_STEPS = [0, 10, 20, 30, 45, 60, 90];
+export const BIKE_STEPS = [0, 10, 15, 20, 30, 45, 60, 90];
 
 export interface PlannerState {
   from: Place | null;
@@ -215,7 +221,6 @@ function walkGlyph(): SVGSVGElement {
   return svg;
 }
 
-const BIKE_MODES = new Set(['BIKE', 'RENTAL', 'BIKE_RENTAL']);
 const isBike = (leg: Leg) => BIKE_MODES.has(leg.mode);
 
 // ---------------------------------------------------------------------------
@@ -532,6 +537,7 @@ function buildForm(): HTMLElement {
   // --- when ----------------------------------------------------------------
   const when = el('div', 'plan-when');
   const mode = el('select', 'select');
+  mode.setAttribute('aria-label', s.planTimeMode);
   mode.appendChild(new Option(s.planLeaveNow, 'now'));
   mode.appendChild(new Option(s.planDepartAt, 'depart'));
   mode.appendChild(new Option(s.planArriveBy, 'arrive'));
@@ -752,12 +758,16 @@ function modeStrip(itinerary: Itinerary): HTMLElement {
   const strip = el('div', 'itin-strip');
   const { legs } = journeyView(itinerary);
 
-  legs.forEach(({ leg, number, colour }, i) => {
+  legs.forEach(({ leg, number, colour, textColour }, i) => {
     if (i > 0) strip.appendChild(el('span', 'itin-join'));
     const mins = Math.round(leg.seconds / 60);
 
     if (!leg.transit) {
       const pill = el('span', `itin-street ${isBike(leg) ? 'is-bike' : 'is-walk'}`);
+      if (isBike(leg)) {
+        pill.style.background = colour;
+        pill.style.color = textColour;
+      }
       pill.append(isBike(leg) ? bikeGlyph() : walkGlyph(), el('span', '', String(mins)));
       pill.title = `${isBike(leg) ? s.planBikeLeg : s.planWalk} ${mins} min`;
       strip.appendChild(pill);
@@ -766,7 +776,7 @@ function modeStrip(itinerary: Itinerary): HTMLElement {
 
     const badge = el('span', 'badge', `${number}, ${leg.line || leg.mode}`);
     badge.style.background = colour;
-    badge.style.color = textOn(colour);
+    badge.style.color = textColour;
     strip.appendChild(badge);
   });
 
@@ -784,7 +794,10 @@ function punctualityColour(onTime: number): string {
   return `hsl(${hue} 70% 42%)`;
 }
 
-function legDetail({ leg, index, number, colour }: JourneyLeg, rel?: LegReliability): HTMLElement {
+function legDetail(
+  { leg, index, number, colour, textColour }: JourneyLeg,
+  rel?: LegReliability,
+): HTMLElement {
   const s = t();
   const li = el('li', `leg${leg.transit ? '' : ' leg-street'}`);
   li.dataset.leg = String(index);
@@ -812,11 +825,22 @@ function legDetail({ leg, index, number, colour }: JourneyLeg, rel?: LegReliabil
   if (leg.transit) {
     const badge = el('span', 'badge', `${number}, ${leg.line || leg.mode}`);
     badge.style.background = colour;
-    badge.style.color = textOn(colour);
+    badge.style.color = textColour;
     title.append(badge);
-    if (leg.headsign) title.append(el('span', 'leg-dest', `→ ${leg.headsign}`));
+    if (leg.headsign)
+      title.append(
+        el(
+          'span',
+          'leg-dest',
+          `→ ${resolvePlaceName(leg.headsign, /^\s*start\s*$/i.test(leg.headsign) ? host.state.from?.name : host.state.to?.name)}`,
+        ),
+      );
   } else {
     const pill = el('span', `itin-street ${isBike(leg) ? 'is-bike' : 'is-walk'}`);
+    if (isBike(leg)) {
+      pill.style.background = colour;
+      pill.style.color = textColour;
+    }
     pill.append(isBike(leg) ? bikeGlyph() : walkGlyph());
     title.append(pill);
     const km = leg.metres !== null ? `, ${(leg.metres / 1000).toFixed(1)} km` : '';
@@ -831,7 +855,13 @@ function legDetail({ leg, index, number, colour }: JourneyLeg, rel?: LegReliabil
   body.appendChild(title);
 
   const parts: string[] = [];
-  if (leg.from.name) parts.push(leg.from.name);
+  if (leg.from.name)
+    parts.push(
+      resolvePlaceName(
+        leg.from.name,
+        /^\s*start\s*$/i.test(leg.from.name) ? host.state.from?.name : host.state.to?.name,
+      ),
+    );
   if (leg.transit && leg.from.track) parts.push(s.planPlatform(leg.from.track));
   if (leg.transit) parts.push(duration(leg.seconds));
   if (leg.intermediateStops) parts.push(s.planStops(leg.intermediateStops));
@@ -907,7 +937,15 @@ function interchangeDetail(change: Interchange, transfer?: TransferReliability):
   const number = el('span', 'interchange-number', String(change.number));
   number.setAttribute('aria-hidden', 'true');
   const content = el('span', 'interchange-body');
-  content.appendChild(el('span', 'interchange-label', s.planChange(change.number, change.label)));
+  const placeName = (name: string) =>
+    name === 'START' || name === 'END'
+      ? resolvePlaceName(name, name === 'START' ? host.state.from?.name : host.state.to?.name)
+      : name;
+  const label =
+    change.label === change.arrival.name
+      ? placeName(change.arrival.name)
+      : `${placeName(change.arrival.name)} → ${placeName(change.departure.name)}`;
+  content.appendChild(el('span', 'interchange-label', s.planChange(change.number, label)));
   if (change.hasWalking) {
     content.appendChild(
       el('span', 'interchange-walk', `${s.planWalk} ${duration(change.walkingSeconds)}`),
@@ -933,7 +971,13 @@ function interchangeDetail(change: Interchange, transfer?: TransferReliability):
   ] as const) {
     const time = place.actual ?? place.scheduled;
     const parts = [label, time ? clockAt(time, place.tz) : s.planTimeUnknown];
-    if (place.name) parts.push(place.name);
+    if (place.name)
+      parts.push(
+        resolvePlaceName(
+          place.name,
+          /^\s*start\s*$/i.test(place.name) ? host.state.from?.name : host.state.to?.name,
+        ),
+      );
     if (place.track) parts.push(s.planPlatform(place.track));
     details.appendChild(el('span', '', parts.join(', ')));
   }
@@ -1154,7 +1198,13 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
     const view = journeyView(itinerary);
     const legRelByIndex = new Map(reliability?.legs.map((l) => [l.legIndex, l]) ?? []);
     const transferRelByNum = new Map(reliability?.transfers.map((tr) => [tr.number, tr]) ?? []);
+    const transferWalks = new Set(
+      view.interchanges
+        .flatMap((c) => c.connectionIndices)
+        .filter((i) => view.legs[i]?.leg.mode === 'WALK'),
+    );
     for (const leg of view.legs) {
+      if (transferWalks.has(leg.index)) continue;
       list.appendChild(legDetail(leg, legRelByIndex.get(leg.index)));
       const change = view.interchanges.find((c) => c.arrivalIndex === leg.index);
       if (change) list.appendChild(interchangeDetail(change, transferRelByNum.get(change.number)));
@@ -1167,7 +1217,7 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
       end.append(
         el('span', 'leg-time', last.to.actual ? clockAt(last.to.actual, last.to.tz) : ''),
         el('span', 'leg-mark leg-mark-end'),
-        el('div', 'leg-body', last.to.name),
+        el('div', 'leg-body', resolvePlaceName(last.to.name, host.state.to?.name)),
       );
       list.appendChild(end);
     }
