@@ -147,3 +147,47 @@ test('identical duplicate curved pieces with a trailing vertex below the interio
   ];
   assert.deepEqual(mergeTaperPieces([curved, extended], anchorA, anchorB), extended);
 });
+
+test('clip-boundary fragment sharing only the start vertex does not append a backwards retrace', () => {
+  const anchorA: [number, number] = [0, 0];
+  const anchorB: [number, number] = [10, 0];
+  const full: [number, number][] = [
+    [0, 0],
+    [5, 0],
+    [10, 0],
+  ];
+  const fragment: [number, number][] = [
+    [0, 0],
+    [2, 0],
+  ];
+  assert.deepEqual(mergeTaperPieces([full, fragment], anchorA, anchorB), full);
+  // Quantised tile-clip endpoint near the interior of the merged path.
+  const clipped: [number, number][] = [
+    [0, 0],
+    [2, 1e-5],
+  ];
+  assert.deepEqual(mergeTaperPieces([full, clipped], anchorA, anchorB), full);
+  // A fragment that genuinely advances past the merged endpoint is appended.
+  const extension: [number, number][] = [
+    [0, 0],
+    [7, 1],
+  ];
+  assert.deepEqual(
+    mergeTaperPieces(
+      [
+        [
+          [0, 0],
+          [5, 0],
+        ],
+        extension,
+      ],
+      anchorA,
+      anchorB,
+    ),
+    [
+      [0, 0],
+      [5, 0],
+      [7, 1],
+    ],
+  );
+});
