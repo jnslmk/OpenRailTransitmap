@@ -1978,3 +1978,13 @@ main().catch((err) => {
   console.error(err);
   setStatus('Fehler beim Laden / Failed to load');
 });
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js`)
+      .catch((error: unknown) => {
+        console.warn('Service worker registration failed:', error);
+      });
+  });
+}

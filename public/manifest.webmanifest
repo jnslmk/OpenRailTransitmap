@@ -1,0 +1,14 @@
+{
+  "name": "OpenRailTransitmap",
+  "short_name": "OpenRail",
+  "description": "Explore Germany’s passenger rail network.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2f2f2",
+  "theme_color": "#014895",
+  "icons": [
+    { "src": "pwa-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "pwa-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
