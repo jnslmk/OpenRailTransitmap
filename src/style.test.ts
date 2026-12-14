@@ -96,12 +96,7 @@ test('route badges do not appear before their mode tracks', () => {
   assert.equal(colour(12, {}), LNVG.white);
 });
 
-test('stations are indexed below the true-position zoom', () => {
-  const index = style.layers.find((l) => l.id === 'station-index');
-  assert.ok(index && index.type === 'circle');
-  assert.equal(index['source-layer'], 'stations');
-  assert.equal(index.minzoom, 4);
-  assert.equal(index.paint?.['circle-opacity'], 0);
+test('station positions appear at the true-position zoom', () => {
   const position = style.layers.find((l) => l.id === 'station-positions');
   assert.equal(position?.minzoom, 16);
   const filter = evaluate(STATION_FILTERS['station-positions']);
@@ -116,6 +111,24 @@ test('every layer the app reaches for by name is in the style', () => {
       `${id} is missing`,
     );
   }
+});
+
+test('every station bar references a registered pill image', () => {
+  for (let rank = 0; rank <= 3; rank++) {
+    for (const id of [`stop-marks-r${rank}`, `stop-labels-r${rank}`, `stop-labels-r${rank}-ew`]) {
+      const image = evaluate(layer(id).layout!['icon-image'])(12, { span: 3 });
+      const match = /^stop-pill-(muted-)?(\d+)$/.exec(String(image));
+      assert.ok(match, `${id}: ${String(image)}`);
+      assert.equal(Boolean(match[1]), rank === 3, id);
+      assert.equal(match[2], '3');
+    }
+  }
+});
+
+test('rank 1 names clear dots before bars appear', () => {
+  const offset = evaluate(layer('stop-labels-r1').layout!['text-radial-offset']);
+  assert.equal(offset(10, { span: 8 }), 0.9);
+  assert.ok((offset(11, { span: 8 }) as number) > 0.9);
 });
 
 test('a bar sits on exactly the bands its centre ordinal names', () => {
@@ -168,7 +181,7 @@ test('a rank 0 bar is exact as soon as the spread is big enough to be exact', ()
   }
 });
 
-test('and between those zooms it still lies across the lines it names', () => {
+test('rank 0 bars overlap served lines during the fade and cover them above z8', () => {
   // The one place the bar is not exact. Its offset is fixed for the width of a
   // zoom bucket while the bands it names keep spreading apart continuously, so
   // within a bucket the bar drifts towards the middle of the bundle. What must
@@ -181,7 +194,7 @@ test('and between those zooms it still lies across the lines it names', () => {
 
   // Outermost band ordinals a rank 0 stop might cover, worst cases first: a
   // stop at one edge of a 24-band trunk is where the drift is largest.
-  for (const zoom of [8, 8.4, 9.6]) {
+  for (const zoom of [7.4, 7.5, 7.7, 7.9, 8, 8.4, 9.6]) {
     for (const [lo, hi] of [
       [-23, 0],
       [-11.5, 11.5],
@@ -195,6 +208,12 @@ test('and between those zooms it still lies across the lines it names', () => {
       const centre = scale * (offset(zoom, { mid }) as number[])[0];
       const reach = (pillLength(span) * scale) / 2;
       const bands = [band(zoom, { offset: lo }) as number, band(zoom, { offset: hi }) as number];
+      // At z7 the fixed tile offset cannot cover both ends of every wide
+      // bundle throughout the fade; it must still overlap the served bands.
+      if (zoom < 8) {
+        assert.ok(bands[0] <= centre + reach && bands[1] >= centre - reach);
+        continue;
+      }
       for (const b of bands) {
         assert.ok(
           b >= centre - reach - 1e-9 && b <= centre + reach + 1e-9,

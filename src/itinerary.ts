@@ -247,9 +247,12 @@ export function legOverlapOffsets(
           const other = cellsByLeg.get(nxt)!;
           const currentCells = (paths[cur] ?? []).map(cellOf).filter((cell) => other.has(cell));
           const nextCells = (paths[nxt] ?? []).map(cellOf).filter((cell) => shared.has(cell));
+          // If shared cells disappear, retain the current direction deterministically.
           const opposite =
+            currentCells.length > 0 &&
+            nextCells.length > 0 &&
             nextCells.indexOf(currentCells[0]) >
-            nextCells.lastIndexOf(currentCells[currentCells.length - 1]);
+              nextCells.lastIndexOf(currentCells[currentCells.length - 1]);
           directions.set(nxt, directions.get(cur)! * (opposite ? -1 : 1));
           stack.push(nxt);
         }
@@ -263,6 +266,13 @@ export function legOverlapOffsets(
   }
 
   return offsets;
+}
+
+/** Approximate length in metres, independent of vertex density. */
+export function pathLength(path: readonly [number, number][]): number {
+  let length = 0;
+  for (let i = 1; i < path.length; i++) length += approxMetres(path[i - 1], path[i]);
+  return length;
 }
 
 /** Geographic midpoint along a polyline by cumulative distance. */
@@ -296,23 +306,66 @@ export function divergingAltPoint(
   altPath: readonly [number, number][],
   mainPaths: readonly [number, number][][],
 ): [number, number] | null {
-  const distanceToMain = (point: [number, number]): number => {
-    let best = Infinity;
-    const scale = Math.cos((point[1] * Math.PI) / 180);
-    for (const path of mainPaths) {
-      for (let i = 0; i < path.length; i++) {
-        const a = path[i];
-        const b = path[i + 1] ?? a;
-        const ax = (a[0] - point[0]) * scale;
-        const ay = a[1] - point[1];
-        const dx = (b[0] - a[0]) * scale;
-        const dy = b[1] - a[1];
-        const length2 = dx * dx + dy * dy;
-        const f = length2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / length2)) : 0;
-        best = Math.min(best, Math.hypot(ax + f * dx, ay + f * dy) * 111320);
+  // Index segment bounding boxes so samples only test nearby geometry. Very
+  // large segments stay in a separate list to bound index construction cost.
+  type Segment = { a: [number, number]; b: [number, number] };
+  const gridSize = 0.02;
+  const grid = new Map<string, Segment[]>();
+  const all: Segment[] = [];
+  const large: Segment[] = [];
+  const key = (x: number, y: number) => `${x},${y}`;
+  for (const path of mainPaths) {
+    for (let i = 0; i < path.length; i++) {
+      const a = path[i];
+      const b = path[i + 1] ?? a;
+      const segment = { a, b };
+      all.push(segment);
+      const x0 = Math.floor(Math.min(a[0], b[0]) / gridSize);
+      const x1 = Math.floor(Math.max(a[0], b[0]) / gridSize);
+      const y0 = Math.floor(Math.min(a[1], b[1]) / gridSize);
+      const y1 = Math.floor(Math.max(a[1], b[1]) / gridSize);
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4096) {
+        large.push(segment);
+        continue;
+      }
+      for (let x = x0; x <= x1; x++) {
+        for (let y = y0; y <= y1; y++) {
+          const k = key(x, y);
+          const bucket = grid.get(k) ?? [];
+          bucket.push(segment);
+          grid.set(k, bucket);
+        }
       }
     }
-    return best;
+  }
+  const isNearMain = (point: [number, number]): boolean => {
+    const scale = Math.abs(Math.cos((point[1] * Math.PI) / 180));
+    const radiusLat = 150 / 111320;
+    const radiusLon = scale > 1e-8 ? radiusLat / scale : Infinity;
+    const x0 = Math.floor((point[0] - radiusLon) / gridSize);
+    const x1 = Math.floor((point[0] + radiusLon) / gridSize);
+    const y0 = Math.floor((point[1] - radiusLat) / gridSize);
+    const y1 = Math.floor((point[1] + radiusLat) / gridSize);
+    const candidates = new Set<Segment>(large);
+    if (!Number.isFinite(x0) || (x1 - x0 + 1) * (y1 - y0 + 1) > 4096) {
+      for (const segment of all) candidates.add(segment);
+    } else {
+      for (let x = x0; x <= x1; x++) {
+        for (let y = y0; y <= y1; y++) {
+          for (const segment of grid.get(key(x, y)) ?? []) candidates.add(segment);
+        }
+      }
+    }
+    for (const { a, b } of candidates) {
+      const ax = (a[0] - point[0]) * scale;
+      const ay = a[1] - point[1];
+      const dx = (b[0] - a[0]) * scale;
+      const dy = b[1] - a[1];
+      const length2 = dx * dx + dy * dy;
+      const f = length2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / length2)) : 0;
+      if (Math.hypot(ax + f * dx, ay + f * dy) * 111320 <= 150) return true;
+    }
+    return false;
   };
   let current: [number, number][] = [];
   let longest: [number, number][] = [];
@@ -328,7 +381,7 @@ export function divergingAltPoint(
         a[0] + ((b[0] - a[0]) * j) / n,
         a[1] + ((b[1] - a[1]) * j) / n,
       ];
-      if (distanceToMain(point) > 150) {
+      if (!isNearMain(point)) {
         if (current.length) length += approxMetres(current[current.length - 1], point);
         current.push(point);
         if (length > bestLength) {

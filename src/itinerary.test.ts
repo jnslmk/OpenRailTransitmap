@@ -6,6 +6,7 @@ import {
   legOverlapOffsets,
   pathMidpoint,
   divergingAltPoint,
+  pathLength,
   resolvePlaceName,
   BIKE_LEG_COLOUR,
 } from './itinerary.ts';
@@ -228,4 +229,46 @@ test('alternative anchor follows the diverging route, or uses its midpoint when 
   assert.ok(anchor && anchor[1] > 52.379);
   assert.deepEqual(divergingAltPoint(main, [main]), pathMidpoint(main));
   assert.equal(divergingAltPoint([], [main]), null);
+});
+
+test('alternative proximity index includes crossing and distant long segments', () => {
+  const alt: [number, number][] = [
+    [0, 0],
+    [0.1, 0],
+  ];
+  // The crossing segment has both endpoints far outside the queried cells.
+  const crossing: [number, number][] = [
+    [0.05, -2],
+    [0.05, 2],
+  ];
+  const baseline = divergingAltPoint(alt, [crossing]);
+  assert.ok(baseline && Math.abs(baseline[0] - 0.05) > 0.02);
+  const remote: [number, number][] = [
+    [10, 10],
+    [20, 20],
+  ];
+  assert.deepEqual(divergingAltPoint(alt, [remote, crossing]), baseline);
+  assert.deepEqual(
+    divergingAltPoint(alt, [
+      [
+        [0, 0],
+        [0.1, 0],
+      ],
+    ]),
+    pathMidpoint(alt),
+  );
+});
+
+test('path length reflects distance rather than vertex count', () => {
+  assert.ok(
+    pathLength([
+      [0, 0],
+      [1, 0],
+    ]) >
+      pathLength([
+        [0, 0],
+        [0.001, 0],
+        [0.002, 0],
+      ]),
+  );
 });

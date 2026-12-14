@@ -453,11 +453,12 @@ const centreTable = (ratio: number) => [
  *
  * Which leaves one choice to make. A bucket's offset is baked once but is shown
  * across a whole zoom of continuous spreading, so it cannot be right throughout
- * - and the ratio is therefore read at the zoom the bucket *ends* at, not the
+ * - and the ratio is usually read at the zoom the bucket *ends* at, not the
  * one it starts at. That biases the bar outwards, and outwards is the safe
  * direction: a floored bar is longer than its bands need, so a centre pushed
  * too far out still covers them, while a centre left too far in leaves the
- * outermost band of a wide trunk beyond the end of its own mark.
+ * outermost band of a wide trunk beyond the end of its own mark. In the z7
+ * bucket, the midpoint of the visible fade (z7.7) balances both edges.
  */
 const CENTRE_STEPS = [7, 8];
 const bucketRatio = (z: number) => spreadAt(z) / sizeAt(z);
@@ -465,7 +466,7 @@ const barCentre = [
   'step',
   ['zoom'],
   centreTable(bucketRatio(CENTRE_STEPS[0])),
-  ...CENTRE_STEPS.flatMap((z) => [z, centreTable(bucketRatio(z + 1))]),
+  ...CENTRE_STEPS.flatMap((z) => [z, centreTable(bucketRatio(z === 7 ? 7.7 : z + 1))]),
 ] as unknown as ExpressionSpecification;
 
 /** Everything that puts a bar on its bands, shared by the two layers that do. */
@@ -473,7 +474,6 @@ const barLayout: SymbolLayerSpecification['layout'] = {
   'icon-image': [
     'concat',
     PILL_IMAGE_PREFIX,
-    MUTED_PILL_IMAGE_PREFIX,
     ['to-string', ['round', ['get', 'span']]],
   ] as ExpressionSpecification,
   'icon-size': spreadFactor,
@@ -536,6 +536,7 @@ const nameOffset = (rank: number): ExpressionSpecification => {
     'interpolate',
     ['linear'],
     ['zoom'],
+    ...(rank === 1 ? [full - 1, 0.9] : []),
     full,
     byLength(sizeAt(full)),
     ...PILL_SIZE_STOPS.filter(([z]) => z > full).flatMap(([z, size]) => [z, byLength(size)]),
@@ -757,47 +758,37 @@ function stationLayers(): LayerSpecification[] {
   // Held back to the zoom at which the difference is a fact about the place
   // rather than noise: which side of the tracks the entrance is on, how far the
   // platforms run. A hollow ring, so it reads as a position and not as a stop.
-  layers.push(
-    {
-      id: 'station-index',
-      type: 'circle',
-      source: 'rail',
-      'source-layer': 'stations',
-      minzoom: 4,
-      paint: { 'circle-radius': 0, 'circle-opacity': 0, 'circle-stroke-opacity': 0 },
+  layers.push({
+    id: 'station-positions',
+    type: 'circle',
+    source: 'rail',
+    'source-layer': 'stations',
+    minzoom: TRUE_POSITION_ZOOM,
+    filter: STATION_FILTERS['station-positions'],
+    paint: {
+      'circle-radius': [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        TRUE_POSITION_ZOOM,
+        2.4,
+        18,
+        4,
+      ] as ExpressionSpecification,
+      'circle-opacity': 0,
+      'circle-stroke-color': INK,
+      'circle-stroke-width': 1.3,
+      'circle-stroke-opacity': [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        TRUE_POSITION_ZOOM,
+        0.35,
+        TRUE_POSITION_ZOOM + 0.6,
+        0.8,
+      ] as ExpressionSpecification,
     },
-    {
-      id: 'station-positions',
-      type: 'circle',
-      source: 'rail',
-      'source-layer': 'stations',
-      minzoom: TRUE_POSITION_ZOOM,
-      filter: STATION_FILTERS['station-positions'],
-      paint: {
-        'circle-radius': [
-          'interpolate',
-          ['linear'],
-          ['zoom'],
-          TRUE_POSITION_ZOOM,
-          2.4,
-          18,
-          4,
-        ] as ExpressionSpecification,
-        'circle-opacity': 0,
-        'circle-stroke-color': INK,
-        'circle-stroke-width': 1.3,
-        'circle-stroke-opacity': [
-          'interpolate',
-          ['linear'],
-          ['zoom'],
-          TRUE_POSITION_ZOOM,
-          0.35,
-          TRUE_POSITION_ZOOM + 0.6,
-          0.8,
-        ] as ExpressionSpecification,
-      },
-    },
-  );
+  });
 
   return layers;
 }
