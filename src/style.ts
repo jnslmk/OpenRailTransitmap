@@ -227,10 +227,80 @@ function routeLayers(): LayerSpecification[] {
     ];
   });
 
-  return ordered.flatMap((_, i) => [
-    ...casings.slice(i * 2, i * 2 + 2),
-    ...bands.slice(i * 4, i * 4 + 4),
-  ]);
+  // Round-capped copies of the highlight and stroke, shown only for the selected
+  // or hovered line. While a selection dims the network the main layers switch
+  // to butt caps so translucent caps cannot stack into knots, but the focused
+  // line stays opaque and needs round caps to keep its seams closed. The app
+  // sets the filter and visibility; nothing matches until it does.
+  const focus: LayerSpecification[] = ordered.flatMap((mode: Mode): LayerSpecification[] => {
+    const spec = MODE_SPECS[mode];
+    const layout = { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' } as const;
+    const none: ExpressionSpecification = ['==', ['get', 'line'], ''];
+    const highlightPaint = {
+      'line-color': [
+        'case',
+        ['==', ['get', 'textColour'], '#000000'],
+        '#555555',
+        LNVG.white,
+      ] as ExpressionSpecification,
+      'line-width': scaled(spec.weightPt, HIGHLIGHT_FACTOR),
+      'line-opacity': 0,
+    };
+    const strokePaint = {
+      'line-color': ['get', 'colour'] as ExpressionSpecification,
+      'line-width': scaled(spec.weightPt),
+      'line-opacity': 0,
+      ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
+    };
+    return [
+      {
+        id: `route-${mode}-focus-highlight`,
+        type: 'line',
+        source: 'rail',
+        'source-layer': 'routes',
+        minzoom: spec.minzoom,
+        filter: none,
+        layout,
+        paint: { ...highlightPaint, 'line-offset': bandOffset },
+      },
+      {
+        id: `taper-${mode}-focus-highlight`,
+        type: 'line',
+        source: 'smooth-tapers',
+        minzoom: spec.minzoom,
+        filter: none,
+        layout,
+        paint: highlightPaint,
+      },
+      {
+        id: `route-${mode}-focus`,
+        type: 'line',
+        source: 'rail',
+        'source-layer': 'routes',
+        minzoom: spec.minzoom,
+        filter: none,
+        layout,
+        paint: { ...strokePaint, 'line-offset': bandOffset },
+      },
+      {
+        id: `taper-${mode}-focus`,
+        type: 'line',
+        source: 'smooth-tapers',
+        minzoom: spec.minzoom,
+        filter: none,
+        layout,
+        paint: strokePaint,
+      },
+    ];
+  });
+
+  return [
+    ...ordered.flatMap((_, i) => [
+      ...casings.slice(i * 2, i * 2 + 2),
+      ...bands.slice(i * 4, i * 4 + 4),
+    ]),
+    ...focus,
+  ];
 }
 
 /** Minimum route segment length (metres) that may carry a line-number badge. */

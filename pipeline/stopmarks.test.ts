@@ -125,6 +125,18 @@ test('rank zero uses the eased slot when its bar reaches full visibility at z8',
   assert.ok(Math.abs(marks.get('1')![0].mid - 1) < 0.01);
 });
 
+test('tram stops use the eased slot for tapers drawn by their z12 bar tier', () => {
+  const path = eastward(10, 10.01);
+  const tapers = [{ lineId: 'a', bundle: 1, minzoom: 12, path, up: 0, down: 2, upC: 0, downC: 2 }];
+  const mark = (rank: number) =>
+    buildStopMarks([mb(['a'], [path])], [{ ...station('1', [10.005, 52], ['a']), rank }], {
+      tapers,
+    }).get('1')![0].mid;
+  assert.ok(Math.abs(mark(3) - 1) < 0.01);
+  // Rank 2 bars are full from z11, before this taper draws: they keep the static slot.
+  assert.equal(mark(2), 0);
+});
+
 test('a bar spans only the lines that call, centred on their bands', () => {
   // Four lines abreast; the middle two stop here.
   const bundle: MarkBundle = mb(['a', 'b', 'c', 'd'], [eastward(13.0, 13.02)]);

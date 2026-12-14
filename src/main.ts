@@ -361,6 +361,40 @@ async function main() {
       }
     }
     if (map.getLayer('route-badges')) map.setPaintProperty('route-badges', 'text-opacity', op);
+    applyFocusLayers(op, hl);
+  }
+
+  /**
+   * The selected or hovered line, redrawn with round caps over the butt-capped
+   * network. Dimming switches the main layers to butt caps so translucent caps
+   * cannot stack into knots; the focused line stays opaque, and without round
+   * caps every seam along it would show as a white notch.
+   */
+  function applyFocusLayers(op: unknown, hl: unknown) {
+    const ids = [...new Set([state.selected, hoveredLine].filter((id): id is string => !!id))];
+    const focused: ExpressionSpecification = ['in', ['get', 'line'], ['literal', ids]];
+    const notTaper: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
+    for (const mode of MODES) {
+      const visible = ids.length > 0 && state.modes.has(mode);
+      for (const prefix of ['route', 'taper']) {
+        const base = `${prefix}-${mode}`;
+        const filter: ExpressionSpecification =
+          prefix === 'route'
+            ? ['all', ['==', ['get', 'mode'], mode], notTaper, focused]
+            : ['all', ['==', ['get', 'mode'], mode], focused];
+        for (const [suffix, opacity] of [
+          ['-focus-highlight', hl],
+          ['-focus', op],
+        ] as const) {
+          const id = `${base}${suffix}`;
+          if (!map.getLayer(id)) continue;
+          map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+          if (!visible) continue;
+          map.setFilter(id, filter);
+          map.setPaintProperty(id, 'line-opacity', opacity);
+        }
+      }
+    }
   }
 
   function setHoveredLine(id: string | null) {
@@ -581,6 +615,7 @@ async function main() {
         if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
       }
     }
+    applyRouteEmphasis();
     // Operator is a data-driven filter rather than a layer toggle.
     const byOperator = operatorExpression(
       state.operators,
