@@ -149,38 +149,54 @@ export function textOn(colour: string): string {
   return luminance > Math.sqrt(0.05 * 1.05) - 0.05 ? '#000000' : '#ffffff';
 }
 
-/** Normalise an OSM `colour` value to `#rrggbb`, or null if unusable. */
+/**
+ * True when `#rrggbb` is near-white / near-ground (`#f2f2f2`) and would be
+ * invisible as a route band on the light basemap. Keeps saturated yellows
+ * (`#fed060`, `#ffe496`, `#ffff00`) while rejecting whites, off-whites, and
+ * very pale greys where all three RGB channels are >= 217 (85%).
+ */
+function isNearWhite(hex: string): boolean {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return Math.min(r, g, b) >= 217;
+}
+
+/** Normalise an OSM `colour` value to `#rrggbb`, or null if unusable/invisible. */
 export function normaliseColour(raw: string | undefined): string | null {
   if (!raw) return null;
   const v = raw.trim().toLowerCase();
-  if (/^#[0-9a-f]{6}$/.test(v)) return v;
-  if (/^#[0-9a-f]{3}$/.test(v))
-    return (
+  let hex: string | null;
+  if (/^#[0-9a-f]{6}$/.test(v)) hex = v;
+  else if (/^#[0-9a-f]{3}$/.test(v))
+    hex =
       '#' +
       v
         .slice(1)
         .split('')
         .map((c) => c + c)
-        .join('')
-    );
-  const named: Record<string, string> = {
-    red: '#e30513',
-    blue: '#0069b4',
-    green: '#4b8f46',
-    yellow: '#fed060',
-    purple: '#951b81',
-    violet: '#951b81',
-    orange: '#e8720c',
-    brown: '#8b5a2b',
-    black: '#1a1a1a',
-    grey: '#808080',
-    gray: '#808080',
-    white: '#ffffff',
-    magenta: '#e6007e',
-    cyan: '#00a5b5',
-    pink: '#e6007e',
-  };
-  return named[v] ?? null;
+        .join('');
+  else {
+    const named: Record<string, string> = {
+      red: '#e30513',
+      blue: '#0069b4',
+      green: '#4b8f46',
+      yellow: '#fed060',
+      purple: '#951b81',
+      violet: '#951b81',
+      orange: '#e8720c',
+      brown: '#8b5a2b',
+      black: '#1a1a1a',
+      grey: '#808080',
+      gray: '#808080',
+      magenta: '#e6007e',
+      cyan: '#00a5b5',
+      pink: '#e6007e',
+    };
+    hex = named[v] ?? null;
+  }
+  if (!hex || isNearWhite(hex)) return null;
+  return hex;
 }
 
 /**

@@ -32,9 +32,16 @@ import {
   type Mode,
 } from '../shared/lnvg.ts';
 import { chainWays, collapseParallelTracks, type Coord } from './lib/track.ts';
-import { dampTransientBumps, resolveTapers, slotOffset, trimEnd } from './lib/taper.ts';
+import {
+  chainLengthM,
+  dampTransientBumps,
+  resolveTapers,
+  slotOffset,
+  trimEnd,
+} from './lib/taper.ts';
 import { coorientChains } from './lib/orient.ts';
-import { buildStopMarks, type MarkBundle } from './lib/stopmarks.ts';
+import { mergeOverlappingLines } from './lib/lines.ts';
+import { buildStopMarks, dedupePrimaryLabels, type MarkBundle } from './lib/stopmarks.ts';
 import { buildRailGraph, nearestNode, routeBetween, metres, type RailWay } from './lib/railpath.ts';
 import {
   readLog,
@@ -168,8 +175,13 @@ interface Line {
 }
 
 function lineKey(tags: Record<string, string>, mode: Mode): string {
-  const network = tags['network:short'] ?? tags.network ?? '';
-  const ref = pickRef(tags.ref ?? '');
+  // Long-distance refs (ICE/IC/EC/FLX/NJ) are nationally unique; ignoring OSM
+  // `network` prevents DB Intercity / DB IntercityExpress / empty-network
+  // splits on the same service.
+  const network = mode === 'longdistance' ? '' : (tags['network:short'] ?? tags.network ?? '');
+  const ref = pickRef(tags.ref ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
   const ident = ref || (tags.name ?? '').split(':')[0].trim();
   return `${mode}|${network}|${ident}`.toLowerCase();
 }
@@ -502,8 +514,10 @@ async function main() {
     line.wayIds.push(...rel.wayIds);
     for (const s of rel.stopIds) line.stopIds.add(s);
 
-    // First usable colour wins; OSM colour is used verbatim per project decision.
-    if (line.colourSource !== 'osm') {
+    // First usable colour wins; OSM colour is used verbatim per project decision,
+    // except long-distance lines which keep the LNVG red-spine palette unless
+    // explicitly overridden in data/overrides.yaml.
+    if (line.mode !== 'longdistance' && line.colourSource !== 'osm') {
       const c = normaliseColour(rel.tags.colour ?? rel.tags.color);
       if (c) {
         line.colour = c;
@@ -617,6 +631,11 @@ async function main() {
   }
   console.log(`==> ${dropped} second-track ways collapsed`);
 
+  const mergedLines = mergeOverlappingLines(lines);
+  if (mergedLines > 0) {
+    console.log(`==> ${mergedLines} duplicate network-split lines merged`);
+  }
+
   // --- bundling -------------------------------------------------------------
   // Ways carrying an identical set of lines become one segment; each line in
   // the segment gets a perpendicular offset ordinal.
@@ -690,7 +709,10 @@ async function main() {
     const flat = segInfos.flatMap((seg, segIdx) =>
       seg.chains.map((chain, chainIdx) => ({ segIdx, chainIdx, chain })),
     );
-    const flips = coorientChains(flat.map((f) => f.chain));
+    const flips = coorientChains(
+      flat.map((f) => f.chain),
+      { lineIds: flat.map((f) => segInfos[f.segIdx].lineIds) },
+    );
     let reversed = 0;
     flips.forEach((flip, i) => {
       if (!flip) return;
@@ -831,6 +853,7 @@ async function main() {
         if (eM > 0) c = trimEnd(c, eM, false)?.kept ?? c;
         return c;
       });
+      const totalLenM = parts.reduce((sum, c) => sum + chainLengthM(c), 0);
       features.push({
         type: 'Feature',
         geometry:
@@ -847,6 +870,7 @@ async function main() {
           network: line.network,
           offset: slotFor(segIdx, lineId),
           bundle: n,
+          lenM: Math.round(totalLenM),
         },
       });
     });
@@ -1247,6 +1271,26 @@ async function main() {
       },
     }));
   });
+
+  const suppressedLabels = dedupePrimaryLabels(
+    markFeatures.map((f) => ({
+      coord: f.geometry.coordinates,
+      name: f.properties.name,
+      rank: f.properties.rank,
+      lineCount: f.properties.lineCount,
+      span: f.properties.span,
+      station: f.properties.station,
+      get primary() {
+        return f.properties.primary;
+      },
+      set primary(v: number) {
+        f.properties.primary = v;
+      },
+    })),
+  );
+  if (suppressedLabels > 0) {
+    console.log(`==> ${suppressedLabels} duplicate same-name station labels suppressed`);
+  }
 
   const orphans = servedCount - stationFeatures.filter((f) => f.properties.pill).length;
   const ranks = [...byRank]

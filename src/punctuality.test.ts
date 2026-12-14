@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bands, stationScoreName, type LineScore } from './punctuality.ts';
+import {
+  bands,
+  lineScore,
+  stationScoreName,
+  type LineScore,
+  type PunctualityFile,
+} from './punctuality.ts';
 
 const sample = { onTime: 0.8, median: 2, p90: 8, n: 30000 };
 const line: LineScore = {
@@ -25,4 +31,23 @@ test('match a station by its exact name or an unambiguous Hbf variant', () => {
   const ambiguous = { ...line, stations: { ...line.stations, 'Hannover Hauptbahnhof': sample } };
   assert.equal(stationScoreName(ambiguous, 'HANNOVER HBF'), undefined);
   assert.equal(stationScoreName(ambiguous, 'Hannover Hbf'), 'Hannover Hbf');
+});
+
+test('lineScore falls back across network-stripped longdistance keys', () => {
+  const file: PunctualityFile = {
+    generated: '2026-07-01',
+    source: 'db',
+    attribution: 'db',
+    window: { from: '2026-06', to: '2026-07', months: 1 },
+    onTimeThresholdMin: 6,
+    bucketEdges: [0, 1, 6, 16],
+    lines: {
+      'longdistance|db intercityexpress|ice 12': line,
+      'regional|gvh|re 1': line,
+    },
+  };
+  assert.equal(lineScore(file, 'longdistance||ice 12'), line);
+  assert.equal(lineScore(file, 'longdistance||ice12'), line);
+  assert.equal(lineScore(file, 'regional|gvh|re 1'), line);
+  assert.equal(lineScore(file, 'regional||re 1'), null);
 });

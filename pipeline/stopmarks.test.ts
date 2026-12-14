@@ -5,7 +5,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildStopMarks, type MarkBundle, type MarkStation } from './lib/stopmarks.ts';
+import {
+  buildStopMarks,
+  dedupePrimaryLabels,
+  type LabelMark,
+  type MarkBundle,
+  type MarkStation,
+} from './lib/stopmarks.ts';
 import type { Coord } from './lib/track.ts';
 import { slotOffset } from './lib/taper.ts';
 import { STOP_TIERS, markTileFile, markTileZoom } from '../shared/lnvg.ts';
@@ -186,4 +192,93 @@ test('every tier tiles at a whole zoom, in a file tiles.sh will find', () => {
     assert.ok(z <= tier.mark, `rank ${tier.rank} would be tiled later than it is drawn`);
     assert.match(markTileFile(z), glob);
   }
+});
+
+test('seam merging never overspans non-stopping lines across incompatible slot layouts', () => {
+  // Two adjacent 10-line bundles where only `s7` stops, sitting at opposite
+  // slot ordinals (+4.5 vs -4.5) in the two segments. Merging the seam must
+  // keep span=1 on the anchored host instead of unioning [-4.5, +4.5] into span=10.
+  const b1: MarkBundle = {
+    lineIds: ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9', 's7'],
+    slots: [-4.5, -3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5, 4.5],
+    chains: [eastward(13.0, 13.01)],
+  };
+  const b2: MarkBundle = {
+    lineIds: ['s7', 'l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9'],
+    slots: [-4.5, -3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5, 4.5],
+    chains: [eastward(13.01, 13.02)],
+  };
+  const marks = buildStopMarks([b1, b2], [station('stadion', [13.01, 52], ['s7'])]);
+  const list = marks.get('stadion')!;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].span, 1);
+  assert.deepEqual(list[0].lines, ['s7']);
+});
+
+test('each (station, line) anchors to its nearest corridor instead of exploding across throat segments', () => {
+  // Main platform bundle sits right at the station; two approach throat bundles
+  // carrying the same lines sit 120 m and 220 m away at different headings.
+  const platform = mb(['re1', 's1'], [eastward(13.0, 13.02, 52.0)]);
+  const throat1 = mb(
+    ['re1', 's1', 'ice1'],
+    [
+      [
+        [13.008, 52.0012],
+        [13.012, 52.0018],
+      ],
+    ],
+  );
+  const throat2 = mb(
+    ['re1'],
+    [
+      [
+        [13.008, 51.998],
+        [13.012, 51.9975],
+      ],
+    ],
+  );
+  const marks = buildStopMarks(
+    [platform, throat1, throat2],
+    [station('hbf', [13.01, 52.0], ['re1', 's1'])],
+  );
+  const list = marks.get('hbf')!;
+  assert.equal(list.length, 1, 'distant throat segments must not spawn extra pills');
+  assert.equal(list[0].span, 2);
+});
+
+test('dedupePrimaryLabels suppresses duplicate same-name station labels within 200 m', () => {
+  const marks: LabelMark[] = [
+    {
+      coord: [6.7868, 51.2915],
+      name: 'Düsseldorf Flughafen',
+      rank: 0,
+      lineCount: 12,
+      span: 5,
+      station: 'n1',
+      primary: 1,
+    },
+    {
+      coord: [6.7875, 51.292], // ~75 m away, same name
+      name: 'Düsseldorf  Flughafen ',
+      rank: 2,
+      lineCount: 2,
+      span: 2,
+      station: 'n2',
+      primary: 1,
+    },
+    {
+      coord: [6.82, 51.2915], // > 2 km away, same name stays primary
+      name: 'Düsseldorf Flughafen',
+      rank: 2,
+      lineCount: 1,
+      span: 1,
+      station: 'n3',
+      primary: 1,
+    },
+  ];
+  const suppressed = dedupePrimaryLabels(marks, 200);
+  assert.equal(suppressed, 1);
+  assert.equal(marks[0].primary, 1);
+  assert.equal(marks[1].primary, 0);
+  assert.equal(marks[2].primary, 1);
 });

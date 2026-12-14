@@ -167,3 +167,49 @@ test('a chain too short to have a direction is neither turned nor consulted', ()
 test('an empty input is an empty answer', () => {
   assert.deepEqual(coorientChains([]), []);
 });
+
+test('weighted coorientation breaks an odd cycle on a 1-line loop rather than a multi-line mainline', () => {
+  // Two 11-line mainline chains meeting at P(1) with a slight bend (align < 1),
+  // connected by a 1-line loop that meets both ends almost collinearly (align ~ 1)
+  // in opposite polarity. Without bundle weights, the 1-line loop wins and flips
+  // the 11-line mainline against itself; with lineIds weights, the 11-line seam
+  // wins and the odd cycle breaks on the 1-line loop.
+  const mainA: Coord[] = [P(0), P(1)];
+  const mainB: Coord[] = [[10.02, 52.002], P(1)]; // reversed relative to mainA, slight angle
+  const loop1: Coord[] = [P(0), [10.0, 52.0001], [10.01, 52.01]];
+  const loop2: Coord[] = [
+    [10.02, 52.002],
+    [10.02, 52.0021],
+    [10.01, 52.01],
+  ];
+  const eleven = Array.from({ length: 11 }, (_, i) => `l${i}`);
+  const one = ['l0'];
+
+  const flips = coorientChains([mainA, mainB, loop1, loop2], {
+    lineIds: [eleven, eleven, one, one],
+  });
+  const oriented = applied([mainA, mainB, loop1, loop2], flips);
+  assert.equal(
+    eastwards(oriented[0]),
+    eastwards(oriented[1]),
+    '11-line mainline must agree across the seam',
+  );
+});
+
+test('coorientChains aligns shared-line chains across a collapsed-track split gap', () => {
+  // Two 4-line chains separated by a ~20 m collapsed-track gap, initially
+  // stitched in opposite directions. Near-endpoint coorientation aligns them
+  // so the near-junction bridge stays parallel instead of braiding +s -> -s.
+  const a: Coord[] = [
+    [10.0, 52.0],
+    [10.01, 52.0],
+  ];
+  const bReversed: Coord[] = [
+    [10.02, 52.00012],
+    [10.0102, 52.00012],
+  ];
+  const bundle = ['l1', 'l2', 'l3', 'l4'];
+  const flips = coorientChains([a, bReversed], { lineIds: [bundle, bundle] });
+  const oriented = applied([a, bReversed], flips);
+  assert.equal(eastwards(oriented[0]), eastwards(oriented[1]));
+});

@@ -217,12 +217,16 @@ function routeLayers(): LayerSpecification[] {
   return [...casings, ...bands];
 }
 
+/** Minimum route segment length (metres) that may carry a line-number badge. */
+const MIN_BADGE_SEGMENT_M = 180;
+
 export function routeBadgeFilter(modes: readonly Mode[]): ExpressionSpecification {
   return [
     'all',
     NOT_TAPER,
     ['has', 'ref'],
     ['!=', ['get', 'ref'], ''],
+    ['>=', ['coalesce', ['get', 'lenM'], MIN_BADGE_SEGMENT_M], MIN_BADGE_SEGMENT_M],
     [
       'any',
       ...modes.map((mode): ExpressionSpecification => [
@@ -248,7 +252,7 @@ function badgeLayer(): LayerSpecification {
       'text-field': ['get', 'ref'],
       'text-font': FONT_BOLD,
       'text-size': ['interpolate', ['linear'], ['zoom'], 9, 9, 13, 12],
-      'text-padding': 12,
+      'text-padding': 28,
       'text-allow-overlap': false,
       'text-rotation-alignment': 'viewport',
       'text-pitch-alignment': 'viewport',

@@ -58,6 +58,12 @@ const DIRECTION_SPAN_M = 25;
 export interface CoorientOptions {
   minAlign?: number;
   directionSpanM?: number;
+  /**
+   * Optional per-chain line ids (same length as `chains`). When provided,
+   * constraints are weighted by `sharedLineCount * align` so odd cycles break
+   * on 1-line loops/branches instead of reversing a multi-line mainline.
+   */
+  lineIds?: readonly (readonly string[])[];
 }
 
 /**
@@ -172,53 +178,120 @@ function parityUnion(n: number) {
  * with fewer than two points is never reversed and never constrains anything.
  */
 export function coorientChains(chains: readonly Coord[][], opts: CoorientOptions = {}): boolean[] {
-  const { minAlign = MIN_ALIGN, directionSpanM = DIRECTION_SPAN_M } = opts;
+  const { minAlign = MIN_ALIGN, directionSpanM = DIRECTION_SPAN_M, lineIds } = opts;
   const n = chains.length;
   const flips = new Array<boolean>(n).fill(false);
   if (n === 0) return flips;
 
+  const lineSets = lineIds ? lineIds.map((ids) => new Set(ids)) : null;
+  const sharedCount = (a: number, b: number): number => {
+    if (!lineSets) return 1;
+    const sa = lineSets[a];
+    const sb = lineSets[b];
+    if (!sa || !sb || sa.size === 0 || sb.size === 0) return 0;
+    const [small, big] = sa.size <= sb.size ? [sa, sb] : [sb, sa];
+    let count = 0;
+    for (const id of small) if (big.has(id)) count++;
+    return count;
+  };
+
   interface End {
     chain: number;
+    coord: Coord;
     dir: [number, number];
   }
   const byPoint = new Map<string, End[]>();
+  const allEnds: End[] = [];
   for (let i = 0; i < n; i++) {
     const chain = chains[i];
     if (chain.length < 2) continue;
     for (const atStart of [true, false]) {
       const dir = endDirection(chain, atStart, directionSpanM);
       if (dir[0] === 0 && dir[1] === 0) continue;
-      const key = endpointKey(atStart ? chain[0] : chain[chain.length - 1]);
+      const coord = atStart ? chain[0] : chain[chain.length - 1];
+      const key = endpointKey(coord);
+      const end: End = { chain: i, coord, dir };
+      allEnds.push(end);
       const list = byPoint.get(key);
-      if (list) list.push({ chain: i, dir });
-      else byPoint.set(key, [{ chain: i, dir }]);
+      if (list) list.push(end);
+      else byPoint.set(key, [end]);
     }
   }
 
   // Every pair of ends that could be one corridor carrying on. `align` is the
   // dot product of the two directions of travel: positive means the chains
   // already agree, negative that one of them has to be turned round.
-  const constraints: { a: number; b: number; want: number; align: number }[] = [];
+  const constraints: { a: number; b: number; want: number; align: number; weight: number }[] = [];
+  const exactPairs = new Set<string>();
   for (const ends of byPoint.values()) {
     for (let i = 0; i < ends.length; i++) {
       for (let j = i + 1; j < ends.length; j++) {
         if (ends[i].chain === ends[j].chain) continue; // a chain closing on itself
         const align = ends[i].dir[0] * ends[j].dir[0] + ends[i].dir[1] * ends[j].dir[1];
-        if (Math.abs(align) < minAlign) continue;
+        const absAlign = Math.abs(align);
+        if (absAlign < minAlign) continue;
+        const a = Math.min(ends[i].chain, ends[j].chain);
+        const b = Math.max(ends[i].chain, ends[j].chain);
+        exactPairs.add(`${a}:${b}`);
         constraints.push({
-          a: Math.min(ends[i].chain, ends[j].chain),
-          b: Math.max(ends[i].chain, ends[j].chain),
+          a,
+          b,
           want: align > 0 ? 0 : 1,
-          align: Math.abs(align),
+          align: absAlign,
+          weight: sharedCount(a, b) * absAlign,
         });
       }
     }
   }
 
-  // Straightest first, so a fork settles its through pair before its branch
-  // and a contradiction is dropped from the weaker evidence rather than the
-  // stronger. The index tiebreak keeps rebuilds identical.
-  constraints.sort((x, y) => y.align - x.align || x.a - y.a || x.b - y.b);
+  // Also constrain shared-line ends separated by a collapsed-track split
+  // (up to 45 m) so two halves of a double-track corridor bridged by
+  // resolveTapers' near-junction pass agree in orientation instead of
+  // mirroring `+s -> -s` across the gap. Weighted at 0.5x so exact junctions
+  // always settle first.
+  if (lineSets) {
+    const NEAR_M = 45;
+    const CELL = 0.001; // ~111 m
+    const grid = new Map<string, End[]>();
+    for (const end of allEnds) {
+      const k = `${Math.floor(end.coord[0] / CELL)}:${Math.floor(end.coord[1] / CELL)}`;
+      const list = grid.get(k);
+      if (list) list.push(end);
+      else grid.set(k, [end]);
+    }
+    for (const endA of allEnds) {
+      const ci = Math.floor(endA.coord[0] / CELL);
+      const cj = Math.floor(endA.coord[1] / CELL);
+      for (let di = -1; di <= 1; di++) {
+        for (let dj = -1; dj <= 1; dj++) {
+          for (const endB of grid.get(`${ci + di}:${cj + dj}`) ?? []) {
+            if (endB.chain <= endA.chain) continue;
+            const pairKey = `${endA.chain}:${endB.chain}`;
+            if (exactPairs.has(pairKey)) continue;
+            const d = metres(endA.coord, endB.coord);
+            if (d <= 0.5 || d > NEAR_M) continue;
+            const shared = sharedCount(endA.chain, endB.chain);
+            if (shared === 0) continue;
+            const align = endA.dir[0] * endB.dir[0] + endA.dir[1] * endB.dir[1];
+            const absAlign = Math.abs(align);
+            if (absAlign < minAlign) continue;
+            constraints.push({
+              a: endA.chain,
+              b: endB.chain,
+              want: align > 0 ? 0 : 1,
+              align: absAlign,
+              weight: shared * absAlign * 0.5,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // Heaviest shared bundle first, then straightest, so odd cycles break on
+  // 1-line branches/loops rather than flipping an entire multi-line trunk.
+  // The index tiebreak keeps rebuilds identical.
+  constraints.sort((x, y) => y.weight - x.weight || y.align - x.align || x.a - y.a || x.b - y.b);
 
   const uf = parityUnion(n);
   for (const c of constraints) uf.union(c.a, c.b, c.want);

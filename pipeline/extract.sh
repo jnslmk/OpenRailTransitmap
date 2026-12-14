@@ -43,7 +43,7 @@ echo "    $(wc -l < "$OUT/routes.opl") relations"
 # fall back to every railway way, which is a superset and still cheap.
 step "filtering railway ways"
 osmium tags-filter "$PBF" \
-  w/railway=rail,light_rail,subway,tram,narrow_gauge,funicular,monorail \
+  w/railway=rail,light_rail,subway,tram,narrow_gauge,funicular,monorail,construction \
   -o "$OUT/rail-ways.osm.pbf" --overwrite
 
 osmium export "$OUT/rail-ways.osm.pbf" \
