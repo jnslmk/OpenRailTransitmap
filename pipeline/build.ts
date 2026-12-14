@@ -1,3 +1,4 @@
+import { collapsedSlots } from './lib/collapsed-slots.ts';
 /**
  * Stage 2: turn the osmium extract into renderable GeoJSON plus a line registry.
  *
@@ -839,6 +840,22 @@ async function main() {
     segSlots.push(seg.slots);
   }
   const slotFor = (segIdx: number, lineId: string) => segSlots[segIdx].get(lineId)!;
+  const ldCounts = segInfos.map(
+    (seg) => seg.lineIds.filter((id) => lineModes.get(id) === 'longdistance').length,
+  );
+  const segCollapsedSlots = segInfos.map((seg, segIdx) =>
+    ldCounts[segIdx] < 3
+      ? segSlots[segIdx]
+      : collapsedSlots(
+          [...seg.lineIds]
+            .sort((a, b) => slotFor(segIdx, a) - slotFor(segIdx, b))
+            .map((id) => ({ id, mode: lineModes.get(id)! })),
+        ),
+  );
+  const collapsedFor = (segIdx: number, lineId: string) => segCollapsedSlots[segIdx].get(lineId)!;
+  console.log(
+    `==> ${ldCounts.filter((n) => n >= 3).length} segments collapse long-distance lines (maximum ${ldCounts.reduce((max, n) => Math.max(max, n), 0)})`,
+  );
 
   {
     // Slots spanned vs lines actually present, per segment: 0 for compacted
@@ -888,6 +905,7 @@ async function main() {
   const taperSegments = segInfos.map((segment, segIdx) => ({
     ...segment,
     slots: segSlots[segIdx],
+    slotsC: segCollapsedSlots[segIdx],
   }));
   const junctionDecisions: import('./lib/taper.ts').JunctionDecision[] | undefined = process.env
     .GEOMETRY_SNAPSHOT
@@ -959,6 +977,10 @@ async function main() {
                 operator: line.operator,
                 network: line.network,
                 offset: slotFor(segIdx, lineId),
+                offsetC: collapsedFor(segIdx, lineId),
+                ...(line.mode === 'longdistance' && ldCounts[segIdx] >= 3
+                  ? { ldCount: ldCounts[segIdx] }
+                  : {}),
                 bundle: n,
                 taperFallback: 1,
                 lenM: 0,
@@ -986,6 +1008,10 @@ async function main() {
           operator: line.operator,
           network: line.network,
           offset: slotFor(segIdx, lineId),
+          offsetC: collapsedFor(segIdx, lineId),
+          ...(line.mode === 'longdistance' && ldCounts[segIdx] >= 3
+            ? { ldCount: ldCounts[segIdx] }
+            : {}),
           bundle: n,
           lenM: Math.round(totalLenM),
         },
@@ -998,7 +1024,7 @@ async function main() {
   // The client renders each visible taper as a smooth C1 cosine S-curve at the
   // live zoom (src/tapers.ts), eliminating stair-step artifacts completely while
   // cutting vector-tile feature count by ~5x.
-  curves.forEach(({ lineId, bundle, minzoom, path, up, down }, taperId) => {
+  curves.forEach(({ lineId, bundle, minzoom, path, up, down, upC, downC }, taperId) => {
     const line = lines.get(lineId)!;
     maxAbsOffset = Math.max(maxAbsOffset, Math.abs(up), Math.abs(down));
     const first = path[0];
@@ -1017,6 +1043,9 @@ async function main() {
         operator: line.operator,
         network: line.network,
         offset: (up + down) / 2,
+        offsetC: (upC + downC) / 2,
+        offsetUpC: upC,
+        offsetDownC: downC,
         taper: 1,
         taperId,
         offsetUp: up,
@@ -1293,6 +1322,7 @@ async function main() {
       lineIds: ordered,
       chains: seg.chains,
       slots: ordered.map((id) => slotFor(segIdx, id)),
+      slotsC: ordered.map((id) => collapsedFor(segIdx, id)),
     };
   });
 
@@ -1396,6 +1426,8 @@ async function main() {
         bearing: 0,
         mid: 0,
         span: 1,
+        midC: 0,
+        spanC: 1,
         lines: String(f.properties.lines).split(',').filter(Boolean),
       },
     ];
@@ -1417,6 +1449,8 @@ async function main() {
         lines: m.lines.join(','),
         span: m.span,
         mid: Number(m.mid.toFixed(3)),
+        midC: Number(m.midC.toFixed(3)),
+        spanC: m.spanC,
         bearing: Number(m.bearing.toFixed(1)),
         rank,
         lineCount: f.properties.lineCount,

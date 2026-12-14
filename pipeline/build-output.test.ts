@@ -9,7 +9,22 @@ import { MODE_SPECS, markTileZoom } from '../shared/lnvg.ts';
 type Point = [number, number];
 type Feature = {
   geometry: { type: string; coordinates: Point[] };
-  properties: { line: string; taper?: number; taperFallback?: number; rank: number; id: string };
+  properties: {
+    line: string;
+    taper?: number;
+    taperFallback?: number;
+    rank: number;
+    id: string;
+    offset: number;
+    offsetC: number;
+    offsetUp: number;
+    offsetDown: number;
+    offsetUpC: number;
+    offsetDownC: number;
+    ldCount?: number;
+    midC: number;
+    spanC: number;
+  };
   tippecanoe?: { minzoom: number; maxzoom: number };
 };
 const root = process.cwd();
@@ -74,6 +89,9 @@ function build(
         .map((line) => JSON.parse(line) as Feature);
     return {
       routes: features('.work/build/routes.geojsonl'),
+      marks: readdirSync(`${dir}/.work/build`)
+        .filter((f) => /^stopmarks-z\d+\.geojsonl$/.test(f))
+        .flatMap((f) => features(`.work/build/${f}`)),
       stations: JSON.parse(read('public/stations.json')) as {
         id: string;
         name: string;
@@ -114,6 +132,9 @@ test('emits fallback stubs across the gap cut for a higher-zoom taper', () => {
   assert.equal(stubs.length, 2);
   for (const stub of stubs) {
     assert.equal(stub.properties.line, taper.properties.line);
+    assert.equal(stub.properties.offsetC, stub.properties.offset);
+    assert.equal(taper.properties.offsetUpC, taper.properties.offsetUp);
+    assert.equal(taper.properties.offsetDownC, taper.properties.offsetDown);
     assert.equal(stub.tippecanoe?.minzoom, MODE_SPECS.regional.minzoom);
     assert.equal(stub.tippecanoe?.maxzoom, taper.tippecanoe!.minzoom - 1);
     const main = result.routes.find(
@@ -205,4 +226,78 @@ test('splits empty-network lines by distant components with stable numeric IDs',
     [...new Set(build(input, ways).routes.map((f) => f.properties.line))].sort();
   assert.deepEqual(ids(routes), ['regional||re7', 'regional||re7|relation-4']);
   assert.deepEqual(ids([...routes].reverse()), ids(routes));
+});
+
+test('emits collapsed route offsets and stop mark frame for shared long-distance lines', () => {
+  const result = build(
+    [
+      relation(1, 'ICE1', [1], [1]),
+      relation(2, 'ICE2', [1], [1]),
+      relation(3, 'ICE3', [1], [1]),
+      relation(4, 'ICE4', [1], [1]),
+      relation(5, 'RE1', [1], [1]),
+      relation(6, 'RE2', [1], [1]),
+    ],
+    [
+      way(1, [
+        [10, 52],
+        [10.01, 52],
+      ]),
+    ],
+    [station(1, 'Test', [10.001, 52])],
+  );
+  const routes = result.routes.filter((f) => !f.properties.taper && !f.properties.taperFallback);
+  const ld = routes.filter((f) => f.properties.line.startsWith('longdistance|'));
+  assert.equal(ld.length, 4);
+  assert.equal(new Set(ld.map((f) => f.properties.offsetC)).size, 1);
+  assert.ok(ld.every((f) => f.properties.ldCount === 4));
+  assert.deepEqual(
+    [...new Set(routes.map((f) => f.properties.offsetC))].sort((a, b) => a - b),
+    [-1, 0, 1],
+  );
+  const marks = result.marks;
+  assert.equal(marks[0].properties.midC, 0);
+  assert.equal(marks[0].properties.spanC, 3);
+});
+
+test('tapers and fallback stubs carry their segment collapsed frames', () => {
+  const result = build(
+    [
+      relation(1, 'ICE1', [1, 2]),
+      relation(2, 'ICE2', [2]),
+      relation(3, 'ICE3', [2]),
+      relation(4, 'RE1', [1, 2]),
+    ],
+    [
+      way(1, [
+        [10, 52],
+        [10.006, 52],
+      ]),
+      way(2, [
+        [10.006, 52],
+        [10.012, 52],
+      ]),
+    ],
+  );
+  const taper = result.routes.find(
+    (f) => f.properties.taper && f.properties.line.startsWith('longdistance|'),
+  );
+  assert.ok(taper);
+  assert.equal(
+    taper.properties.offsetC,
+    (taper.properties.offsetUpC + taper.properties.offsetDownC) / 2,
+  );
+  assert.notDeepEqual(
+    [taper.properties.offsetUpC, taper.properties.offsetDownC],
+    [taper.properties.offsetUp, taper.properties.offsetDown],
+  );
+  const stubs = result.routes.filter(
+    (f) => f.properties.taperFallback && f.properties.line === taper.properties.line,
+  );
+  assert.ok(stubs.some((f) => f.properties.ldCount === 3));
+  assert.ok(
+    stubs.some(
+      (f) => f.properties.ldCount === undefined && f.properties.offsetC === f.properties.offset,
+    ),
+  );
 });
