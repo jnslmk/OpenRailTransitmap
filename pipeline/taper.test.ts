@@ -389,6 +389,8 @@ test('resolveTapers pairs a line through a busy junction despite an unrelated br
   const trim1 = result.trims.get(1)?.get(0)?.get('main');
   assert.ok(trim0 && trim0.startM === 0 && Math.abs(trim0.endM - 80) < 0.01);
   assert.ok(trim1 && Math.abs(trim1.startM - 80) < 0.01 && trim1.endM === 0);
+  assert.equal(trim0.endMinzoom, result.curves[0].minzoom);
+  assert.equal(trim1.startMinzoom, result.curves[0].minzoom);
   assert.deepEqual(result.diagnostics, {
     tapered: 1,
     skippedAmbiguous: 0,

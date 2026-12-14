@@ -29,6 +29,7 @@ import {
   normaliseColour,
   stopRank,
   tileBufferUnits,
+  textOn,
   type Mode,
 } from '../shared/lnvg.ts';
 import { chainWays, collapseParallelTracks, type Coord } from './lib/track.ts';
@@ -150,7 +151,11 @@ function classify(tags: Record<string, string>): Mode | null {
   // S-Bahn: tagged network:metro, or an S-prefixed ref.
   if (tags['network:metro'] === 's-bahn' || /^S\s?\d+/i.test(ref)) return 'suburban';
   if (service === 'commuter') return 'suburban';
-  if (LONG_DISTANCE_REFS.test(ref)) return 'longdistance';
+  if (
+    LONG_DISTANCE_REFS.test(ref) ||
+    /\b(?:ICE\s*\d+|European Sleeper)\b/i.test([ref, tags.name, tags.operator].join(' '))
+  )
+    return 'longdistance';
   if (service === 'regional' || service === 'night') return 'regional';
   return ref ? 'regional' : null;
 }
@@ -849,8 +854,38 @@ async function main() {
         const eM = trim?.endM ?? 0;
         if (sM === 0 && eM === 0) return chain;
         let c = chain;
-        if (sM > 0) c = trimEnd(c, sM, true)?.kept ?? c;
-        if (eM > 0) c = trimEnd(c, eM, false)?.kept ?? c;
+        for (const [distance, fromStart, minzoom] of [
+          [sM, true, trim?.startMinzoom],
+          [eM, false, trim?.endMinzoom],
+        ] as const) {
+          if (distance <= 0) continue;
+          const cut = trimEnd(c, distance, fromStart);
+          if (!cut) continue;
+          c = cut.kept;
+          const modeMinzoom = MODE_SPECS[line.mode].minzoom;
+          if (minzoom !== undefined && minzoom > modeMinzoom) {
+            const fallback = {
+              type: 'Feature' as const,
+              geometry: { type: 'LineString' as const, coordinates: cut.cut },
+              tippecanoe: { minzoom: modeMinzoom, maxzoom: minzoom - 1 },
+              properties: {
+                line: line.id,
+                ref: line.ref,
+                name: line.name,
+                mode: line.mode,
+                colour: line.colour,
+                textColour: textOn(line.colour),
+                operator: line.operator,
+                network: line.network,
+                offset: slotFor(segIdx, lineId),
+                bundle: n,
+                taperFallback: 1,
+                lenM: 0,
+              },
+            };
+            features.push(fallback);
+          }
+        }
         return c;
       });
       const totalLenM = parts.reduce((sum, c) => sum + chainLengthM(c), 0);
@@ -866,6 +901,7 @@ async function main() {
           name: line.name,
           mode: line.mode,
           colour: line.colour,
+          textColour: textOn(line.colour),
           operator: line.operator,
           network: line.network,
           offset: slotFor(segIdx, lineId),
@@ -896,6 +932,7 @@ async function main() {
         name: line.name,
         mode: line.mode,
         colour: line.colour,
+        textColour: textOn(line.colour),
         operator: line.operator,
         network: line.network,
         offset: (up + down) / 2,
@@ -952,6 +989,7 @@ async function main() {
           name: line.name,
           mode: line.mode,
           colour: line.colour,
+          textColour: textOn(line.colour),
           operator: line.operator,
           network: line.network,
           offset: 0,
@@ -1320,7 +1358,38 @@ async function main() {
   // --- write ----------------------------------------------------------------
   await writeFeatures(`${OUT}/routes.geojsonl`, features);
   writeFileSync('public/line-bounds.json', JSON.stringify(lineBounds(features)));
-  await writeFeatures(`${OUT}/stations.geojsonl`, stationFeatures);
+  const servedStations = stationFeatures.filter((f) => f.properties.lineCount > 0);
+  writeFileSync(
+    'public/stations.json',
+    JSON.stringify(
+      servedStations
+        .sort(
+          (a, b) =>
+            a.properties.rank - b.properties.rank ||
+            b.properties.lineCount - a.properties.lineCount ||
+            a.properties.id.localeCompare(b.properties.id),
+        )
+        .map((f) => ({
+          id: f.properties.id,
+          name: f.properties.name,
+          at: f.geometry.coordinates,
+          lines: f.properties.lines.split(','),
+          uicRef: f.properties.uic_ref,
+          stopId: f.properties.stopId,
+          rank: f.properties.rank,
+        })),
+    ),
+  );
+  const stationsByZoom = new Map<number, typeof stationFeatures>();
+  for (const station of servedStations) {
+    const z = markTileZoom(station.properties.rank);
+    const bucket = stationsByZoom.get(z) ?? [];
+    bucket.push(station);
+    stationsByZoom.set(z, bucket);
+  }
+  for (const [z, bucket] of stationsByZoom) {
+    await writeFeatures(`${OUT}/stations-z${z}.geojsonl`, bucket);
+  }
 
   // The marks go out one file per tier, keyed by the zoom that tier appears at,
   // because that zoom is the only thing tippecanoe will let us say per *pass*
