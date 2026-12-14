@@ -150,7 +150,11 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
     const bike = Number(bikeParam);
     // Snapped to a step rather than accepted verbatim: the slider has no
     // position for 37 minutes, and a value it cannot show is a control that lies.
-    if (BIKE_STEPS.includes(bike)) plan.bikeMinutes = bike;
+    if (bikeParam.trim() && Number.isFinite(bike)) {
+      plan.bikeMinutes = BIKE_STEPS.reduce((best, step) =>
+        Math.abs(step - bike) < Math.abs(best - bike) ? step : best,
+      );
+    }
   }
   plan.carriage = plan.bikeMinutes > 0 && q.get('carry') === '1';
   const itinParam = q.get('itin');
