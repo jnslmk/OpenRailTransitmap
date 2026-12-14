@@ -40,3 +40,8 @@ test('a restored selection survives while its line remains visible', () => {
   assert.equal(normalizeSelection(state, registry), false);
   assert.equal(state.selected, 'tram|test|1');
 });
+
+test('bike carriage cannot be restored for a walking journey', () => {
+  assert.equal(restored('?bike=0&carry=1').plan.carriage, false);
+  assert.equal(restored('?bike=90&carry=1').plan.carriage, true);
+});

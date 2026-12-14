@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "sfmono-regular",
+        "createdAt": "2026-12-14T03:00:24.598Z",
+        "reason": "Codex review: both uses predate the polish pass. SFMono-Regular is a platform fallback after ui-monospace for the build commit hash and diagnostic zoom value. Interface labels retain the documented Fira Sans stack."
+      }
+    ]
+  }
+}

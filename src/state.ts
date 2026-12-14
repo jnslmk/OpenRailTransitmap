@@ -152,7 +152,7 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
     // position for 37 minutes, and a value it cannot show is a control that lies.
     if (BIKE_STEPS.includes(bike)) plan.bikeMinutes = bike;
   }
-  plan.carriage = q.get('carry') === '1';
+  plan.carriage = plan.bikeMinutes > 0 && q.get('carry') === '1';
   const itinParam = q.get('itin');
   if (itinParam !== null) {
     const itin = Number(itinParam);
@@ -201,7 +201,7 @@ export function writeState(s: ViewState) {
   // Only when it differs from the default, so an untouched planner adds nothing
   // to a link that is mostly about the map.
   if (p.bikeMinutes !== defaultPlannerState().bikeMinutes) q.set('bike', String(p.bikeMinutes));
-  if (p.carriage) q.set('carry', '1');
+  if (p.bikeMinutes > 0 && p.carriage) q.set('carry', '1');
   if (p.selected !== null) q.set('itin', String(p.selected));
 
   const hash = `#${s.zoom.toFixed(2)}/${s.center[1].toFixed(4)}/${s.center[0].toFixed(4)}`;
