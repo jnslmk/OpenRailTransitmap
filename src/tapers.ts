@@ -161,7 +161,13 @@ export function mergeTaperPieces(
           lastPathIndex === coords.length - 1 ||
           rest.some((p) => projection(p) > furthest + 1e-12) ||
           !onMergedPath(rest[rest.length - 1]);
-        if (extendsBeyond) append(rest);
+        if (extendsBeyond) {
+          // Drop a quantised-overlap prefix inside the remainder before the
+          // genuine extension beyond the current merged path.
+          let skip = 0;
+          while (skip < rest.length && onMergedPath(rest[skip])) skip++;
+          if (skip < rest.length) append(rest.slice(skip));
+        }
       }
       continue;
     }

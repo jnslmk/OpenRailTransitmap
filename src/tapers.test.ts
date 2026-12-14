@@ -191,3 +191,28 @@ test('clip-boundary fragment sharing only the start vertex does not append a bac
     ],
   );
 });
+
+test('quantised overlapping prefix before a genuine taper extension is trimmed', () => {
+  const anchorA: [number, number] = [0, 0];
+  const anchorB: [number, number] = [10, 0];
+  // Shorter clipped piece is seen first; the longer piece shares only its
+  // start vertex exactly and repeats the prefix slightly off-path due to tile
+  // quantisation before extending to [8, 0].
+  const short: [number, number][] = [
+    [0, 0],
+    [2, 1e-5],
+    [4, 1e-5],
+  ];
+  const longer: [number, number][] = [
+    [0, 0],
+    [2, 2e-5],
+    [4, 2e-5],
+    [8, 0],
+  ];
+  assert.deepEqual(mergeTaperPieces([short, longer], anchorA, anchorB), [
+    [0, 0],
+    [2, 1e-5],
+    [4, 1e-5],
+    [8, 0],
+  ]);
+});
