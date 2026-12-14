@@ -100,7 +100,7 @@ test('marks visible before a taper use the fallback stub slot', () => {
     [mb(['a'], [path])],
     [{ ...station('1', [10.005, 52], ['a']), rank: 1 }],
     {
-      tapers: [{ lineId: 'a', bundle: 1, minzoom: 12, path, up: 0, down: 2 }],
+      tapers: [{ lineId: 'a', bundle: 1, minzoom: 12, path, up: 0, down: 2, upC: 0, downC: 2 }],
     },
   );
   assert.equal(marks.get('1')![0].mid, 0);
@@ -110,7 +110,7 @@ test('a mark in a taper uses the interpolated band slot', () => {
   const path = eastward(10, 10.01);
   const bundle = mb(['a'], [path]);
   const marks = buildStopMarks([bundle], [station('1', [10.005, 52], ['a'])], {
-    tapers: [{ lineId: 'a', bundle: 1, minzoom: 8, path, up: 0, down: 2 }],
+    tapers: [{ lineId: 'a', bundle: 1, minzoom: 8, path, up: 0, down: 2, upC: 0, downC: 2 }],
   });
   assert.ok(Math.abs(marks.get('1')![0].mid - 1) < 0.01);
 });
@@ -120,7 +120,7 @@ test('rank zero uses the eased slot when its bar reaches full visibility at z8',
   const marks = buildStopMarks(
     [mb(['a'], [path])],
     [{ ...station('1', [10.005, 52], ['a']), rank: 0 }],
-    { tapers: [{ lineId: 'a', bundle: 1, minzoom: 8, path, up: 0, down: 2 }] },
+    { tapers: [{ lineId: 'a', bundle: 1, minzoom: 8, path, up: 0, down: 2, upC: 0, downC: 2 }] },
   );
   assert.ok(Math.abs(marks.get('1')![0].mid - 1) < 0.01);
 });
@@ -366,4 +366,17 @@ test('dedupePrimaryLabels suppresses duplicate same-name station labels within 2
   assert.equal(marks[0].primary, 1);
   assert.equal(marks[1].primary, 0);
   assert.equal(marks[2].primary, 1);
+});
+
+test('collapsed stop mark covers only stopping bands in its bundle', () => {
+  const bundle = mb(['ld1', 'r1', 'ld2', 'ld3', 'r2', 'ld4'], [eastward(10, 10.01)]);
+  bundle.slotsC = [-1, 0, -1, -1, 1, -1];
+  const mark = buildStopMarks(
+    [bundle],
+    [station('s', [10.005, 52], ['ld1', 'r1', 'ld2', 'ld3', 'r2', 'ld4'])],
+  ).get('s')![0];
+  assert.equal(mark.mid, 0);
+  assert.equal(mark.span, 6);
+  assert.equal(mark.midC, 0);
+  assert.equal(mark.spanC, 3);
 });

@@ -47,6 +47,7 @@ export interface MarkBundle {
    * that knows where they landed. See its corridor-wide slot block.
    */
   slots: number[];
+  slotsC?: number[];
   /** The stitched corridor. Marks are anchored on these exact coordinates. */
   chains: Coord[][];
 }
@@ -73,6 +74,8 @@ export interface StopMark {
   mid: number;
   /** How many band slots the bar covers. 1 is a plain dot. */
   span: number;
+  midC: number;
+  spanC: number;
   /** The lines that stop here, in bundle order. */
   lines: string[];
 }
@@ -178,6 +181,8 @@ interface Draft {
   bearing: number;
   lo: number;
   hi: number;
+  loC: number;
+  hiC: number;
   lines: string[];
   d: number;
 }
@@ -241,6 +246,7 @@ export function buildStopMarks(
     bearing: number,
     fallback: number,
     rank: number,
+    collapsed = false,
   ): number => {
     let bestDistance = 3;
     let result = fallback;
@@ -267,7 +273,9 @@ export function buildStopMarks(
         if (hit.d < bestDistance && headingDelta(crossBearing(a, b), bearing) < 30) {
           const t = (walked + metres(a, hit.foot)) / total;
           const eased = 0.5 - 0.5 * Math.cos(Math.PI * t);
-          const raw = taper.up + (taper.down - taper.up) * eased;
+          const up = collapsed ? taper.upC : taper.up;
+          const down = collapsed ? taper.downC : taper.down;
+          const raw = up + (down - up) * eased;
           const diff = Math.abs(((((crossBearing(a, b) - bearing) % 360) + 540) % 360) - 180);
           result = diff > 90 ? -raw : raw;
           bestDistance = hit.d;
@@ -457,6 +465,18 @@ export function buildStopMarks(
           .map((id, i) =>
             effectiveSlot(id, hit.coord, hit.bearing, bundle.slots[first + i], st.rank ?? 3),
           );
+        const slotsC = bundle.lineIds
+          .slice(first, last + 1)
+          .map((id, i) =>
+            effectiveSlot(
+              id,
+              hit.coord,
+              hit.bearing,
+              (bundle.slotsC ?? bundle.slots)[first + i],
+              st.rank ?? 3,
+              true,
+            ),
+          );
         list.push({
           station: stId,
           bundle: bi,
@@ -464,6 +484,8 @@ export function buildStopMarks(
           bearing: hit.bearing,
           lo: Math.min(...slots),
           hi: Math.max(...slots),
+          loC: Math.min(...slotsC),
+          hiC: Math.max(...slotsC),
           lines: bundle.lineIds.slice(first, last + 1),
           d: hit.d,
         });
@@ -515,6 +537,8 @@ export function buildStopMarks(
         opts.onConsolidated?.(st.id, host.coord);
         host.lo = Math.min(host.lo, draft.lo);
         host.hi = Math.max(host.hi, draft.hi);
+        host.loC = Math.min(host.loC, draft.loC);
+        host.hiC = Math.max(host.hiC, draft.hiC);
         for (const id of draft.lines) if (!host.lines.includes(id)) host.lines.push(id);
       } else {
         remaining.push(draft);
@@ -601,6 +625,8 @@ export function buildStopMarks(
         bearing: g.bearing,
         mid: (g.lo + g.hi) / 2,
         span: Math.round(g.hi - g.lo) + 1,
+        midC: (g.loC + g.hiC) / 2,
+        spanC: Math.round(g.hiC - g.loC) + 1,
         lines: g.lines,
       })),
     );

@@ -457,6 +457,7 @@ export interface TaperSegment {
   lineIds: readonly string[];
   chains: Coord[][];
   slots: ReadonlyMap<string, number>;
+  slotsC?: ReadonlyMap<string, number>;
 }
 
 export interface ResolvedTaperStep {
@@ -473,6 +474,8 @@ export interface ResolvedSmoothTaper {
   path: Coord[];
   up: number;
   down: number;
+  upC: number;
+  downC: number;
 }
 
 export interface TaperTrim {
@@ -1041,7 +1044,11 @@ export function resolveTapers(
     const slotB = segmentB.slots.get(lineId)!;
     const upSlot = refA.atStart ? -slotA : slotA;
     const downSlot = refB.atStart ? slotB : -slotB;
-    if (!allowSameSlot && upSlot === downSlot) {
+    const slotAC = (segmentA.slotsC ?? segmentA.slots).get(lineId)!;
+    const slotBC = (segmentB.slotsC ?? segmentB.slots).get(lineId)!;
+    const upC = refA.atStart ? -slotAC : slotAC;
+    const downC = refB.atStart ? slotBC : -slotBC;
+    if (!allowSameSlot && upSlot === downSlot && upC === downC) {
       if (decision) decision.outcome = 'same-slot';
       return;
     }
@@ -1052,7 +1059,7 @@ export function resolveTapers(
     const downChain = refB.atStart ? chainB : [...chainB].reverse();
     const delta = downSlot - upSlot;
     const mode = modes.get(lineId)!;
-    const wantM = taperLengthM(mode, delta);
+    const wantM = taperLengthM(mode, Math.max(Math.abs(delta), Math.abs(downC - upC)));
     const upLen = chainLengthM(upChain);
     const downLen = chainLengthM(downChain);
     const symLengthM = fitTaperLength(upLen, downLen, wantM);
@@ -1402,6 +1409,12 @@ export function resolveTapers(
       path: candidate.path,
       up: candidate.up,
       down: candidate.down,
+      upC:
+        (candidate.aFromStart ? -1 : 1) *
+        (segments[candidate.aIdx].slotsC ?? segments[candidate.aIdx].slots).get(candidate.lineId)!,
+      downC:
+        (candidate.bFromStart ? 1 : -1) *
+        (segments[candidate.bIdx].slotsC ?? segments[candidate.bIdx].slots).get(candidate.lineId)!,
     });
     for (const step of candidate.steps) {
       if (onOccupiedSlot(step.offset, candidate.up, candidate.down)) occupiedLanding++;
