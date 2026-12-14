@@ -56,6 +56,7 @@ export interface Strings {
   zoomOut: string;
   northUp: string;
   lineCount: (n: number) => string;
+  linesHere: (n: number) => string;
   stationCount: (n: number) => string;
   loading: string;
   dataDate: string;
@@ -179,6 +180,8 @@ export interface Strings {
   planDeparture: string;
   planTimeUnknown: string;
   planJourneyColours: string;
+  planAlternative: (dur: string) => string;
+  planStart: string;
   planDTicketBadge: string;
   planDTicketNote: string;
   planPriceFrom: (price: string) => string;
@@ -250,6 +253,7 @@ const STRINGS: Strings = {
   zoomOut: 'Zoom out',
   northUp: 'Reset bearing to north',
   lineCount: (n: number) => `${n} lines`,
+  linesHere: (n: number) => `${n} lines here`,
   stationCount: (n: number) => `${n} stations`,
   loading: 'Loading map…',
   dataDate: 'Data as of',
@@ -429,7 +433,9 @@ const STRINGS: Strings = {
   planDeparture: 'Depart',
   planTimeUnknown: 'Time not published',
   planJourneyColours:
-    'Colours identify journey legs, not official line colours. Select a leg or change to see it on the map.',
+    'Colours identify journey legs, not official line colours. Select a leg or change on the map or in the list.',
+  planAlternative: (dur: string) => `Alt · ${dur}`,
+  planStart: 'Start',
   planDTicketBadge: 'D-Ticket',
   planDTicketNote: 'Included in Deutschland-Ticket',
   planPriceFrom: (price) => `From ${price}`,

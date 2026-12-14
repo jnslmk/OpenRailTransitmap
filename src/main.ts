@@ -7,7 +7,7 @@ import maplibregl, {
 import { Protocol } from 'pmtiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
-import { LNVG, MODES, textOn, type Mode } from '../shared/lnvg.ts';
+import { LNVG, MODES, MODE_SPECS, textOn, type Mode } from '../shared/lnvg.ts';
 import {
   buildStyle,
   selectionOpacity,
@@ -54,15 +54,29 @@ import {
   setCoachAttributionUsed,
   setRoutingAttributionUsed,
 } from './ui.ts';
-import { setPlannerPlace, restorePlannerResult, type PlannerHost } from './planner.ts';
+import {
+  setPlannerPlace,
+  restorePlannerResult,
+  selectPlannerItinerary,
+  focusPlannerPart,
+  type PlannerHost,
+  type AlternativeItinerary,
+} from './planner.ts';
 import type { Itinerary, Place } from './routing.ts';
-import { journeyView, type JourneyFocus } from './itinerary.ts';
+import {
+  journeyView,
+  snappedLegPaths,
+  legOverlapOffsets,
+  pathMidpoint,
+  type JourneyFocus,
+} from './itinerary.ts';
 import { ChromeToggleControl, labelControls, ZoomReadoutControl, DEBUG } from './controls.ts';
 import { fetchDepartures, LiveDataError, type Departure } from './live.ts';
 import { loadPunctuality } from './punctuality.ts';
 import { loadLogos } from './logos.ts';
 import { parseClosure } from './closures.ts';
 import { operatorExpression, operatorKey } from './operators.ts';
+import { buildSmoothTaperCurve, type LngLat } from './tapers.ts';
 import './styles.css';
 
 /** Vite injects the Pages sub-path here; ensures tile/glyph URLs resolve. */
@@ -255,23 +269,52 @@ async function main() {
    * with the journey still drawn over it, because the map is one map and the
    * tab is only which half of the sidebar is showing.
    */
+  let hoveredLine: string | null = null;
+
   function routeOpacity(): number | ExpressionSpecification {
     const quiet = shownItinerary && state.tab === 'plan' ? 0.14 : 1;
-    return state.selected ? ['*', selectionOpacity(state.selected), quiet] : quiet;
+    if (state.selected || hoveredLine) {
+      return ['*', selectionOpacity(state.selected, 1, 0.1, hoveredLine), quiet];
+    }
+    return quiet;
+  }
+
+  /** Repaint route line/casing/highlight/badge opacity without touching sidebar panels. */
+  function applyRouteEmphasis() {
+    const op = routeOpacity();
+    const quiet = shownItinerary && state.tab === 'plan' ? 0.14 : 1;
+    const casingOp: number | ExpressionSpecification =
+      state.selected || hoveredLine
+        ? ['*', selectionOpacity(state.selected, 0.85, 0.08, hoveredLine), quiet]
+        : 0.85 * quiet;
+    const hl =
+      shownItinerary && state.tab === 'plan'
+        ? ['*', highlightOpacity(state.selected, hoveredLine), 0.14]
+        : highlightOpacity(state.selected, hoveredLine);
+    for (const mode of MODES) {
+      for (const prefix of ['route', 'taper']) {
+        if (map.getLayer(`${prefix}-${mode}`)) {
+          map.setPaintProperty(`${prefix}-${mode}`, 'line-opacity', op);
+        }
+        if (map.getLayer(`${prefix}-${mode}-casing`)) {
+          map.setPaintProperty(`${prefix}-${mode}-casing`, 'line-opacity', casingOp);
+        }
+        if (map.getLayer(`${prefix}-${mode}-highlight`)) {
+          map.setPaintProperty(`${prefix}-${mode}-highlight`, 'line-opacity', hl);
+        }
+      }
+    }
+    if (map.getLayer('route-badges')) map.setPaintProperty('route-badges', 'text-opacity', op);
+  }
+
+  function setHoveredLine(id: string | null) {
+    if (hoveredLine === id) return;
+    hoveredLine = id;
+    applyRouteEmphasis();
   }
 
   function applySelection() {
-    for (const mode of MODES) {
-      map.setPaintProperty(`route-${mode}`, 'line-opacity', routeOpacity());
-      map.setPaintProperty(
-        `route-${mode}-highlight`,
-        'line-opacity',
-        shownItinerary && state.tab === 'plan'
-          ? ['*', highlightOpacity(state.selected), 0.14]
-          : highlightOpacity(state.selected),
-      );
-    }
-    map.setPaintProperty('route-badges', 'text-opacity', routeOpacity());
+    applyRouteEmphasis();
     applyStationFilters();
     // A closure or a station owns the column while it is open: repainting the
     // line panel under it would be a second answer to the same click.
@@ -406,8 +449,15 @@ async function main() {
     if (normalizeSelection(state, byId)) applySelection();
     for (const mode of MODES) {
       const on = state.modes.has(mode);
-      for (const id of [`route-${mode}`, `route-${mode}-highlight`]) {
-        map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+      for (const id of [
+        `route-${mode}`,
+        `route-${mode}-casing`,
+        `route-${mode}-highlight`,
+        `taper-${mode}`,
+        `taper-${mode}-casing`,
+        `taper-${mode}-highlight`,
+      ]) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
       }
     }
     // Operator is a data-driven filter rather than a layer toggle.
@@ -418,12 +468,20 @@ async function main() {
       (byOperator ? ['all', modeFilter, byOperator] : modeFilter) as never,
     );
 
+    const notTaper: unknown[] = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
     for (const mode of MODES) {
       const isMode: unknown[] = ['==', ['get', 'mode'], mode];
+      const routeFilter = (
+        byOperator ? ['all', isMode, notTaper, byOperator] : ['all', isMode, notTaper]
+      ) as never;
+      const taperFilter = (byOperator ? ['all', isMode, byOperator] : isMode) as never;
       // The highlight layer under it is deliberately left on the mode alone:
       // it is what the operator panel counts, and a list of operators that
       // dropped the ones it had filtered out could not switch them back on.
-      map.setFilter(`route-${mode}`, (byOperator ? ['all', isMode, byOperator] : isMode) as never);
+      map.setFilter(`route-${mode}`, routeFilter);
+      if (map.getLayer(`route-${mode}-casing`)) map.setFilter(`route-${mode}-casing`, routeFilter);
+      if (map.getLayer(`taper-${mode}`)) map.setFilter(`taper-${mode}`, taperFilter);
+      if (map.getLayer(`taper-${mode}-casing`)) map.setFilter(`taper-${mode}-casing`, taperFilter);
     }
 
     applyStationFilters();
@@ -549,28 +607,71 @@ async function main() {
   // Journey colours identify successive legs, not official network routes.
 
   const ITINERARY_SOURCE = 'itinerary';
+  const ITINERARY_ALT_SOURCE = 'itinerary-alts';
   const NO_ITINERARY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
   const BIKE_LEG_MODES = new Set(['BIKE', 'RENTAL', 'BIKE_RENTAL']);
   let shownItinerary: Itinerary | null = null;
+  let shownAlternatives: AlternativeItinerary[] = [];
 
   let focusedJourneyPart: JourneyFocus = null;
+
+  function shortDuration(seconds: number): string {
+    const mins = Math.round(seconds / 60);
+    if (mins < 60) return `${mins} min`;
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`;
+  }
 
   function itineraryData(it: Itinerary | null): GeoJSON.FeatureCollection {
     if (!it) return NO_ITINERARY;
     const features: GeoJSON.Feature[] = [];
     const view = journeyView(it);
+    const paths = snappedLegPaths(view);
+    const offsets = legOverlapOffsets(view.legs, paths);
 
     for (const { leg, index, number, colour } of view.legs) {
-      if (leg.path.length < 2) continue;
+      const coords = paths[index];
+      if (!coords || coords.length < 2) continue;
+      const kind = leg.transit ? 'transit' : BIKE_LEG_MODES.has(leg.mode) ? 'bike' : 'walk';
+      const overlapOffset = leg.transit ? (offsets.get(index) ?? 0) : 0;
+      const label = leg.transit ? `${number} · ${leg.line || leg.mode}` : '';
       features.push({
         type: 'Feature',
-        geometry: { type: 'LineString', coordinates: leg.path },
+        geometry: { type: 'LineString', coordinates: coords },
         properties: {
-          kind: leg.transit ? 'transit' : BIKE_LEG_MODES.has(leg.mode) ? 'bike' : 'walk',
+          kind,
           colour,
           leg: index,
           number,
+          overlapOffset,
+          label,
         },
+      });
+    }
+
+    // Small boarding/alighting joints where access or egress meets a transit leg.
+    for (let i = 0; i < view.legs.length - 1; i++) {
+      const cur = view.legs[i];
+      const next = view.legs[i + 1];
+      if (cur.leg.transit === next.leg.transit) continue;
+      const transitLeg = cur.leg.transit ? cur : next;
+      const coords = paths[cur.index];
+      const pt = coords?.[coords.length - 1];
+      if (!pt) continue;
+      // Avoid duplicating a numbered interchange marker.
+      const onInterchange = view.interchanges.some(
+        (c) =>
+          c.arrivalIndex === cur.index ||
+          c.departureIndex === next.index ||
+          c.connectionIndices.includes(cur.index) ||
+          c.connectionIndices.includes(next.index),
+      );
+      if (onInterchange) continue;
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: pt },
+        properties: { kind: 'joint', colour: transitLeg.colour, leg: transitLeg.index },
       });
     }
 
@@ -585,12 +686,50 @@ async function main() {
     }
     const first = it.legs[0];
     const last = it.legs[it.legs.length - 1];
-    for (const p of [first?.from, last?.to]) {
-      if (p) {
+    if (first?.from) {
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [first.from.lon, first.from.lat] },
+        properties: { kind: 'origin', label: first.from.name },
+      });
+    }
+    if (last?.to) {
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [last.to.lon, last.to.lat] },
+        properties: { kind: 'dest', label: last.to.name },
+      });
+    }
+    return { type: 'FeatureCollection', features };
+  }
+
+  function alternativesData(alts: AlternativeItinerary[]): GeoJSON.FeatureCollection {
+    if (!alts.length) return NO_ITINERARY;
+    const features: GeoJSON.Feature[] = [];
+    const s = t();
+    for (const { itinerary: it, index } of alts) {
+      const view = journeyView(it);
+      const paths = snappedLegPaths(view);
+      let longestPath: [number, number][] = [];
+      for (const coords of paths) {
+        if (coords.length < 2) continue;
         features.push({
           type: 'Feature',
-          geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-          properties: { kind: 'end', label: p.name },
+          geometry: { type: 'LineString', coordinates: coords },
+          properties: { kind: 'alt-line', altIndex: index },
+        });
+        if (coords.length > longestPath.length) longestPath = coords;
+      }
+      const mid = pathMidpoint(longestPath);
+      if (mid) {
+        features.push({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: mid },
+          properties: {
+            kind: 'alt-label',
+            altIndex: index,
+            label: s.planAlternative(shortDuration(it.seconds)),
+          },
         });
       }
     }
@@ -609,12 +748,41 @@ async function main() {
     8 * scale,
   ];
 
+  const itineraryOffset: ExpressionSpecification = [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    5,
+    ['*', ['coalesce', ['get', 'overlapOffset'], 0], 2.8],
+    11,
+    ['*', ['coalesce', ['get', 'overlapOffset'], 0], 5.6],
+    15,
+    ['*', ['coalesce', ['get', 'overlapOffset'], 0], 8.8],
+  ];
+
+  const ITINERARY_HIT_LAYERS = [
+    'itinerary-changes',
+    'itinerary-change-numbers',
+    'itinerary-leg-badges',
+    'itinerary-transit',
+    'itinerary-bike',
+    'itinerary-walk',
+    'itinerary-alt-labels',
+    'itinerary-alt-line',
+  ];
+
   /**
    * Added after the style rather than inside it: the itinerary is a runtime
    * GeoJSON source with no place in a static style. Idempotent, so it can be
    * called again on any event that might have replaced the style's layers.
    */
   function ensureItineraryLayers() {
+    if (!map.getSource(ITINERARY_ALT_SOURCE)) {
+      map.addSource(ITINERARY_ALT_SOURCE, {
+        type: 'geojson',
+        data: alternativesData(shownAlternatives),
+      });
+    }
     if (!map.getSource(ITINERARY_SOURCE)) {
       map.addSource(ITINERARY_SOURCE, {
         type: 'geojson',
@@ -623,26 +791,87 @@ async function main() {
     }
     if (map.getLayer('itinerary-casing')) return;
 
+    // Selectable ghosted alternative itineraries underneath the active route.
+    map.addLayer({
+      id: 'itinerary-alt-casing',
+      type: 'line',
+      source: ITINERARY_ALT_SOURCE,
+      filter: ['==', ['get', 'kind'], 'alt-line'],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': LNVG.white,
+        'line-width': itineraryWidth(1.65),
+        'line-opacity': 0.78,
+      },
+    });
+    map.addLayer({
+      id: 'itinerary-alt-line',
+      type: 'line',
+      source: ITINERARY_ALT_SOURCE,
+      filter: ['==', ['get', 'kind'], 'alt-line'],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#6b6b6b',
+        'line-width': itineraryWidth(0.85),
+        'line-opacity': 0.45,
+      },
+    });
+    map.addLayer({
+      id: 'itinerary-alt-labels',
+      type: 'symbol',
+      source: ITINERARY_ALT_SOURCE,
+      filter: ['==', ['get', 'kind'], 'alt-label'],
+      layout: {
+        'text-field': ['get', 'label'],
+        'text-font': FONT_MEDIUM,
+        'text-size': 11,
+        'text-padding': 6,
+        'text-allow-overlap': false,
+      },
+      paint: {
+        'text-color': '#444444',
+        'text-halo-color': LNVG.white,
+        'text-halo-width': 2.2,
+      },
+    });
+
     map.addLayer({
       id: 'itinerary-casing',
       type: 'line',
       source: ITINERARY_SOURCE,
       filter: ['==', ['geometry-type'], 'LineString'],
       layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': LNVG.white, 'line-width': itineraryWidth(2.1), 'line-opacity': 0.9 },
+      paint: {
+        'line-color': LNVG.white,
+        'line-width': itineraryWidth(2.05),
+        'line-offset': itineraryOffset,
+        'line-opacity': 0.94,
+      },
     });
+    // Walking legs: fine dotted ink, immediately distinct from cycling.
     map.addLayer({
-      id: 'itinerary-street',
+      id: 'itinerary-walk',
       type: 'line',
       source: ITINERARY_SOURCE,
-      filter: ['!=', ['get', 'kind'], 'transit'],
-      layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      filter: ['==', ['get', 'kind'], 'walk'],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
         'line-color': '#1a1a1a',
-        'line-width': itineraryWidth(0.8),
-        // Dashed, because a bike or a walk is not a service: it is the rider
-        // getting themselves between two that are.
-        'line-dasharray': [1.6, 1.6],
+        'line-width': itineraryWidth(0.72),
+        'line-dasharray': [0.35, 1.45],
+      },
+    });
+    // Cycling legs: crisp dashed Railway Blue.
+    map.addLayer({
+      id: 'itinerary-bike',
+      type: 'line',
+      source: ITINERARY_SOURCE,
+      filter: ['==', ['get', 'kind'], 'bike'],
+      layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      paint: {
+        'line-color': LNVG.darkBlue,
+        'line-width': itineraryWidth(0.84),
+        'line-dasharray': [2.2, 1.2],
       },
     });
     map.addLayer({
@@ -654,6 +883,19 @@ async function main() {
       paint: {
         'line-color': ['get', 'colour'] as ExpressionSpecification,
         'line-width': itineraryWidth(1),
+        'line-offset': itineraryOffset,
+      },
+    });
+    map.addLayer({
+      id: 'itinerary-joints',
+      type: 'circle',
+      source: ITINERARY_SOURCE,
+      filter: ['==', ['get', 'kind'], 'joint'],
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 3, 11, 4.5, 15, 6],
+        'circle-color': LNVG.white,
+        'circle-stroke-color': ['get', 'colour'] as ExpressionSpecification,
+        'circle-stroke-width': 2,
       },
     });
     map.addLayer({
@@ -662,22 +904,46 @@ async function main() {
       source: ITINERARY_SOURCE,
       filter: ['==', ['get', 'kind'], 'change'],
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 10, 11, 12, 15, 14],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 7.5, 11, 9.5, 15, 11],
         'circle-color': LNVG.white,
         'circle-stroke-color': '#1a1a1a',
-        'circle-stroke-width': 2,
+        'circle-stroke-width': 2.2,
+      },
+    });
+    // Origin: hollow ring with railway-blue centre dot (start).
+    map.addLayer({
+      id: 'itinerary-origin-ring',
+      type: 'circle',
+      source: ITINERARY_SOURCE,
+      filter: ['==', ['get', 'kind'], 'origin'],
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 5.5, 11, 7, 15, 8.5],
+        'circle-color': LNVG.white,
+        'circle-stroke-color': '#1a1a1a',
+        'circle-stroke-width': 2.4,
       },
     });
     map.addLayer({
-      id: 'itinerary-ends',
+      id: 'itinerary-origin-dot',
       type: 'circle',
       source: ITINERARY_SOURCE,
-      filter: ['==', ['get', 'kind'], 'end'],
+      filter: ['==', ['get', 'kind'], 'origin'],
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 4, 11, 6.5, 15, 8.5],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 2, 11, 2.8, 15, 3.4],
+        'circle-color': LNVG.darkBlue,
+      },
+    });
+    // Destination: solid dark ink dot with white outer halo (finish).
+    map.addLayer({
+      id: 'itinerary-dest',
+      type: 'circle',
+      source: ITINERARY_SOURCE,
+      filter: ['==', ['get', 'kind'], 'dest'],
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 5.5, 11, 7, 15, 8.5],
         'circle-color': '#1a1a1a',
         'circle-stroke-color': LNVG.white,
-        'circle-stroke-width': 2,
+        'circle-stroke-width': 2.2,
       },
     });
     map.addLayer({
@@ -688,26 +954,49 @@ async function main() {
       layout: {
         'text-field': ['to-string', ['get', 'number']],
         'text-font': FONT_BOLD,
-        'text-size': 13,
+        'text-size': 11.5,
         'text-allow-overlap': true,
         'text-ignore-placement': true,
       },
       paint: { 'text-color': '#1a1a1a' },
     });
+    // Inline transit leg shields (e.g. "1 · S 3", "2 · ICE 572") along each leg.
+    map.addLayer({
+      id: 'itinerary-leg-badges',
+      type: 'symbol',
+      source: ITINERARY_SOURCE,
+      filter: ['all', ['==', ['get', 'kind'], 'transit'], ['!=', ['get', 'label'], '']],
+      layout: {
+        'symbol-placement': 'line-center',
+        'text-field': ['get', 'label'],
+        'text-font': FONT_BOLD,
+        'text-size': 11,
+        'text-padding': 10,
+        'text-allow-overlap': false,
+        'text-rotation-alignment': 'viewport',
+        'text-pitch-alignment': 'viewport',
+      },
+      paint: {
+        'text-color': LNVG.white,
+        'text-halo-color': ['get', 'colour'] as ExpressionSpecification,
+        'text-halo-width': 2.6,
+      },
+    });
     map.addLayer({
       id: 'itinerary-labels',
       type: 'symbol',
       source: ITINERARY_SOURCE,
-      filter: ['in', ['get', 'kind'], ['literal', ['change', 'end']]],
+      filter: ['in', ['get', 'kind'], ['literal', ['change', 'origin', 'dest']]],
       layout: {
         'text-field': ['get', 'label'],
         'text-font': FONT_MEDIUM,
-        'text-size': 13,
-        'text-anchor': 'bottom',
-        'text-offset': [0, -1.25],
-        'text-max-width': 18,
-        'text-allow-overlap': true,
-        'text-ignore-placement': true,
+        'text-size': 12.5,
+        'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
+        'text-radial-offset': 1.15,
+        'text-justify': 'auto',
+        'text-max-width': 16,
+        'text-padding': 4,
+        'text-allow-overlap': false,
       },
       paint: {
         'text-color': '#1a1a1a',
@@ -717,12 +1006,15 @@ async function main() {
     });
   }
 
-  function drawItinerary(it: Itinerary | null) {
+  function drawItinerary(it: Itinerary | null, alternatives: AlternativeItinerary[] = []) {
     shownItinerary = it;
+    shownAlternatives = it ? alternatives : [];
     focusedJourneyPart = null;
     ensureItineraryLayers();
-    const source = map.getSource<GeoJSONSource>(ITINERARY_SOURCE);
-    source?.setData(itineraryData(it));
+    map.getSource<GeoJSONSource>(ITINERARY_SOURCE)?.setData(itineraryData(it));
+    map
+      .getSource<GeoJSONSource>(ITINERARY_ALT_SOURCE)
+      ?.setData(alternativesData(shownAlternatives));
     applyJourneyFocus();
     applySelection();
     if (it) fitItinerary(it);
@@ -782,14 +1074,19 @@ async function main() {
     const opacity: number | ExpressionSpecification = focusedJourneyPart
       ? ['case', ['in', ['get', 'leg'], ['literal', indices]], 1, 0.25]
       : 1;
-    for (const layer of ['itinerary-transit', 'itinerary-street']) {
-      map.setPaintProperty(layer, 'line-opacity', opacity);
+    for (const layer of ['itinerary-transit', 'itinerary-walk', 'itinerary-bike']) {
+      if (map.getLayer(layer)) map.setPaintProperty(layer, 'line-opacity', opacity);
     }
-    map.setPaintProperty(
-      'itinerary-changes',
-      'circle-stroke-width',
-      change ? ['case', ['==', ['get', 'number'], change.number], 4, 2] : 2,
-    );
+    if (map.getLayer('itinerary-leg-badges')) {
+      map.setPaintProperty('itinerary-leg-badges', 'text-opacity', opacity);
+    }
+    if (map.getLayer('itinerary-changes')) {
+      map.setPaintProperty(
+        'itinerary-changes',
+        'circle-stroke-width',
+        change ? ['case', ['==', ['get', 'number'], change.number], 4, 2.2] : 2.2,
+      );
+    }
   }
 
   function focusJourneyPart(focus: JourneyFocus) {
@@ -803,8 +1100,239 @@ async function main() {
 
   // --- interactions ---------------------------------------------------------
 
-  const routeLayers = MODES.map((m) => `route-${m}`);
+  const routeLayers = [...MODES.map((m) => `route-${m}`), ...MODES.map((m) => `taper-${m}`)];
   const STATION_LAYERS = [...STOP_MARK_LAYERS, 'station-positions'];
+
+  // --- smooth screen-space S-curve tapers -----------------------------------
+  let taperRaf = 0;
+
+  function scheduleSmoothTapers() {
+    if (taperRaf) return;
+    taperRaf = window.requestAnimationFrame(() => {
+      taperRaf = 0;
+      refreshSmoothTapers();
+    });
+  }
+
+  function refreshSmoothTapers() {
+    const src = map.getSource<GeoJSONSource>('smooth-tapers');
+    if (!src) return;
+    const zoom = map.getZoom();
+    if (zoom < 7.5) {
+      src.setData({ type: 'FeatureCollection', features: [] });
+      return;
+    }
+
+    const bounds = map.getBounds();
+    const padLon = (bounds.getEast() - bounds.getWest()) * 0.25;
+    const padLat = (bounds.getNorth() - bounds.getSouth()) * 0.25;
+    const minLon = bounds.getWest() - padLon;
+    const maxLon = bounds.getEast() + padLon;
+    const minLat = bounds.getSouth() - padLat;
+    const maxLat = bounds.getNorth() + padLat;
+
+    const raw = map.querySourceFeatures('rail', {
+      sourceLayer: 'routes',
+      filter: ['==', ['get', 'taper'], 1],
+    });
+
+    // Keep the single longest piece per taperId across buffered tile copies so
+    // adjacent tiles never double-composite when opacity < 1.
+    const bestByTaperId = new Map<
+      string,
+      { span: number; coords: LngLat[]; p: Record<string, unknown> }
+    >();
+
+    for (const f of raw) {
+      if (f.geometry.type !== 'LineString' && f.geometry.type !== 'MultiLineString') continue;
+      const p = f.properties as Record<string, unknown>;
+      const mode = p.mode as Mode;
+      if (MODE_SPECS[mode] && zoom < MODE_SPECS[mode].minzoom) continue;
+
+      const ax = Number(p.ax);
+      const ay = Number(p.ay);
+      const bx = Number(p.bx);
+      const by = Number(p.by);
+      if (
+        Math.max(ax, bx) < minLon ||
+        Math.min(ax, bx) > maxLon ||
+        Math.max(ay, by) < minLat ||
+        Math.min(ay, by) > maxLat
+      ) {
+        continue;
+      }
+
+      const parts: LngLat[][] =
+        f.geometry.type === 'LineString'
+          ? [f.geometry.coordinates as LngLat[]]
+          : (f.geometry.coordinates as LngLat[][]);
+      const tid =
+        typeof p.taperId === 'number' || typeof p.taperId === 'string'
+          ? String(p.taperId)
+          : `${typeof p.line === 'string' ? p.line : ''}:${ax},${ay}`;
+
+      for (const coords of parts) {
+        if (coords.length < 2) continue;
+        let span = 0;
+        for (let i = 1; i < coords.length; i++) {
+          span += Math.hypot(coords[i][0] - coords[i - 1][0], coords[i][1] - coords[i - 1][1]);
+        }
+        const prev = bestByTaperId.get(tid);
+        if (!prev || span > prev.span) {
+          bestByTaperId.set(tid, { span, coords, p });
+        }
+      }
+    }
+
+    const features: GeoJSON.Feature[] = [];
+    for (const { coords, p } of bestByTaperId.values()) {
+      const up = Number(p.offsetUp);
+      const down = Number(p.offsetDown);
+      if (!Number.isFinite(up) || !Number.isFinite(down)) continue;
+
+      const ax = Number(p.ax);
+      const ay = Number(p.ay);
+      const bx = Number(p.bx);
+      const by = Number(p.by);
+      const anchorA: LngLat | undefined =
+        Number.isFinite(ax) && Number.isFinite(ay) ? [ax, ay] : undefined;
+      const anchorB: LngLat | undefined =
+        Number.isFinite(bx) && Number.isFinite(by) ? [bx, by] : undefined;
+
+      const smooth = buildSmoothTaperCurve(coords, up, down, zoom, anchorA, anchorB);
+      if (smooth.length < 2) continue;
+
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: smooth },
+        properties: {
+          line: p.line,
+          ref: p.ref,
+          name: p.name,
+          mode: p.mode,
+          colour: p.colour,
+          operator: p.operator,
+          network: p.network,
+        },
+      });
+    }
+
+    src.setData({ type: 'FeatureCollection', features });
+  }
+
+  map.on('move', scheduleSmoothTapers);
+  map.on('zoom', scheduleSmoothTapers);
+  map.on('moveend', scheduleSmoothTapers);
+  map.on('sourcedata', (e) => {
+    if (e.sourceId === 'rail') scheduleSmoothTapers();
+  });
+
+  // Floating hover tooltip & multi-line bundle disambiguation picker, attached
+  // to the map container so they stay positioned over the canvas.
+  const hoverTip = document.createElement('div');
+  hoverTip.className = 'map-hover-tip';
+  hoverTip.hidden = true;
+  hoverTip.setAttribute('aria-hidden', 'true');
+  map.getContainer().appendChild(hoverTip);
+
+  const bundlePicker = document.createElement('div');
+  bundlePicker.className = 'bundle-picker';
+  bundlePicker.hidden = true;
+  bundlePicker.setAttribute('role', 'dialog');
+  map.getContainer().appendChild(bundlePicker);
+
+  function hideHoverTip() {
+    hoverTip.hidden = true;
+    setHoveredLine(null);
+  }
+
+  function closeBundlePicker() {
+    if (bundlePicker.hidden) return;
+    bundlePicker.hidden = true;
+    bundlePicker.innerHTML = '';
+    setHoveredLine(null);
+  }
+
+  function showHoverTip(line: LineRecord, point: { x: number; y: number }) {
+    const bg = line.colour;
+    const fg = textOn(bg);
+    hoverTip.innerHTML =
+      `<span class="badge" style="background:${bg};color:${fg}">${esc(line.ref || line.name)}</span>` +
+      (line.name && line.name !== line.ref
+        ? `<span class="map-hover-tip-name">${esc(line.name)}</span>`
+        : '');
+    hoverTip.hidden = false;
+    const box = map.getContainer().getBoundingClientRect();
+    const tipW = hoverTip.offsetWidth || 160;
+    const tipH = hoverTip.offsetHeight || 28;
+    const left = Math.min(box.width - tipW - 10, Math.max(10, point.x + 12));
+    const top = Math.max(10, point.y - tipH - 12);
+    hoverTip.style.left = `${left}px`;
+    hoverTip.style.top = `${top}px`;
+  }
+
+  function openBundlePicker(lines: LineRecord[], point: { x: number; y: number }) {
+    hideHoverTip();
+    bundlePicker.innerHTML = '';
+    const head = document.createElement('div');
+    head.className = 'bundle-picker-head';
+    const title = document.createElement('span');
+    title.textContent = t().linesHere(lines.length);
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'bundle-picker-close';
+    closeBtn.setAttribute('aria-label', t().close);
+    closeBtn.textContent = '×';
+    closeBtn.onclick = () => closeBundlePicker();
+    head.append(title, closeBtn);
+
+    const list = document.createElement('div');
+    list.className = 'bundle-picker-list';
+    for (const line of lines) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'bundle-picker-row';
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.style.background = line.colour;
+      badge.style.color = textOn(line.colour);
+      badge.textContent = line.ref || line.name;
+      const name = document.createElement('span');
+      name.className = 'bundle-picker-name';
+      name.textContent = line.name !== line.ref ? line.name : t()[line.mode];
+      row.append(badge, name);
+      row.onmouseenter = () => setHoveredLine(line.id);
+      row.onfocus = () => setHoveredLine(line.id);
+      row.onmouseleave = () => setHoveredLine(null);
+      row.onclick = () => {
+        closeBundlePicker();
+        select(line.id);
+      };
+      list.appendChild(row);
+    }
+
+    bundlePicker.append(head, list);
+    bundlePicker.hidden = false;
+    const box = map.getContainer().getBoundingClientRect();
+    const w = bundlePicker.offsetWidth || 224;
+    const h = bundlePicker.offsetHeight || 180;
+    const left = Math.min(box.width - w - 10, Math.max(10, point.x + 12));
+    const top = Math.min(box.height - h - 10, Math.max(10, point.y - 16));
+    bundlePicker.style.left = `${left}px`;
+    bundlePicker.style.top = `${top}px`;
+  }
+
+  /** Generous hit-test bounding box around a pointer/touch point. */
+  function hitBox(
+    point: { x: number; y: number },
+    coarse = false,
+  ): [[number, number], [number, number]] {
+    const r = coarse ? 12 : 7;
+    return [
+      [point.x - r, point.y - r],
+      [point.x + r, point.y + r],
+    ];
+  }
 
   // A slow departures response must never paint into a board that has moved
   // on: `liveToken` identifies the request that is currently allowed to
@@ -821,41 +1349,151 @@ async function main() {
   }
 
   /**
-   * Hit-test order is station, then closure, then route, and it follows how
-   * specific the mark is: a station dot is the smallest thing on the map and
-   * has to stay clickable where a closure crosses it, and a closure is drawn
-   * over the bundle it interrupts, so a click landing on the stripes means the
-   * stripes rather than whichever band happens to be underneath.
+   * Explicit layer whitelist for hit-testing (keeps clicks isolated from any
+   * underlying raster or vector basemap layers).
    */
+  const activeItineraryLayers = () =>
+    shownItinerary && state.tab === 'plan'
+      ? ITINERARY_HIT_LAYERS.filter((id) => map.getLayer(id))
+      : [];
+
   const clickable = () => [
-    ...STATION_LAYERS,
+    ...activeItineraryLayers(),
+    ...STATION_LAYERS.filter((id) => map.getLayer(id)),
     ...CLOSURE_HIT_LAYER_IDS.filter((id) => map.getLayer(id)),
-    ...routeLayers,
+    ...routeLayers.filter((id) => map.getLayer(id)),
   ];
 
   map.on('click', (e) => {
-    const hits = map.queryRenderedFeatures(e.point, { layers: clickable() });
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const layers = clickable();
+    if (!layers.length) return;
+    const hits = map.queryRenderedFeatures(hitBox(e.point, coarse), { layers });
+
+    // 1. Active planned journey takes precedence while Plan is open.
+    const itinLayers = activeItineraryLayers();
+    if (itinLayers.length) {
+      const changeHit = hits.find(
+        (f) => f.layer.id === 'itinerary-changes' || f.layer.id === 'itinerary-change-numbers',
+      );
+      if (changeHit) {
+        closeBundlePicker();
+        focusPlannerPart({ kind: 'change', index: Number(changeHit.properties.number) });
+        return;
+      }
+      const legHit = hits.find(
+        (f) =>
+          f.layer.id === 'itinerary-leg-badges' ||
+          f.layer.id === 'itinerary-transit' ||
+          f.layer.id === 'itinerary-bike' ||
+          f.layer.id === 'itinerary-walk',
+      );
+      if (legHit) {
+        closeBundlePicker();
+        focusPlannerPart({ kind: 'leg', index: Number(legHit.properties.leg) });
+        return;
+      }
+      const altHit = hits.find(
+        (f) => f.layer.id === 'itinerary-alt-labels' || f.layer.id === 'itinerary-alt-line',
+      );
+      if (altHit) {
+        closeBundlePicker();
+        selectPlannerItinerary(Number(altHit.properties.altIndex));
+        return;
+      }
+    }
+
     const station = hits.find((f) => STATION_LAYERS.includes(f.layer.id));
     if (station) {
+      closeBundlePicker();
       openStation(stationOf(station));
       return;
     }
 
     const closure = hits.find((f) => CLOSURE_HIT_LAYER_IDS.includes(f.layer.id));
     if (closure) {
+      closeBundlePicker();
       showClosure(closure);
       return;
     }
 
-    // Only now is a bare click on the map a change of line selection - and a
-    // click on nothing at all clears it, as it always has.
-    const route = hits.find((f) => routeLayers.includes(f.layer.id));
-    select(route ? String(route.properties.line) : null);
+    // Collect distinct route lines within the hit box.
+    const seen = new Set<string>();
+    const routeLines: LineRecord[] = [];
+    for (const f of hits) {
+      if (!routeLayers.includes(f.layer.id)) continue;
+      const id = String(f.properties.line);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const rec = byId.get(id);
+      if (rec) routeLines.push(rec);
+      if (routeLines.length >= 12) break;
+    }
+
+    if (routeLines.length === 0) {
+      closeBundlePicker();
+      if (shownItinerary && state.tab === 'plan' && focusedJourneyPart) {
+        focusPlannerPart(null);
+      } else {
+        select(null);
+      }
+      return;
+    }
+
+    if (routeLines.length === 1) {
+      closeBundlePicker();
+      select(routeLines[0].id);
+      return;
+    }
+
+    openBundlePicker(routeLines, e.point);
   });
 
   map.on('mousemove', (e) => {
-    const hits = map.queryRenderedFeatures(e.point, { layers: clickable() });
+    const layers = clickable();
+    if (!layers.length) {
+      map.getCanvas().style.cursor = '';
+      hideHoverTip();
+      return;
+    }
+    const hits = map.queryRenderedFeatures(hitBox(e.point, false), { layers });
     map.getCanvas().style.cursor = hits.length ? 'pointer' : '';
+
+    if (!bundlePicker.hidden) return;
+    if (shownItinerary && state.tab === 'plan') {
+      hideHoverTip();
+      return;
+    }
+    const topStationOrClosure = hits.find(
+      (f) => STATION_LAYERS.includes(f.layer.id) || CLOSURE_HIT_LAYER_IDS.includes(f.layer.id),
+    );
+    if (topStationOrClosure) {
+      hideHoverTip();
+      return;
+    }
+    const routeHit = hits.find((f) => routeLayers.includes(f.layer.id));
+    if (!routeHit) {
+      hideHoverTip();
+      return;
+    }
+    const rec = byId.get(String(routeHit.properties.line));
+    if (!rec) {
+      hideHoverTip();
+      return;
+    }
+    setHoveredLine(rec.id);
+    showHoverTip(rec, e.point);
+  });
+
+  map.getCanvas().addEventListener('mouseleave', () => {
+    if (bundlePicker.hidden) hideHoverTip();
+  });
+  map.on('movestart', () => {
+    hideHoverTip();
+    closeBundlePicker();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !bundlePicker.hidden) closeBundlePicker();
   });
 
   function showClosure(f: MapGeoJSONFeature) {
@@ -1105,6 +1743,7 @@ async function main() {
     applyClosures();
     ensureItineraryLayers();
     applySelection();
+    scheduleSmoothTapers();
     readClosureDay();
     document.body.classList.add('ready');
     // A shared link that names both ends carries no geometry, only the query

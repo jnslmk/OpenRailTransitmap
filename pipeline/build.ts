@@ -780,7 +780,7 @@ async function main() {
   const lineModes = new Map<string, Mode>();
   for (const [lineId, line] of lines) lineModes.set(lineId, line.mode);
   const {
-    staircases,
+    curves,
     trims,
     diagnostics: taperDiagnostics,
   } = resolveTapers(
@@ -839,24 +839,20 @@ async function main() {
     });
   });
 
-  // A staircase step sits between two segments, and its `bundle` (unlike
-  // every other property here) is a deliberate deviation from "carries the
-  // parent's properties": there are two parents, sides A and B, which can
-  // have different bundle sizes, and the field is never read outside a debug
-  // inspect (see src/*.ts), so it just takes side A's value rather than
-  // picking a more "correct" answer that nothing would notice either way.
-  for (const { lineId, bundle, minzoom, step } of staircases) {
+  // Emit one continuous centerline feature per taper (`taper: 1`) carrying its
+  // upstream/downstream slot ordinals and original endpoints (ax, ay, bx, by).
+  // The client renders each visible taper as a smooth C1 cosine S-curve at the
+  // live zoom (src/tapers.ts), eliminating stair-step artifacts completely while
+  // cutting vector-tile feature count by ~5x.
+  curves.forEach(({ lineId, bundle, minzoom, path, up, down }, taperId) => {
     const line = lines.get(lineId)!;
-    maxAbsOffset = Math.max(maxAbsOffset, Math.abs(step.offset));
+    maxAbsOffset = Math.max(maxAbsOffset, Math.abs(up), Math.abs(down));
+    const first = path[0];
+    const last = path[path.length - 1];
     features.push({
       type: 'Feature',
-      // Below its own minzoom, a taper's on-screen length is sub-pixel and so
-      // is the gap it would otherwise leave if tippecanoe dropped it under
-      // density pressure - see taperMinzoom in taper.ts. Omitting it there
-      // costs nothing visible and frees up room in exactly the tiles
-      // (station throats, city hubs) most likely to hit that pressure.
-      tippecanoe: { minzoom },
-      geometry: { type: 'LineString', coordinates: step.coords },
+      tippecanoe: { minzoom: Math.max(minzoom, MODE_SPECS[line.mode].minzoom) },
+      geometry: { type: 'LineString', coordinates: path },
       properties: {
         line: line.id,
         ref: line.ref,
@@ -865,11 +861,19 @@ async function main() {
         colour: line.colour,
         operator: line.operator,
         network: line.network,
-        offset: step.offset,
+        offset: (up + down) / 2,
+        taper: 1,
+        taperId,
+        offsetUp: up,
+        offsetDown: down,
+        ax: first[0],
+        ay: first[1],
+        bx: last[0],
+        by: last[1],
         bundle,
       },
     });
-  }
+  });
   console.log(`==> ${features.length} route features (largest bundle: ${maxBundle} lines)`);
 
   // How wide to cut the tiles.
