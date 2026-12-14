@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { MODE_SPECS, markTileZoom } from '../shared/lnvg.ts';
 
 type Point = [number, number];
@@ -31,7 +32,7 @@ function build(
   ways: ReturnType<typeof way>[],
   stations: ReturnType<typeof station>[] = [],
 ) {
-  const dir = mkdtempSync(resolve(root, '.codex-tmp/build-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'build-test-'));
   try {
     mkdirSync(`${dir}/config`, { recursive: true });
     mkdirSync(`${dir}/.work/extract`, { recursive: true });
