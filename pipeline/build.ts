@@ -1024,7 +1024,7 @@ async function main() {
   // The client renders each visible taper as a smooth C1 cosine S-curve at the
   // live zoom (src/tapers.ts), eliminating stair-step artifacts completely while
   // cutting vector-tile feature count by ~5x.
-  curves.forEach(({ lineId, bundle, minzoom, path, up, down, upC, downC }, taperId) => {
+  curves.forEach(({ lineId, bundle, minzoom, path, up, down, upC, downC, ldCount }, taperId) => {
     const line = lines.get(lineId)!;
     maxAbsOffset = Math.max(maxAbsOffset, Math.abs(up), Math.abs(down));
     const first = path[0];
@@ -1054,6 +1054,7 @@ async function main() {
         ay: first[1],
         bx: last[0],
         by: last[1],
+        ...(ldCount ? { ldCount } : {}),
         bundle,
       },
     });

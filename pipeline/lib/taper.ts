@@ -476,6 +476,8 @@ export interface ResolvedSmoothTaper {
   down: number;
   upC: number;
   downC: number;
+  /** Long-distance corridor count when either endpoint collapses. */
+  ldCount?: number;
 }
 
 export interface TaperTrim {
@@ -1402,6 +1404,9 @@ export function resolveTapers(
       candidate.bHalf,
       candidate.minzoom,
     );
+    const ldCountAt = (idx: number) =>
+      segments[idx].lineIds.filter((id) => modes.get(id) === 'longdistance').length;
+    const ldCount = Math.max(ldCountAt(candidate.aIdx), ldCountAt(candidate.bIdx));
     curves.push({
       lineId: candidate.lineId,
       bundle: candidate.bundle,
@@ -1415,6 +1420,7 @@ export function resolveTapers(
       downC:
         (candidate.bFromStart ? 1 : -1) *
         (segments[candidate.bIdx].slotsC ?? segments[candidate.bIdx].slots).get(candidate.lineId)!,
+      ...(modes.get(candidate.lineId) === 'longdistance' && ldCount >= 3 ? { ldCount } : {}),
     });
     for (const step of candidate.steps) {
       if (onOccupiedSlot(step.offset, candidate.up, candidate.down)) occupiedLanding++;

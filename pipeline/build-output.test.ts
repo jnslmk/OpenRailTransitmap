@@ -291,6 +291,7 @@ test('tapers and fallback stubs carry their segment collapsed frames', () => {
     [taper.properties.offsetUpC, taper.properties.offsetDownC],
     [taper.properties.offsetUp, taper.properties.offsetDown],
   );
+  assert.equal(taper.properties.ldCount, 3);
   const stubs = result.routes.filter(
     (f) => f.properties.taperFallback && f.properties.line === taper.properties.line,
   );
