@@ -29,6 +29,8 @@
  */
 
 import type { Coord } from './track.ts';
+import { metres } from './track.ts';
+import type { ResolvedSmoothTaper } from './taper.ts';
 
 const M_PER_DEG = 111320;
 const DEG = 180 / Math.PI;
@@ -54,6 +56,8 @@ export interface MarkStation {
   id: string;
   coord: Coord;
   served: Set<string>;
+  name?: string;
+  rank?: number;
 }
 
 export interface StopMark {
@@ -74,6 +78,8 @@ export interface StopMark {
 }
 
 export interface MarkOptions {
+  tapers?: readonly ResolvedSmoothTaper[];
+  onConsolidated?: (station: string, coord: Coord) => void;
   /**
    * How far a station may sit from the corridor drawn for it. Stop members are
    * already snapped to a station within 300 m (see `build.ts`), so a corridor
@@ -210,6 +216,58 @@ export function buildStopMarks(
   const maxM = opts.maxM ?? 300;
   const mergeDeg = opts.mergeDeg ?? 25;
   const mergeCrossM = opts.mergeCrossM ?? 12;
+  const tapersByLine = new Map<string, ResolvedSmoothTaper[]>();
+  const taperBounds = new Map<ResolvedSmoothTaper, [number, number, number, number]>();
+  for (const taper of opts.tapers ?? []) {
+    const list = tapersByLine.get(taper.lineId) ?? [];
+    list.push(taper);
+    tapersByLine.set(taper.lineId, list);
+    let minX = Infinity,
+      minY = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity;
+    for (const [x, y] of taper.path) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+    taperBounds.set(taper, [minX, minY, maxX, maxY]);
+  }
+
+  const effectiveSlot = (id: string, anchor: Coord, bearing: number, fallback: number): number => {
+    let bestDistance = 3;
+    let result = fallback;
+    for (const taper of tapersByLine.get(id) ?? []) {
+      const [minX, minY, maxX, maxY] = taperBounds.get(taper)!;
+      if (
+        anchor[0] < minX - 0.0001 ||
+        anchor[0] > maxX + 0.0001 ||
+        anchor[1] < minY - 0.0001 ||
+        anchor[1] > maxY + 0.0001
+      )
+        continue;
+      const lengths = taper.path.slice(1).map((p, i) => metres(taper.path[i], p));
+      const total = lengths.reduce((a, b) => a + b, 0);
+      if (!total) continue;
+      let walked = 0;
+      for (let i = 0; i < lengths.length; i++) {
+        const a = taper.path[i],
+          b = taper.path[i + 1];
+        const hit = projectToSegment(a, b, anchor);
+        if (hit.d < bestDistance && headingDelta(crossBearing(a, b), bearing) < 30) {
+          const t = (walked + metres(a, hit.foot)) / total;
+          const eased = 0.5 - 0.5 * Math.cos(Math.PI * t);
+          const raw = taper.up + (taper.down - taper.up) * eased;
+          const diff = Math.abs(((((crossBearing(a, b) - bearing) % 360) + 540) % 360) - 180);
+          result = diff > 90 ? -raw : raw;
+          bestDistance = hit.d;
+        }
+        walked += lengths[i];
+      }
+    }
+    return result;
+  };
 
   // Stations are smeared over their 3x3 cell neighbourhood, so a corridor
   // vertex only ever needs to look in the one cell it falls in. 20k stations
@@ -385,19 +443,75 @@ export function buildStopMarks(
       const hit = hitByBundle.get(bi)!;
       const flags = bundle.lineIds.map((id) => anchored.has(id));
       for (const [first, last] of runs(flags)) {
+        const slots = bundle.lineIds
+          .slice(first, last + 1)
+          .map((id, i) => effectiveSlot(id, hit.coord, hit.bearing, bundle.slots[first + i]));
         list.push({
           station: stId,
           bundle: bi,
           coord: hit.coord,
           bearing: hit.bearing,
-          lo: bundle.slots[first],
-          hi: bundle.slots[last],
+          lo: Math.min(...slots),
+          hi: Math.max(...slots),
           lines: bundle.lineIds.slice(first, last + 1),
           d: hit.d,
         });
       }
     }
     if (list.length) drafts.set(stId, list);
+  }
+
+  // Consolidate duplicate station nodes only within the same slot frame.
+  // Different bundle frames cannot safely have their ordinal spans unioned.
+  const normalizeName = (s: string) => s.trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+  const sameName = (a: string, b: string) => {
+    a = normalizeName(a);
+    b = normalizeName(b);
+    return (
+      !!a &&
+      !!b &&
+      (a === b || (a.length >= 5 && b.endsWith(` ${a}`)) || (b.length >= 5 && a.endsWith(` ${b}`)))
+    );
+  };
+  const byBundle = new Map<number, Draft[]>();
+  const orderedStations = [...stations].sort(
+    (a, b) =>
+      (a.rank ?? 3) - (b.rank ?? 3) || b.served.size - a.served.size || a.id.localeCompare(b.id),
+  );
+  for (const st of orderedStations) {
+    const list = drafts.get(st.id);
+    if (!list || !st.name) continue;
+    const remaining: Draft[] = [];
+    for (const draft of list) {
+      const candidates = byBundle.get(draft.bundle) ?? [];
+      const host = candidates.find((candidate) => {
+        if (candidate.station === st.id) return false;
+        const owner = stationById.get(candidate.station)!;
+        if (
+          !owner.name ||
+          !sameName(st.name!, owner.name) ||
+          metres(draft.coord, candidate.coord) > 55
+        )
+          return false;
+        const lines = new Set([...draft.lines, ...candidate.lines]);
+        const ids = bundles[draft.bundle].lineIds;
+        const indexes = ids.map((id, i) => (lines.has(id) ? i : -1)).filter((i) => i >= 0);
+        return (
+          indexes.length > 0 && indexes[indexes.length - 1] - indexes[0] + 1 === indexes.length
+        );
+      });
+      if (host) {
+        opts.onConsolidated?.(st.id, host.coord);
+        host.lo = Math.min(host.lo, draft.lo);
+        host.hi = Math.max(host.hi, draft.hi);
+        for (const id of draft.lines) if (!host.lines.includes(id)) host.lines.push(id);
+      } else {
+        remaining.push(draft);
+        candidates.push(draft);
+        byBundle.set(draft.bundle, candidates);
+      }
+    }
+    drafts.set(st.id, remaining);
   }
 
   // Merge the seams: bars on one station lying along the same heading are one

@@ -1,7 +1,50 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normaliseColour } from '../shared/lnvg.ts';
-import { mergeOverlappingLines, normalizeRefKey, type MergeableLine } from './lib/lines.ts';
+import {
+  mergeOverlappingLines,
+  normalizeRefKey,
+  splitDistantRelations,
+  type MergeableLine,
+} from './lib/lines.ts';
+
+test('distant unrelated relations split, while nearby and shared services remain connected', () => {
+  const geom = new Map<string, [number, number][]>([
+    [
+      'a',
+      [
+        [10, 52],
+        [10.1, 52],
+      ],
+    ],
+    [
+      'b',
+      [
+        [10.11, 52],
+        [10.2, 52],
+      ],
+    ],
+    [
+      'c',
+      [
+        [13, 48],
+        [13.1, 48],
+      ],
+    ],
+  ]);
+  const groups = splitDistantRelations(
+    [
+      { id: '1', wayIds: ['a'], stopIds: [] },
+      { id: '2', wayIds: ['b'], stopIds: [] },
+      { id: '3', wayIds: ['c'], stopIds: [] },
+    ],
+    geom,
+  );
+  assert.deepEqual(
+    groups.map((g) => g.map((r) => r.id)),
+    [['1', '2'], ['3']],
+  );
+});
 
 function makeLine(overrides: Partial<MergeableLine> & { id: string; ref: string }): MergeableLine {
   return {

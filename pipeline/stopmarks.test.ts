@@ -40,6 +40,28 @@ const station = (id: string, coord: Coord, served: string[]): MarkStation => ({
   served: new Set(served),
 });
 
+test('duplicate station nodes share a compatible pill and retain their covered lines', () => {
+  const bundle = mb(['a', 'b'], [eastward(10, 10.01)]);
+  const stations = [
+    { ...station('1', [10.004, 52], ['a']), name: 'Berlin Ostbahnhof', rank: 0 },
+    { ...station('2', [10.0041, 52], ['b']), name: 'Ostbahnhof', rank: 1 },
+  ];
+  const marks = buildStopMarks([bundle], stations);
+  assert.equal(marks.get('1')?.length, 1);
+  assert.deepEqual(new Set(marks.get('1')![0].lines), new Set(['a', 'b']));
+  assert.equal(marks.get('1')![0].span, 2);
+  assert.equal(marks.get('2')?.length, 0);
+});
+
+test('a mark in a taper uses the interpolated band slot', () => {
+  const path = eastward(10, 10.01);
+  const bundle = mb(['a'], [path]);
+  const marks = buildStopMarks([bundle], [station('1', [10.005, 52], ['a'])], {
+    tapers: [{ lineId: 'a', bundle: 1, minzoom: 8, path, up: 0, down: 2 }],
+  });
+  assert.ok(Math.abs(marks.get('1')![0].mid - 1) < 0.01);
+});
+
 test('a bar spans only the lines that call, centred on their bands', () => {
   // Four lines abreast; the middle two stop here.
   const bundle: MarkBundle = mb(['a', 'b', 'c', 'd'], [eastward(13.0, 13.02)]);

@@ -422,7 +422,7 @@ export function buildTaperAsymmetric(
   const downStart = downPart[0];
   const sameJunction = metres(upEnd, downStart) < 0.5;
   const path = sameJunction ? upPart.concat(downPart.slice(1)) : upPart.concat(downPart);
-  if (path.length < 2) return null;
+  if (path.length < 2 || hasSharpTurn(path)) return null;
   const pieces = splitByLength(path, steps);
 
   const step = (slotDown - slotUp) / pieces.length; // one step's span, signed
@@ -436,6 +436,20 @@ export function buildTaperAsymmetric(
 
     return { coords, offset };
   });
+}
+
+/** A reversal cannot carry a consistent offset normal through the junction. */
+function hasSharpTurn(path: readonly Coord[]): boolean {
+  for (let i = 1; i + 1 < path.length; i++) {
+    const scale = Math.cos((path[i][1] * Math.PI) / 180);
+    const ax = (path[i][0] - path[i - 1][0]) * scale;
+    const ay = path[i][1] - path[i - 1][1];
+    const bx = (path[i + 1][0] - path[i][0]) * scale;
+    const by = path[i + 1][1] - path[i][1];
+    const lengths = Math.hypot(ax, ay) * Math.hypot(bx, by);
+    if (lengths > 0 && (ax * bx + ay * by) / lengths < -0.5) return true;
+  }
+  return false;
 }
 
 /** Geometry and per-line slots already gathered for one bundle segment. */
@@ -591,6 +605,7 @@ const NEAR_JUNCTION_ALIGN_WIDE = 0.35;
  * Trams use a tighter cap because real tram junctions sit a block apart.
  */
 const MAX_TRANSIENT_BUMP_RAIL_M = 150;
+const MAX_TRANSIENT_BUMP_RAIL_WALK_M = 600;
 const MAX_TRANSIENT_BUMP_TRAM_M = 60;
 
 /** Minimum straight-through collinearity (cos ~60 deg) at both ends of a bump. */
@@ -602,7 +617,7 @@ export interface DampResult {
 }
 
 /** Maximum number of consecutive short stubs walked when damping multi-hop bumps. */
-const MAX_BUMP_HOPS = 4;
+const MAX_BUMP_HOPS = 12;
 
 /** Minimum total excursion reduction (in pitches) required to shift an asymmetric `A -> B -> C` stub. */
 const MIN_ASYMMETRIC_EXCURSION_GAIN = 1.0;
@@ -667,6 +682,7 @@ export function dampTransientBumps(
     seedChain: number,
     fromStart: boolean,
     maxM: number,
+    maxWalkM: number,
   ): FlankHit | null => {
     let curSeg = seedSeg;
     let curChain = seedChain;
@@ -724,7 +740,7 @@ export function dampTransientBumps(
       }
 
       walkedM += candLen;
-      if (walkedM > maxM) return null;
+      if (walkedM > maxWalkM) return null;
       visited.add(`${bestRef.segIdx}:${bestRef.chainIdx}`);
       curSeg = bestRef.segIdx;
       curChain = bestRef.chainIdx;
@@ -741,6 +757,7 @@ export function dampTransientBumps(
     const isTramOnly =
       seg.lineIds.length > 0 && seg.lineIds.every((id) => modes.get(id) === 'tram');
     const maxM = isTramOnly ? MAX_TRANSIENT_BUMP_TRAM_M : MAX_TRANSIENT_BUMP_RAIL_M;
+    const maxWalkM = isTramOnly ? maxM : MAX_TRANSIENT_BUMP_RAIL_WALK_M;
     const keptChains: Coord[][] = [];
 
     seg.chains.forEach((chain, chainIdx) => {
@@ -796,12 +813,12 @@ export function dampTransientBumps(
       let leftFlank: FlankHit | null = null;
       let rightFlank: FlankHit | null = null;
       if (!sameFlank) {
-        leftFlank = walkToFlank(segIdx, chainIdx, true, maxM);
-        rightFlank = walkToFlank(segIdx, chainIdx, false, maxM);
+        leftFlank = walkToFlank(segIdx, chainIdx, true, maxM, maxWalkM);
+        rightFlank = walkToFlank(segIdx, chainIdx, false, maxM, maxWalkM);
         if (
           leftFlank &&
           rightFlank &&
-          leftFlank.walkedM + len + rightFlank.walkedM <= maxM &&
+          leftFlank.walkedM + len + rightFlank.walkedM <= maxWalkM &&
           leftFlank.segIdx === rightFlank.segIdx &&
           leftFlank.segIdx !== segIdx &&
           leftFlank.sign === rightFlank.sign
@@ -1023,6 +1040,7 @@ export function resolveTapers(
           downStart[1] - (downDir[1] * stubM) / 111320,
         ];
         const directPath: Coord[] = [upEnd, leadIn, leadOut, downStart];
+        if (hasSharpTurn(directPath)) return;
         candidates.push({
           lineId,
           bundle: segmentA.lineIds.length,

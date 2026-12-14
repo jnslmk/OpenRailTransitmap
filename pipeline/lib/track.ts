@@ -304,6 +304,66 @@ export interface CollapseOptions {
   linesOn?: (wayId: string) => number;
 }
 
+/** Map fully overlapping heavy-rail ways to a common alignment before bundling. */
+export function canonicalCorridorWays(
+  wayIds: readonly string[],
+  geom: Map<string, Coord[]>,
+  linesOn: (id: string) => number,
+  toleranceM = 30,
+): Map<string, string> {
+  const cells = new Map<string, string[]>();
+  const result = new Map<string, string>();
+  const cellSize = 0.001;
+  const cell = (p: Coord) => [Math.floor(p[0] / cellSize), Math.floor(p[1] / cellSize)];
+  const sorted = [...wayIds]
+    .filter((id) => (geom.get(id)?.length ?? 0) >= 2)
+    .sort(
+      (a, b) =>
+        linesOn(b) - linesOn(a) ||
+        wayLength(geom.get(b)!) - wayLength(geom.get(a)!) ||
+        a.localeCompare(b),
+    );
+  for (const id of sorted) {
+    const g = geom.get(id)!;
+    const [x, y] = cell(g[0]);
+    let match: string | undefined;
+    for (let dx = -1; dx <= 1 && !match; dx++)
+      for (let dy = -1; dy <= 1 && !match; dy++) {
+        for (const other of cells.get(`${x + dx}:${y + dy}`) ?? []) {
+          const h = geom.get(other)!;
+          const length = wayLength(g),
+            otherLength = wayLength(h);
+          if (Math.min(length, otherLength) < 50 || Math.abs(length - otherLength) > 2 * toleranceM)
+            continue;
+          const direct =
+            metres(g[0], h[0]) <= toleranceM &&
+            metres(g[g.length - 1], h[h.length - 1]) <= toleranceM;
+          const reverse =
+            metres(g[0], h[h.length - 1]) <= toleranceM &&
+            metres(g[g.length - 1], h[0]) <= toleranceM;
+          if (!direct && !reverse) continue;
+          const diff = Math.abs(bearing(g[0], g[g.length - 1]) - bearing(h[0], h[h.length - 1]));
+          if (Math.abs(Math.cos(diff)) < Math.cos((20 * Math.PI) / 180)) continue;
+          const index = new SegmentIndex();
+          index.add(h);
+          if (!samplePoints(g, 15).every((p) => index.covers(p, toleranceM))) continue;
+          match = other;
+          break;
+        }
+      }
+    result.set(id, match ?? id);
+    if (!match)
+      for (const p of [g[0], g[g.length - 1]]) {
+        const [cx, cy] = cell(p),
+          key = `${cx}:${cy}`;
+        const list = cells.get(key) ?? [];
+        list.push(id);
+        cells.set(key, list);
+      }
+  }
+  return result;
+}
+
 export function collapseParallelTracks(
   wayIds: string[],
   geom: Map<string, Coord[]>,

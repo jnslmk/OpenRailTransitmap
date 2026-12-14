@@ -32,7 +32,12 @@ import {
   textOn,
   type Mode,
 } from '../shared/lnvg.ts';
-import { chainWays, collapseParallelTracks, type Coord } from './lib/track.ts';
+import {
+  canonicalCorridorWays,
+  chainWays,
+  collapseParallelTracks,
+  type Coord,
+} from './lib/track.ts';
 import {
   chainLengthM,
   dampTransientBumps,
@@ -41,7 +46,7 @@ import {
   trimEnd,
 } from './lib/taper.ts';
 import { coorientChains } from './lib/orient.ts';
-import { mergeOverlappingLines } from './lib/lines.ts';
+import { mergeOverlappingLines, splitDistantRelations } from './lib/lines.ts';
 import { buildStopMarks, dedupePrimaryLabels, type MarkBundle } from './lib/stopmarks.ts';
 import { buildRailGraph, nearestNode, routeBetween, metres, type RailWay } from './lib/railpath.ts';
 import {
@@ -607,6 +612,28 @@ async function main() {
   }
   console.log(`==> ${geom.size} way geometries (${railWays.length} heavy rail)`);
 
+  const relationById = new Map(relations.map((rel) => [rel.id, rel]));
+  for (const line of [...lines.values()]) {
+    if (line.network.trim() || line.mode === 'longdistance' || line.mode === 'coach') continue;
+    const members = line.relations
+      .map((id) => relationById.get(id))
+      .filter((r) => r !== undefined)
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const groups = splitDistantRelations(members, geom);
+    if (groups.length < 2) continue;
+    groups.forEach((group, i) => {
+      const id = i === 0 ? line.id : `${line.id}|relation-${group[0].id}`;
+      const component: Line = {
+        ...line,
+        id,
+        relations: group.map((r) => r.id),
+        wayIds: [...new Set(group.flatMap((r) => r.wayIds))],
+        stopIds: new Set(group.flatMap((r) => r.stopIds)),
+      };
+      lines.set(id, component);
+    });
+  }
+
   // Collapse the second track of every double-track corridor, so each line is
   // drawn once rather than as two strokes a lane apart. Once over the whole
   // network settles which track of each corridor is the one to draw, so that
@@ -617,6 +644,20 @@ async function main() {
   const useCount = new Map<string, number>();
   for (const line of lines.values()) {
     for (const w of line.wayIds) useCount.set(w, (useCount.get(w) ?? 0) + 1);
+  }
+  const heavyWays = new Set(railWays.map((way) => way.id));
+  const corridorWays = canonicalCorridorWays(
+    [...useCount.keys()].filter((id) => heavyWays.has(id)),
+    geom,
+    (id) => useCount.get(id) ?? 0,
+  );
+  for (const line of lines.values()) {
+    if (line.mode === 'tram' || line.mode === 'subway' || line.mode === 'coach') continue;
+    line.wayIds = [...new Set(line.wayIds.map((id) => corridorWays.get(id) ?? id))];
+  }
+  useCount.clear();
+  for (const line of lines.values()) {
+    for (const id of line.wayIds) useCount.set(id, (useCount.get(id) ?? 0) + 1);
   }
   const everyWay = [...useCount.keys()];
   const canonical = new Set(
@@ -1215,9 +1256,29 @@ async function main() {
     };
   });
 
+  const consolidatedPills = new Map<string, Coord[]>();
   const marks = buildStopMarks(
     markBundles,
-    stations.map((st) => ({ id: st.id, coord: st.geometry.coordinates, served: st.served })),
+    stations.map((st) => {
+      const modes = [...new Set([...st.served].map((id) => lines.get(id)!.mode))];
+      return {
+        id: st.id,
+        coord: st.geometry.coordinates,
+        served: st.served,
+        name: st.props.name,
+        rank: st.served.size
+          ? stopRank(modes, st.served.size, /Hbf|Hauptbahnhof/.test(st.props.name))
+          : 3,
+      };
+    }),
+    {
+      tapers: curves,
+      onConsolidated: (id, coord) => {
+        const list = consolidatedPills.get(id) ?? [];
+        list.push(coord);
+        consolidatedPills.set(id, list);
+      },
+    },
   );
 
   const stationFeatures = stations.map((st) => {
@@ -1257,7 +1318,18 @@ async function main() {
         // radius keeps the old dot there rather than vanishing - and so does
         // every coach stop, because a GTFS shape is not one of the bundles the
         // marks are measured on.
-        pill: marks.get(st.id)?.length ? 1 : 0,
+        pill: marks.has(st.id) ? 1 : 0,
+        pillOffsetM:
+          marks.get(st.id)?.length || consolidatedPills.has(st.id)
+            ? Math.round(
+                Math.min(
+                  ...[
+                    ...(marks.get(st.id) ?? []).map((mark) => mark.coord),
+                    ...(consolidatedPills.get(st.id) ?? []),
+                  ].map((coord) => metres(st.geometry.coordinates, coord)),
+                ),
+              )
+            : -1,
       },
     };
   });
@@ -1285,6 +1357,7 @@ async function main() {
         lines: String(f.properties.lines).split(',').filter(Boolean),
       },
     ];
+    if (!list.length) return [];
 
     // One name per station, on the widest of its bars - a junction has a mark
     // per corridor and would otherwise be labelled once per corridor too.

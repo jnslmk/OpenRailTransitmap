@@ -20,6 +20,15 @@ test('cosineEase is C1-smooth and bounded on [0, 1]', () => {
   assert.ok(cosineEase(0.51) - cosineEase(0.5) > 0.015);
 });
 
+test('a reversed taper retains a consistent normal instead of flipping offsets', () => {
+  const zoom = 14;
+  const a: [number, number] = [9.8, 52.31];
+  const b: [number, number] = [9.804, 52.31];
+  const curve = buildSmoothTaperCurve([a, b, a], 1, 1, zoom);
+  const originalY = toMercatorPx(a, zoom)[1];
+  for (const point of curve) assert.ok(toMercatorPx(point, zoom)[1] > originalY);
+});
+
 test('buildSmoothTaperCurve matches exact right-hand bandOffset at both ends', () => {
   const a: [number, number] = [9.8, 52.31];
   const b: [number, number] = [9.804, 52.31]; // due east
