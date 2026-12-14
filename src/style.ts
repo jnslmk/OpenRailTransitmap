@@ -186,7 +186,9 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2),
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        // Miter joins avoid MapLibre's round/bevel line-offset extrusion blobs
+        // at tight switch kinks and cut vertex triangulation work on wide bundles.
+        layout: { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 },
         paint: { ...basePaint, 'line-offset': bandOffset },
       },
       {
@@ -229,7 +231,7 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: spec.minzoom,
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        layout: { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 },
         paint: { ...highlightPaint, 'line-offset': bandOffset },
       },
       {
@@ -248,7 +250,7 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: spec.minzoom,
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        layout: { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 },
         paint: { ...strokePaint, 'line-offset': bandOffset },
       },
       {
@@ -271,6 +273,8 @@ function routeLayers(): LayerSpecification[] {
   const focus: LayerSpecification[] = ordered.flatMap((mode: Mode): LayerSpecification[] => {
     const spec = MODE_SPECS[mode];
     const layout = { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' } as const;
+    // The offset copies need the same miter joins as the layers they redraw.
+    const offsetLayout = { ...layout, 'line-join': 'miter', 'line-miter-limit': 2 } as const;
     const none: ExpressionSpecification = ['==', ['get', 'line'], ''];
     const highlightPaint = {
       'line-color': [
@@ -296,7 +300,7 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: spec.minzoom,
         filter: none,
-        layout,
+        layout: offsetLayout,
         paint: { ...highlightPaint, 'line-offset': bandOffset },
       },
       {
@@ -315,7 +319,7 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: spec.minzoom,
         filter: none,
-        layout,
+        layout: offsetLayout,
         paint: { ...strokePaint, 'line-offset': bandOffset },
       },
       {
@@ -1215,7 +1219,11 @@ function closureLayers(): LayerSpecification[] {
         'source-layer': 'closures',
         minzoom,
         filter: lines,
-        layout: { 'line-cap': 'butt', 'line-join': 'round' },
+        layout: {
+          'line-cap': 'butt',
+          'line-join': half ? 'miter' : 'round',
+          ...(half ? { 'line-miter-limit': 2 } : {}),
+        },
         paint: {
           'line-color': LNVG.yellow,
           'line-width': hazardWidth,
