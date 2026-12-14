@@ -501,7 +501,8 @@ function buildForm(): HTMLElement {
   swap.type = 'button';
   swap.title = s.planSwap;
   swap.setAttribute('aria-label', s.planSwap);
-  swap.textContent = '⇅';
+  swap.innerHTML =
+    '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V3L2 7M6 3l4 4m4-3v13l4-4m-4 4-4-4"/></svg>';
   swap.onclick = () => {
     [state.from, state.to] = [state.to, state.from];
     [fieldText.from, fieldText.to] = [fieldText.to, fieldText.from];
@@ -663,6 +664,11 @@ function buildForm(): HTMLElement {
   };
   slider.onchange = () => {
     state.bikeMinutes = BIKE_STEPS[Number(slider.value)] ?? 0;
+    carriageBox.disabled = state.bikeMinutes === 0;
+    if (carriageBox.disabled) {
+      state.carriage = carriageBox.checked = false;
+      note.hidden = true;
+    }
     host.persist();
     if (state.from && state.to) query();
   };
@@ -682,7 +688,9 @@ function buildForm(): HTMLElement {
   };
   carriage.append(carriageBox, el('span', 'label', s.planCarriage));
   bike.appendChild(carriage);
-  if (state.carriage) bike.appendChild(el('p', 'muted', s.planCarriageNote));
+  const note = el('p', 'muted', s.planCarriageNote);
+  note.hidden = !state.carriage;
+  bike.appendChild(note);
   box.appendChild(bike);
 
   // --- go ------------------------------------------------------------------
@@ -727,7 +735,7 @@ function modeStrip(itinerary: Itinerary): HTMLElement {
       return;
     }
 
-    const badge = el('span', 'badge', `${number} · ${leg.line || leg.mode}`);
+    const badge = el('span', 'badge', `${number}, ${leg.line || leg.mode}`);
     badge.style.background = colour;
     badge.style.color = textOn(colour);
     strip.appendChild(badge);
@@ -767,7 +775,7 @@ function legDetail({ leg, index, number, colour }: JourneyLeg): HTMLElement {
   title.onclick = () => selectPart({ kind: 'leg', index });
 
   if (leg.transit) {
-    const badge = el('span', 'badge', `${number} · ${leg.line || leg.mode}`);
+    const badge = el('span', 'badge', `${number}, ${leg.line || leg.mode}`);
     badge.style.background = colour;
     badge.style.color = textOn(colour);
     title.append(badge);
@@ -776,7 +784,7 @@ function legDetail({ leg, index, number, colour }: JourneyLeg): HTMLElement {
     const pill = el('span', `itin-street ${isBike(leg) ? 'is-bike' : 'is-walk'}`);
     pill.append(isBike(leg) ? bikeGlyph() : walkGlyph());
     title.append(pill);
-    const km = leg.metres !== null ? ` · ${(leg.metres / 1000).toFixed(1)} km` : '';
+    const km = leg.metres !== null ? `, ${(leg.metres / 1000).toFixed(1)} km` : '';
     title.append(
       el(
         'span',
@@ -792,7 +800,7 @@ function legDetail({ leg, index, number, colour }: JourneyLeg): HTMLElement {
   if (leg.transit && leg.from.track) parts.push(s.planPlatform(leg.from.track));
   if (leg.transit) parts.push(duration(leg.seconds));
   if (leg.intermediateStops) parts.push(s.planStops(leg.intermediateStops));
-  if (parts.length) body.appendChild(el('div', 'leg-sub', parts.join(' · ')));
+  if (parts.length) body.appendChild(el('div', 'leg-sub', parts.join(', ')));
 
   // The two facts a rider with a bike actually needs, and the one the API
   // cannot give honestly is said as not-given rather than as no.
@@ -869,7 +877,7 @@ function interchangeDetail(change: Interchange): HTMLElement {
     const parts = [label, time ? clockAt(time, place.tz) : s.planTimeUnknown];
     if (place.name) parts.push(place.name);
     if (place.track) parts.push(s.planPlatform(place.track));
-    details.appendChild(el('span', '', parts.join(' · ')));
+    details.appendChild(el('span', '', parts.join(', ')));
   }
   content.appendChild(details);
   button.append(number, content);
@@ -1046,15 +1054,36 @@ function redraw(): void {
   if (!mount) return;
   const focused = mount.querySelector<HTMLInputElement>('.plan-field input:focus');
   const overview = mount.querySelector<HTMLButtonElement>('.itin:focus')?.dataset.itinerary;
+  const sliderFocused = !!mount.querySelector('.plan-range:focus');
   const refreshFocused = !!mount.querySelector('.plan-refresh:focus');
   mount.innerHTML = '';
-  mount.append(buildForm(), buildResults());
+  const results = buildResults();
+  results.id = 'journey-results';
+  results.tabIndex = -1;
+  const count = result?.itineraries.length ?? 0;
+  if (status === 'idle' && count) {
+    const jump = el('button', 'plan-jump', t().planResults(count));
+    jump.type = 'button';
+    jump.setAttribute('aria-controls', results.id);
+    jump.onclick = () => {
+      results.focus({ preventScroll: true });
+      results.scrollIntoView({ block: 'start' });
+    };
+    mount.appendChild(jump);
+  }
+  if (status !== 'idle') {
+    results.classList.add('plan-status');
+    results.setAttribute('role', 'status');
+  }
+  mount.append(buildForm(), results);
   syncFocusedPart();
   if (overview !== undefined) {
     mount
       .querySelector<HTMLButtonElement>(`.itin[data-itinerary="${overview}"]`)
       ?.focus({ preventScroll: true });
   }
+  if (sliderFocused)
+    mount.querySelector<HTMLInputElement>('.plan-range')?.focus({ preventScroll: true });
   if (refreshFocused) {
     mount.querySelector<HTMLButtonElement>('.plan-refresh')?.focus({ preventScroll: true });
   }

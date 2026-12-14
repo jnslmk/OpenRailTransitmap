@@ -1,9 +1,11 @@
 /** Sidebar, legend, filters, search and the line detail panel. */
 
 import { MODES, MODE_SPECS, textOn, type Mode } from '../shared/lnvg.ts';
+import { matchingLines, refKey } from './search.ts';
 import { t } from './strings.ts';
 import type { LineRecord, Registry } from './main.ts';
 import {
+  stationScoreName,
   worstFirst,
   bands,
   formatMinutes,
@@ -15,6 +17,7 @@ import { renderPlanner, type PlannerHost } from './planner.ts';
 import {
   endMoved,
   formatDate,
+  planStatus,
   progressOn,
   projectSearchUrl,
   type ClosureRecord,
@@ -34,13 +37,17 @@ export { compareLines };
 
 export interface ChromeOptions {
   registry: Registry;
+  byId: ReadonlyMap<string, LineRecord>;
   state: ViewState;
   onToggleMode: (mode: Mode, on: boolean) => void;
   onOperators: (filter: OperatorFilter) => void;
   onToggleClosures: (on: boolean) => void;
   /** Ask for a different sheet size: peek, working, reading or map-only. */
   onSheetMode: (mode: ChromeMode) => void;
-  onSelect: (lineId: string) => void;
+  onSelect: (lineId: string, stationName?: string) => void;
+  onLocateLine: (line: LineRecord) => Promise<boolean>;
+  onRetryScores: () => void;
+  onOpenClosure: (record: ClosureRecord) => void;
   /** Fly to a station and open its inspector. */
   onOpenStation: (station: StationRecord) => void;
   searchStations: (q: string) => StationRecord[];
@@ -280,7 +287,7 @@ function syncSheetSummary() {
   const summary = inspectorTitle ?? (opts.state.tab === 'plan' ? s.sheetPlan : s.panelPeek);
   const action = opts.state.chrome === 'peek' ? s.expandPanel : s.collapsePanel;
   const text = handleEl.querySelector('.sheet-label');
-  if (text) text.textContent = summary;
+  if (text) text.textContent = opts.state.chrome === 'peek' ? summary : action;
   handleEl.title = action;
   handleEl.setAttribute('aria-label', `${summary} \u2014 ${action}`);
   handleEl.setAttribute('aria-expanded', String(opts.state.chrome !== 'peek'));
@@ -337,6 +344,8 @@ let inViewLines: Set<string> | null = null;
 export function setVisibleLines(ids: Set<string>) {
   inViewLines = ids;
   fillLines();
+  updateLocator();
+  refreshSearch();
 }
 
 /** Called when the map has moved: the pins only outlive the view they were set in. */
@@ -442,27 +451,50 @@ function syncModes() {
 // against what they are looking at.
 // ---------------------------------------------------------------------------
 
-let closureCountEl: HTMLElement | null = null;
 let closureDayEl: HTMLElement | null = null;
-let closuresInView: number | null = null;
+let closureList: HTMLDetailsElement;
+let closureEmpty: HTMLElement;
+let closureSummary: HTMLElement;
+let closureRows: HTMLElement;
+let closuresInView: ClosureRecord[] = [];
 
-export function setVisibleClosures(n: number) {
-  closuresInView = n;
+export function setVisibleClosures(records: ClosureRecord[]) {
+  closuresInView = records;
   syncClosures();
+  if (closureList.open) fillClosures();
 }
 
 function syncClosures() {
-  if (closureCountEl) {
-    const s = t();
-    closureCountEl.textContent = !opts.state.closures
-      ? ''
-      : closuresInView === null
-        ? ''
-        : closuresInView
-          ? s.closureCount(closuresInView)
-          : s.noClosuresInView;
+  const count = closuresInView.length;
+  closureList.hidden = !opts.state.closures || !count;
+  closureEmpty.hidden = !opts.state.closures || !!count;
+  closureSummary.textContent = t().closureCount(count);
+  if (!count) {
+    closureList.open = false;
+    closureRows.replaceChildren();
   }
   syncFilterSummary();
+}
+
+function fillClosures() {
+  const focused = document.activeElement;
+  const previous = focused instanceof HTMLElement ? focused.dataset.closure : undefined;
+  const rows = closuresInView.map((record) => {
+    const row = el('button', 'closure-row');
+    row.dataset.closure = record.id;
+    row.append(
+      el('span', '', record.section),
+      el('span', 'muted', t().closureEffect[record.effect]),
+    );
+    row.onclick = () => opts.onOpenClosure(record);
+    if (returnFocus?.dataset.closure === record.id) returnFocus = row;
+    return row;
+  });
+  closureRows.replaceChildren(...rows);
+  if (previous)
+    (rows.find((row) => row.dataset.closure === previous) ?? closureSummary).focus({
+      preventScroll: true,
+    });
 }
 
 function buildClosures(): HTMLElement {
@@ -478,9 +510,16 @@ function buildClosures(): HTMLElement {
     opts.onToggleClosures(cb.checked);
     syncClosures();
   };
-  closureCountEl = el('span', 'count');
-  row.append(cb, el('span', 'label', s.showClosures), closureCountEl);
-  box.appendChild(row);
+  row.append(cb, el('span', 'label', s.showClosures));
+  closureEmpty = el('p', 'muted', s.noClosuresInView);
+  closureList = el('details', 'closure-list');
+  closureSummary = el('summary');
+  closureRows = el('div', 'closure-rows');
+  closureList.append(closureSummary, closureRows);
+  closureList.ontoggle = () => {
+    if (closureList.open) fillClosures();
+  };
+  box.append(row, closureEmpty, closureList);
 
   // Four rows rather than two: the effect and the length are separate axes on
   // the map now, and a key that only explained one of them would leave the
@@ -493,8 +532,6 @@ function buildClosures(): HTMLElement {
     <div class="legend-row"><span class="hazard-bands"><i></i><i></i><i></i></span>${s.closureLegendBands}</div>`;
   box.appendChild(legendDisclosure(legend, s.legend));
 
-  // Said once, in the sidebar, rather than on every panel: the overlay is the
-  // plan as it stood when the tiles were built, not a live picture.
   closureDayEl = el('p', 'muted small');
   box.appendChild(closureDayEl);
   syncClosureDay();
@@ -767,12 +804,16 @@ function buildSidebar() {
   input.placeholder = s.search;
   input.setAttribute('aria-label', s.search);
   const results = el('div', 'results');
+  results.setAttribute('role', 'group');
+  results.setAttribute('aria-label', s.search);
   searchBox.append(input, results);
   searchBoxEl = searchBox;
 
   let timer: number | undefined;
   input.oninput = () => {
     window.clearTimeout(timer);
+    refreshSearch = () => {};
+    results.replaceChildren();
     timer = window.setTimeout(() => runSearch(input.value, results), 120);
   };
 
@@ -783,7 +824,7 @@ function buildSidebar() {
 
   exploreBody = el('div', 'explore-body');
   const linesBox = el('div', 'panel');
-  linesBox.appendChild(el('h2', '', s.lines));
+  linesBox.appendChild(lineHeading(s.linesInView));
   lineList = el('div', 'line-list');
   fillLines();
   linesBox.appendChild(lineList);
@@ -871,7 +912,8 @@ function syncFilterSummary() {
   // they have restricted, view or no view.
   const filter = opts.state.operators;
   if (drawsNoOperator(filter)) parts.push(s.operatorsAllOff);
-  else if (!drawsEveryOperator(filter)) parts.push(s.operatorsOff(filter.names.size));
+  else if (!drawsEveryOperator(filter))
+    parts.push(filter.only ? s.operatorOnly(filter.names.size) : s.operatorsOff(filter.names.size));
 
   if (!opts.state.closures) parts.push(s.closuresOff);
 
@@ -920,8 +962,8 @@ function buildFooter(): HTMLElement {
   // The credits are the one place that is markup rather than text: links and
   // the build stamp, built from strings and constants this file owns.
   footer.innerHTML = `
-    <p class="meta">${s.lineCount(registry.counts.lines)} · ${s.stationCount(registry.counts.stations)}</p>
-    <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> contributors · ODbL<br>
+    <p class="meta">${s.lineCount(registry.counts.lines)}, ${s.stationCount(registry.counts.stations)}</p>
+    <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> contributors, ODbL<br>
     <a href="${REPO}">Source on GitHub</a>
     <span class="live-attrib" hidden>${s.liveAttribution}</span>
     <span class="punct-attrib" hidden>${s.punctualityAttribution}</span>
@@ -1049,6 +1091,17 @@ let lineList: HTMLElement | null = null;
 function fillLines() {
   if (!lineList) return;
   const { registry, state } = opts;
+  // The refill replaces every row button, which would drop the row holding
+  // keyboard focus and the row Back returns to once the inspector closes.
+  // Carry both across by line id: the list is rebuilt, the reader's place in
+  // it is not.
+  const active = document.activeElement;
+  const activeId =
+    active instanceof HTMLElement && lineList.contains(active)
+      ? (active.dataset.line ?? null)
+      : null;
+  const returnId =
+    returnFocus && lineList.contains(returnFocus) ? (returnFocus.dataset.line ?? null) : null;
   lineList.innerHTML = '';
   const visible = registry.lines
     .filter((l) => state.modes.has(l.mode))
@@ -1059,41 +1112,158 @@ function fillLines() {
     .sort(compareLines);
   for (const l of visible) lineList.appendChild(lineRow(l));
   if (!visible.length) lineList.appendChild(el('p', 'muted', t().noLinesInView));
+  const freshRow = (id: string | null): HTMLElement | null => {
+    if (!id || !lineList) return null;
+    for (const child of lineList.children)
+      if (child instanceof HTMLElement && child.dataset.line === id) return child;
+    return null;
+  };
+  const activeRow = freshRow(activeId);
+  if (activeRow) activeRow.focus({ preventScroll: true });
+  const returnRow = freshRow(returnId);
+  if (returnRow) returnFocus = returnRow;
 }
 
-function lineRow(l: LineRecord): HTMLElement {
+let coverage: PunctualityFile | null | undefined;
+let refreshSearch = () => {};
+
+function lineHeading(label: string) {
+  const head = el('div', 'line-heading');
+  const key = el('span', 'coverage-key');
+  head.append(el('h2', '', label), key);
+  updateKey(key);
+  return head;
+}
+
+function updateKey(key: HTMLElement) {
+  key.textContent =
+    coverage === undefined ? t().loadingPunctuality : coverage ? t().coverage : t().coverageUnknown;
+  key.classList.toggle('measured', !!coverage);
+}
+
+function updateCoverage(row: HTMLElement) {
+  const score = coverage?.lines[row.dataset.line!];
+  const mark = row.querySelector<HTMLElement>('.coverage')!;
+  const station = row.dataset.station;
+  const s = t();
+  const unavailable = coverage === undefined ? s.loadingPunctuality : s.coverageUnknown;
+  if (station) {
+    const name = score && stationScoreName(score, station);
+    mark.textContent = !coverage
+      ? unavailable
+      : name && score
+        ? s.stationShare(Math.round(score.stations[name].onTime * 100))
+        : s.noStationScore;
+  } else {
+    mark.classList.toggle('measured', !!score);
+    mark.title = !coverage ? unavailable : score ? s.coverage : s.noPunctuality;
+    mark.setAttribute('aria-label', mark.title);
+  }
+}
+
+function updateStationNote() {
+  const note = document.querySelector<HTMLElement>('.station-note');
+  if (!note) return;
+  const s = t();
+  note.textContent = coverage
+    ? s.stationScore(
+        coverage.onTimeThresholdMin,
+        s.punctualityWindow(coverage.window.months, formatMonth(coverage.window.to)),
+      )
+    : '';
+}
+
+export function setCoverage(file: PunctualityFile | null | undefined) {
+  coverage = file;
+  updateStationNote();
+  document.querySelectorAll<HTMLElement>('.coverage-key').forEach(updateKey);
+  document.querySelectorAll<HTMLElement>('.line-row[data-line]').forEach(updateCoverage);
+  if (opts.state.selected && file !== undefined)
+    setLinePunctuality(opts.state.selected, file?.lines[opts.state.selected] ?? null, file);
+}
+
+function syncLineControl(row: HTMLElement) {
+  const line = opts.byId.get(row.dataset.line!);
+  if (!line) return;
+  const { modes, operators, selected } = opts.state;
+  if (selected === line.id) row.setAttribute('aria-current', 'true');
+  else row.removeAttribute('aria-current');
+  const enable = row.querySelector('.enable-line');
+  if (modes.has(line.mode) && operatorShown(operators, line.operator)) enable?.remove();
+  else if (!enable) row.appendChild(el('span', 'enable-line', t().showFiltered));
+}
+
+/** The list, search and an open station must agree when a filter changes. */
+export function syncLineControls() {
+  document.querySelectorAll<HTMLElement>('.line-row[data-line]').forEach(syncLineControl);
+}
+
+function lineRow(l: LineRecord, station?: string): HTMLElement {
   const row = el('button', 'line-row');
-  row.onclick = () => opts.onSelect(l.id);
+  row.dataset.line = l.id;
+  if (station) row.dataset.station = station;
+  row.onclick = () => opts.onSelect(l.id, station);
   const badge = el('span', 'badge', l.ref);
   badge.style.background = l.colour;
   badge.style.color = textOn(l.colour);
-  row.append(badge, el('span', 'line-name', l.name || l.ref));
+  const mark = el('span', 'coverage');
+  if (!station) mark.setAttribute('role', 'img');
+  const label = el('span', 'line-name', l.name || l.ref);
+  label.title = label.textContent!;
+  row.append(badge, label, mark);
+  syncLineControl(row);
+  updateCoverage(row);
   return row;
 }
 
 function runSearch(query: string, container: HTMLElement) {
-  container.innerHTML = '';
-  const q = query.trim().toLowerCase();
+  const q = query.trim();
   if (q.length < 2) return;
-
-  const lines = opts.registry.lines
-    .filter((l) => l.ref.toLowerCase().includes(q) || l.name.toLowerCase().includes(q))
-    .slice(0, 6);
-  for (const l of lines) container.appendChild(lineRow(l));
-
-  // A station result opens the station in the inspector and flies to it: the
-  // panel is where its lines, departures and planner links live, and centring
-  // the map alone would answer half the question.
-  for (const st of opts.searchStations(query)) {
-    const row = el('button', 'line-row');
-    row.onclick = () => opts.onOpenStation(st);
-    row.append(el('span', 'dot'), el('span', 'line-name', st.name));
-    container.appendChild(row);
+  const s = t();
+  const lines = matchingLines(opts.registry.lines, q);
+  const limit = 6;
+  container.appendChild(lineHeading(s.lines));
+  if (!lines.length) container.appendChild(el('p', 'muted', s.noResults));
+  for (const line of lines.slice(0, limit)) container.appendChild(lineRow(line));
+  if (lines.length > limit) {
+    const more = el('details', 'more-services');
+    more.appendChild(el('summary', '', s.moreMatches(lines.length - limit)));
+    more.ontoggle = () => {
+      if (more.open && more.childElementCount === 1) {
+        for (const line of lines.slice(limit)) more.appendChild(lineRow(line));
+      }
+    };
+    container.appendChild(more);
   }
 
-  if (!container.childElementCount) {
-    container.appendChild(el('p', 'muted', t().noResults));
-  }
+  // Only stations depend on loaded tiles. Keep the line nodes and disclosure
+  // intact while the map moves, including the row Back will focus.
+  const stops = el('div', 'station-matches');
+  const heading = el('h2', 'station-heading', s.stationsNearby);
+  const lineFirst = !!lines.length && refKey(lines[0].ref).startsWith(refKey(q));
+  refreshSearch = () => {
+    const stations = opts.searchStations(q);
+    const previous = document.activeElement;
+    const rows = stations.map((st) => {
+      const row = el('button', 'line-row');
+      row.dataset.stop = st.id || st.name;
+      row.onclick = () => opts.onOpenStation(st);
+      row.append(el('span', 'dot'), el('span', 'line-name', st.name));
+      return row;
+    });
+    const restore = (old: HTMLElement) =>
+      rows.find((row) => row.dataset.stop === old.dataset.stop) ??
+      container.parentElement!.querySelector('input')!;
+    if (returnFocus && stops.contains(returnFocus)) returnFocus = restore(returnFocus);
+    const focused =
+      previous instanceof HTMLElement && stops.contains(previous) ? restore(previous) : null;
+    stops.replaceChildren(heading, ...rows);
+    if (!rows.length) stops.appendChild(el('p', 'muted', s.stationSearchHint));
+    if (rows.length && !lineFirst) container.prepend(stops);
+    else container.appendChild(stops);
+    focused?.focus({ preventScroll: true });
+  };
+  refreshSearch();
 }
 
 // ---------------------------------------------------------------------------
@@ -1131,6 +1301,8 @@ function openInspector(title: string, identity: HTMLElement[]): HTMLElement {
   host.innerHTML = '';
   host.classList.add('open');
   inspectorTitle = title;
+  host.setAttribute('aria-label', title);
+  announce(title);
   syncSheetSummary();
 
   const s = t();
@@ -1158,11 +1330,19 @@ function openInspector(title: string, identity: HTMLElement[]): HTMLElement {
   const body = el('div', 'inspector-body');
   host.append(head, body);
   syncWorkspaceLayout();
+  if (
+    active instanceof HTMLElement &&
+    active.matches('button:focus-visible') &&
+    close.getClientRects().length
+  )
+    close.focus({ preventScroll: true });
   return body;
 }
 
 /**
- * Close the inspector and hand focus back to whatever opened it.
+ * Close the inspector and hand focus back to whatever opened it - when that is
+ * still on screen. A row the refill rebuilt or clipped out of the viewport
+ * gives way to the sheet handle or the map rather than being focused blind.
  *
  * Called on every empty re-render, so it no-ops unless the panel is actually
  * open - otherwise merely repainting the map would move the reader's focus.
@@ -1170,6 +1350,8 @@ function openInspector(title: string, identity: HTMLElement[]): HTMLElement {
 function closeInspector() {
   const host = document.getElementById('detail')!;
   inspectorTitle = null;
+  host.removeAttribute('aria-label');
+  announce('');
   shownKey = null;
   inspectorClose = null;
   syncSheetSummary();
@@ -1181,7 +1363,7 @@ function closeInspector() {
   // Class removal reveals the original mounted workspace, including its inputs
   // and disclosures; put its scroll back before returning focus.
   syncWorkspaceLayout();
-  if (target && target.isConnected && target.getClientRects().length) {
+  if (target && target.isConnected && focusableInViewport(target)) {
     target.focus({ preventScroll: true });
   } else focusWorkspace();
 }
@@ -1222,6 +1404,19 @@ function syncWorkspaceLayout() {
 }
 
 /**
+ * Whether Back may land on an element: rendered, with its whole rectangle
+ * inside the viewport. A row half clipped by the rail's edge still has client
+ * rects, but focus the reader cannot see is as good as none.
+ */
+function focusableInViewport(target: HTMLElement): boolean {
+  if (!target.getClientRects().length) return false;
+  const r = target.getBoundingClientRect();
+  return (
+    r.top >= 0 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= window.innerWidth
+  );
+}
+
+/**
  * Where focus goes when the thing that opened the inspector is gone - a line's
  * row can be filtered off the map while its panel is open. Never a source the
  * reader cannot see: the sheet handle when the sheet is showing, the map
@@ -1229,10 +1424,10 @@ function syncWorkspaceLayout() {
  */
 function focusWorkspace() {
   if (handleEl && handleEl.getClientRects().length) {
-    handleEl.focus();
+    handleEl.focus({ preventScroll: true });
     return;
   }
-  document.querySelector<HTMLElement>('#map canvas')?.focus();
+  document.querySelector<HTMLElement>('#map canvas')?.focus({ preventScroll: true });
 }
 
 /**
@@ -1249,7 +1444,46 @@ function metaDisclosure(rows: [string, string][]): HTMLElement {
   return details;
 }
 
-export function renderLinePanel(line: LineRecord | null, handlers: { onClose: () => void }) {
+function announce(text: string) {
+  document.getElementById('announcement')!.textContent = text;
+}
+
+function updateLocator() {
+  const box = document.querySelector<HTMLElement>('.line-location');
+  if (box) box.hidden = !inViewLines || inViewLines.has(box.dataset.line!);
+}
+
+function lineLocator(line: LineRecord) {
+  const box = el('div', 'line-location');
+  box.dataset.line = line.id;
+  const note = el('span', '', t().lineOutside);
+  const locate = el('button', 'text-action', t().showLine);
+  locate.onclick = async () => {
+    locate.disabled = true;
+    try {
+      if (await opts.onLocateLine(line)) {
+        note.textContent = t().lineOutside;
+        locate.textContent = t().showLine;
+      } else {
+        // A valid index can lack geometry for a particular service.
+        note.textContent = t().locateFailed;
+        locate.remove();
+      }
+    } catch {
+      note.textContent = t().locateFailed;
+      locate.textContent = t().retry;
+    } finally {
+      locate.disabled = false;
+    }
+  };
+  box.append(note, locate);
+  return box;
+}
+
+export function renderLinePanel(
+  line: LineRecord | null,
+  handlers: { onClose: () => void; stationName?: string },
+) {
   inspectorClose = handlers.onClose;
   if (!line) {
     closeInspector();
@@ -1273,7 +1507,11 @@ export function renderLinePanel(line: LineRecord | null, handlers: { onClose: ()
   const punct = el('div', 'detail-punctuality');
   punct.dataset.line = line.id;
   punct.appendChild(el('p', 'muted small', s.loadingPunctuality));
-  body.appendChild(punct);
+  if (handlers.stationName) punct.dataset.station = handlers.stationName;
+  body.append(lineLocator(line), punct);
+  updateLocator();
+  if (coverage !== undefined)
+    setLinePunctuality(line.id, coverage?.lines[line.id] ?? null, coverage);
 
   body.appendChild(
     metaDisclosure([
@@ -1296,11 +1534,7 @@ export function renderLinePanel(line: LineRecord | null, handlers: { onClose: ()
  * selected something else can be discarded rather than painted onto the wrong
  * line.
  */
-export function setLinePunctuality(
-  lineId: string,
-  score: LineScore | null,
-  meta: PunctualityFile | null,
-) {
+function setLinePunctuality(lineId: string, score: LineScore | null, meta: PunctualityFile | null) {
   const host = document.getElementById('detail')?.querySelector<HTMLElement>('.detail-punctuality');
   if (!host || host.dataset.line !== lineId || host.dataset.filled === lineId) return;
   host.dataset.filled = lineId;
@@ -1310,7 +1544,14 @@ export function setLinePunctuality(
   if (!meta) {
     // A missing or unreadable score file is a fact about the panel, not
     // silence: an empty section reads as "nothing to report".
-    host.appendChild(el('p', 'muted small', s.punctualityUnavailable));
+    const retry = el('button', 'text-action', s.retry);
+    retry.onclick = () => {
+      delete host.dataset.filled;
+      host.replaceChildren(el('p', 'muted', s.loadingPunctuality));
+      opts.onRetryScores();
+    };
+    host.append(el('p', 'muted', s.punctualityUnavailable), retry);
+    announce(`${inspectorTitle}. ${s.punctualityUnavailable}`);
     return;
   }
   const head = el('div', 'punct-head');
@@ -1325,87 +1566,82 @@ export function setLinePunctuality(
   host.appendChild(head);
 
   if (!score) {
-    host.appendChild(el('p', 'muted small', s.noPunctuality));
+    host.appendChild(el('p', 'muted', s.noPunctuality));
+    announce(`${inspectorTitle}. ${s.noPunctuality}`);
     return;
   }
 
   const { aggregate } = score;
   const pct = Math.round(aggregate.onTime * 100);
+  const explanation = s.onTimeExplainer(meta.onTimeThresholdMin);
   const headline = el('div', 'punct-headline');
-  headline.append(el('span', 'punct-pct', `${pct}%`), el('span', 'punct-unit', s.onTimeShare));
-  host.appendChild(headline);
-
-  // The band bar, not a bell curve. Departure delay is zero-inflated with a
-  // hard floor and a long right tail - a normal curve fitted to its mean and
-  // standard deviation would put nearly a third of departures at a *negative*
-  // delay - so the shape is shown as the measured shares themselves.
-  const bar = el('div', 'punct-bands');
-  bar.title = s.onTimeExplainer(meta.onTimeThresholdMin);
-  for (const band of bands(score, meta.bucketEdges, meta.onTimeThresholdMin)) {
-    const seg = el('span', `punct-band punct-band-${band.key}`);
-    seg.style.width = `${band.share * 100}%`;
-    seg.title = `${s.band[band.key]} — ${(band.share * 100).toFixed(1)}%`;
-    bar.appendChild(seg);
-  }
-  host.appendChild(bar);
-
-  const legend = el('div', 'punct-legend');
-  for (const band of bands(score, meta.bucketEdges, meta.onTimeThresholdMin)) {
-    const item = el('span', 'punct-legend-item');
-    item.append(
-      el('span', `punct-swatch punct-band-${band.key}`),
-      el('span', '', s.band[band.key]),
-    );
-    legend.appendChild(item);
-  }
-  host.appendChild(legend);
-
-  // Median and 90th percentile rather than mean and standard deviation: the
-  // mean of this distribution sits at about its 70th percentile, so it is
-  // worse than the trip most riders actually take, and reporting it as
-  // "typical" is wrong in both directions at once.
-  const facts = el('dl', 'detail-meta');
+  headline.append(el('span', 'punct-pct', `${pct}%`), el('span', 'punct-unit', explanation));
+  announce(`${inspectorTitle}. ${pct}% ${explanation}`);
   const mins = (v: number) => s.minutesLate(formatMinutes(v, meta.bucketEdges));
+  const facts = el('dl', 'detail-meta punct-facts');
   facts.append(
     el('dt', '', s.typicalDelay),
     el('dd', '', mins(aggregate.median)),
     el('dt', '', s.oneInTen),
-    el('dd', '', mins(aggregate.p90)),
-    el('dt', '', s.cancelRate),
-    el('dd', '', `${(aggregate.cancelRate * 100).toFixed(1)}%`),
+    el('dd', '', s.atLeast(mins(aggregate.p90))),
   );
-  host.append(facts, el('p', 'punct-n muted small', s.departureCount(aggregate.n)));
-
+  host.append(headline, facts, el('h4', 'punct-sub', s.scheduled(aggregate.n)));
+  const bar = el('div', 'punct-bands');
+  bar.setAttribute('aria-hidden', 'true');
+  const legend = el('div', 'punct-legend');
+  for (const band of bands(score, meta.bucketEdges, meta.onTimeThresholdMin)) {
+    const seg = el('span', `punct-band punct-band-${band.key}`);
+    seg.style.width = `${band.share * 100}%`;
+    bar.appendChild(seg);
+    const item = el('div', 'punct-legend-item');
+    const share = band.share < 0.0005 ? '<0.1%' : `${(band.share * 100).toFixed(1)}%`;
+    item.append(
+      el('span', `punct-swatch punct-band-${band.key}`),
+      el('span', '', s.band[band.key]),
+      el('span', 'punct-value', share),
+    );
+    legend.appendChild(item);
+  }
+  host.append(bar, legend);
   const stations = worstFirst(score);
   if (!stations.length) return;
-  host.appendChild(el('h4', 'punct-sub', s.byStation));
-  const list = el('div', 'punct-stations');
-
-  const header = el('div', 'punct-row punct-row-head');
-  header.append(
-    el('span', '', ''),
-    el('span', '', s.onTimeShare),
-    el('span', '', s.typicalShort),
-    el('span', '', s.p90Short),
-  );
-  list.appendChild(header);
-
-  for (const [name, st] of stations) {
-    const row = el('div', 'punct-row');
-    const share = el('span', 'punct-value', `${Math.round(st.onTime * 100)}%`);
-    // The on-time column carries the ramp the gauge used, so the list still
-    // scans as a red-to-green ranking now that the per-row bar is gone.
-    share.style.color = punctualityColour(st.onTime);
-    row.append(
-      el('span', 'punct-station', name),
-      share,
-      el('span', 'punct-value muted', formatMinutes(st.median, meta.bucketEdges)),
-      el('span', 'punct-value muted', formatMinutes(st.p90, meta.bucketEdges)),
-    );
-    row.title = `${name} — ${s.departureCount(st.n)}`;
-    list.appendChild(row);
+  const target = host.dataset.station && stationScoreName(score, host.dataset.station);
+  const table = el('table', 'punct-stations');
+  const caption = table.createCaption();
+  caption.append(el('strong', '', s.byStation), el('span', '', s.delayKey));
+  const header = table.createTHead().insertRow();
+  for (const label of [s.station, s.onTimeShare, s.typicalShort, s.p90Short]) {
+    const th = el('th', '', label);
+    th.scope = 'col';
+    header.appendChild(th);
   }
-  host.appendChild(list);
+  const body = table.createTBody();
+  for (const [name, st] of stations) {
+    const row = body.insertRow();
+    const title = el('th', 'punct-station', name);
+    title.scope = 'row';
+    title.appendChild(el('span', 'sample-size', s.departureCount(st.n)));
+    const share = el('td', 'punct-value', `${Math.round(st.onTime * 100)}%`);
+    const mark = el('span', 'punct-swatch');
+    mark.style.backgroundColor = punctualityColour(st.onTime);
+    share.prepend(mark);
+    row.append(
+      title,
+      share,
+      el('td', '', formatMinutes(st.median, meta.bucketEdges)),
+      el('td', '', formatMinutes(st.p90, meta.bucketEdges)),
+    );
+    if (name === target) {
+      row.setAttribute('aria-current', 'true');
+      row.tabIndex = -1;
+      requestAnimationFrame(() => {
+        if (!row.isConnected) return;
+        row.scrollIntoView({ block: 'center' });
+        row.focus({ preventScroll: true });
+      });
+    }
+  }
+  host.appendChild(table);
 }
 
 // ---------------------------------------------------------------------------
@@ -1430,13 +1666,21 @@ export function renderClosurePanel(closure: ClosureRecord, handlers: { onClose: 
   if (key === shownKey) return;
 
   const s = t();
-  const badge = el('span', `badge big hazard-badge effect-${closure.effect}`, '\u26A0');
-  const title = el('div', 'detail-title', s.closureEffect[closure.effect]);
-  const body = openInspector(s.closureEffect[closure.effect], [badge, title]);
+  const badge = el('span', `badge big hazard-badge effect-${closure.effect}`);
+  badge.innerHTML =
+    '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 19 18H1Z M10 8v4 M10 15v.1"/></svg>';
+  const day = closure.day || closureDay;
+  const status = planStatus(day, closure.end);
+  const expired = status === 'past';
+  const effect = s.closureEffect[closure.effect];
+  const heading = expired ? s.pastPlan(effect) : effect;
+  const title = el('div', 'detail-title', heading);
+  const body = openInspector(heading, [badge, title]);
   shownKey = key;
-
   body.appendChild(el('p', 'closure-section', closure.section));
-  body.appendChild(closureSpan(closure));
+  body.appendChild(el('p', 'snapshot', day ? s.closureAsOf(formatDate(day)) : s.undatedPlan));
+  body.appendChild(closureSpan(closure, day, status === 'current'));
+  if (expired) body.appendChild(el('p', 'plan-expired', s.planExpired));
 
   const rows: [string, string][] = [
     [s.closureWorks, closure.works || '\u2014'],
@@ -1448,11 +1692,13 @@ export function renderClosurePanel(closure: ClosureRecord, handlers: { onClose: 
   if (!closure.point && closure.effect !== 'closed') {
     rows.push([s.closureTrack, s.closureDirection[closure.direction]]);
   }
-  rows.push([s.closureHours, closure.hours || s.closureAllDay]);
+  rows.push([day ? formatDate(day) : s.closureHours, closure.hours || s.closureAllDay]);
   body.appendChild(metaDisclosure(rows));
 
-  body.appendChild(closureHistory(closure));
-  body.appendChild(closureLinks(closure));
+  const history = closureHistory(closure);
+  const links = closureLinks(closure);
+  if (expired) body.append(links, history);
+  else body.append(history, links);
 }
 
 /**
@@ -1472,14 +1718,14 @@ export function renderClosurePanel(closure: ClosureRecord, handlers: { onClose: 
  */
 const BAR_MIN_DAYS = 7;
 
-function closureSpan(closure: ClosureRecord): HTMLElement {
+function closureSpan(closure: ClosureRecord, day: string, current: boolean): HTMLElement {
   const s = t();
   const box = el('div', `closure-span band-${closure.band}`);
-  const progress = progressOn(closure, closureDay);
+  const progress = progressOn(closure, day);
 
   const head = el('div', 'span-head');
   head.appendChild(el('span', 'span-length', s.closureSpan(closure.days)));
-  if (progress) {
+  if (progress && current) {
     head.appendChild(
       el('span', 'span-left', progress.left ? s.closureLeft(progress.left) : s.closureEndsToday),
     );
@@ -1548,8 +1794,8 @@ function closureLinks(closure: ClosureRecord): HTMLElement {
     return li;
   };
   list.append(
-    link(projectSearchUrl(closure), s.closureProjectSearch),
     link('https://strecken-info.de', s.closureRegister),
+    link(projectSearchUrl(closure), s.closureProjectSearch),
   );
   box.appendChild(list);
   box.appendChild(el('p', 'muted small', s.closureProjectNote));
@@ -1682,8 +1928,6 @@ export function setStatus(message: string) {
 
 export interface StationHandlers {
   onClose: () => void;
-  /** A badge was clicked: select that line. */
-  onLine: (lineId: string) => void;
   /** "Directions from/to here": hand this end to the planner. */
   onDirections: (dir: 'from' | 'to', station: StationRecord) => void;
   /**
@@ -1723,22 +1967,18 @@ export function renderStationPanel(station: StationRecord, handlers: StationHand
   const body = openInspector(station.name, [title]);
   shownKey = key;
 
-  body.appendChild(el('div', 'pop-lines-label', s.servedBy));
-  const badges = el('div', 'pop-lines');
+  const services = el('div', 'pop-lines');
   if (station.lines.length) {
-    for (const line of station.lines) {
-      const badge = el('button', 'badge', line.ref);
-      badge.type = 'button';
-      badge.style.background = line.colour;
-      badge.style.color = textOn(line.colour);
-      badge.title = line.name || line.ref;
-      badge.onclick = () => handlers.onLine(line.id);
-      badges.appendChild(badge);
-    }
-  } else {
-    badges.textContent = '\u2014';
-  }
-  body.appendChild(badges);
+    const more = el('details', 'more-services');
+    const limit = 3;
+    if (station.lines.length > limit)
+      more.appendChild(el('summary', '', s.moreMatches(station.lines.length - limit)));
+    station.lines.forEach((line, i) => {
+      const row = lineRow(line, station.name);
+      (i < limit ? services : more).appendChild(row);
+    });
+    if (station.lines.length > limit) services.appendChild(more);
+  } else services.appendChild(el('p', 'muted', s.noLinesInView));
 
   const actions = el('div', 'pop-actions');
   const action = (dir: 'from' | 'to', label: string) => {
@@ -1749,6 +1989,8 @@ export function renderStationPanel(station: StationRecord, handlers: StationHand
   };
   actions.append(action('from', s.planDirectionsFrom), action('to', s.planDirectionsTo));
   body.appendChild(actions);
+  body.append(el('h3', 'pop-lines-label', s.servedBy), el('p', 'station-note'), services);
+  updateStationNote();
 
   // A station with no resolved stopId has no board to show, and a labelled
   // empty section would be a claim about a station rather than about the data.

@@ -4,7 +4,29 @@ import type { ClosureDirection, ClosureEffect } from '../shared/closures.ts';
 
 export interface Strings {
   search: string;
+  linesInView: string;
   noResults: string;
+  stationsNearby: string;
+  stationSearchHint: string;
+  moreMatches: (n: number) => string;
+  showFiltered: string;
+  showLine: string;
+  lineOutside: string;
+  locateFailed: string;
+  retry: string;
+  coverage: string;
+  coverageUnknown: string;
+  stationScore: (threshold: number, period: string) => string;
+  stationShare: (pct: number) => string;
+  noStationScore: string;
+  scheduled: (n: number) => string;
+  delayKey: string;
+  atLeast: (delay: string) => string;
+  pastPlan: (effect: string) => string;
+  planExpired: string;
+  undatedPlan: string;
+  operatorOnly: (n: number) => string;
+  planResults: (n: number) => string;
   modes: string;
   longdistance: string;
   regional: string;
@@ -16,6 +38,7 @@ export interface Strings {
   operators: string;
   allOperators: string;
   noOperatorsInView: string;
+  station: string;
   stations: string;
   lines: string;
   servedBy: string;
@@ -70,7 +93,6 @@ export interface Strings {
   liveAttribution: string;
   punctuality: string;
   onTimeShare: string;
-  cancelRate: string;
   typicalDelay: string;
   oneInTen: string;
   typicalShort: string;
@@ -197,7 +219,31 @@ export interface Strings {
 
 const STRINGS: Strings = {
   search: 'Search for a line or station…',
-  noResults: 'No matches',
+  linesInView: 'Lines in view',
+  noResults: 'No matching lines',
+  stationsNearby: 'Stations in loaded map tiles',
+  stationSearchHint: 'No matching stations here. Move the map or zoom in to search more stops.',
+  moreMatches: (n) => `Show ${n} more`,
+  showFiltered: 'Enable and show',
+  showLine: 'Show on map',
+  lineOutside: 'This line is outside the map view or hidden at this zoom level',
+  locateFailed: 'Route location unavailable',
+  retry: 'Retry',
+  coverage: 'Punctuality available',
+  coverageUnknown: 'Coverage unavailable',
+  stationScore: (threshold, period) =>
+    `Under ${threshold} min late at this station, excluding cancellations. ${period}.`,
+  stationShare: (pct) => `${pct}% on time`,
+  noStationScore: 'No station record',
+  scheduled: (n) => `${n.toLocaleString('en')} scheduled departures`,
+  delayKey:
+    'Delays are for departures that ran. One in ten departures was at least as late as the last column shows.',
+  atLeast: (delay) => `at least ${delay}`,
+  pastPlan: (effect) => `Past plan: ${effect}`,
+  planExpired: 'The planned end date has passed. Check DB InfraGO for current restrictions.',
+  undatedPlan: 'Construction plan date unavailable',
+  operatorOnly: (n) => `Only ${n} operator${n === 1 ? '' : 's'}`,
+  planResults: (n) => `Show ${n} journey${n === 1 ? '' : 's'}`,
   modes: 'Modes',
   longdistance: 'Long-distance',
   regional: 'Regional',
@@ -209,8 +255,9 @@ const STRINGS: Strings = {
   operators: 'Operators',
   allOperators: 'All operators',
   noOperatorsInView: 'No operators in view',
+  station: 'Station',
   stations: 'Stations',
-  lines: 'Lines',
+  lines: 'Lines nationwide',
   servedBy: 'Lines serving this station',
   close: 'Close',
   clearSelection: 'Clear selection',
@@ -262,34 +309,33 @@ const STRINGS: Strings = {
   departuresUnavailable: 'Departures unavailable right now',
   noDepartures: 'No departures found',
   cancelled: 'Cancelled',
-  scheduledOnly: 'No live estimate — scheduled time shown',
+  scheduledOnly: 'No live estimate available. Scheduled time shown.',
   platform: (n: string) => `Pl. ${n}`,
   liveAttribution: 'Departures via <a href="https://transitous.org">Transitous</a>',
   punctuality: 'Punctuality',
-  onTimeShare: 'on time',
-  cancelRate: 'Cancelled',
+  onTimeShare: 'On time',
   // Median, not mean: on this distribution the mean is worse than the trip
   // about 70% of riders actually get.
-  typicalDelay: 'Typically',
-  oneInTen: '1 train in 10',
-  typicalShort: 'typ',
-  p90Short: 'p90',
+  typicalDelay: 'Typical delay',
+  oneInTen: '1 in 10 departures',
+  typicalShort: 'Typical',
+  p90Short: '1 in 10',
   band: {
     punctual: 'To the minute',
-    slight: 'Under 6 min',
+    slight: '1–5 min',
     late: '6–15 min',
     severe: '16 min or more',
     cancelled: 'Cancelled',
   },
-  byStation: 'By station, worst first — minutes late',
+  byStation: 'Stations with the lowest punctuality first',
   noPunctuality: 'No punctuality record for this line',
   punctualityAttribution:
     'Punctuality: <a href="https://huggingface.co/datasets/piebro/deutsche-bahn-data">Deutsche Bahn open data</a> (CC BY 4.0)',
   punctualityWindow: (months, to) => `${months} month${months === 1 ? '' : 's'} to ${to}`,
-  onTimeExplainer: (threshold) => `Departures less than ${threshold} minutes late`,
+  onTimeExplainer: (threshold) => `of departures that ran were under ${threshold} minutes late`,
   // The interface is English, so its numbers are grouped and pointed the
   // English way even though every name in them is German.
-  departureCount: (n) => `${n.toLocaleString('en')} departures`,
+  departureCount: (n) => `${n.toLocaleString('en')} scheduled`,
   minutesLate: (n) => `${n} min late`,
   closures: 'Construction',
   showClosures: 'Closures and works',
@@ -314,7 +360,7 @@ const STRINGS: Strings = {
   closureWorks: 'Works',
   closureLine: 'Line',
   closureTrack: 'Track',
-  closureHours: 'Today',
+  closureHours: 'Planned hours',
   closureAllDay: 'All day',
   closureUntil: 'Until',
   closureFrom: 'From',
@@ -326,8 +372,8 @@ const STRINGS: Strings = {
   closureMovedEarlier: (from) => `Was to run until ${from}`,
   // Said plainly rather than left to be inferred: the log only knows what it
   // has watched, and it started the day the job first ran.
-  closureNoHistory: 'Not yet in our record when this closure was first seen',
-  closureAsOf: (day) => `Construction as planned on ${day}`,
+  closureNoHistory: 'No earlier history in our records',
+  closureAsOf: (day) => `Construction plan as of ${day}`,
   closureAttribution:
     'Construction: <a href="https://strecken-info.de">DB InfraGO strecken.info</a>',
   closureLegendSingle: 'One track only (zoom 6+)',
@@ -361,19 +407,18 @@ const STRINGS: Strings = {
   // Said rather than implied. DB publishes project pages, not possessions, and
   // its search matches the prose on them - so this is a lead, not a citation.
   closureProjectNote:
-    'Searches DB InfraGO\u2019s project portal for this place. ' +
-    'There is no official page for an individual possession.',
+    'Search DB InfraGO projects near this place. Results may include unrelated works.',
   closureRegister: 'DB InfraGO strecken.info',
   coachAttribution: 'Coach: <a href="https://global.flixbus.com">FlixMobility Tech GmbH</a>',
   // The marks are trademarks of the companies they name; the map shows them to
   // say who runs a line and claims nothing else by it.
   logoAttribution:
     'Operator marks: <a href="https://commons.wikimedia.org">Wikimedia Commons</a>, ' +
-    'public domain · trademarks of their owners',
+    'public domain, trademarks of their owners',
   // `commit` arrives as a link to the commit on GitHub, so this one is markup
   // rather than text. The date is dropped rather than left dangling after the
   // separator when the build has a commit but no readable date behind it.
-  buildStamp: (commit, when) => (when ? `Build ${commit} · ${when}` : `Build ${commit}`),
+  buildStamp: (commit, when) => (when ? `Build ${commit}, ${when}` : `Build ${commit}`),
 
   tabExplore: 'Explore',
   tabPlan: 'Plan',
@@ -398,13 +443,14 @@ const STRINGS: Strings = {
   // The control is named by what it decides, not by the parameter it sets.
   planBikeQuestion: 'How far will you ride at each end?',
   planBikeNone: 'No bike',
-  planBikeMinutes: (n) => (n >= 60 ? `${n / 60} h${n % 60 ? ` ${n % 60} min` : ''}` : `${n} min`),
+  planBikeMinutes: (n) =>
+    n >= 60 ? `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}` : `${n} min`,
   planCarriage: 'Take the bike on board',
   // Said plainly, because turning this on can empty the results for a reason
   // that is nothing to do with the journey - see docs/spike-transitous.md.
   planCarriageNote:
-    'Most German timetables do not publish whether bikes are carried, and this ' +
-    'filter treats silence as no. It can return nothing at all.',
+    'Most German timetables do not say whether bikes are allowed. ' +
+    'This filter excludes those services, so you may see fewer results.',
   planSubmit: 'Find routes',
   planRefresh: 'Refresh routes',
   planLoading: 'Finding routes…',
@@ -427,14 +473,14 @@ const STRINGS: Strings = {
   planWalk: 'Walk',
   planBikeLeg: 'Cycle',
   planPlatform: (n) => `Pl. ${n}`,
-  planChange: (n, station) => `Change ${n} · ${station}`,
-  planShowLeg: (n, service) => `Show ${n === null ? service : `leg ${n} · ${service}`} on map`,
+  planChange: (n, station) => `Change ${n}, ${station}`,
+  planShowLeg: (n, service) => `Show ${n === null ? service : `leg ${n}, ${service}`} on map`,
   planArrival: 'Arrive',
   planDeparture: 'Depart',
   planTimeUnknown: 'Time not published',
   planJourneyColours:
-    'Colours identify journey legs, not official line colours. Select a leg or change on the map or in the list.',
-  planAlternative: (dur: string) => `Alt · ${dur}`,
+    'Journey leg colours differ from official line colours. Select a leg or change on the map or in the list.',
+  planAlternative: (dur: string) => `Alt, ${dur}`,
   planStart: 'Start',
   planDTicketBadge: 'D-Ticket',
   planDTicketNote: 'Included in Deutschland-Ticket',

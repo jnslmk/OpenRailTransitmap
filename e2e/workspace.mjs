@@ -454,6 +454,21 @@ async function run(page) {
       await goto(page, hash, `?${new URLSearchParams({ modes: modes.join(','), line: line.id })}`);
       await assertNormalized('a disabled selected mode');
 
+      await page.fill('#sidebar input[type="search"]', 'RB 47');
+      const match = page.locator(`.results [data-line="${line.id}"]`);
+      await match.locator('.enable-line').waitFor();
+      await match.press('Enter');
+      await page.waitForSelector('#detail.open .close:focus');
+      eq(await match.getAttribute('aria-current'), 'true', 'keyboard selection marks its result');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('body.ready');
+      await settle(page, 0);
+      eq(
+        new URL(page.url()).searchParams.get('line'),
+        line.id,
+        'enabling from search survives reload',
+      );
+
       await goto(page, hash, `?${new URLSearchParams({ opoff: line.operator, line: line.id })}`);
       await assertNormalized('an excluded selected operator');
 
