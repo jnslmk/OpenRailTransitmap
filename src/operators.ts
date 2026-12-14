@@ -135,12 +135,17 @@ export const operatorKey = (f: OperatorFilter): string =>
  * to null, and `in` on a null needle is a runtime error, which in MapLibre
  * means a warning on the console and a layer that paints nothing at all.
  */
-export function operatorExpression(f: OperatorFilter): ExpressionSpecification | null {
+export function operatorExpression(
+  f: OperatorFilter,
+  rawOperators: Iterable<string> = [],
+): ExpressionSpecification | null {
   if (drawsEveryOperator(f)) return null;
+  const keys = new Set([...f.names].map(normalizeOperatorName));
+  const spellings = [...rawOperators].filter((name) => keys.has(normalizeOperatorName(name)));
   const named: ExpressionSpecification = [
     'in',
     ['to-string', ['get', 'operator']],
-    ['literal', [...new Set([...f.names].flatMap(operatorVariants))]],
+    ['literal', [...new Set([...f.names].flatMap(operatorVariants).concat(spellings))]],
   ];
   return f.only ? named : ['!', named];
 }

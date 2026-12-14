@@ -65,7 +65,7 @@
 import { readFileSync, writeFileSync, existsSync, renameSync, unlinkSync } from 'node:fs';
 import { asyncBufferFromUrl, parquetMetadataAsync, parquetReadObjects } from 'hyparquet';
 
-import { namesMatch, normaliseName } from './stop-ids.ts';
+import { namesEqual, namesMatch, normaliseName } from './stop-ids.ts';
 
 // Preserve geographic qualifiers: stripping them makes distinct towns identical.
 function punctualityName(name: string): string {
@@ -76,8 +76,62 @@ function punctualityNamesMatch(a: string, b: string): boolean {
   const na = punctualityName(a),
     nb = punctualityName(b);
   if (na === nb && na !== '') return true;
-  // The feed has no coordinates; require all meaningful town words to agree.
-  return !/[()]/.test(a + b) && namesMatch(a, b);
+  // Unlike stop-ID resolution, this join has no distance check. Preserve
+  // geographic qualifiers and compare them before using the looser matcher.
+  const parts = (s: string) => {
+    const qualifier = [...s.matchAll(/\(([^)]+)\)/g)]
+      .map((m) => normaliseName(m[1], true))
+      .filter((q) => !/^(?:tief\w*|oben|s bahn|u)$/.test(q));
+    return { qualifier, base: normaliseName(s) };
+  };
+  const expand = (s: string) =>
+    s
+      .replace(/\bbrsg\b/g, 'breisgau')
+      .replace(/\bweinstr\b/g, 'weinstrasse')
+      .replace(/\boldb\b/g, 'oldenburg')
+      .replace(/\b(?:westw|westerw|ww)\b/g, 'westerwald')
+      .replace(/\b(?:kr|kreis)\b/g, '')
+      .replace(/\b(?:b|bei)\b/g, '')
+      .replace(/\b(?:an|am|der|den|im|in|a|d)\b/g, '')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+  const compatible = (x: string, y: string) => {
+    const left = expand(x),
+      right = expand(y);
+    return (
+      left.length > 0 &&
+      right.length > 0 &&
+      left
+        .slice(0, Math.min(left.length, right.length))
+        .every((word, i) => word.startsWith(right[i]) || right[i].startsWith(word))
+    );
+  };
+  const pa = parts(a),
+    pb = parts(b);
+  // The town's DB and OSM names use different, both valid, geographic
+  // descriptions (near Dieburg versus the state of Hesse).
+  const muensterDieburg =
+    pa.base === 'muenster' &&
+    pb.base === 'muenster' &&
+    ((pa.qualifier.includes('b dieburg') && pb.qualifier.includes('hessen')) ||
+      (pb.qualifier.includes('b dieburg') && pa.qualifier.includes('hessen')));
+  if (
+    pa.qualifier.length &&
+    pb.qualifier.length &&
+    !muensterDieburg &&
+    !pa.qualifier.some((x) => pb.qualifier.some((y) => compatible(x, y)))
+  )
+    return false;
+  const conflicts = (qualified: typeof pa, other: typeof pb) => {
+    if (!qualified.qualifier.length || other.qualifier.length) return false;
+    if (!other.base.startsWith(`${qualified.base} `)) return false;
+    const tail = other.base.slice(qualified.base.length).trim();
+    if (tail === 'hp') return false;
+    return !qualified.qualifier.some((q) => compatible(q, tail));
+  };
+  if (conflicts(pa, pb) || conflicts(pb, pa)) return false;
+  return namesMatch(a.replace(/\bSt\b/g, 'Sankt'), b.replace(/\bSt\b/g, 'Sankt'));
 }
 
 // ---------------------------------------------------------------------------
@@ -314,6 +368,20 @@ export function buildIndex(
         stats.ambiguous++;
         return null;
       }
+    }
+
+    // Abbreviated qualifiers and platform suffixes can describe the same
+    // station. Prefer these equal base names over broad substring matches.
+    for (const c of candidates) {
+      if (c.raw.some((n) => namesEqual(n, stationName) && punctualityNamesMatch(n, stationName))) {
+        matched = c.id;
+        count++;
+      }
+    }
+    if (count === 1) return matched;
+    if (count > 1) {
+      stats.ambiguous++;
+      return null;
     }
 
     for (const c of candidates) {
