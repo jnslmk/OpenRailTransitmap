@@ -26,6 +26,8 @@ import {
 export interface ClosureRecord {
   /** DB InfraGO's own id for the restriction. */
   id: string;
+  /** Build date of the plan, distinct from the period of the work. */
+  day: string;
   effect: ClosureEffect;
   direction: ClosureDirection;
   /** The work being done, in English where the category is a known one. */
@@ -84,6 +86,7 @@ export function parseClosure(props: Record<string, unknown>, isPoint: boolean): 
 
   return {
     id: str('id'),
+    day: str('day'),
     effect: EFFECTS.has(effect) ? effect : 'other',
     direction: DIRECTIONS.has(direction) ? direction : 'both',
     works: str('works'),
@@ -126,6 +129,13 @@ function readMoves(packed: string): EndMove[] {
 export function endMoved(c: ClosureRecord): 'later' | 'earlier' | null {
   if (!c.firstEnd || !c.end || c.firstEnd === c.end) return null;
   return c.end > c.firstEnd ? 'later' : 'earlier';
+}
+
+/** A plan can be out of date while its planned end is still in the future. */
+export function planStatus(day: string, end: string, now = new Date()) {
+  const today = now.toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+  if (end && end < today) return 'past';
+  return day === today ? 'current' : 'snapshot';
 }
 
 /** `2026-12-12` as a date a reader takes in, in the interface's language. */

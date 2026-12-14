@@ -4,15 +4,7 @@
  *
  * Unlike departures, this is not live: the scores are a static file built by
  * pipeline/punctuality.ts from Deutsche Bahn's published delay record and
- * shipped next to lines.json. It is fetched lazily - on the first line
- * selection rather than at startup - because a rider who only ever pans the
- * map should not pay ~1 MB for a panel they never open, and it is fetched
- * once, because the file does not change under a running tab.
- *
- * A missing or unreadable file is not an error the rider needs to hear about:
- * the map is a map with or without punctuality, so a failed load reads as "no
- * scores" and the panel omits the section. That also keeps a checkout with no
- * committed data/punctuality.json from throwing on selection.
+ * shipped next to lines.json. The map can load independently of the scores.
  */
 
 export interface StationScore {
@@ -47,15 +39,28 @@ export interface PunctualityFile {
 let pending: Promise<PunctualityFile | null> | null = null;
 
 /**
- * Load the score file, once per page. Concurrent callers share the one
- * request; a failed load is remembered as "no scores" rather than retried on
- * every selection, since the file is static and a 404 will still be a 404.
+ * Share one request across the list and inspector. Only an explicit retry
+ * should repeat a failed fetch, not every map movement or line selection.
  */
-export function loadPunctuality(base: string): Promise<PunctualityFile | null> {
-  pending ??= fetch(`${base}punctuality.json`)
+export function loadPunctuality(base: string, retry = false): Promise<PunctualityFile | null> {
+  if (retry) pending = null;
+  pending ??= fetch(`${base}punctuality.json`, { signal: AbortSignal.timeout(15000) })
     .then((r) => (r.ok ? (r.json() as Promise<PunctualityFile>) : null))
+    .then((file) => (file?.lines && file.window && Array.isArray(file.bucketEdges) ? file : null))
     .catch(() => null);
   return pending;
+}
+
+/** DB usually abbreviates the full OSM station name. Never infer a partial match. */
+export function stationScoreName(score: LineScore, name: string): string | undefined {
+  if (Object.hasOwn(score.stations, name)) return name;
+  const key = (n: string) =>
+    n
+      .trim()
+      .toLowerCase()
+      .replace(/\bhauptbahnhof\b/g, 'hbf');
+  const matches = Object.keys(score.stations).filter((n) => key(n) === key(name));
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 /** A line's stations, worst first - the order the breakdown is read in. */
@@ -76,20 +81,15 @@ export interface Band {
  * the cancelled ones - so the segments sum to the whole timetable and the bar
  * cannot quietly omit the trains that never ran.
  *
- * The split is chosen so the picture stays honest at a glance. `punctual` and
- * `slight` together are exactly the published on-time share (both sit under
- * the six-minute threshold), so the bar agrees with the headline percentage
- * rather than offering a second, subtly different one. Separating them is what
- * shows the shape the headline hides: 30% of departures nationally leave at
- * *exactly* zero delay, and a line whose punctuality is all "five minutes
- * late" is a different experience from one that is genuinely on the minute.
+ * The headline instead divides by trains that ran. Use the histogram total
+ * to recover the exact cancellation count, since cancelRate is rounded.
  */
 export function bands(score: LineScore, edges: number[], threshold: number): Band[] {
   const scheduled = score.aggregate.n;
   if (!scheduled) return [];
   const sum = (from: number, to: number) =>
     score.hist.filter((_, i) => edges[i] >= from && edges[i] < to).reduce((a, b) => a + b, 0);
-  const cancelled = Math.round(score.aggregate.cancelRate * scheduled);
+  const cancelled = scheduled - score.hist.reduce((total, count) => total + count, 0);
   const all: Band[] = [
     { key: 'punctual', share: sum(0, 1) / scheduled },
     { key: 'slight', share: sum(1, threshold) / scheduled },
