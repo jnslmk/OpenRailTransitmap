@@ -1457,7 +1457,6 @@ body.chrome-hidden #map {
   transform: translateX(-50%) translateY(0);
 }
 
-/* The sheet and on-screen keyboard both change the available map height. */
 @media (max-width: 1199px) {
   .inspector-head .close {
     display: none;
@@ -2427,10 +2426,14 @@ details.filter-disclosure > summary:focus-visible,
 .maplibregl-canvas:focus-visible,
 .map-credits summary:focus-visible,
 .map-credits a:focus-visible,
-.maplibregl-ctrl-group button:focus,
+.maplibregl-ctrl-group button:focus-visible,
 .maplibregl-ctrl button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+  box-shadow: none;
+}
+
+.maplibregl-ctrl-group button:focus {
   box-shadow: none;
 }
 
@@ -2463,6 +2466,36 @@ details.filter-disclosure > summary:focus-visible,
   .maplibregl-ctrl-top-right,
   .maplibregl-ctrl-bottom-right {
     flex-direction: column;
+  }
+}
+
+/* The sheet and on-screen keyboard both change the available map height. */
+@container (max-height: 332px) {
+  .maplibregl-ctrl-bottom-right {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    gap: 6px;
+    padding-right: 8px;
+  }
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group {
+    display: flex;
+    margin: 0 0 6px;
+  }
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group button + button {
+    border-top: 0;
+    border-left: 1px solid var(--grey);
+  }
+  .map-credits-sources {
+    right: 0;
+    bottom: calc(100% + 40px);
+    max-height: max(0px, calc(100cqh - 68px));
+  }
+  @media (pointer: coarse) {
+    .map-credits-sources {
+      bottom: calc(100% + 50px);
+      max-height: max(0px, calc(100cqh - 98px));
+    }
   }
 }
 
