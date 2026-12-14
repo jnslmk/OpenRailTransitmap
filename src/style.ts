@@ -860,19 +860,203 @@ function closureLayers(): LayerSpecification[] {
 }
 
 /**
- * The OpenStreetMap standard raster, the ground everything else is drawn on.
+ * OpenFreeMap vector basemap (OpenMapTiles schema), styled to sit quietly
+ * under the LNVG route bands.
  *
- * Desaturated and half-transparent over the flat LNVG ground, so it reads as
- * context rather than as the map: the rail bands have to dominate, and OSM's
- * own colours - motorway orange, forest green - would otherwise argue with
- * them. Larger cities get separate labels above the railway bands.
+ * Place, POI, and aerodrome labels are omitted so the basemap never duplicates
+ * our own `city-labels` or station names. Railway tracks (main lines, sidings,
+ * and urban rail) are kept and drawn beneath the coloured route bands so the
+ * network stays grounded in real track geometry; muted street names appear at
+ * z13.8+ in the self-hosted Fira Sans font for tram and journey-planner context.
  */
-const osmRasterSource = () => ({
-  type: 'raster' as const,
-  tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-  tileSize: 256,
-  maxzoom: 19,
-});
+const BASEMAP_TILEJSON = 'https://tiles.openfreemap.org/planet';
+
+function basemapLayers(): LayerSpecification[] {
+  return [
+    {
+      id: 'basemap-landuse-residential',
+      type: 'fill',
+      source: 'basemap',
+      'source-layer': 'landuse',
+      filter: ['in', ['get', 'class'], ['literal', ['residential', 'suburb', 'neighbourhood']]],
+      paint: { 'fill-color': '#eaeae8' },
+    },
+    {
+      id: 'basemap-landcover',
+      type: 'fill',
+      source: 'basemap',
+      'source-layer': 'landcover',
+      filter: ['in', ['get', 'class'], ['literal', ['wood', 'grass', 'farmland']]],
+      paint: { 'fill-color': '#e7ece5', 'fill-opacity': 0.55 },
+    },
+    {
+      id: 'basemap-park',
+      type: 'fill',
+      source: 'basemap',
+      'source-layer': 'park',
+      paint: { 'fill-color': '#e2ebe0', 'fill-opacity': 0.65 },
+    },
+    {
+      id: 'basemap-water',
+      type: 'fill',
+      source: 'basemap',
+      'source-layer': 'water',
+      paint: { 'fill-color': '#d5e3ed' },
+    },
+    {
+      id: 'basemap-waterway',
+      type: 'line',
+      source: 'basemap',
+      'source-layer': 'waterway',
+      paint: { 'line-color': '#cde0ec', 'line-width': 1.2 },
+    },
+    {
+      id: 'basemap-building',
+      type: 'fill',
+      source: 'basemap',
+      'source-layer': 'building',
+      minzoom: 13.5,
+      paint: { 'fill-color': '#e3e3e0', 'fill-outline-color': '#d6d6d3' },
+    },
+    {
+      id: 'basemap-roads-minor',
+      type: 'line',
+      source: 'basemap',
+      'source-layer': 'transportation',
+      minzoom: 12,
+      filter: ['in', ['get', 'class'], ['literal', ['minor', 'service', 'track', 'path']]],
+      paint: {
+        'line-color': '#dcdcd8',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.8, 15, 2.6],
+      },
+    },
+    {
+      id: 'basemap-roads-major-casing',
+      type: 'line',
+      source: 'basemap',
+      'source-layer': 'transportation',
+      filter: ['in', ['get', 'class'], ['literal', ['primary', 'secondary', 'tertiary']]],
+      paint: {
+        'line-color': '#d2d2ce',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.0, 12, 3.0, 15, 6.5],
+      },
+    },
+    {
+      id: 'basemap-roads-major',
+      type: 'line',
+      source: 'basemap',
+      'source-layer': 'transportation',
+      filter: ['in', ['get', 'class'], ['literal', ['primary', 'secondary', 'tertiary']]],
+      paint: {
+        'line-color': LNVG.white,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.6, 12, 1.8, 15, 4.8],
+      },
+    },
+    {
+      id: 'basemap-roads-motorway',
+      type: 'line',
+      source: 'basemap',
+      'source-layer': 'transportation',
+      filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk']]],
+      paint: {
+        'line-color': '#c8c8c4',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.9, 10, 2.0, 14, 4.2],
+      },
+    },
+    {
+      id: 'basemap-boundaries',
+      type: 'line',
+      source: 'basemap',
+      'source-layer': 'boundary',
+      filter: ['all', ['<=', ['get', 'admin_level'], 4], ['!=', ['get', 'maritime'], 1]],
+      paint: {
+        'line-color': '#c7c7c4',
+        'line-width': ['case', ['==', ['get', 'admin_level'], 2], 1.4, 0.8],
+        'line-dasharray': [4, 2],
+      },
+    },
+    {
+      id: 'basemap-rail-service',
+      type: 'line',
+      source: 'basemap',
+      'source-layer': 'transportation',
+      minzoom: 13,
+      filter: ['all', ['==', ['get', 'class'], 'rail'], ['has', 'service']],
+      paint: {
+        'line-color': '#b0b4ba',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 13, 0.7, 16, 1.4],
+      },
+    },
+    {
+      id: 'basemap-rail-transit',
+      type: 'line',
+      source: 'basemap',
+      'source-layer': 'transportation',
+      minzoom: 12,
+      filter: ['==', ['get', 'class'], 'transit'],
+      paint: {
+        'line-color': '#aeb3ba',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 15, 1.4],
+        'line-dasharray': [2, 2],
+        'line-opacity': ['case', ['==', ['get', 'brunnel'], 'tunnel'], 0.4, 0.85],
+      },
+    },
+    {
+      id: 'basemap-rail-main-base',
+      type: 'line',
+      source: 'basemap',
+      'source-layer': 'transportation',
+      filter: ['all', ['==', ['get', 'class'], 'rail'], ['!', ['has', 'service']]],
+      paint: {
+        'line-color': '#949aa3',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.8, 11, 1.4, 14, 2.4, 16, 3.0],
+        'line-opacity': ['case', ['==', ['get', 'brunnel'], 'tunnel'], 0.4, 0.9],
+      },
+    },
+    {
+      id: 'basemap-rail-main-dash',
+      type: 'line',
+      source: 'basemap',
+      'source-layer': 'transportation',
+      minzoom: 11,
+      filter: [
+        'all',
+        ['==', ['get', 'class'], 'rail'],
+        ['!', ['has', 'service']],
+        ['!=', ['get', 'brunnel'], 'tunnel'],
+      ],
+      paint: {
+        'line-color': LNVG.ground,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.8, 14, 1.4, 16, 1.8],
+        'line-dasharray': [3, 3],
+      },
+    },
+    {
+      id: 'basemap-street-names',
+      type: 'symbol',
+      source: 'basemap',
+      'source-layer': 'transportation_name',
+      minzoom: 13.8,
+      filter: [
+        'all',
+        ['!=', ['get', 'class'], 'rail'],
+        ['!=', ['get', 'class'], 'transit'],
+        ['!=', ['get', 'brunnel'], 'tunnel'],
+      ],
+      layout: {
+        'symbol-placement': 'line',
+        'text-field': ['get', 'name'],
+        'text-font': FONT_REGULAR,
+        'text-size': 10.5,
+      },
+      paint: {
+        'text-color': '#787878',
+        'text-halo-color': LNVG.ground,
+        'text-halo-width': 1.2,
+      },
+    },
+  ];
+}
 
 /** Geographic anchors at regional scale; station names take over on zooming in. */
 function cityLayer(): SymbolLayerSpecification {
@@ -923,17 +1107,12 @@ export function buildStyle({ base }: StyleOptions): StyleSpecification {
     glyphs: `${base}fonts/{fontstack}/{range}.pbf`,
     sources: {
       rail: { type: 'vector', url: `pmtiles://${base}tiles/rail.pmtiles` },
-      osm: osmRasterSource(),
+      basemap: { type: 'vector', url: BASEMAP_TILEJSON },
       places: { type: 'geojson', data: `${base}places.geojson` },
     },
     layers: [
       { id: 'background', type: 'background', paint: { 'background-color': LNVG.ground } },
-      {
-        id: 'osm',
-        type: 'raster',
-        source: 'osm',
-        paint: { 'raster-opacity': 0.55, 'raster-saturation': -0.7 },
-      },
+      ...basemapLayers(),
     ],
   };
 

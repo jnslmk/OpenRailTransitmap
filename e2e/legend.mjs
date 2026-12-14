@@ -747,16 +747,24 @@ await context.addInitScript(() => {
     });
   }, 10);
 });
-// The street underlay comes from OSM's own tile server. Serving it a blank tile
-// keeps the run off that server and out of its rate limits, and keeps the map's
+// The vector basemap comes from OpenFreeMap. Returning an empty TileJSON and
+// 204 tiles keeps the run off third-party tile servers and keeps the map's
 // `load` event from waiting on a network that a CI box may not have.
-const BLANK_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
-  'base64',
-);
-await context.route('https://tile.openstreetmap.org/**', (route) =>
-  route.fulfill({ status: 200, contentType: 'image/png', body: BLANK_PNG }),
-);
+const MOCK_BASEMAP_TILEJSON = JSON.stringify({
+  tilejson: '3.0.0',
+  tiles: ['https://tiles.openfreemap.org/planet/mock/{z}/{x}/{y}.pbf'],
+  maxzoom: 14,
+});
+await context.route('https://tiles.openfreemap.org/**', (route) => {
+  if (route.request().url().endsWith('/planet')) {
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: MOCK_BASEMAP_TILEJSON,
+    });
+  }
+  return route.fulfill({ status: 204 });
+});
 
 const page = await context.newPage();
 page.on('pageerror', (err) => console.error('[page error]', err.message));
