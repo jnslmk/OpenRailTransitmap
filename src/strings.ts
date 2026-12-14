@@ -169,6 +169,19 @@ export interface Strings {
   planFareAny: string;
   planFareRegional: string;
   planFareTicket: string;
+  planBahnCard: string;
+  planBahnCardOptions: {
+    none: string;
+    bc25: string;
+    bc50: string;
+    bc100: string;
+  };
+  planBahnCardShort: {
+    none: string;
+    bc25: string;
+    bc50: string;
+    bc100: string;
+  };
   planBike: string;
   planBikeQuestion: string;
   planBikeNone: string;
@@ -206,12 +219,34 @@ export interface Strings {
   planStart: string;
   planDTicketBadge: string;
   planDTicketNote: string;
+  planDTicketAlso: string;
   planPriceFrom: (price: string) => string;
   planPricePartial: (price: string) => string;
+  planPriceEstBadge: (price: string) => string;
+  planPriceEst: (price: string, cardLabel: string) => string;
+  planPriceEstFree: (cardLabel: string) => string;
+  planPriceEstNote: string;
   planPriceCheck: string;
   planPriceCheckFlix: string;
   planBuyTicketBahn: string;
   planBuyTicketFlix: string;
+  planReliability: string;
+  planReliabilityOnTime: (threshold: number) => string;
+  planAllTransfersCatch: (pct: number) => string;
+  planTransferCatch: (pct: number, mins: number) => string;
+  planTransferUnknown: (mins: number) => string;
+  planLegOnTime: (pct: number) => string;
+  planReliabilityPartial: (scored: number, total: number) => string;
+  planReliabilityUnavailable: string;
+  planReliabilityAdjustedNote: string;
+  planTimeOfDay: {
+    night: string;
+    morning: string;
+    midday: string;
+    afternoon: string;
+    evening: string;
+  };
+  planDayOfWeek: readonly string[];
   planDirectionsFrom: string;
   planDirectionsTo: string;
   planAttribution: string;
@@ -439,6 +474,19 @@ const STRINGS: Strings = {
   planFareAny: 'All services',
   planFareRegional: 'Regional trains only',
   planFareTicket: 'Deutschland-Ticket only',
+  planBahnCard: 'Discount card',
+  planBahnCardOptions: {
+    none: 'No BahnCard',
+    bc25: 'BahnCard 25',
+    bc50: 'BahnCard 50',
+    bc100: 'BahnCard 100',
+  },
+  planBahnCardShort: {
+    none: '',
+    bc25: 'BC25',
+    bc50: 'BC50',
+    bc100: 'BC100',
+  },
   planBike: 'Bike',
   // The control is named by what it decides, not by the parameter it sets.
   planBikeQuestion: 'How far will you ride at each end?',
@@ -484,12 +532,35 @@ const STRINGS: Strings = {
   planStart: 'Start',
   planDTicketBadge: 'D-Ticket',
   planDTicketNote: 'Included in Deutschland-Ticket',
+  planDTicketAlso: 'Also covered by Deutschland-Ticket',
   planPriceFrom: (price) => `From ${price}`,
   planPricePartial: (price) => `Partial fare ${price}`,
+  planPriceEstBadge: (price) => `~${price}`,
+  planPriceEst: (price, cardLabel) =>
+    cardLabel ? `Est. ~${price} (${cardLabel})` : `Est. ~${price}`,
+  planPriceEstFree: (cardLabel) => `€0 (${cardLabel})`,
+  planPriceEstNote: 'Distance-based DB Flexpreis estimate; check bahn.de for live Sparpreis.',
   planPriceCheck: 'Live price on bahn.de',
   planPriceCheckFlix: 'Live price on FlixBus',
   planBuyTicketBahn: 'Buy ticket on bahn.de ↗',
   planBuyTicketFlix: 'Buy ticket on FlixBus ↗',
+  planReliability: 'Connection reliability',
+  planReliabilityOnTime: (threshold) => `likely on time (under ${threshold} min late)`,
+  planAllTransfersCatch: (pct) => `Catching all connections: ${pct}%`,
+  planTransferCatch: (pct, mins) => `${pct}% likely to catch (${mins} min transfer)`,
+  planTransferUnknown: (mins) => `${mins} min transfer · reliability unavailable`,
+  planLegOnTime: (pct) => `${pct}% on time`,
+  planReliabilityPartial: (scored, total) => `Based on ${scored} of ${total} transit legs`,
+  planReliabilityUnavailable: 'No historical punctuality data for these services',
+  planReliabilityAdjustedNote: 'Adjusted for time of day and day of week from DB network patterns',
+  planTimeOfDay: {
+    night: 'Night (00–05)',
+    morning: 'Morning peak (06–09)',
+    midday: 'Midday (10–14)',
+    afternoon: 'Afternoon peak (15–19)',
+    evening: 'Evening (20–23)',
+  },
+  planDayOfWeek: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
   planDirectionsFrom: 'Directions from here',
   planDirectionsTo: 'Directions to here',
   planAttribution: 'Routing: <a href="https://transitous.org">Transitous</a>',

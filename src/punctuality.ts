@@ -7,6 +7,8 @@
  * shipped next to lines.json. The map can load independently of the scores.
  */
 
+export type TimeOfDayBand = 'night' | 'morning' | 'midday' | 'afternoon' | 'evening';
+
 export interface StationScore {
   /** Share of departures that ran less than `onTimeThresholdMin` late, 0..1. */
   onTime: number;
@@ -23,6 +25,10 @@ export interface LineScore {
   /** Counts per `bucketEdges` bucket, over the departures that ran. */
   hist: number[];
   stations: Record<string, StationScore>;
+  /** Optional Berlin-local time-of-day breakdown (keys: night/morning/midday/afternoon/evening). */
+  byTimeOfDay?: Partial<Record<TimeOfDayBand, StationScore>>;
+  /** Optional Berlin-local day-of-week breakdown (keys: '0'..'6' where 0=Mon..6=Sun). */
+  byDayOfWeek?: Record<string, StationScore>;
 }
 
 export interface PunctualityFile {
@@ -34,6 +40,10 @@ export interface PunctualityFile {
   /** Lower bound of each histogram bucket; the last one is open-ended. */
   bucketEdges: number[];
   lines: Record<string, LineScore>;
+  /** Optional network-wide Berlin-local time-of-day breakdown. */
+  byTimeOfDay?: Partial<Record<TimeOfDayBand, StationScore>>;
+  /** Optional network-wide Berlin-local day-of-week breakdown (keys: '0'..'6', 0=Mon..6=Sun). */
+  byDayOfWeek?: Record<string, StationScore>;
 }
 
 let pending: Promise<PunctualityFile | null> | null = null;
