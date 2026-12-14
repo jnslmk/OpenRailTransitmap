@@ -48,6 +48,7 @@ import {
   trimEnd,
 } from './lib/taper.ts';
 import { coorientChains } from './lib/orient.ts';
+import { geometrySnapshot } from './geometry-snapshot.ts';
 import { mergeOverlappingLines, splitDistantRelations } from './lib/lines.ts';
 import { buildStopMarks, dedupePrimaryLabels, type MarkBundle } from './lib/stopmarks.ts';
 import { buildRailGraph, nearestNode, routeBetween, metres, type RailWay } from './lib/railpath.ts';
@@ -883,14 +884,18 @@ async function main() {
   // Gathering stays in this pipeline because it owns the stitched corridor
   // geometry. Pairing, orientation and trim-collision decisions live behind
   // taper.ts's resolveTapers seam, where direct consumers can exercise them.
-  const {
-    curves,
-    trims,
-    diagnostics: taperDiagnostics,
-  } = resolveTapers(
-    segInfos.map((segment, segIdx) => ({ ...segment, slots: segSlots[segIdx] })),
-    lineModes,
-  );
+  const taperSegments = segInfos.map((segment, segIdx) => ({
+    ...segment,
+    slots: segSlots[segIdx],
+  }));
+  const taperResolution = resolveTapers(taperSegments, lineModes);
+  const { curves, trims, diagnostics: taperDiagnostics } = taperResolution;
+  if (process.env.GEOMETRY_SNAPSHOT) {
+    writeFileSync(
+      process.env.GEOMETRY_SNAPSHOT,
+      JSON.stringify(geometrySnapshot(taperSegments, taperResolution)),
+    );
+  }
   const {
     tapered,
     skippedAmbiguous,
