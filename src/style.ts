@@ -124,13 +124,20 @@ function routeLayers(): LayerSpecification[] {
   // Reverse so higher-order modes are appended last and paint on top.
   const ordered = [...MODES].sort((a, b) => MODE_SPECS[a].order - MODE_SPECS[b].order);
 
-  // Draw all subtle white separator casings underneath all coloured route bands
-  // so no mode's casing ever bites into an adjacent mode at a junction/crossing.
+  // Draw each mode's casing just beneath its bands, in mode order.
   const casings: LayerSpecification[] = ordered.flatMap((mode: Mode): LayerSpecification[] => {
     const spec = MODE_SPECS[mode];
     const casingFactor = mode === 'longdistance' ? 1.28 : 1.34;
     const basePaint = {
-      'line-color': LNVG.white,
+      'line-color':
+        mode === 'regional'
+          ? ([
+              'case',
+              ['==', ['get', 'textColour'], '#000000'],
+              '#777777',
+              LNVG.white,
+            ] as ExpressionSpecification)
+          : LNVG.white,
       'line-width': scaled(spec.weightPt, casingFactor),
       'line-opacity': selectionOpacity(null, 0.85, 0.08),
     };
@@ -140,7 +147,7 @@ function routeLayers(): LayerSpecification[] {
         type: 'line',
         source: 'rail',
         'source-layer': 'routes',
-        minzoom: Math.max(spec.minzoom, 8),
+        minzoom: mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2),
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { ...basePaint, 'line-offset': bandOffset },
@@ -149,9 +156,9 @@ function routeLayers(): LayerSpecification[] {
         id: `taper-${mode}-casing`,
         type: 'line',
         source: 'smooth-tapers',
-        minzoom: Math.max(spec.minzoom, 8),
+        minzoom: mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2),
         filter: ['==', ['get', 'mode'], mode],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
         paint: basePaint,
       },
     ];
@@ -160,7 +167,12 @@ function routeLayers(): LayerSpecification[] {
   const bands: LayerSpecification[] = ordered.flatMap((mode: Mode): LayerSpecification[] => {
     const spec = MODE_SPECS[mode];
     const highlightPaint = {
-      'line-color': LNVG.white,
+      'line-color': [
+        'case',
+        ['==', ['get', 'textColour'], '#000000'],
+        '#555555',
+        LNVG.white,
+      ] as ExpressionSpecification,
       'line-width': scaled(spec.weightPt, HIGHLIGHT_FACTOR),
       'line-opacity': highlightOpacity(null),
     };
@@ -189,7 +201,7 @@ function routeLayers(): LayerSpecification[] {
         source: 'smooth-tapers',
         minzoom: spec.minzoom,
         filter: ['==', ['get', 'mode'], mode],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
         paint: highlightPaint,
       },
       {
@@ -208,13 +220,16 @@ function routeLayers(): LayerSpecification[] {
         source: 'smooth-tapers',
         minzoom: spec.minzoom,
         filter: ['==', ['get', 'mode'], mode],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
         paint: strokePaint,
       },
     ];
   });
 
-  return [...casings, ...bands];
+  return ordered.flatMap((_, i) => [
+    ...casings.slice(i * 2, i * 2 + 2),
+    ...bands.slice(i * 4, i * 4 + 4),
+  ]);
 }
 
 /** Minimum route segment length (metres) that may carry a line-number badge. */
@@ -224,6 +239,7 @@ export function routeBadgeFilter(modes: readonly Mode[]): ExpressionSpecificatio
   return [
     'all',
     NOT_TAPER,
+    ['!=', ['coalesce', ['get', 'taperFallback'], 0], 1],
     ['has', 'ref'],
     ['!=', ['get', 'ref'], ''],
     ['>=', ['coalesce', ['get', 'lenM'], MIN_BADGE_SEGMENT_M], MIN_BADGE_SEGMENT_M],
@@ -248,17 +264,29 @@ function badgeLayer(): LayerSpecification {
     minzoom: 9,
     filter: routeBadgeFilter(MODES),
     layout: {
-      'symbol-placement': 'line-center',
+      'symbol-placement': 'line',
+      'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 9, 320, 12, 200, 14, 160],
+      'symbol-sort-key': [
+        'match',
+        ['get', 'mode'],
+        'longdistance',
+        0,
+        'regional',
+        1,
+        'suburban',
+        2,
+        3,
+      ],
       'text-field': ['get', 'ref'],
       'text-font': FONT_BOLD,
       'text-size': ['interpolate', ['linear'], ['zoom'], 9, 9, 13, 12],
-      'text-padding': 28,
+      'text-padding': 8,
       'text-allow-overlap': false,
       'text-rotation-alignment': 'viewport',
       'text-pitch-alignment': 'viewport',
     },
     paint: {
-      'text-color': LNVG.white,
+      'text-color': ['coalesce', ['get', 'textColour'], LNVG.white],
       'text-halo-color': ['get', 'colour'] as ExpressionSpecification,
       'text-halo-width': 2.4,
       'text-opacity': selectionOpacity(null),
@@ -370,12 +398,12 @@ const PILL_SIZE_STOPS: [number, number][] = BUNDLE_SPREAD_STOPS.flatMap(([z, f],
 const sizeAt = (zoom: number): number => factorAt(PILL_SIZE_STOPS, zoom);
 
 const fadeIn = (rank: number): ExpressionSpecification => {
-  const [from, to] = pillZooms(rank);
-  return ['interpolate', ['linear'], ['zoom'], from, 0, to, 1];
+  const [, to] = pillZooms(rank);
+  return ['step', ['zoom'], 0, to, 1];
 };
 const fadeOut = (rank: number): ExpressionSpecification => {
-  const [from, to] = pillZooms(rank);
-  return ['interpolate', ['linear'], ['zoom'], from, 1, to, 0];
+  const [, to] = pillZooms(rank);
+  return ['step', ['zoom'], 1, to, 0];
 };
 
 /** `icon-size`: the factor the bundle spread uses, once it is big enough. */
@@ -509,7 +537,7 @@ const nameOffset = (rank: number): ExpressionSpecification => {
   return [
     'step',
     ['zoom'],
-    0.9,
+    byLength(sizeAt(Math.max(5, Math.floor(full) - 1))),
     ...steps.flatMap((z) => [z, byLength(sizeAt(z))]),
   ] as ExpressionSpecification;
 };
@@ -544,7 +572,12 @@ export const STATION_FILTERS: Record<string, ExpressionSpecification> = {
       [labelLayer(t.rank), ['all', rankIs(t.rank), primary] as ExpressionSpecification],
     ]),
   ) as Record<string, ExpressionSpecification>),
-  'station-positions': ['all', ['>', ['get', 'lineCount'], 0], ['==', ['get', 'pill'], 1]],
+  'station-positions': [
+    'all',
+    ['>', ['get', 'lineCount'], 0],
+    ['==', ['get', 'pill'], 1],
+    ['>=', ['coalesce', ['get', 'pillOffsetM'], 99], 10],
+  ],
 };
 
 function stationLayers(): LayerSpecification[] {
@@ -613,7 +646,11 @@ function stationLayers(): LayerSpecification[] {
       minzoom: tier.mark,
       filter: rankIs(tier.rank),
       layout: barLayout,
-      paint: { ...barPaint, 'icon-opacity': fadeIn(tier.rank) },
+      paint: {
+        ...barPaint,
+        ...(tier.rank === 3 ? { 'icon-halo-color': MUTED_INK } : {}),
+        'icon-opacity': fadeIn(tier.rank),
+      },
     });
 
     // ...and, over the top of one of them, that same bar again with its name
@@ -644,6 +681,7 @@ function stationLayers(): LayerSpecification[] {
       },
       paint: {
         ...barPaint,
+        ...(muted ? { 'icon-halo-color': MUTED_INK } : {}),
         'icon-opacity': fadeIn(tier.rank),
         // Trams get the quieter colour by tier; a coach bay of its own gets it
         // by being one, wherever it has been ranked. It is not a railway
@@ -661,37 +699,47 @@ function stationLayers(): LayerSpecification[] {
   // Held back to the zoom at which the difference is a fact about the place
   // rather than noise: which side of the tracks the entrance is on, how far the
   // platforms run. A hollow ring, so it reads as a position and not as a stop.
-  layers.push({
-    id: 'station-positions',
-    type: 'circle',
-    source: 'rail',
-    'source-layer': 'stations',
-    minzoom: TRUE_POSITION_ZOOM,
-    filter: STATION_FILTERS['station-positions'],
-    paint: {
-      'circle-radius': [
-        'interpolate',
-        ['linear'],
-        ['zoom'],
-        TRUE_POSITION_ZOOM,
-        2.4,
-        18,
-        4,
-      ] as ExpressionSpecification,
-      'circle-opacity': 0,
-      'circle-stroke-color': INK,
-      'circle-stroke-width': 1.3,
-      'circle-stroke-opacity': [
-        'interpolate',
-        ['linear'],
-        ['zoom'],
-        TRUE_POSITION_ZOOM,
-        0,
-        TRUE_POSITION_ZOOM + 0.6,
-        0.8,
-      ] as ExpressionSpecification,
+  layers.push(
+    {
+      id: 'station-index',
+      type: 'circle',
+      source: 'rail',
+      'source-layer': 'stations',
+      minzoom: 4,
+      paint: { 'circle-radius': 0, 'circle-opacity': 0, 'circle-stroke-opacity': 0 },
     },
-  });
+    {
+      id: 'station-positions',
+      type: 'circle',
+      source: 'rail',
+      'source-layer': 'stations',
+      minzoom: TRUE_POSITION_ZOOM,
+      filter: STATION_FILTERS['station-positions'],
+      paint: {
+        'circle-radius': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          TRUE_POSITION_ZOOM,
+          2.4,
+          18,
+          4,
+        ] as ExpressionSpecification,
+        'circle-opacity': 0,
+        'circle-stroke-color': INK,
+        'circle-stroke-width': 1.3,
+        'circle-stroke-opacity': [
+          'interpolate',
+          ['linear'],
+          ['zoom'],
+          TRUE_POSITION_ZOOM,
+          0.35,
+          TRUE_POSITION_ZOOM + 0.6,
+          0.8,
+        ] as ExpressionSpecification,
+      },
+    },
+  );
 
   return layers;
 }
@@ -1145,7 +1193,11 @@ function cityLayer(): SymbolLayerSpecification {
     maxzoom: 12,
     filter: [
       'any',
-      ['>=', ['get', 'population'], ['step', ['zoom'], 500000, 6, 100000, 7, 50000, 9, 20000]],
+      [
+        '>=',
+        ['get', 'population'],
+        ['step', ['zoom'], 500000, 6, 250000, 7, 100000, 8, 50000, 9, 20000],
+      ],
       [
         'all',
         ['==', ['get', 'place'], 'city'],

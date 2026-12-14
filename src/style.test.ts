@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createExpression, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import { STOP_TIERS, stopRank } from '../shared/lnvg.ts';
+import { LNVG, STOP_TIERS, stopRank } from '../shared/lnvg.ts';
 import {
   buildStyle,
   servedByModes,
@@ -88,7 +88,25 @@ test('route badges do not appear before their mode tracks', () => {
   assert.equal(visible(10, { mode: 'tram', ref: '1' }), true);
   assert.equal(visible(14, { mode: 'regional', ref: 'RE 7', lenM: 50 }), false);
   assert.equal(visible(14, { mode: 'regional', ref: 'RE 7', lenM: 250 }), true);
-  assert.ok((badges.layout?.['text-padding'] as number) >= 24);
+  assert.equal(visible(14, { mode: 'regional', ref: 'RE 7', taperFallback: 1 }), false);
+  assert.equal(badges.layout?.['text-padding'], 8);
+  assert.equal(badges.layout?.['symbol-placement'], 'line');
+  const colour = evaluate(layer('route-badges').paint!['text-color']);
+  assert.equal(colour(12, { textColour: '#000000' }), '#000000');
+  assert.equal(colour(12, {}), LNVG.white);
+});
+
+test('stations are indexed below the true-position zoom', () => {
+  const index = style.layers.find((l) => l.id === 'station-index');
+  assert.ok(index && index.type === 'circle');
+  assert.equal(index['source-layer'], 'stations');
+  assert.equal(index.minzoom, 4);
+  assert.equal(index.paint?.['circle-opacity'], 0);
+  const position = style.layers.find((l) => l.id === 'station-positions');
+  assert.equal(position?.minzoom, 16);
+  const filter = evaluate(STATION_FILTERS['station-positions']);
+  assert.equal(filter(16, { lineCount: 1, pill: 1, pillOffsetM: 5 }), false);
+  assert.equal(filter(16, { lineCount: 1, pill: 1 }), true);
 });
 
 test('every layer the app reaches for by name is in the style', () => {
@@ -288,6 +306,7 @@ test('the ranking sorts the stops it is meant to', () => {
   assert.equal(stopRank(['regional'], 1, false), 2, 'a one-line halt waits for z11');
   assert.equal(stopRank(['tram'], 6, false), 3, 'a busy tram stop is still a tram stop');
   assert.equal(stopRank(['tram', 'subway'], 2, false), 1, 'unless the U-Bahn calls too');
+  assert.equal(stopRank(['subway'], 4, true), 1, 'a subway-only Hbf is not a national anchor');
 });
 
 // ---------------------------------------------------------------------------
