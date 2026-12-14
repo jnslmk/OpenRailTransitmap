@@ -9,6 +9,7 @@ import {
   worstFirst,
   bands,
   formatMinutes,
+  lineScore,
   type LineScore,
   type PunctualityFile,
 } from './punctuality.ts';
@@ -1142,7 +1143,7 @@ function updateKey(key: HTMLElement) {
 }
 
 function updateCoverage(row: HTMLElement) {
-  const score = coverage?.lines[row.dataset.line!];
+  const score = lineScore(coverage, row.dataset.line!);
   const mark = row.querySelector<HTMLElement>('.coverage')!;
   const station = row.dataset.station;
   const s = t();
@@ -1179,7 +1180,7 @@ export function setCoverage(file: PunctualityFile | null | undefined) {
   document.querySelectorAll<HTMLElement>('.coverage-key').forEach(updateKey);
   document.querySelectorAll<HTMLElement>('.line-row[data-line]').forEach(updateCoverage);
   if (opts.state.selected && file !== undefined)
-    setLinePunctuality(opts.state.selected, file?.lines[opts.state.selected] ?? null, file);
+    setLinePunctuality(opts.state.selected, lineScore(file, opts.state.selected), file);
 }
 
 function syncLineControl(row: HTMLElement) {
@@ -1510,8 +1511,7 @@ export function renderLinePanel(
   if (handlers.stationName) punct.dataset.station = handlers.stationName;
   body.append(lineLocator(line), punct);
   updateLocator();
-  if (coverage !== undefined)
-    setLinePunctuality(line.id, coverage?.lines[line.id] ?? null, coverage);
+  if (coverage !== undefined) setLinePunctuality(line.id, lineScore(coverage, line.id), coverage);
 
   body.appendChild(
     metaDisclosure([

@@ -79,13 +79,16 @@ test('and still validates once the mode filter is folded into it', () => {
 
 test('route badges do not appear before their mode tracks', () => {
   const badges = style.layers.find((l) => l.id === 'route-badges') as
-    { filter?: unknown } | undefined;
+    { filter?: unknown; layout?: Record<string, unknown> } | undefined;
   assert.ok(badges?.filter, 'route-badges has no filter');
   const visible = evaluate(badges.filter);
 
   assert.equal(visible(9.5, { mode: 'tram', ref: '1' }), false);
   assert.equal(visible(9.5, { mode: 'subway', ref: 'U1' }), true);
   assert.equal(visible(10, { mode: 'tram', ref: '1' }), true);
+  assert.equal(visible(14, { mode: 'regional', ref: 'RE 7', lenM: 50 }), false);
+  assert.equal(visible(14, { mode: 'regional', ref: 'RE 7', lenM: 250 }), true);
+  assert.ok((badges.layout?.['text-padding'] as number) >= 24);
 });
 
 test('every layer the app reaches for by name is in the style', () => {

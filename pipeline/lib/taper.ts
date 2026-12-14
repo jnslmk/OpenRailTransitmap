@@ -132,6 +132,50 @@ export function fitTaperLength(upM: number, downM: number, wantM: number): numbe
   return fitted >= MIN_TAPER_M ? fitted : 0;
 }
 
+/** Minimum trim length on a single side; below this, keep that side untrimmed (zero-trim). */
+const MIN_SIDE_TRIM_M = 2;
+
+/** Minimum total ramp length for an asymmetric or tiny-stub exact-junction taper. */
+const MIN_ASYMMETRIC_TAPER_M = 1;
+
+/**
+ * Fit a possibly asymmetric taper across `upM` and `downM` metres.
+ *
+ * When both chains can afford a symmetric ramp (`fitTaperLength > 0`), uses it
+ * verbatim. Otherwise, lets the longer chain absorb the ramp while the short
+ * switch stub takes at most `MAX_CHAIN_SHARE * len` (or 0 if `< MIN_SIDE_TRIM_M`),
+ * eliminating hard untapered steps at short station-throat stubs.
+ */
+export function fitAsymmetricTaper(
+  upM: number,
+  downM: number,
+  wantM: number,
+): { upHalf: number; downHalf: number } | null {
+  const sym = fitTaperLength(upM, downM, wantM);
+  if (sym > 0) return { upHalf: sym / 2, downHalf: sym / 2 };
+
+  const maxUp = MAX_CHAIN_SHARE * upM;
+  const maxDown = MAX_CHAIN_SHARE * downM;
+  if (maxUp + maxDown < MIN_ASYMMETRIC_TAPER_M) return null;
+
+  const sideCap = wantM * 0.75;
+  let upHalf = maxUp >= MIN_SIDE_TRIM_M ? Math.min(wantM / 2, maxUp) : 0;
+  let downHalf = maxDown >= MIN_SIDE_TRIM_M ? Math.min(wantM / 2, maxDown) : 0;
+
+  if (upHalf === 0 && downHalf > 0) {
+    downHalf = Math.min(sideCap, maxDown);
+  } else if (downHalf === 0 && upHalf > 0) {
+    upHalf = Math.min(sideCap, maxUp);
+  } else if (upHalf === 0 && downHalf === 0) {
+    // Both chains are very short (< 5 m); spend their safe share so the ramp
+    // still eases across the junction instead of leaving a hard step.
+    upHalf = Math.min(wantM / 2, maxUp);
+    downHalf = Math.min(wantM / 2, maxDown);
+  }
+
+  return upHalf + downHalf >= MIN_ASYMMETRIC_TAPER_M ? { upHalf, downHalf } : null;
+}
+
 /**
  * The zoom below which a taper of `lengthM` metres is sub-pixel, so both the
  * ramp and the gap it would leave if tippecanoe dropped it are themselves
@@ -144,15 +188,19 @@ export function fitTaperLength(upM: number, downM: number, wantM: number): numbe
  */
 const MERCATOR_M_PER_PX_AT_EQUATOR_Z0 = 156543.03392;
 const REFERENCE_LAT_DEG = 51;
-/** Bundles begin visibly fanning out at z8; tapers ship from there onward. */
+/** Bundles begin visibly fanning out at z8; tapers ship up to tiles.sh's maxzoom (z13). */
 const MIN_TAPER_ZOOM = 8;
+const MAX_TAPER_ZOOM = 13;
 /** Lead-in zooms below the 1px along-track threshold so lateral jumps smooth out at z8–z10. */
 const TAPER_ZOOM_LEAD = 3;
 
 export function taperMinzoom(lengthM: number): number {
   const mPerPxAtZ0 =
     MERCATOR_M_PER_PX_AT_EQUATOR_Z0 * Math.cos((REFERENCE_LAT_DEG * Math.PI) / 180);
-  return Math.max(MIN_TAPER_ZOOM, Math.ceil(Math.log2(mPerPxAtZ0 / lengthM)) - TAPER_ZOOM_LEAD);
+  return Math.min(
+    MAX_TAPER_ZOOM,
+    Math.max(MIN_TAPER_ZOOM, Math.ceil(Math.log2(mPerPxAtZ0 / lengthM)) - TAPER_ZOOM_LEAD),
+  );
 }
 
 /**
@@ -332,21 +380,49 @@ export function buildTaper(
   steps: number = TAPER_STEPS,
 ): TaperStep[] | null {
   if (chainLengthM(upChain) < lengthM || chainLengthM(downChain) < lengthM) return null;
-
   const half = lengthM / 2;
-  const cutUp = trimEnd(upChain, half, false);
-  const cutDown = trimEnd(downChain, half, true);
-  if (!cutUp || !cutDown) return null; // defensive: the length check above should prevent this
+  return buildTaperAsymmetric(upChain, downChain, slotUp, slotDown, half, half, steps);
+}
 
-  // cutUp.cut runs up to the upstream end; cutDown.cut runs on from the
-  // downstream start. Drop the duplicate vertex when they coincide, or keep
-  // both when bridging a small collapsed-track offset seam.
-  const upEnd = cutUp.cut[cutUp.cut.length - 1];
-  const downStart = cutDown.cut[0];
+/**
+ * Build a taper staircase with independent upstream (`upHalf`) and downstream
+ * (`downHalf`) trim lengths. Either side may be `0` (zero-trim bridge on that
+ * side) as long as `upHalf + downHalf > 0`.
+ */
+export function buildTaperAsymmetric(
+  upChain: Coord[],
+  downChain: Coord[],
+  slotUp: number,
+  slotDown: number,
+  upHalf: number,
+  downHalf: number,
+  steps: number = TAPER_STEPS,
+): TaperStep[] | null {
+  if (upChain.length < 2 || downChain.length < 2 || upHalf + downHalf <= 0) return null;
+
+  let upPart: Coord[];
+  if (upHalf > 0) {
+    const cutUp = trimEnd(upChain, upHalf, false);
+    if (!cutUp) return null;
+    upPart = cutUp.cut;
+  } else {
+    upPart = [upChain[upChain.length - 1]];
+  }
+
+  let downPart: Coord[];
+  if (downHalf > 0) {
+    const cutDown = trimEnd(downChain, downHalf, true);
+    if (!cutDown) return null;
+    downPart = cutDown.cut;
+  } else {
+    downPart = [downChain[0]];
+  }
+
+  const upEnd = upPart[upPart.length - 1];
+  const downStart = downPart[0];
   const sameJunction = metres(upEnd, downStart) < 0.5;
-  const path = sameJunction
-    ? cutUp.cut.concat(cutDown.cut.slice(1))
-    : cutUp.cut.concat(cutDown.cut);
+  const path = sameJunction ? upPart.concat(downPart.slice(1)) : upPart.concat(downPart);
+  if (path.length < 2) return null;
   const pieces = splitByLength(path, steps);
 
   const step = (slotDown - slotUp) / pieces.length; // one step's span, signed
@@ -356,38 +432,6 @@ export function buildTaper(
     // straight-line ramp from slotUp to slotDown rather than trailing it.
     let offset = slotUp + step * (k + 0.5);
 
-    // With an odd step count, a step can land exactly on an occupied slot
-    // strictly between slotUp and slotDown - most commonly the middle step,
-    // at exactly the halfway mark, whenever the jump spans an even number of
-    // pitches. That slot is, by construction, one some other line in this
-    // bundle rests at for the length of the taper; an un-nudged step would
-    // then run pixel-exact collinear with that line's own band. Measured on
-    // a national rebuild: low thousands of steps a build, not a theoretical
-    // case (see the counter in build.ts).
-    //
-    // Nudge a fifth of a pitch further along the ramp direction. That
-    // guarantees only that no step's offset can still equal an occupied
-    // slot afterwards - pixel-exact coincidence, the actual
-    // pathology this exists to stop. It is NOT enough to buy visible
-    // separation - for the common |slotDown - slotUp| = 2 case the nudge is
-    // roughly 13-14% of a band's width on screen, so the step still passes
-    // close beside the occupied band rather than clearing it by an
-    // eye-catching margin. That residual near-overlap is expected, not a
-    // defect to chase with a bigger nudge: a ramp spanning a bundle
-    // necessarily crosses every intermediate line's band on the way from
-    // slotUp to slotDown - that crossing *is* what a merge looks like - and
-    // its extent is bounded by one step's length, a fraction of a pixel at
-    // the zooms this taper is even drawn at. A larger nudge would distort
-    // the ramp to chase that instead of just clearing the exact-coincidence
-    // case.
-    //
-    // Small enough that it can never push a step's offset past its
-    // neighbour's: adjacent steps sit |step| >= 1/3 of a pitch apart at the
-    // tightest (a one-pitch jump over three steps), so shifting one by 0.2
-    // of a pitch leaves the gap positive and keeps the sign of `step`, and
-    // the ramp stays monotonic. slotUp and slotDown themselves are never touched here -
-    // they belong to the trimmed parent features, not to any step - so the
-    // endpoints stay exact.
     if (onOccupiedSlot(offset, slotUp, slotDown)) offset += NUDGE_PITCH * Math.sign(step);
 
     return { coords, offset };
@@ -465,45 +509,62 @@ interface Candidate {
 const trimKey = (segIdx: number, chainIdx: number, lineId: string) =>
   `${segIdx}:${chainIdx}:${lineId}`;
 
-/** Minimum collinearity (cos ~35°) for pairing the straight-through trunk at a 3-way junction. */
-const THROUGH_JUNCTION_ALIGN = 0.82;
-/** Minimum margin by which the straight-through pair must beat the next-best pair. */
-const THROUGH_JUNCTION_MARGIN = 0.25;
+/** Minimum collinearity (cos ~45°) for pairing the straight-through trunk at a deg >= 3 junction. */
+const THROUGH_JUNCTION_ALIGN = 0.7;
+/**
+ * Minimum margin by which the best collinear pair must beat any competing pair
+ * sharing an end. Railway turnouts diverge at 3°–6° (cos ~0.994 vs 1.000), so
+ * a small positive margin separates real straight-through tracks while still
+ * treating symmetric forks (margin = 0) as ambiguous.
+ */
+const THROUGH_JUNCTION_MARGIN = 0.002;
 
 /**
- * At a 3-way junction for one line, pick the unambiguous straight-through pair
- * (highest collinearity passing through the junction) if one clearly dominates.
+ * At a `deg >= 3` junction for one line, greedily pair the best collinear
+ * through-continuations (outward directions opposite -> `throughScore` close
+ * to +1) whenever a pair clears `THROUGH_JUNCTION_ALIGN` and beats any
+ * competing pair sharing either end by `THROUGH_JUNCTION_MARGIN`.
  */
-function pickThroughPair(
+function pickThroughPairs(
   segments: readonly TaperSegment[],
-  bySeg: ReadonlyMap<number, EndRef[]>,
-  relevant: readonly number[],
-): [number, number] | null {
-  if (relevant.length !== 3) return null;
-  const dirs = relevant.map((segIdx) => {
-    const [ref] = bySeg.get(segIdx)!;
-    const d = endDirection(segments[segIdx].chains[ref.chainIdx], ref.atStart);
-    // Outward unit vector pointing away from the junction along this segment.
+  refs: readonly EndRef[],
+): [EndRef, EndRef][] {
+  if (refs.length < 3) return [];
+  const dirs = refs.map((ref) => {
+    const d = endDirection(segments[ref.segIdx].chains[ref.chainIdx], ref.atStart);
+    // Outward unit vector pointing away from the junction along this chain.
     return ref.atStart ? d : ([-d[0], -d[1]] as [number, number]);
   });
 
-  // Two segments continue straight through a junction when their outward
-  // directions are opposite (dot product close to -1 -> throughScore close to +1).
-  const pairs: { a: number; b: number; score: number }[] = [];
-  for (let i = 0; i < 3; i++) {
-    for (let j = i + 1; j < 3; j++) {
+  const pairs: { i: number; j: number; score: number }[] = [];
+  for (let i = 0; i < refs.length; i++) {
+    for (let j = i + 1; j < refs.length; j++) {
+      if (refs[i].segIdx === refs[j].segIdx && refs[i].chainIdx === refs[j].chainIdx) continue;
       const score = -(dirs[i][0] * dirs[j][0] + dirs[i][1] * dirs[j][1]);
-      pairs.push({ a: relevant[i], b: relevant[j], score });
+      pairs.push({ i, j, score });
     }
   }
   pairs.sort((x, y) => y.score - x.score);
-  if (
-    pairs[0].score >= THROUGH_JUNCTION_ALIGN &&
-    pairs[0].score - pairs[1].score >= THROUGH_JUNCTION_MARGIN
-  ) {
-    return [pairs[0].a, pairs[0].b];
+
+  const used = new Set<number>();
+  const chosen: [EndRef, EndRef][] = [];
+  for (const cand of pairs) {
+    if (cand.score < THROUGH_JUNCTION_ALIGN) break;
+    if (used.has(cand.i) || used.has(cand.j)) continue;
+    // Check margin against the best remaining competing pair that shares either end.
+    const rival = pairs.find(
+      (p) =>
+        p !== cand &&
+        !used.has(p.i) &&
+        !used.has(p.j) &&
+        (p.i === cand.i || p.j === cand.i || p.i === cand.j || p.j === cand.j),
+    );
+    if (rival && cand.score - rival.score < THROUGH_JUNCTION_MARGIN) continue;
+    used.add(cand.i);
+    used.add(cand.j);
+    chosen.push([refs[cand.i], refs[cand.j]]);
   }
-  return null;
+  return chosen;
 }
 
 /** Mode-aware maximum distance (metres) for bridging a collapsed-track split. */
@@ -538,23 +599,35 @@ export interface DampResult {
   damped: number;
 }
 
+/** Maximum number of consecutive short stubs walked when damping multi-hop bumps. */
+const MAX_BUMP_HOPS = 4;
+
+/** Minimum total excursion reduction (in pitches) required to shift an asymmetric `A -> B -> C` stub. */
+const MIN_ASYMMETRIC_EXCURSION_GAIN = 1.0;
+
 /**
- * Damp short transient `A -> B -> A` bundle bumps before taper resolution.
+ * Damp short transient bundle bumps before taper resolution:
  *
- * When a short chain (`<= 150 m` rail / `<= 60 m` tram) sits straight between
- * two chains of the exact same flanking bundle `A` — either because an extra
- * line briefly shares a switch way (`A -> A ∪ X -> A`) or because one line
- * briefly diverges onto a passing track (`A -> A \ X -> A`) — compacting `B`
- * to its own size forces every continuing line in `A` to taper out and right
- * back in. Keeping `A`'s lines on their flanking slots across `B` (and placing
- * any extra lines `X` outboard of `A`) eliminates the visual pinch without
- * dropping any geometry or overlapping any two lines on the same slot.
+ * 1. Identical flanks (`A -> B1..Bk -> A`, total length <= `maxM`): when one
+ *    or more short throat stubs sit straight between two chains of the same
+ *    flanking bundle `A`, keep `A`'s lines on their flanking slots across each
+ *    stub and place extra lines outboard of `A`.
+ * 2. Asymmetric flanks (`A -> B1..Bk -> C`, total length <= `maxM`, `A !== C`):
+ *    when a short throat stub sits between two longer corridors `A` and `C`
+ *    and its local compacted lattice overshoots the `[slotA, slotC]` transition
+ *    (hairpin spike / zigzag), rigidly shift the stub's slot lattice by a
+ *    half-pitch-quantised constant toward the interpolated `A -> C` trajectory
+ *    whenever that strictly reduces total slot excursion without introducing
+ *    overlaps or crossings.
  */
 export function dampTransientBumps(
   segments: readonly TaperSegment[],
   modes: ReadonlyMap<string, Mode>,
 ): DampResult {
   const byEnd = new Map<string, EndRef[]>();
+  const chainLens: number[][] = segments.map((segment) =>
+    segment.chains.map((chain) => (chain.length >= 2 ? chainLengthM(chain) : 0)),
+  );
   segments.forEach((segment, segIdx) => {
     segment.chains.forEach((chain, chainIdx) => {
       if (chain.length < 2) return;
@@ -568,6 +641,97 @@ export function dampTransientBumps(
     });
   });
 
+  const inwardDir = (c: Coord[], atStart: boolean): [number, number] => {
+    const d = endDirection(c, atStart);
+    return atStart ? d : [-d[0], -d[1]];
+  };
+
+  interface FlankHit {
+    segIdx: number;
+    chainIdx: number;
+    /** +1 when the flank chain runs in the same direction as the seed chain, -1 when opposed. */
+    sign: 1 | -1;
+    /** Metres walked across intermediate short stubs before reaching this flank. */
+    walkedM: number;
+  }
+
+  /**
+   * Walk straight-through from one end of a seed chain across up to
+   * `MAX_BUMP_HOPS - 1` short stubs (total <= `maxM`) until reaching a longer
+   * flanking chain (> `maxM`) or a direct 1-hop neighbour of a given target.
+   */
+  const walkToFlank = (
+    seedSeg: number,
+    seedChain: number,
+    fromStart: boolean,
+    maxM: number,
+  ): FlankHit | null => {
+    let curSeg = seedSeg;
+    let curChain = seedChain;
+    let curAtStart = fromStart;
+    // Relative sign of `curChain` compared to `seedChain`.
+    let relSign: 1 | -1 = 1;
+    let walkedM = 0;
+    const visited = new Set<string>([`${seedSeg}:${seedChain}`]);
+
+    for (let hop = 0; hop < MAX_BUMP_HOPS; hop++) {
+      const chain = segments[curSeg].chains[curChain];
+      const pt = curAtStart ? chain[0] : chain[chain.length - 1];
+      const dCur = inwardDir(chain, curAtStart);
+      const refs = byEnd.get(endpointKey(pt)) ?? [];
+
+      let bestRef: EndRef | null = null;
+      let bestScore = -Infinity;
+      for (const ref of refs) {
+        if (ref.segIdx === curSeg && ref.chainIdx === curChain) continue;
+        if (visited.has(`${ref.segIdx}:${ref.chainIdx}`)) continue;
+        const cand = segments[ref.segIdx].chains[ref.chainIdx];
+        if (cand.length < 2) continue;
+        const dCand = inwardDir(cand, ref.atStart);
+        const throughScore = -(dCur[0] * dCand[0] + dCur[1] * dCand[1]);
+        if (throughScore < TRANSIENT_BUMP_ALIGN) continue;
+        // Prefer straighter continuation, breaking ties by shared line count.
+        const shared = segments[ref.segIdx].lineIds.filter((id) =>
+          segments[seedSeg].slots.has(id),
+        ).length;
+        if (shared === 0) continue;
+        const score = throughScore + shared * 0.01;
+        if (score > bestScore) {
+          bestScore = score;
+          bestRef = ref;
+        }
+      }
+
+      if (!bestRef) return null;
+      // If we exit `curChain` from `curAtStart` (true = start, false = end) and
+      // enter `bestRef` at `bestRef.atStart`:
+      // - exit start + enter end (true, false) => same direction (+1)
+      // - exit end + enter start (false, true) => same direction (+1)
+      // - exit start + enter start / exit end + enter end => opposite (-1)
+      const stepSign: 1 | -1 = curAtStart !== bestRef.atStart ? 1 : -1;
+      const nextSign: 1 | -1 = (relSign * stepSign) as 1 | -1;
+      const candLen = chainLens[bestRef.segIdx][bestRef.chainIdx];
+
+      if (candLen > maxM) {
+        return {
+          segIdx: bestRef.segIdx,
+          chainIdx: bestRef.chainIdx,
+          sign: nextSign,
+          walkedM,
+        };
+      }
+
+      walkedM += candLen;
+      if (walkedM > maxM) return null;
+      visited.add(`${bestRef.segIdx}:${bestRef.chainIdx}`);
+      curSeg = bestRef.segIdx;
+      curChain = bestRef.chainIdx;
+      curAtStart = !bestRef.atStart;
+      relSign = nextSign;
+    }
+    return null;
+  };
+
   const out: TaperSegment[] = [];
   let damped = 0;
 
@@ -577,22 +741,22 @@ export function dampTransientBumps(
     const maxM = isTramOnly ? MAX_TRANSIENT_BUMP_TRAM_M : MAX_TRANSIENT_BUMP_RAIL_M;
     const keptChains: Coord[][] = [];
 
-    seg.chains.forEach((chain) => {
-      if (chain.length < 2 || chainLengthM(chain) > maxM) {
+    seg.chains.forEach((chain, chainIdx) => {
+      const len = chainLens[segIdx][chainIdx];
+      if (chain.length < 2 || len > maxM) {
         keptChains.push(chain);
         return;
       }
 
+      // 1) Try direct 1-hop identical-flank match first (preserves exact
+      // behaviour for alternating stubs like A -> B -> A -> B -> A where one
+      // flank is long and the other is short).
       const startRefs = byEnd.get(endpointKey(chain[0])) ?? [];
       const endRefs = byEnd.get(endpointKey(chain[chain.length - 1])) ?? [];
-      const inwardDir = (c: Coord[], atStart: boolean): [number, number] => {
-        const d = endDirection(c, atStart);
-        return atStart ? d : [-d[0], -d[1]];
-      };
       const dStart = inwardDir(chain, true);
       const dEnd = inwardDir(chain, false);
 
-      let best: { flankIdx: number; sign: 1 | -1 } | null = null;
+      let sameFlank: { flankIdx: number; sign: 1 | -1 } | null = null;
       for (const sRef of startRefs) {
         if (sRef.segIdx === segIdx) continue;
         const flank = segments[sRef.segIdx];
@@ -611,68 +775,141 @@ export function dampTransientBumps(
           if (dEnd[0] * dFlankE[0] + dEnd[1] * dFlankE[1] > -TRANSIENT_BUMP_ALIGN) continue;
           const signEnd: 1 | -1 = eRef.atStart ? 1 : -1;
           if (signEnd !== signStart) continue;
-          // At least one flanking chain must itself exceed `maxM` so alternating
-          // short stubs (A -> B -> A -> B -> A) cannot cross-damp against each other.
           if (
-            chainLengthM(flank.chains[sRef.chainIdx]) <= maxM &&
-            chainLengthM(flank.chains[eRef.chainIdx]) <= maxM
+            chainLens[sRef.segIdx][sRef.chainIdx] <= maxM &&
+            chainLens[eRef.segIdx][eRef.chainIdx] <= maxM
           ) {
             continue;
           }
 
-          if (!best || flank.lineIds.length > segments[best.flankIdx].lineIds.length) {
-            best = { flankIdx: sRef.segIdx, sign: signStart };
+          if (!sameFlank || flank.lineIds.length > segments[sameFlank.flankIdx].lineIds.length) {
+            sameFlank = { flankIdx: sRef.segIdx, sign: signStart };
           }
         }
       }
 
-      if (!best) {
-        keptChains.push(chain);
+      // 2) If no direct 1-hop identical flank, walk multi-hop to long flanks on
+      // both ends (handles both multi-hop A -> B1 -> B2 -> A and asymmetric
+      // A -> B -> C throat zigzags).
+      let leftFlank: FlankHit | null = null;
+      let rightFlank: FlankHit | null = null;
+      if (!sameFlank) {
+        leftFlank = walkToFlank(segIdx, chainIdx, true, maxM);
+        rightFlank = walkToFlank(segIdx, chainIdx, false, maxM);
+        if (
+          leftFlank &&
+          rightFlank &&
+          leftFlank.walkedM + len + rightFlank.walkedM <= maxM &&
+          leftFlank.segIdx === rightFlank.segIdx &&
+          leftFlank.segIdx !== segIdx &&
+          leftFlank.sign === rightFlank.sign
+        ) {
+          const flank = segments[leftFlank.segIdx];
+          const flankIsSubset = flank.lineIds.every((id) => seg.slots.has(id));
+          const segIsSubset = seg.lineIds.every((id) => flank.slots.has(id));
+          if (flankIsSubset || segIsSubset) {
+            sameFlank = { flankIdx: leftFlank.segIdx, sign: leftFlank.sign };
+          }
+        }
+      }
+
+      if (sameFlank) {
+        const flank = segments[sameFlank.flankIdx];
+        const { sign } = sameFlank;
+        const dampedSlots = new Map<string, number>();
+        let flankMin = Infinity;
+        let flankMax = -Infinity;
+        for (const id of flank.lineIds) {
+          const raw = sign * flank.slots.get(id)!;
+          const s = raw === 0 ? 0 : raw;
+          if (s < flankMin) flankMin = s;
+          if (s > flankMax) flankMax = s;
+          if (seg.slots.has(id)) dampedSlots.set(id, s);
+        }
+
+        const mid = (flankMin + flankMax) / 2;
+        const lowExtras: string[] = [];
+        const highExtras: string[] = [];
+        seg.lineIds.forEach((id, idx) => {
+          if (dampedSlots.has(id)) return;
+          const natural = sign * slotOffset(idx, seg.lineIds.length);
+          if (natural < mid) lowExtras.push(id);
+          else highExtras.push(id);
+        });
+        if (sign === -1) {
+          lowExtras.reverse();
+          highExtras.reverse();
+        }
+        lowExtras.forEach((id, i) => dampedSlots.set(id, flankMin - lowExtras.length + i));
+        highExtras.forEach((id, i) => dampedSlots.set(id, flankMax + 1 + i));
+
+        const changed = seg.lineIds.some((id) => dampedSlots.get(id) !== seg.slots.get(id));
+        if (!changed) {
+          keptChains.push(chain);
+          return;
+        }
+
+        const orderedLineIds = [...seg.lineIds].sort(
+          (a, b) => dampedSlots.get(a)! - dampedSlots.get(b)!,
+        );
+        out.push({ lineIds: orderedLineIds, chains: [chain], slots: dampedSlots });
+        damped++;
         return;
       }
 
-      const flank = segments[best.flankIdx];
-      const { sign } = best;
-      const dampedSlots = new Map<string, number>();
-      let flankMin = Infinity;
-      let flankMax = -Infinity;
-      for (const id of flank.lineIds) {
-        const raw = sign * flank.slots.get(id)!;
-        const s = raw === 0 ? 0 : raw;
-        if (s < flankMin) flankMin = s;
-        if (s > flankMax) flankMax = s;
-        if (seg.slots.has(id)) dampedSlots.set(id, s);
+      // 3) Asymmetric flanks A -> B1..Bk -> C: rigidly shift this short stub's
+      // slot lattice toward the interpolated A -> C trajectory if that strictly
+      // damps a slot overshoot/zigzag for continuing lines.
+      if (
+        leftFlank &&
+        rightFlank &&
+        leftFlank.walkedM + len + rightFlank.walkedM <= maxM &&
+        (leftFlank.segIdx !== rightFlank.segIdx || leftFlank.sign === rightFlank.sign)
+      ) {
+        const flankA = segments[leftFlank.segIdx];
+        const flankC = segments[rightFlank.segIdx];
+        const totalRun = leftFlank.walkedM + len + rightFlank.walkedM;
+        const t = totalRun > 0 ? (leftFlank.walkedM + len / 2) / totalRun : 0.5;
+
+        const diffs: number[] = [];
+        const continuing: { id: string; a: number; c: number; cur: number }[] = [];
+        for (const id of seg.lineIds) {
+          if (!flankA.slots.has(id) || !flankC.slots.has(id)) continue;
+          const a = leftFlank.sign * flankA.slots.get(id)!;
+          const c = rightFlank.sign * flankC.slots.get(id)!;
+          const cur = seg.slots.get(id)!;
+          const target = (1 - t) * a + t * c;
+          diffs.push(target - cur);
+          continuing.push({ id, a, c, cur });
+        }
+
+        if (continuing.length > 0) {
+          diffs.sort((x, y) => x - y);
+          const median = diffs[Math.floor(diffs.length / 2)];
+          const shift = Math.round(median * 2) / 2;
+          if (Math.abs(shift) >= 0.5) {
+            let oldExcursion = 0;
+            let newExcursion = 0;
+            for (const item of continuing) {
+              oldExcursion += Math.abs(item.a - item.cur) + Math.abs(item.cur - item.c);
+              const next = item.cur + shift;
+              newExcursion += Math.abs(item.a - next) + Math.abs(next - item.c);
+            }
+            if (oldExcursion - newExcursion >= MIN_ASYMMETRIC_EXCURSION_GAIN) {
+              const shiftedSlots = new Map<string, number>();
+              for (const id of seg.lineIds) {
+                const s = seg.slots.get(id)! + shift;
+                shiftedSlots.set(id, s === 0 ? 0 : s);
+              }
+              out.push({ lineIds: [...seg.lineIds], chains: [chain], slots: shiftedSlots });
+              damped++;
+              return;
+            }
+          }
+        }
       }
 
-      const mid = (flankMin + flankMax) / 2;
-      const lowExtras: string[] = [];
-      const highExtras: string[] = [];
-      seg.lineIds.forEach((id, idx) => {
-        if (dampedSlots.has(id)) return;
-        const natural = sign * slotOffset(idx, seg.lineIds.length);
-        if (natural < mid) lowExtras.push(id);
-        else highExtras.push(id);
-      });
-      if (sign === -1) {
-        lowExtras.reverse();
-        highExtras.reverse();
-      }
-      lowExtras.forEach((id, i) => dampedSlots.set(id, flankMin - lowExtras.length + i));
-      highExtras.forEach((id, i) => dampedSlots.set(id, flankMax + 1 + i));
-
-      const changed = seg.lineIds.some((id) => dampedSlots.get(id) !== seg.slots.get(id));
-      if (!changed) {
-        keptChains.push(chain);
-        return;
-      }
-
-      // Keep `lineIds` ordered by ascending slot so downstream consumers such
-      // as `buildStopMarks` can assume monotonic band order.
-      const orderedLineIds = [...seg.lineIds].sort(
-        (a, b) => dampedSlots.get(a)! - dampedSlots.get(b)!,
-      );
-      out.push({ lineIds: orderedLineIds, chains: [chain], slots: dampedSlots });
-      damped++;
+      keptChains.push(chain);
     });
 
     if (keptChains.length > 0) {
@@ -722,7 +959,26 @@ export function resolveTapers(
   let skippedShort = 0;
   let shortened = 0;
 
+  const isBundleMirrorFlip = (refA: EndRef, refB: EndRef): boolean => {
+    const segA = segments[refA.segIdx];
+    const segB = segments[refB.segIdx];
+    let shared = 0;
+    let maxDelta = 0;
+    for (const id of segA.lineIds) {
+      const slotB = segB.slots.get(id);
+      if (slotB === undefined) continue;
+      shared++;
+      const slotA = segA.slots.get(id)!;
+      const up = refA.atStart ? -slotA : slotA;
+      const down = refB.atStart ? slotB : -slotB;
+      if (Math.abs(up + down) > 1e-9) return false;
+      maxDelta = Math.max(maxDelta, Math.abs(down - up));
+    }
+    return shared >= 3 && maxDelta >= 2;
+  };
+
   const tryAddCandidate = (lineId: string, refA: EndRef, refB: EndRef, allowSameSlot: boolean) => {
+    if (isBundleMirrorFlip(refA, refB)) return;
     const segmentA = segments[refA.segIdx];
     const segmentB = segments[refB.segIdx];
     const slotA = segmentA.slots.get(lineId)!;
@@ -738,57 +994,74 @@ export function resolveTapers(
     const delta = downSlot - upSlot;
     const mode = modes.get(lineId)!;
     const wantM = taperLengthM(mode, delta);
-    const lengthM = fitTaperLength(chainLengthM(upChain), chainLengthM(downChain), wantM);
+    const upLen = chainLengthM(upChain);
+    const downLen = chainLengthM(downChain);
+    const symLengthM = fitTaperLength(upLen, downLen, wantM);
 
     // When a near-junction seam involves a very short switch stub (< MIN_TAPER_M)
-    // that cannot be trimmed, emit a zero-trim direct bridge curve with tiny
-    // tangent-aligned lead-in/lead-out points so endpoint normals stay
+    // that cannot be trimmed symmetrically, emit a zero-trim direct bridge curve
+    // with tiny tangent-aligned lead-in/lead-out points so endpoint normals stay
     // perpendicular to the parent tracks instead of skewing along the gap chord.
-    if (lengthM === 0) {
-      if (allowSameSlot) {
-        const upEnd = upChain[upChain.length - 1];
-        const downStart = downChain[0];
-        const gapM = metres(upEnd, downStart);
-        if (gapM > 0.5) {
-          const upDir = endDirection(upChain, false);
-          const downDir = endDirection(downChain, true);
-          const stubM = Math.min(1, gapM * 0.2);
-          const cosUp = Math.cos((upEnd[1] * Math.PI) / 180) || 1;
-          const cosDown = Math.cos((downStart[1] * Math.PI) / 180) || 1;
-          const leadIn: Coord = [
-            upEnd[0] + (upDir[0] * stubM) / (111320 * cosUp),
-            upEnd[1] + (upDir[1] * stubM) / 111320,
-          ];
-          const leadOut: Coord = [
-            downStart[0] - (downDir[0] * stubM) / (111320 * cosDown),
-            downStart[1] - (downDir[1] * stubM) / 111320,
-          ];
-          const directPath: Coord[] = [upEnd, leadIn, leadOut, downStart];
-          candidates.push({
-            lineId,
-            bundle: segmentA.lineIds.length,
-            steps: [{ coords: directPath, offset: (upSlot + downSlot) / 2 }],
-            path: directPath,
-            minzoom: taperMinzoom(Math.max(gapM, 40)),
-            up: upSlot,
-            down: downSlot,
-            aIdx: refA.segIdx,
-            aChainIdx: refA.chainIdx,
-            aFromStart: refA.atStart,
-            aHalf: 0,
-            bIdx: refB.segIdx,
-            bChainIdx: refB.chainIdx,
-            bFromStart: refB.atStart,
-            bHalf: 0,
-          });
-          return;
-        }
+    if (symLengthM === 0 && allowSameSlot) {
+      const upEnd = upChain[upChain.length - 1];
+      const downStart = downChain[0];
+      const gapM = metres(upEnd, downStart);
+      if (gapM > 0.5) {
+        const upDir = endDirection(upChain, false);
+        const downDir = endDirection(downChain, true);
+        const stubM = Math.min(1, gapM * 0.2);
+        const cosUp = Math.cos((upEnd[1] * Math.PI) / 180) || 1;
+        const cosDown = Math.cos((downStart[1] * Math.PI) / 180) || 1;
+        const leadIn: Coord = [
+          upEnd[0] + (upDir[0] * stubM) / (111320 * cosUp),
+          upEnd[1] + (upDir[1] * stubM) / 111320,
+        ];
+        const leadOut: Coord = [
+          downStart[0] - (downDir[0] * stubM) / (111320 * cosDown),
+          downStart[1] - (downDir[1] * stubM) / 111320,
+        ];
+        const directPath: Coord[] = [upEnd, leadIn, leadOut, downStart];
+        candidates.push({
+          lineId,
+          bundle: segmentA.lineIds.length,
+          steps: [{ coords: directPath, offset: (upSlot + downSlot) / 2 }],
+          path: directPath,
+          minzoom: taperMinzoom(Math.max(gapM, 40)),
+          up: upSlot,
+          down: downSlot,
+          aIdx: refA.segIdx,
+          aChainIdx: refA.chainIdx,
+          aFromStart: refA.atStart,
+          aHalf: 0,
+          bIdx: refB.segIdx,
+          bChainIdx: refB.chainIdx,
+          bFromStart: refB.atStart,
+          bHalf: 0,
+        });
+        return;
       }
+    }
+
+    const fit =
+      symLengthM > 0
+        ? { upHalf: symLengthM / 2, downHalf: symLengthM / 2 }
+        : fitAsymmetricTaper(upLen, downLen, wantM);
+    if (!fit) {
       skippedShort++;
       return;
     }
-    if (lengthM < wantM) shortened++;
-    const steps = buildTaper(upChain, downChain, upSlot, downSlot, lengthM, taperSteps(delta));
+
+    const totalLen = fit.upHalf + fit.downHalf;
+    if (totalLen < wantM) shortened++;
+    const steps = buildTaperAsymmetric(
+      upChain,
+      downChain,
+      upSlot,
+      downSlot,
+      fit.upHalf,
+      fit.downHalf,
+      taperSteps(delta),
+    );
     if (!steps) {
       skippedShort++;
       return;
@@ -803,17 +1076,17 @@ export function resolveTapers(
       bundle: segmentA.lineIds.length,
       steps,
       path,
-      minzoom: taperMinzoom(lengthM),
+      minzoom: taperMinzoom(totalLen),
       up: upSlot,
       down: downSlot,
       aIdx: refA.segIdx,
       aChainIdx: refA.chainIdx,
       aFromStart: refA.atStart,
-      aHalf: lengthM / 2,
+      aHalf: fit.upHalf,
       bIdx: refB.segIdx,
       bChainIdx: refB.chainIdx,
       bFromStart: refB.atStart,
-      bHalf: lengthM / 2,
+      bHalf: fit.downHalf,
     });
   };
 
@@ -835,38 +1108,31 @@ export function resolveTapers(
     for (const lineId of linesHere) {
       const relevant = segIdxs.filter((segIdx) => segments[segIdx].lineIds.includes(lineId));
       if (relevant.length < 2) continue;
-      if (relevant.some((segIdx) => bySeg.get(segIdx)!.length > 1)) {
-        for (const segIdx of relevant) {
-          for (const ref of bySeg.get(segIdx)!) pairedEnds.add(endTag(lineId, ref));
-        }
-        skippedAmbiguous++;
-        continue;
+
+      const lineRefs: EndRef[] = [];
+      for (const segIdx of relevant) {
+        for (const ref of bySeg.get(segIdx)!) lineRefs.push(ref);
       }
 
-      let pair: [number, number];
-      if (relevant.length === 2) {
-        pair = [relevant[0], relevant[1]];
+      let pairs: [EndRef, EndRef][];
+      if (lineRefs.length === 2) {
+        pairs = [[lineRefs[0], lineRefs[1]]];
       } else {
-        const through = pickThroughPair(segments, bySeg, relevant);
-        if (!through) {
-          for (const segIdx of relevant) {
-            for (const ref of bySeg.get(segIdx)!) pairedEnds.add(endTag(lineId, ref));
-          }
+        pairs = pickThroughPairs(segments, lineRefs);
+        if (pairs.length === 0) {
+          for (const ref of lineRefs) pairedEnds.add(endTag(lineId, ref));
           skippedAmbiguous++;
           continue;
         }
-        pair = through;
       }
 
-      const [refA] = bySeg.get(pair[0])!;
-      const [refB] = bySeg.get(pair[1])!;
       // Mark all ends of this line at the junction as handled so a 3rd branch
       // at a resolved T-junction cannot leak into the near-junction pass.
-      for (const segIdx of relevant) {
-        for (const ref of bySeg.get(segIdx)!) pairedEnds.add(endTag(lineId, ref));
+      for (const ref of lineRefs) pairedEnds.add(endTag(lineId, ref));
+      for (const [refA, refB] of pairs) {
+        connectedChainPairs.add(chainPairTag(lineId, refA, refB));
+        tryAddCandidate(lineId, refA, refB, false);
       }
-      connectedChainPairs.add(chainPairTag(lineId, refA, refB));
-      tryAddCandidate(lineId, refA, refB, false);
     }
   }
 
