@@ -30,6 +30,7 @@
 
 import { t } from './strings.ts';
 import {
+  BIKE_MODES,
   bookingLink,
   geocode,
   isDeutschlandTicketEligible,
@@ -220,7 +221,6 @@ function walkGlyph(): SVGSVGElement {
   return svg;
 }
 
-const BIKE_MODES = new Set(['BIKE', 'BICYCLE', 'RENTAL', 'BIKE_RENTAL']);
 const isBike = (leg: Leg) => BIKE_MODES.has(leg.mode);
 
 // ---------------------------------------------------------------------------

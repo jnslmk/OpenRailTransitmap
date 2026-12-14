@@ -31,7 +31,6 @@
 import type { Coord } from './track.ts';
 import { metres } from './track.ts';
 import type { ResolvedSmoothTaper } from './taper.ts';
-import { markTileZoom } from '../../shared/lnvg.ts';
 
 const M_PER_DEG = 111320;
 const DEG = 180 / Math.PI;
@@ -247,8 +246,8 @@ export function buildStopMarks(
     let result = fallback;
     for (const taper of tapersByLine.get(id) ?? []) {
       // A single mark position is shared by all zooms. Prefer the static slot
-      // if the mark appears before this taper and its fallback stubs do.
-      if (markTileZoom(rank) < taper.minzoom) continue;
+      // if the bar is fully visible before this taper and its fallback stubs do.
+      if ((rank === 0 ? 8 : 11) < taper.minzoom) continue;
       const [minX, minY, maxX, maxY] = taperBounds.get(taper)!;
       if (
         anchor[0] < minX - 0.0001 ||

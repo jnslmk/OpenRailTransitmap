@@ -501,7 +501,7 @@ test('station names hide only while a matching city is eligible', () => {
   assert.equal(visible(8, { ...base, cityPop: 0, cityIsCity: 0 }), true);
 });
 
-test('route badge displacement follows the band slot and route seams use butt caps', () => {
+test('route badge displacement follows the band slot and route seams use round caps at full opacity', () => {
   const badge = layer('route-badges').layout!;
   const offset = evaluate(badge['text-offset']);
   assert.equal(badge['text-rotation-alignment'], 'map');
@@ -511,6 +511,6 @@ test('route badge displacement follows the band slot and route seams use butt ca
   assert.ok(positive[1] > 0);
   assert.equal(positive[1], -negative[1]);
   for (const id of ['route-regional', 'route-regional-casing', 'route-regional-highlight']) {
-    assert.equal(layer(id).layout!['line-cap'], 'butt');
+    assert.equal(layer(id).layout!['line-cap'], 'round');
   }
 });

@@ -1100,6 +1100,8 @@ export function resolveTapers(
         : [upChain[upChain.length - 1]];
       const downCut = fit.downHalf ? trimEnd(downChain, fit.downHalf, true)?.cut : [downChain[0]];
       if (
+        upChain.length >= 2 &&
+        downChain.length >= 2 &&
         upCut &&
         downCut &&
         hasSharpTurn([

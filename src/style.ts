@@ -150,7 +150,7 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2),
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        layout: { 'line-cap': 'butt', 'line-join': 'round' },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { ...basePaint, 'line-offset': bandOffset },
       },
       {
@@ -159,7 +159,7 @@ function routeLayers(): LayerSpecification[] {
         source: 'smooth-tapers',
         minzoom: mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2),
         filter: ['==', ['get', 'mode'], mode],
-        layout: { 'line-cap': 'butt', 'line-join': 'round' },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: basePaint,
       },
     ];
@@ -193,7 +193,7 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: spec.minzoom,
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        layout: { 'line-cap': 'butt', 'line-join': 'round' },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { ...highlightPaint, 'line-offset': bandOffset },
       },
       {
@@ -202,7 +202,7 @@ function routeLayers(): LayerSpecification[] {
         source: 'smooth-tapers',
         minzoom: spec.minzoom,
         filter: ['==', ['get', 'mode'], mode],
-        layout: { 'line-cap': 'butt', 'line-join': 'round' },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: highlightPaint,
       },
       {
@@ -212,7 +212,7 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: spec.minzoom,
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        layout: { 'line-cap': 'butt', 'line-join': 'round' },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { ...strokePaint, 'line-offset': bandOffset },
       },
       {
@@ -221,7 +221,7 @@ function routeLayers(): LayerSpecification[] {
         source: 'smooth-tapers',
         minzoom: spec.minzoom,
         filter: ['==', ['get', 'mode'], mode],
-        layout: { 'line-cap': 'butt', 'line-join': 'round' },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: strokePaint,
       },
     ];
@@ -610,9 +610,7 @@ const horizontal: ExpressionSpecification = [
 /**
  * Layers that carry a station mark, and are therefore what a click on a stop
  * has to be tested against. The name layers are in it because above a tier's
- * label zoom they are what draws the bar - the mark-only layer has ended by
- * then, so leaving them out would make the bars unclickable exactly where they
- * are largest.
+ * label zoom they also draw bars, so include them in hit testing.
  */
 export const STOP_MARK_LAYERS: string[] = STOP_TIERS.flatMap((t) => [
   ...(t.mark < pillZooms(t.rank)[1] ? [dotLayer(t.rank)] : []),

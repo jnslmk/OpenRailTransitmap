@@ -72,7 +72,7 @@ import {
   type PlannerHost,
   type AlternativeItinerary,
 } from './planner.ts';
-import type { Itinerary, Place } from './routing.ts';
+import { BIKE_MODES, type Itinerary, type Place } from './routing.ts';
 import {
   journeyView,
   snappedLegPaths,
@@ -344,6 +344,11 @@ async function main() {
         : highlightOpacity(state.selected, hoveredLine);
     for (const mode of MODES) {
       for (const prefix of ['route', 'taper']) {
+        const cap = state.selected || hoveredLine || quiet < 1 ? 'butt' : 'round';
+        for (const suffix of ['', '-casing', '-highlight']) {
+          const id = `${prefix}-${mode}${suffix}`;
+          if (map.getLayer(id)) map.setLayoutProperty(id, 'line-cap', cap);
+        }
         if (map.getLayer(`${prefix}-${mode}`)) {
           map.setPaintProperty(`${prefix}-${mode}`, 'line-opacity', op);
         }
@@ -746,7 +751,6 @@ async function main() {
   const ITINERARY_SOURCE = 'itinerary';
   const ITINERARY_ALT_SOURCE = 'itinerary-alts';
   const NO_ITINERARY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
-  const BIKE_LEG_MODES = new Set(['BIKE', 'BICYCLE', 'RENTAL', 'BIKE_RENTAL']);
   let shownItinerary: Itinerary | null = null;
   let shownAlternatives: AlternativeItinerary[] = [];
 
@@ -770,7 +774,7 @@ async function main() {
     for (const { leg, index, number, colour, textColour } of view.legs) {
       const coords = paths[index];
       if (!coords || coords.length < 2) continue;
-      const kind = leg.transit ? 'transit' : BIKE_LEG_MODES.has(leg.mode) ? 'bike' : 'walk';
+      const kind = leg.transit ? 'transit' : BIKE_MODES.has(leg.mode) ? 'bike' : 'walk';
       const overlapOffset = leg.transit ? (offsets.get(index) ?? 0) : 0;
       const label = leg.transit ? `${number} · ${leg.line || leg.mode}` : '';
       features.push({
