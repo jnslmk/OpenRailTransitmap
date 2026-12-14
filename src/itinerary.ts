@@ -1,7 +1,31 @@
+import { textOn } from '../shared/lnvg.ts';
+import { t } from './strings.ts';
 import type { Itinerary, Leg, LegPlace } from './routing.ts';
 
 // Okabe–Ito hues, with darker amber for contrast against the white route casing.
 // Journey colours are independent of official route identities.
+export const BIKE_LEG_COLOUR = '#3b5266';
+
+export function resolvePlaceName(rawName: string, fallbackName?: string | null): string {
+  const name = rawName.trim();
+  if (!/^(start|end)$/i.test(name)) return name;
+  const fallback = fallbackName?.trim();
+  return fallback && !/^(start|end)$/i.test(fallback)
+    ? fallback
+    : /^start$/i.test(name)
+      ? t().planOrigin
+      : t().planDestination;
+}
+
+function stationKey(name: string): string {
+  return name
+    .toLocaleLowerCase()
+    .replace(/\bhbf\b/g, 'hauptbahnhof')
+    .replace(/[\p{P}\p{S}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 const JOURNEY_COLOURS = ['#0072b2', '#d55e00', '#009e73', '#cc79a7', '#a66f00'];
 
 export type JourneyFocus = { kind: 'leg' | 'change'; index: number } | null;
@@ -11,6 +35,7 @@ export interface JourneyLeg {
   index: number;
   number: number | null;
   colour: string;
+  textColour: string;
 }
 
 export interface Interchange {
@@ -34,11 +59,17 @@ export function journeyView(itinerary: Itinerary): {
   let transitNumber = 0;
   const legs = itinerary.legs.map((leg, index) => {
     const number = leg.transit ? ++transitNumber : null;
+    const colour = number
+      ? JOURNEY_COLOURS[(number - 1) % JOURNEY_COLOURS.length]
+      : ['BICYCLE', 'BIKE', 'RENTAL', 'BIKE_RENTAL'].includes(leg.mode)
+        ? BIKE_LEG_COLOUR
+        : '#1a1a1a';
     return {
       leg,
       index,
       number,
-      colour: number ? JOURNEY_COLOURS[(number - 1) % JOURNEY_COLOURS.length] : '#1a1a1a',
+      colour,
+      textColour: textOn(colour),
     };
   });
   const interchanges: Interchange[] = [];
@@ -50,8 +81,11 @@ export function journeyView(itinerary: Itinerary): {
       const departure = next.leg.from;
       const connections = legs.slice(previous.index + 1, next.index);
       const sameStation =
-        arrival.name === departure.name ||
+        stationKey(arrival.name) === stationKey(departure.name) ||
         (!!arrival.stopId && arrival.stopId === departure.stopId);
+      const walkPath = connections
+        .filter(({ leg }) => leg.mode === 'WALK')
+        .flatMap(({ leg }) => leg.path);
       interchanges.push({
         number: interchanges.length + 1,
         arrivalIndex: previous.index,
@@ -65,7 +99,10 @@ export function journeyView(itinerary: Itinerary): {
         ),
         hasWalking: connections.some(({ leg }) => leg.mode === 'WALK'),
         label: sameStation ? arrival.name : `${arrival.name} → ${departure.name}`,
-        at: [(arrival.lon + departure.lon) / 2, (arrival.lat + departure.lat) / 2],
+        at: (walkPath.length >= 2 && pathMidpoint(walkPath)) || [
+          (arrival.lon + departure.lon) / 2,
+          (arrival.lat + departure.lat) / 2,
+        ],
         path: [
           [arrival.lon, arrival.lat],
           ...connections.flatMap(({ leg }) =>
@@ -198,6 +235,7 @@ export function legOverlapOffsets(
     if (visited.has(start)) continue;
     const comp: number[] = [];
     const stack = [start];
+    const directions = new Map<number, number>([[start, 1]]);
     visited.add(start);
     while (stack.length) {
       const cur = stack.pop()!;
@@ -205,6 +243,14 @@ export function legOverlapOffsets(
       for (const nxt of adj.get(cur)!) {
         if (!visited.has(nxt)) {
           visited.add(nxt);
+          const shared = cellsByLeg.get(cur)!;
+          const other = cellsByLeg.get(nxt)!;
+          const currentCells = (paths[cur] ?? []).map(cellOf).filter((cell) => other.has(cell));
+          const nextCells = (paths[nxt] ?? []).map(cellOf).filter((cell) => shared.has(cell));
+          const opposite =
+            nextCells.indexOf(currentCells[0]) >
+            nextCells.lastIndexOf(currentCells[currentCells.length - 1]);
+          directions.set(nxt, directions.get(cur)! * (opposite ? -1 : 1));
           stack.push(nxt);
         }
       }
@@ -212,7 +258,7 @@ export function legOverlapOffsets(
     if (comp.length < 2) continue;
     comp.sort((x, y) => x - y);
     comp.forEach((legIdx, pos) => {
-      offsets.set(legIdx, pos - (comp.length - 1) / 2);
+      offsets.set(legIdx, (pos - (comp.length - 1) / 2) * directions.get(legIdx)!);
     });
   }
 
@@ -243,4 +289,57 @@ export function pathMidpoint(path: readonly [number, number][]): [number, number
     acc += segs[i];
   }
   return path[path.length - 1];
+}
+
+/** Midpoint of the longest portion of an alternative over 150 m from the main routes. */
+export function divergingAltPoint(
+  altPath: readonly [number, number][],
+  mainPaths: readonly [number, number][][],
+): [number, number] | null {
+  const distanceToMain = (point: [number, number]): number => {
+    let best = Infinity;
+    const scale = Math.cos((point[1] * Math.PI) / 180);
+    for (const path of mainPaths) {
+      for (let i = 0; i < path.length; i++) {
+        const a = path[i];
+        const b = path[i + 1] ?? a;
+        const ax = (a[0] - point[0]) * scale;
+        const ay = a[1] - point[1];
+        const dx = (b[0] - a[0]) * scale;
+        const dy = b[1] - a[1];
+        const length2 = dx * dx + dy * dy;
+        const f = length2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / length2)) : 0;
+        best = Math.min(best, Math.hypot(ax + f * dx, ay + f * dy) * 111320);
+      }
+    }
+    return best;
+  };
+  let current: [number, number][] = [];
+  let longest: [number, number][] = [];
+  let length = 0;
+  let bestLength = 0;
+  for (let i = 1; i < altPath.length; i++) {
+    const a = altPath[i - 1];
+    const b = altPath[i];
+    const n = Math.max(1, Math.ceil(approxMetres(a, b) / 75));
+    for (let j = 0; j <= n; j++) {
+      if (i > 1 && j === 0) continue;
+      const point: [number, number] = [
+        a[0] + ((b[0] - a[0]) * j) / n,
+        a[1] + ((b[1] - a[1]) * j) / n,
+      ];
+      if (distanceToMain(point) > 150) {
+        if (current.length) length += approxMetres(current[current.length - 1], point);
+        current.push(point);
+        if (length > bestLength) {
+          bestLength = length;
+          longest = [...current];
+        }
+      } else {
+        current = [];
+        length = 0;
+      }
+    }
+  }
+  return pathMidpoint(longest.length ? longest : altPath);
 }

@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { journeyView, snappedLegPaths, legOverlapOffsets, pathMidpoint } from './itinerary.ts';
+import {
+  journeyView,
+  snappedLegPaths,
+  legOverlapOffsets,
+  pathMidpoint,
+  divergingAltPoint,
+  resolvePlaceName,
+  BIKE_LEG_COLOUR,
+} from './itinerary.ts';
 import type { Itinerary, Leg, LegPlace } from './routing.ts';
 
 const place = (name: string, lon = 9.73): LegPlace => ({
@@ -158,7 +166,15 @@ test('legOverlapOffsets separates transit legs sharing a corridor and leaves dis
   const paths = snappedLegPaths(view);
   const offsets = legOverlapOffsets(view.legs, paths);
   assert.equal(offsets.get(0), -0.5);
-  assert.equal(offsets.get(1), 0.5);
+  // Reversed geometry reverses MapLibre's physical offset direction too.
+  assert.equal(offsets.get(1), -0.5);
+  const sameDirection = journeyView(itinerary([sharedA, { ...sharedA }, separate]));
+  const sameOffsets = legOverlapOffsets(
+    sameDirection.legs,
+    sameDirection.legs.map(({ leg }) => leg.path),
+  );
+  assert.equal(sameOffsets.get(0), -0.5);
+  assert.equal(sameOffsets.get(1), 0.5);
   assert.equal(offsets.get(2), 0);
 });
 
@@ -170,4 +186,46 @@ test('pathMidpoint returns the distance midpoint along a polyline', () => {
   ]);
   assert.ok(mid);
   assert.ok(Math.abs(mid[0] - 9.75) < 1e-4, `expected ~9.75, got ${mid[0]}`);
+});
+
+test('labels, bike colour, contrast and curved transfer geometry share journey semantics', () => {
+  const a = place('Braunschweig Hauptbahnhof');
+  const b = place('Braunschweig, Hbf', 9.74);
+  const walk = {
+    ...leg(a, b, false),
+    path: [
+      [a.lon, a.lat],
+      [9.735, 52.38],
+      [b.lon, b.lat],
+    ] as [number, number][],
+  };
+  const bike = { ...leg(a, b, false), mode: 'BICYCLE' };
+  const view = journeyView(itinerary([leg(a, a), walk, leg(b, b), bike]));
+  assert.equal(view.interchanges[0].label, a.name);
+  assert.deepEqual(view.interchanges[0].at, pathMidpoint(walk.path));
+  assert.equal(view.legs[3].colour, BIKE_LEG_COLOUR);
+  for (const mode of ['BIKE', 'RENTAL', 'BIKE_RENTAL']) {
+    assert.equal(journeyView(itinerary([{ ...bike, mode }])).legs[0].colour, BIKE_LEG_COLOUR);
+  }
+  assert.equal(view.legs[3].textColour, '#ffffff');
+  assert.equal(resolvePlaceName(' start ', 'Home'), 'Home');
+  assert.equal(resolvePlaceName('END'), 'Destination');
+  assert.equal(resolvePlaceName('Central'), 'Central');
+});
+
+test('alternative anchor follows the diverging route, or uses its midpoint when shared', () => {
+  const main: [number, number][] = [
+    [9.7, 52.37],
+    [9.8, 52.37],
+  ];
+  const alt: [number, number][] = [
+    [9.7, 52.37],
+    [9.73, 52.38],
+    [9.77, 52.38],
+    [9.8, 52.37],
+  ];
+  const anchor = divergingAltPoint(alt, [main]);
+  assert.ok(anchor && anchor[1] > 52.379);
+  assert.deepEqual(divergingAltPoint(main, [main]), pathMidpoint(main));
+  assert.equal(divergingAltPoint([], [main]), null);
 });
