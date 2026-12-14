@@ -148,12 +148,6 @@ function headingDelta(a: number, b: number): number {
   return Math.min(d, 180 - d);
 }
 
-/** True when `a` and `b` are the same heading reversed rather than repeated. */
-function isOpposed(a: number, b: number): boolean {
-  const d = Math.abs(((a - b) % 360) + 360) % 360;
-  return d > 90 && d < 270;
-}
-
 /** Contiguous runs of `true` in a boolean array, as `[first, last]` index pairs. */
 function runs(flags: boolean[]): [number, number][] {
   const out: [number, number][] = [];
@@ -179,7 +173,16 @@ interface Draft {
   lo: number;
   hi: number;
   lines: string[];
+  d: number;
 }
+
+/**
+ * Distance tolerance (metres) when choosing which corridor bundle a
+ * `(station, line)` pair anchors to. Within this margin of the line's nearest
+ * corridor, prefer the bundle carrying more lines that stop at the station so
+ * a terminus or bundle-change seam stays unified on one bar.
+ */
+const ANCHOR_TIE_M = 15;
 
 /** How far `b` lies from `a` across a corridor running at `bearing`, in metres. */
 function crossTrackM(a: Coord, b: Coord, bearing: number): number {
@@ -233,7 +236,14 @@ export function buildStopMarks(
     }
   }
 
-  const drafts = new Map<string, Draft[]>();
+  interface BundleHit {
+    bundleIdx: number;
+    d: number;
+    coord: Coord;
+    bearing: number;
+    servedCount: number;
+  }
+  const hitsByStation = new Map<string, BundleHit[]>();
 
   for (let bi = 0; bi < bundles.length; bi++) {
     const bundle = bundles[bi];
@@ -289,30 +299,91 @@ export function buildStopMarks(
       }
       if (bestD > maxM) continue;
 
-      const flags = bundle.lineIds.map((id) => st.served.has(id));
+      let servedCount = 0;
+      for (const id of bundle.lineIds) if (st.served.has(id)) servedCount++;
+      if (servedCount === 0) continue;
+
       const bearing = crossBearing(a, b);
-      const list = drafts.get(st.id) ?? [];
-      for (const [first, last] of runs(flags)) {
-        list.push({
-          station: st.id,
-          bundle: bi,
-          coord: anchor,
-          bearing,
-          lo: bundle.slots[first],
-          hi: bundle.slots[last],
-          lines: bundle.lineIds.slice(first, last + 1),
-        });
-      }
-      if (list.length) drafts.set(st.id, list);
+      const list = hitsByStation.get(st.id);
+      const entry: BundleHit = { bundleIdx: bi, d: bestD, coord: anchor, bearing, servedCount };
+      if (list) list.push(entry);
+      else hitsByStation.set(st.id, [entry]);
     }
   }
 
+  const stationById = new Map<string, MarkStation>();
+  for (const st of stations) stationById.set(st.id, st);
+
+  // Anchor each (station, line) to its single nearest corridor segment (with a
+  // small tie window preferring the bundle carrying more stopping lines so a
+  // seam right at the station stays unified). Without this, major interchanges
+  // emit duplicate pills on every approach throat segment within 300 m.
+  const drafts = new Map<string, Draft[]>();
+  for (const [stId, hits] of hitsByStation) {
+    const st = stationById.get(stId)!;
+    const anchoredByBundle = new Map<number, Set<string>>();
+    const hitByBundle = new Map<number, BundleHit>();
+    for (const h of hits) hitByBundle.set(h.bundleIdx, h);
+
+    for (const lineId of st.served) {
+      let minD = Infinity;
+      for (const h of hits) {
+        if (bundles[h.bundleIdx].lineIds.includes(lineId) && h.d < minD) minD = h.d;
+      }
+      if (!Number.isFinite(minD)) continue;
+      let chosen: BundleHit | null = null;
+      for (const h of hits) {
+        if (!bundles[h.bundleIdx].lineIds.includes(lineId)) continue;
+        if (h.d > minD + ANCHOR_TIE_M) continue;
+        if (
+          !chosen ||
+          h.servedCount > chosen.servedCount ||
+          (h.servedCount === chosen.servedCount && h.d < chosen.d) ||
+          (h.servedCount === chosen.servedCount &&
+            h.d === chosen.d &&
+            h.bundleIdx < chosen.bundleIdx)
+        ) {
+          chosen = h;
+        }
+      }
+      if (!chosen) continue;
+      let set = anchoredByBundle.get(chosen.bundleIdx);
+      if (!set) anchoredByBundle.set(chosen.bundleIdx, (set = new Set()));
+      set.add(lineId);
+    }
+
+    const list: Draft[] = [];
+    for (const [bi, anchored] of anchoredByBundle) {
+      const bundle = bundles[bi];
+      const hit = hitByBundle.get(bi)!;
+      const flags = bundle.lineIds.map((id) => anchored.has(id));
+      for (const [first, last] of runs(flags)) {
+        list.push({
+          station: stId,
+          bundle: bi,
+          coord: hit.coord,
+          bearing: hit.bearing,
+          lo: bundle.slots[first],
+          hi: bundle.slots[last],
+          lines: bundle.lineIds.slice(first, last + 1),
+          d: hit.d,
+        });
+      }
+    }
+    if (list.length) drafts.set(stId, list);
+  }
+
   // Merge the seams: bars on one station lying along the same heading are one
-  // corridor whose bundle changed composition, not two corridors.
+  // corridor whose bundle changed composition, not two corridors. Keep the
+  // host segment's own `[lo, hi]` rather than unioning slot coordinates across
+  // different bundles, which would otherwise overspan non-stopping lines when
+  // the two segments have incompatible slot layouts.
   const out = new Map<string, StopMark[]>();
   for (const [id, list] of drafts) {
     const groups: Draft[] = [];
-    for (const d of [...list].sort((x, y) => y.hi - y.lo - (x.hi - x.lo))) {
+    for (const d of [...list].sort(
+      (x, y) => y.lines.length - x.lines.length || x.d - y.d || y.hi - y.lo - (x.hi - x.lo),
+    )) {
       const host = groups.find(
         (g) =>
           g.bundle !== d.bundle &&
@@ -323,11 +394,6 @@ export function buildStopMarks(
         groups.push({ ...d, lines: [...d.lines] });
         continue;
       }
-      // A bundle stitched the other way round numbers its bands from the other
-      // side, so its ordinals have to be flipped before they can be unioned.
-      const [lo, hi] = isOpposed(host.bearing, d.bearing) ? [-d.hi, -d.lo] : [d.lo, d.hi];
-      host.lo = Math.min(host.lo, lo);
-      host.hi = Math.max(host.hi, hi);
       for (const line of d.lines) if (!host.lines.includes(line)) host.lines.push(line);
     }
     out.set(
@@ -343,4 +409,51 @@ export function buildStopMarks(
     );
   }
   return out;
+}
+
+export interface LabelMark {
+  coord: Coord;
+  name: string;
+  rank: number;
+  lineCount: number;
+  span: number;
+  station: string;
+  primary: number;
+}
+
+/**
+ * Suppress duplicate `primary = 1` station labels for distinct OSM station
+ * nodes sharing the same name within `radiusM` metres (default 200 m).
+ * Keeps the highest-priority mark (lowest rank, most lines, widest span).
+ */
+export function dedupePrimaryLabels<T extends LabelMark>(marks: T[], radiusM = 200): number {
+  const primaries = marks.filter((m) => m.primary === 1);
+  primaries.sort(
+    (a, b) =>
+      a.rank - b.rank ||
+      b.lineCount - a.lineCount ||
+      b.span - a.span ||
+      a.station.localeCompare(b.station),
+  );
+  const keptByName = new Map<string, Coord[]>();
+  let suppressed = 0;
+  for (const m of primaries) {
+    const key = m.name.trim().toLowerCase().replace(/\s+/g, ' ');
+    const seen = keptByName.get(key);
+    if (seen) {
+      const kx = M_PER_DEG * Math.cos((m.coord[1] * Math.PI) / 180);
+      const dup = seen.some(
+        (c) => Math.hypot((c[0] - m.coord[0]) * kx, (c[1] - m.coord[1]) * M_PER_DEG) <= radiusM,
+      );
+      if (dup) {
+        m.primary = 0;
+        suppressed++;
+        continue;
+      }
+      seen.push(m.coord);
+    } else {
+      keptByName.set(key, [m.coord]);
+    }
+  }
+  return suppressed;
 }

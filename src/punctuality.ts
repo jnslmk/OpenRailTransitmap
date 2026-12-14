@@ -51,6 +51,32 @@ export function loadPunctuality(base: string, retry = false): Promise<Punctualit
   return pending;
 }
 
+/**
+ * Look up a line's punctuality score. Tries the exact line id first; for
+ * long-distance lines (whose OSM `network` is omitted from the canonical id),
+ * falls back to matching `longdistance|*|<ref>` in pre-built punctuality files.
+ */
+export function lineScore(
+  file: PunctualityFile | null | undefined,
+  lineId: string,
+): LineScore | null {
+  if (!file) return null;
+  if (Object.hasOwn(file.lines, lineId)) return file.lines[lineId];
+  if (lineId.startsWith('longdistance|')) {
+    const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
+    const wantRef = norm(lineId.split('|')[2] ?? '');
+    if (!wantRef) return null;
+    let best: LineScore | null = null;
+    for (const [k, score] of Object.entries(file.lines)) {
+      if (!k.startsWith('longdistance|')) continue;
+      if (norm(k.split('|')[2] ?? '') !== wantRef) continue;
+      if (!best || score.aggregate.n > best.aggregate.n) best = score;
+    }
+    return best;
+  }
+  return null;
+}
+
 /** DB usually abbreviates the full OSM station name. Never infer a partial match. */
 export function stationScoreName(score: LineScore, name: string): string | undefined {
   if (Object.hasOwn(score.stations, name)) return name;

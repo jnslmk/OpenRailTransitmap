@@ -878,3 +878,135 @@ test('dampTransientBumps does not cross-damp alternating short stubs A -> B -> A
   assert.equal(damped, 2, 'only B1 and B2 should damp onto A, never A2 onto B');
   assert.equal(resolveTapers(segments, modes).curves.filter((c) => c.lineId !== 'x').length, 0);
 });
+
+test('resolveTapers uses asymmetric trimming for a 3 m stub meeting a long chain on an exact junction', () => {
+  const stub = eastward(10.52, 52.26, 3);
+  const junction = stub[stub.length - 1];
+  const longChain = eastward(junction[0], junction[1], 300);
+  const result = resolveTapers(
+    [segment(['ec98'], stub, [['ec98', -2]]), segment(['ec98'], longChain, [['ec98', 1]])],
+    new Map([['ec98', 'longdistance']]),
+  );
+  assert.equal(result.diagnostics.skippedShort, 0);
+  assert.equal(result.diagnostics.tapered, 1);
+  assert.equal(result.curves.length, 1);
+  assert.deepEqual(result.trims.get(0)?.get(0)?.get('ec98'), { startM: 0, endM: 0 });
+  assert.ok((result.trims.get(1)?.get(0)?.get('ec98')?.startM ?? 0) > 20);
+});
+
+test('resolveTapers pairs straight-through continuations at a 4-way crossover junction', () => {
+  const west = eastward(10.52, 52.26, 200);
+  const j = west[west.length - 1];
+  const east = eastward(j[0], j[1], 200);
+  const south: Coord[] = [[j[0], j[1] - 200 * M_LAT], j];
+  const north: Coord[] = [j, [j[0], j[1] + 200 * M_LAT]];
+  const result = resolveTapers(
+    [
+      segment(['re12'], west, [['re12', 0]]),
+      segment(['re12'], east, [['re12', 1]]),
+      segment(['re12'], south, [['re12', 0]]),
+      segment(['re12'], north, [['re12', -1]]),
+    ],
+    new Map([['re12', 'regional']]),
+  );
+  assert.equal(result.diagnostics.skippedAmbiguous, 0);
+  assert.equal(result.diagnostics.tapered, 2);
+});
+
+test('resolveTapers guards against braiding a pure bundle-wide mirror flip through zero', () => {
+  const left = eastward(10.52, 52.26, 300);
+  const j = left[left.length - 1];
+  const right = eastward(j[0], j[1], 300);
+  const lineIds = ['a', 'b', 'c', 'd'];
+  const segA = segment(lineIds, left, [
+    ['a', -1.5],
+    ['b', -0.5],
+    ['c', 0.5],
+    ['d', 1.5],
+  ]);
+  // Reversed chain orientation -> every line flips +s -> -s at the seam.
+  const segB = segment(lineIds, [...right].reverse(), [
+    ['a', -1.5],
+    ['b', -0.5],
+    ['c', 0.5],
+    ['d', 1.5],
+  ]);
+  const modes = new Map<string, Mode>(lineIds.map((id) => [id, 'regional']));
+  const result = resolveTapers([segA, segB], modes);
+  assert.equal(result.diagnostics.tapered, 0);
+});
+
+test('dampTransientBumps damps multi-hop A -> B1 -> B2 -> A bumps and asymmetric A -> B -> C spikes', () => {
+  // Multi-hop: 400m A -> 40m B1 -> 40m B2 -> 400m A
+  const a1 = eastward(10.52, 52.26, 400);
+  const b1 = eastward(a1.at(-1)![0], a1.at(-1)![1], 40);
+  const b2 = eastward(b1.at(-1)![0], b1.at(-1)![1], 40);
+  const a2 = eastward(b2.at(-1)![0], b2.at(-1)![1], 400);
+  const modes = new Map<string, Mode>([
+    ['a', 'regional'],
+    ['b', 'regional'],
+    ['x', 'regional'],
+    ['y', 'regional'],
+  ]);
+  const multi = dampTransientBumps(
+    [
+      {
+        lineIds: ['a', 'b'],
+        chains: [a1, a2],
+        slots: new Map([
+          ['a', -0.5],
+          ['b', 0.5],
+        ]),
+      },
+      {
+        lineIds: ['a', 'b', 'x'],
+        chains: [b1],
+        slots: new Map([
+          ['a', -1],
+          ['b', 0],
+          ['x', 1],
+        ]),
+      },
+      {
+        lineIds: ['a', 'b', 'y'],
+        chains: [b2],
+        slots: new Map([
+          ['a', -1],
+          ['b', 0],
+          ['y', 1],
+        ]),
+      },
+    ],
+    modes,
+  );
+  assert.equal(multi.damped, 2);
+  assert.equal(
+    resolveTapers(multi.segments, modes).curves.filter((c) => c.lineId === 'a' || c.lineId === 'b')
+      .length,
+    0,
+  );
+
+  // Asymmetric spike: A (-2.5) -> B (-6 over 70m) -> C (0)
+  const left = eastward(10.52, 52.3, 400);
+  const mid = eastward(left.at(-1)![0], left.at(-1)![1], 70);
+  const right = eastward(mid.at(-1)![0], mid.at(-1)![1], 400);
+  const asym = dampTransientBumps(
+    [
+      segment(['ic30'], left, [['ic30', -2.5]]),
+      segment(['ic30', 'other'], mid, [
+        ['ic30', -6],
+        ['other', -5],
+      ]),
+      segment(['ic30'], right, [['ic30', 0]]),
+    ],
+    new Map([
+      ['ic30', 'longdistance'],
+      ['other', 'regional'],
+    ]),
+  );
+  assert.equal(asym.damped, 1);
+  const dampedMid = asym.segments.find((s) => s.lineIds.length === 2)!;
+  const icSlot = dampedMid.slots.get('ic30')!;
+  assert.ok(icSlot >= -2.5 && icSlot <= 0, `expected damped slot in [-2.5, 0], got ${icSlot}`);
+  assert.equal(dampedMid.slots.get('other')! - icSlot, 1, 'bundle spacing preserved');
+});
