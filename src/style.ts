@@ -150,7 +150,7 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2),
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
         paint: { ...basePaint, 'line-offset': bandOffset },
       },
       {
@@ -193,7 +193,7 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: spec.minzoom,
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
         paint: { ...highlightPaint, 'line-offset': bandOffset },
       },
       {
@@ -212,7 +212,7 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: spec.minzoom,
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
         paint: { ...strokePaint, 'line-offset': bandOffset },
       },
       {
@@ -255,6 +255,29 @@ export function routeBadgeFilter(modes: readonly Mode[]): ExpressionSpecificatio
   ] as ExpressionSpecification;
 }
 
+// Symbol layout expressions use array literals, so quantise half-band slots and
+// zoom buckets. Text offsets are in ems and line placement uses the y axis.
+const badgeOffset = [
+  'step',
+  ['zoom'],
+  ['literal', [0, 0]],
+  ...Array.from({ length: 10 }, (_, i) => i + 9).flatMap((z) => [
+    z,
+    [
+      'match',
+      ['round', ['*', ['coalesce', ['get', 'offset'], 0], 2]],
+      ...Array.from({ length: 97 }, (_, i) => i - 48).flatMap((half) => [
+        half,
+        [
+          'literal',
+          [0, ((half / 2) * BUNDLE_PITCH_PX * spreadAt(z)) / (z < 13 ? 9 + (z - 9) * 0.75 : 12)],
+        ],
+      ]),
+      ['literal', [0, 0]],
+    ],
+  ]),
+] as ExpressionSpecification;
+
 /** Line-number badges: white text on a thick coloured halo reads as a chip. */
 function badgeLayer(): LayerSpecification {
   return {
@@ -282,8 +305,9 @@ function badgeLayer(): LayerSpecification {
       'text-font': FONT_BOLD,
       'text-size': ['interpolate', ['linear'], ['zoom'], 9, 9, 13, 12],
       'text-padding': 8,
+      'text-offset': badgeOffset,
       'text-allow-overlap': false,
-      'text-rotation-alignment': 'viewport',
+      'text-rotation-alignment': 'map',
       'text-pitch-alignment': 'viewport',
     },
     paint: {
@@ -399,15 +423,11 @@ const sizeAt = (zoom: number): number => factorAt(PILL_SIZE_STOPS, zoom);
 
 const fadeIn = (rank: number): ExpressionSpecification => {
   const [from, to] = pillZooms(rank);
-  return rank === 0
-    ? ['interpolate', ['linear'], ['zoom'], from, 0, to, 1]
-    : ['step', ['zoom'], 0, to, 1];
+  return rank === 0 ? ['step', ['zoom'], 0, (from + to) / 2, 1] : ['step', ['zoom'], 0, to, 1];
 };
 const fadeOut = (rank: number): ExpressionSpecification => {
   const [from, to] = pillZooms(rank);
-  return rank === 0
-    ? ['interpolate', ['linear'], ['zoom'], from, 1, to, 0]
-    : ['step', ['zoom'], 1, to, 0];
+  return rank === 0 ? ['step', ['zoom'], 1, (from + to) / 2, 0] : ['step', ['zoom'], 1, to, 0];
 };
 
 /** `icon-size`: the factor the bundle spread uses, once it is big enough. */
@@ -543,6 +563,36 @@ const nameOffset = (rank: number): ExpressionSpecification => {
   ] as ExpressionSpecification;
 };
 
+const CITY_POPULATION_THRESHOLD: ExpressionSpecification = [
+  'step',
+  ['zoom'],
+  500000,
+  6,
+  250000,
+  7,
+  100000,
+  8,
+  50000,
+  9,
+  20000,
+];
+const cityVisible = (
+  population: ExpressionSpecification,
+  isCity: ExpressionSpecification,
+): ExpressionSpecification => [
+  'all',
+  ['<', ['zoom'], 12],
+  [
+    'any',
+    ['>=', population, CITY_POPULATION_THRESHOLD],
+    ['all', isCity, ['==', population, 0], ['>=', ['zoom'], 7]],
+  ],
+];
+const stationNameVisible: ExpressionSpecification = [
+  '!',
+  cityVisible(['coalesce', ['get', 'cityPop'], -1], ['==', ['get', 'cityIsCity'], 1]),
+];
+
 const rankIs = (rank: number): ExpressionSpecification => ['==', ['get', 'rank'], rank];
 
 const primary: ExpressionSpecification = ['all', ['==', ['get', 'primary'], 1]];
@@ -581,11 +631,17 @@ export const STATION_FILTERS: Record<string, ExpressionSpecification> = {
       [markLayer(t.rank), rankIs(t.rank)],
       [
         labelLayer(t.rank),
-        ['all', rankIs(t.rank), primary, ['!', horizontal]] as ExpressionSpecification,
+        [
+          'all',
+          rankIs(t.rank),
+          primary,
+          ['!', horizontal],
+          stationNameVisible,
+        ] as ExpressionSpecification,
       ],
       [
         labelLayer(t.rank, true),
-        ['all', rankIs(t.rank), primary, horizontal] as ExpressionSpecification,
+        ['all', rankIs(t.rank), primary, horizontal, stationNameVisible] as ExpressionSpecification,
       ],
     ]),
   ) as Record<string, ExpressionSpecification>),
@@ -698,7 +754,7 @@ function stationLayers(): LayerSpecification[] {
         type: 'symbol',
         source: 'rail',
         'source-layer': 'stopmarks',
-        minzoom: tier.rank === 0 ? 9.5 : tier.label,
+        minzoom: tier.label,
         filter: STATION_FILTERS[labelLayer(tier.rank, eastWest)],
         layout: {
           ...barLayout,
@@ -1240,20 +1296,7 @@ function cityLayer(): SymbolLayerSpecification {
     source: 'places',
     minzoom: 5,
     maxzoom: 12,
-    filter: [
-      'any',
-      [
-        '>=',
-        ['get', 'population'],
-        ['step', ['zoom'], 500000, 6, 250000, 7, 100000, 8, 50000, 9, 20000],
-      ],
-      [
-        'all',
-        ['==', ['get', 'place'], 'city'],
-        ['==', ['get', 'population'], 0],
-        ['>=', ['zoom'], 7],
-      ],
-    ],
+    filter: cityVisible(['get', 'population'], ['==', ['get', 'place'], 'city']),
     layout: {
       'text-field': ['get', 'name'],
       'text-font': FONT_BOLD,
