@@ -17,6 +17,69 @@
  */
 
 import type { Mode } from '../../shared/lnvg.ts';
+import { metres, type Coord } from './track.ts';
+
+export interface LineRelation {
+  id: string;
+  wayIds: string[];
+  stopIds: string[];
+}
+
+/** Partition relations only when their known geometries are far apart. */
+export function splitDistantRelations(
+  relations: readonly LineRelation[],
+  geom: ReadonlyMap<string, Coord[]>,
+  distanceM = 30_000,
+): LineRelation[][] {
+  const parent = relations.map((_, i) => i);
+  const root = (i: number): number => {
+    while (parent[i] !== i) i = parent[i];
+    return i;
+  };
+  const points = relations.map((r) => r.wayIds.flatMap((id) => geom.get(id) ?? []));
+  const ways = relations.map((r) => new Set(r.wayIds));
+  const stops = relations.map((r) => new Set(r.stopIds));
+  const bounds = points.map((pts) => {
+    if (!pts.length) return null;
+    let minX = Infinity,
+      minY = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity;
+    for (const [x, y] of pts) {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+    return { minX, minY, maxX, maxY };
+  });
+  for (let i = 0; i < relations.length; i++) {
+    for (let j = 0; j < i; j++) {
+      const a = bounds[i],
+        b = bounds[j];
+      const shared =
+        relations[i].wayIds.some((id) => ways[j].has(id)) ||
+        relations[i].stopIds.some((id) => stops[j].has(id));
+      // Unknown geometry must not cause a service to be split speculatively.
+      const near =
+        !a ||
+        !b ||
+        metres(
+          [Math.max(a.minX, Math.min(a.maxX, b.minX)), Math.max(a.minY, Math.min(a.maxY, b.minY))],
+          [Math.max(b.minX, Math.min(b.maxX, a.minX)), Math.max(b.minY, Math.min(b.maxY, a.minY))],
+        ) <= distanceM;
+      if (shared || near) parent[root(i)] = root(j);
+    }
+  }
+  const groups = new Map<number, LineRelation[]>();
+  relations.forEach((rel, i) => {
+    const r = root(i),
+      group = groups.get(r) ?? [];
+    group.push(rel);
+    groups.set(r, group);
+  });
+  return [...groups.values()].sort((a, b) => a[0].id.localeCompare(b[0].id));
+}
 
 export interface MergeableLine {
   id: string;

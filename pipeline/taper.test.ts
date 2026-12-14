@@ -39,6 +39,19 @@ function eastward(x: number, y: number, len: number): Coord[] {
   ];
 }
 
+test('rejects a taper containing a reversal', () => {
+  const up: Coord[] = [
+    [10, 52.26],
+    [10 + 100 * M_LON, 52.26],
+    [10 + 80 * M_LON, 52.26],
+  ];
+  const down: Coord[] = [
+    [10 + 80 * M_LON, 52.26],
+    [10 - 100 * M_LON, 52.26],
+  ];
+  assert.equal(buildTaper(up, down, 0, 1, 100), null);
+});
+
 function segment(lineIds: string[], chain: Coord[], slots: [string, number][]): TaperSegment {
   return { lineIds, chains: [chain], slots: new Map(slots) };
 }

@@ -123,6 +123,7 @@ export function buildSmoothTaperCurve(
   const rawEndDy = pxPts[pxPts.length - 1][1] - pxPts[pxPts.length - 2][1];
 
   const out: LngLat[] = [];
+  let previousNormal: [number, number] | undefined;
   for (let i = 0; i < sampled.length; i++) {
     const p = sampled[i];
     let dx: number;
@@ -148,8 +149,12 @@ export function buildSmoothTaperCurve(
 
     // Right-hand unit normal in screen/Mercator space (+x east, +y south):
     // travelling east (1, 0) -> right is south (0, +1) = (-dy, dx).
-    const nx = len > 1e-9 ? -dy / len : 0;
-    const ny = len > 1e-9 ? dx / len : 0;
+    let nx = len > 1e-9 ? -dy / len : (previousNormal?.[0] ?? 0);
+    let ny = len > 1e-9 ? dx / len : (previousNormal?.[1] ?? 0);
+    if (previousNormal && nx * previousNormal[0] + ny * previousNormal[1] < -0.5) {
+      [nx, ny] = previousNormal;
+    }
+    previousNormal = [nx, ny];
 
     out.push(fromMercatorPx([p[0] + nx * disp, p[1] + ny * disp], zoom));
   }
