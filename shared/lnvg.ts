@@ -364,7 +364,8 @@ export function stopRank(modes: readonly Mode[], lineCount: number, major: boole
   // rather than waiting for the zoom the local halts appear at. It is drawn in
   // the quieter of the two label colours all the same; see `coachOnly`.
   if (modes.length > 0 && modes.every((m) => m === 'coach')) return 1;
-  if (modes.includes('longdistance') || (major && lineCount >= 3)) return 0;
+  const heavyRail = modes.some((m) => m === 'longdistance' || m === 'regional' || m === 'suburban');
+  if (modes.includes('longdistance') || (heavyRail && major && lineCount >= 3)) return 0;
   if (lineCount >= 3 || major || modes.length >= 2) return 1;
   return 2;
 }
