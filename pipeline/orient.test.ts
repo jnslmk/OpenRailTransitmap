@@ -213,3 +213,15 @@ test('coorientChains aligns shared-line chains across a collapsed-track split ga
   const oriented = applied([a, bReversed], flips);
   assert.equal(eastwards(oriented[0]), eastwards(oriented[1]));
 });
+
+test('parallel split and rejoin retain the main bundle orientation', () => {
+  const chains: Coord[][] = [
+    [P(0), P(1)],
+    [P(2), [10.015, 52.0001], P(1)],
+    [P(1), [10.015, 51.9999], P(2)],
+    [P(3), P(2)],
+  ];
+  const bundle = ['a', 'b', 'c'];
+  const oriented = applied(chains, coorientChains(chains, { lineIds: chains.map(() => bundle) }));
+  assert.ok(oriented.every((chain) => eastwards(chain) === eastwards(oriented[0])));
+});

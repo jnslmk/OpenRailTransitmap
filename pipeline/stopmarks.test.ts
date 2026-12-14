@@ -53,6 +53,46 @@ test('duplicate station nodes share a compatible pill and retain their covered l
   assert.equal(marks.get('2')?.length, 0);
 });
 
+test('parallel tram tracks consolidate named stops but orthogonal crossings remain', () => {
+  const bundles = [
+    mb(['tram|city|1'], [eastward(10, 10.01)]),
+    mb(['tram|city|2'], [eastward(10, 10.01, 52.00018)]),
+    mb(
+      ['tram|city|3'],
+      [
+        [
+          [10.005, 51.999],
+          [10.005, 52.001],
+        ],
+      ],
+    ),
+  ];
+  const stations = [
+    { ...station('a', [10.005, 52], ['tram|city|1']), name: 'Central', rank: 0 },
+    { ...station('b', [10.005, 52.00018], ['tram|city|2']), name: 'Central', rank: 1 },
+    { ...station('c', [10.005, 52], ['tram|city|3']), name: 'Central', rank: 2 },
+  ];
+  const marks = buildStopMarks(bundles, stations);
+  assert.deepEqual(new Set(marks.get('a')![0].lines), new Set(['tram|city|1', 'tram|city|2']));
+  assert.equal(marks.get('b')?.length, 0);
+  assert.equal(marks.get('c')?.length, 1);
+});
+
+test('parallel hub marks with a shared line and city-prefixed names consolidate', () => {
+  const bundles = [
+    mb(['s1'], [eastward(10, 10.01)]),
+    mb(['s1', 's2'], [eastward(10, 10.01, 52.0003)]),
+  ];
+  const stations = [
+    { ...station('a', [10.005, 52], ['s1']), name: 'Berlin Ostbahnhof', rank: 0 },
+    { ...station('b', [10.005, 52.0003], ['s1', 's2']), name: 'Ostbahnhof', rank: 1 },
+  ];
+  const marks = buildStopMarks(bundles, stations);
+  assert.equal(marks.get('a')?.length, 1);
+  assert.equal(marks.get('b')?.length, 0);
+  assert.deepEqual(new Set(marks.get('a')![0].lines), new Set(['s1', 's2']));
+});
+
 test('a mark in a taper uses the interpolated band slot', () => {
   const path = eastward(10, 10.01);
   const bundle = mb(['a'], [path]);

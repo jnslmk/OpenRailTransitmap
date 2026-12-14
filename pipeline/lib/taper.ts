@@ -909,12 +909,19 @@ export function dampTransientBumps(
           if (Math.abs(shift) >= 0.5) {
             let oldExcursion = 0;
             let newExcursion = 0;
+            let oldPeak = 0;
+            let newPeak = 0;
             for (const item of continuing) {
               oldExcursion += Math.abs(item.a - item.cur) + Math.abs(item.cur - item.c);
               const next = item.cur + shift;
               newExcursion += Math.abs(item.a - next) + Math.abs(next - item.c);
+              oldPeak = Math.max(oldPeak, Math.abs(item.a - item.cur), Math.abs(item.cur - item.c));
+              newPeak = Math.max(newPeak, Math.abs(item.a - next), Math.abs(next - item.c));
             }
-            if (oldExcursion - newExcursion >= MIN_ASYMMETRIC_EXCURSION_GAIN) {
+            if (
+              oldExcursion - newExcursion >= MIN_ASYMMETRIC_EXCURSION_GAIN ||
+              (len < 25 && oldPeak >= 4 && newPeak < oldPeak && newExcursion <= oldExcursion + 1e-9)
+            ) {
               const shiftedSlots = new Map<string, number>();
               for (const id of seg.lineIds) {
                 const s = seg.slots.get(id)! + shift;

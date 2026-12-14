@@ -36,6 +36,7 @@ import {
   canonicalCorridorWays,
   chainWays,
   collapseParallelTracks,
+  splitParallelWaySpans,
   type Coord,
 } from './lib/track.ts';
 import {
@@ -646,6 +647,20 @@ async function main() {
     for (const w of line.wayIds) useCount.set(w, (useCount.get(w) ?? 0) + 1);
   }
   const heavyWays = new Set(railWays.map((way) => way.id));
+  const spans = splitParallelWaySpans(
+    [...useCount.keys()].filter((id) => heavyWays.has(id)),
+    geom,
+  );
+  for (const line of lines.values()) {
+    if (line.mode === 'tram' || line.mode === 'subway' || line.mode === 'coach') continue;
+    line.wayIds = line.wayIds.flatMap((id) => spans.get(id) ?? [id]);
+  }
+  for (const ids of spans.values()) for (const id of ids) heavyWays.add(id);
+  useCount.clear();
+  for (const line of lines.values())
+    for (const id of line.wayIds) {
+      useCount.set(id, (useCount.get(id) ?? 0) + 1);
+    }
   const corridorWays = canonicalCorridorWays(
     [...useCount.keys()].filter((id) => heavyWays.has(id)),
     geom,
@@ -703,7 +718,9 @@ async function main() {
     const la = lines.get(a)!,
       lb = lines.get(b)!;
     const d = MODE_SPECS[lb.mode].order - MODE_SPECS[la.mode].order;
-    return d !== 0 ? d : la.ref.localeCompare(lb.ref, 'de', { numeric: true });
+    return d !== 0
+      ? d
+      : la.ref.localeCompare(lb.ref, 'de', { numeric: true }) || a.localeCompare(b);
   }
 
   const segments = new Map<string, { lineIds: string[]; wayIds: string[] }>();

@@ -56,6 +56,27 @@ function segment(lineIds: string[], chain: Coord[], slots: [string, number][]): 
   return { lineIds, chains: [chain], slots: new Map(slots) };
 }
 
+test('balances a large slot shift across a very short intermediate chain', () => {
+  const left = eastward(10.52, 52.26, 400);
+  const middle = eastward(left[1][0], left[1][1], 6);
+  const right = eastward(middle[1][0], middle[1][1], 400);
+  const result = dampTransientBumps(
+    [
+      segment(['a', 'left'], left, [
+        ['a', 0],
+        ['left', 1],
+      ]),
+      segment(['a'], middle, [['a', 0]]),
+      segment(['a', 'right'], right, [
+        ['a', 9],
+        ['right', 10],
+      ]),
+    ],
+    new Map([['a', 'regional']]),
+  );
+  assert.equal(result.segments.find((s) => s.chains[0] === middle)?.slots.get('a'), 4.5);
+});
+
 test('slotOffset spaces a bundle one pitch apart, whatever its size', () => {
   for (let n = 1; n <= 12; n++) {
     const offsets = Array.from({ length: n }, (_, i) => slotOffset(i, n));

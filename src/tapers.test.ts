@@ -20,6 +20,19 @@ test('cosineEase is C1-smooth and bounded on [0, 1]', () => {
   assert.ok(cosineEase(0.51) - cosineEase(0.5) > 0.015);
 });
 
+test('clipped curved taper uses visible arc length and distances to anchors', () => {
+  const zoom = 14;
+  const base = toMercatorPx([10, 52], zoom);
+  const point = (x: number, y: number) => fromMercatorPx([base[0] + x, base[1] + y], zoom);
+  const coords = [point(10, 0), point(30, 0), point(30, 20)];
+  const curve = buildSmoothTaperCurve(coords, 0, 1, zoom, point(0, 0), point(30, 30));
+  const pitch = BUNDLE_PITCH_PX * spreadAt(zoom);
+  const start = toMercatorPx(curve[0], zoom);
+  const end = toMercatorPx(curve.at(-1)!, zoom);
+  assert.ok(Math.abs((start[1] - base[1]) / pitch - cosineEase(1 / 6)) < 1e-6);
+  assert.ok(Math.abs((base[0] + 30 - end[0]) / pitch - cosineEase(5 / 6)) < 1e-6);
+});
+
 test('a reversed taper retains a consistent normal instead of flipping offsets', () => {
   const zoom = 14;
   const a: [number, number] = [9.8, 52.31];

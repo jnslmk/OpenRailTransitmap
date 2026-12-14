@@ -87,33 +87,18 @@ export function buildSmoothTaperCurve(
 
   const aPx = anchorA ? toMercatorPx(anchorA, zoom) : sampled[0];
   const bPx = anchorB ? toMercatorPx(anchorB, zoom) : sampled[sampled.length - 1];
-  const abx = bPx[0] - aPx[0];
-  const aby = bPx[1] - aPx[1];
-  const abLen2 = abx * abx + aby * aby;
-
-  // Use arc-length parameter directly when the feature is unclipped (matching
-  // its full anchors within tile-quantization tolerance) so curved 90°-180°
-  // turns stay strictly monotonic. Fall back to chord projection only when
-  // clipped at a vector-tile boundary.
-  const unclippedTolPx = 4;
-  const isUnclipped =
-    !anchorA ||
-    !anchorB ||
-    (Math.hypot(sampled[0][0] - aPx[0], sampled[0][1] - aPx[1]) <= unclippedTolPx &&
-      Math.hypot(
-        sampled[sampled.length - 1][0] - bPx[0],
-        sampled[sampled.length - 1][1] - bPx[1],
-      ) <= unclippedTolPx);
-
-  // Clipped tiles retain only part of the path. Estimate the two endpoint
-  // parameters from the full chord, then advance monotonically by arc length
-  // along the visible path instead of projecting every curved sample backward.
-  const project = (p: [number, number]) =>
-    abLen2 <= 1e-9
-      ? 0
-      : Math.max(0, Math.min(1, ((p[0] - aPx[0]) * abx + (p[1] - aPx[1]) * aby) / abLen2));
-  const startT = isUnclipped ? 0 : project(sampled[0]);
-  const endT = isUnclipped ? 1 : Math.max(startT, project(sampled[sampled.length - 1]));
+  // The missing pieces are only known by their endpoints. Approximate their
+  // lengths by straight distances, retaining the visible piece's arc length.
+  const startDistance = Math.hypot(pxPts[0][0] - aPx[0], pxPts[0][1] - aPx[1]);
+  const last = pxPts[pxPts.length - 1];
+  const endDistance = Math.hypot(last[0] - bPx[0], last[1] - bPx[1]);
+  let pieceLength = 0;
+  for (let i = 1; i < pxPts.length; i++) {
+    pieceLength += Math.hypot(pxPts[i][0] - pxPts[i - 1][0], pxPts[i][1] - pxPts[i - 1][1]);
+  }
+  const total = startDistance + pieceLength + endDistance;
+  const startT = total > 0 ? startDistance / total : 0;
+  const endT = total > 0 ? (startDistance + pieceLength) / total : 1;
 
   // Raw unresampled endpoint tangents keep end normals strictly perpendicular
   // to the upstream/downstream parent bands even on short-trim bridges.
