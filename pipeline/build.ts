@@ -889,12 +889,16 @@ async function main() {
     ...segment,
     slots: segSlots[segIdx],
   }));
-  const taperResolution = resolveTapers(taperSegments, lineModes);
+  const junctionDecisions: import('./lib/taper.ts').JunctionDecision[] | undefined = process.env
+    .GEOMETRY_SNAPSHOT
+    ? []
+    : undefined;
+  const taperResolution = resolveTapers(taperSegments, lineModes, junctionDecisions);
   const { curves, trims, diagnostics: taperDiagnostics } = taperResolution;
   if (process.env.GEOMETRY_SNAPSHOT) {
     writeFileSync(
       process.env.GEOMETRY_SNAPSHOT,
-      JSON.stringify(geometrySnapshot(taperSegments, taperResolution)),
+      JSON.stringify(geometrySnapshot(taperSegments, taperResolution, junctionDecisions)),
     );
   }
   const {

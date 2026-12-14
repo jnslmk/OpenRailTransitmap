@@ -499,14 +499,32 @@ export interface TaperResolution {
   diagnostics: TaperDiagnostics;
 }
 
-interface EndRef {
+export interface EndRef {
   segIdx: number;
   chainIdx: number;
   atStart: boolean;
 }
 
+export interface JunctionDecision {
+  lineId: string;
+  kind: 'exact' | 'near';
+  degree: number;
+  a: EndRef;
+  b: EndRef;
+  outcome:
+    | 'unselected'
+    | 'same-slot'
+    | 'mirror-flip'
+    | 'short'
+    | 'sharp'
+    | 'collision'
+    | 'taper'
+    | 'zero-trim';
+}
+
 interface Candidate {
   lineId: string;
+  decision?: JunctionDecision;
   bundle: number;
   steps: TaperStep[];
   path: Coord[];
@@ -957,6 +975,7 @@ export function dampTransientBumps(
 export function resolveTapers(
   segments: readonly TaperSegment[],
   modes: ReadonlyMap<string, Mode>,
+  decisions?: JunctionDecision[],
 ): TaperResolution {
   const byEnd = new Map<string, EndRef[]>();
   segments.forEach((segment, segIdx) => {
@@ -1005,15 +1024,27 @@ export function resolveTapers(
     return shared >= 3 && maxDelta >= 2;
   };
 
-  const tryAddCandidate = (lineId: string, refA: EndRef, refB: EndRef, allowSameSlot: boolean) => {
-    if (isBundleMirrorFlip(refA, refB)) return;
+  const tryAddCandidate = (
+    lineId: string,
+    refA: EndRef,
+    refB: EndRef,
+    allowSameSlot: boolean,
+    decision?: JunctionDecision,
+  ) => {
+    if (isBundleMirrorFlip(refA, refB)) {
+      if (decision) decision.outcome = 'mirror-flip';
+      return;
+    }
     const segmentA = segments[refA.segIdx];
     const segmentB = segments[refB.segIdx];
     const slotA = segmentA.slots.get(lineId)!;
     const slotB = segmentB.slots.get(lineId)!;
     const upSlot = refA.atStart ? -slotA : slotA;
     const downSlot = refB.atStart ? slotB : -slotB;
-    if (!allowSameSlot && upSlot === downSlot) return;
+    if (!allowSameSlot && upSlot === downSlot) {
+      if (decision) decision.outcome = 'same-slot';
+      return;
+    }
 
     const chainA = segmentA.chains[refA.chainIdx];
     const chainB = segmentB.chains[refB.chainIdx];
@@ -1051,10 +1082,12 @@ export function resolveTapers(
         const directPath: Coord[] = [upEnd, leadIn, leadOut, downStart];
         if (hasSharpTurn(directPath)) {
           skippedSharp++;
+          if (decision) decision.outcome = 'sharp';
           return;
         }
         candidates.push({
           lineId,
+          decision,
           bundle: segmentA.lineIds.length,
           steps: [{ coords: directPath, offset: (upSlot + downSlot) / 2 }],
           path: directPath,
@@ -1080,6 +1113,7 @@ export function resolveTapers(
         : fitAsymmetricTaper(upLen, downLen, wantM);
     if (!fit) {
       skippedShort++;
+      if (decision) decision.outcome = 'short';
       return;
     }
 
@@ -1108,9 +1142,13 @@ export function resolveTapers(
           ...upCut,
           ...downCut.slice(metres(upCut[upCut.length - 1], downCut[0]) < 0.5 ? 1 : 0),
         ])
-      )
+      ) {
         skippedSharp++;
-      else skippedShort++;
+        if (decision) decision.outcome = 'sharp';
+      } else {
+        skippedShort++;
+        if (decision) decision.outcome = 'short';
+      }
       return;
     }
     const path: Coord[] = [...steps[0].coords];
@@ -1120,6 +1158,7 @@ export function resolveTapers(
 
     candidates.push({
       lineId,
+      decision,
       bundle: segmentA.lineIds.length,
       steps,
       path,
@@ -1161,6 +1200,25 @@ export function resolveTapers(
         for (const ref of bySeg.get(segIdx)!) lineRefs.push(ref);
       }
 
+      const traced = new Map<string, JunctionDecision>();
+      const traceKey = (a: EndRef, b: EndRef) =>
+        [endTag(lineId, a), endTag(lineId, b)].sort().join('|');
+      if (decisions) {
+        for (let i = 0; i < lineRefs.length; i++) {
+          for (let j = i + 1; j < lineRefs.length; j++) {
+            const decision: JunctionDecision = {
+              lineId,
+              kind: 'exact',
+              degree: refs.length,
+              a: lineRefs[i],
+              b: lineRefs[j],
+              outcome: 'unselected',
+            };
+            decisions.push(decision);
+            traced.set(traceKey(decision.a, decision.b), decision);
+          }
+        }
+      }
       let pairs: [EndRef, EndRef][];
       if (lineRefs.length === 2) {
         pairs = [[lineRefs[0], lineRefs[1]]];
@@ -1178,7 +1236,7 @@ export function resolveTapers(
       for (const ref of lineRefs) pairedEnds.add(endTag(lineId, ref));
       for (const [refA, refB] of pairs) {
         connectedChainPairs.add(chainPairTag(lineId, refA, refB));
-        tryAddCandidate(lineId, refA, refB, false);
+        tryAddCandidate(lineId, refA, refB, false, traced.get(traceKey(refA, refB)));
       }
     }
   }
@@ -1254,7 +1312,16 @@ export function resolveTapers(
       if (used.has(i) || used.has(j)) continue;
       used.add(i);
       used.add(j);
-      tryAddCandidate(lineId, ends[i].ref, ends[j].ref, true);
+      const decision: JunctionDecision | undefined = decisions && {
+        lineId,
+        kind: 'near',
+        degree: 0,
+        a: ends[i].ref,
+        b: ends[j].ref,
+        outcome: 'unselected',
+      };
+      if (decision) decisions!.push(decision);
+      tryAddCandidate(lineId, ends[i].ref, ends[j].ref, true, decision);
     }
   }
 
@@ -1306,8 +1373,12 @@ export function resolveTapers(
       collides(candidate.bIdx, candidate.bChainIdx, candidate.lineId)
     ) {
       skippedCollision++;
+      if (candidate.decision) candidate.decision.outcome = 'collision';
       continue;
     }
+    if (candidate.decision)
+      candidate.decision.outcome =
+        candidate.aHalf === 0 && candidate.bHalf === 0 ? 'zero-trim' : 'taper';
     addTrim(
       candidate.aIdx,
       candidate.aChainIdx,
