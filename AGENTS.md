@@ -15,3 +15,8 @@ Single-context layout. Read `docs/agents/domain.md` before domain exploration or
 ### Visual verification
 
 Always capture before/after screenshots for user-visible changes (including relevant desktop/mobile states) and include them in the final response.
+
+### Branch base & freshness
+
+- All PRs target `origin/main`. Before editing code, running `npm run build:data`, or capturing before/after screenshots, fetch `origin` and confirm your branch is based on current `origin/main` (not a stale or already-merged feature branch).
+- Keep the project root checkout on `main`; do task work in a fresh worktree branched from `origin/main`.
