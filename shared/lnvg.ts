@@ -228,6 +228,7 @@ export const LINE_WEIGHT_STOPS: readonly [number, number][] = [
 export const BUNDLE_SPREAD_STOPS: readonly [number, number][] = [
   [5, 0],
   [6, 0.08],
+  [7.2, 0.14],
   [8, 0.55],
   [11, 1.0],
   [14, 1.55],
