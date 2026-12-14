@@ -115,6 +115,16 @@ test('a mark in a taper uses the interpolated band slot', () => {
   assert.ok(Math.abs(marks.get('1')![0].mid - 1) < 0.01);
 });
 
+test('rank zero uses the eased slot when its bar reaches full visibility at z8', () => {
+  const path = eastward(10, 10.01);
+  const marks = buildStopMarks(
+    [mb(['a'], [path])],
+    [{ ...station('1', [10.005, 52], ['a']), rank: 0 }],
+    { tapers: [{ lineId: 'a', bundle: 1, minzoom: 8, path, up: 0, down: 2 }] },
+  );
+  assert.ok(Math.abs(marks.get('1')![0].mid - 1) < 0.01);
+});
+
 test('a bar spans only the lines that call, centred on their bands', () => {
   // Four lines abreast; the middle two stop here.
   const bundle: MarkBundle = mb(['a', 'b', 'c', 'd'], [eastward(13.0, 13.02)]);

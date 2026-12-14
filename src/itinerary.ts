@@ -1,6 +1,6 @@
 import { textOn } from '../shared/lnvg.ts';
 import { t } from './strings.ts';
-import type { Itinerary, Leg, LegPlace } from './routing.ts';
+import { BIKE_MODES, type Itinerary, type Leg, type LegPlace } from './routing.ts';
 
 // Okabe–Ito hues, with darker amber for contrast against the white route casing.
 // Journey colours are independent of official route identities.
@@ -61,7 +61,7 @@ export function journeyView(itinerary: Itinerary): {
     const number = leg.transit ? ++transitNumber : null;
     const colour = number
       ? JOURNEY_COLOURS[(number - 1) % JOURNEY_COLOURS.length]
-      : ['BICYCLE', 'BIKE', 'RENTAL', 'BIKE_RENTAL'].includes(leg.mode)
+      : BIKE_MODES.has(leg.mode)
         ? BIKE_LEG_COLOUR
         : '#1a1a1a';
     return {
