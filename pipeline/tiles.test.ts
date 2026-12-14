@@ -91,3 +91,11 @@ test('tiles.sh reads the buffer build.ts writes, and falls back wide enough', ()
     `the fallback ${fallback[1]} does not cover Germany's widest bundle`,
   );
 });
+
+test('route and tiered station passes retain all features', () => {
+  assert.doesNotMatch(tilesSh, /--drop-densest-as-needed/);
+  assert.match(tilesSh, /--no-feature-limit/);
+  assert.match(tilesSh, /stations-z\*\.geojsonl/);
+  assert.match(tilesSh, /-L stations:"\$stations"/);
+  assert.match(tilesSh, /tile-join -f -pk/);
+});

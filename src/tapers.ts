@@ -105,6 +105,16 @@ export function buildSmoothTaperCurve(
         sampled[sampled.length - 1][1] - bPx[1],
       ) <= unclippedTolPx);
 
+  // Clipped tiles retain only part of the path. Estimate the two endpoint
+  // parameters from the full chord, then advance monotonically by arc length
+  // along the visible path instead of projecting every curved sample backward.
+  const project = (p: [number, number]) =>
+    abLen2 <= 1e-9
+      ? 0
+      : Math.max(0, Math.min(1, ((p[0] - aPx[0]) * abx + (p[1] - aPx[1]) * aby) / abLen2));
+  const startT = isUnclipped ? 0 : project(sampled[0]);
+  const endT = isUnclipped ? 1 : Math.max(startT, project(sampled[sampled.length - 1]));
+
   // Raw unresampled endpoint tangents keep end normals strictly perpendicular
   // to the upstream/downstream parent bands even on short-trim bridges.
   const rawStartDx = pxPts[1][0] - pxPts[0][0];
@@ -131,10 +141,7 @@ export function buildSmoothTaperCurve(
     }
     const len = Math.hypot(dx, dy);
 
-    const t =
-      isUnclipped || abLen2 <= 1e-9
-        ? i / (sampled.length - 1)
-        : Math.max(0, Math.min(1, ((p[0] - aPx[0]) * abx + (p[1] - aPx[1]) * aby) / abLen2));
+    const t = startT + (endT - startT) * (i / (sampled.length - 1));
 
     const slot = offsetUp + (offsetDown - offsetUp) * cosineEase(t);
     const disp = slot * spread;

@@ -464,6 +464,8 @@ export interface ResolvedSmoothTaper {
 export interface TaperTrim {
   startM: number;
   endM: number;
+  startMinzoom?: number;
+  endMinzoom?: number;
 }
 
 export interface TaperDiagnostics {
@@ -1026,7 +1028,7 @@ export function resolveTapers(
           bundle: segmentA.lineIds.length,
           steps: [{ coords: directPath, offset: (upSlot + downSlot) / 2 }],
           path: directPath,
-          minzoom: taperMinzoom(Math.max(gapM, 40)),
+          minzoom: taperMinzoom(chainLengthM(directPath)),
           up: upSlot,
           down: downSlot,
           aIdx: refA.segIdx,
@@ -1076,7 +1078,7 @@ export function resolveTapers(
       bundle: segmentA.lineIds.length,
       steps,
       path,
-      minzoom: taperMinzoom(totalLen),
+      minzoom: taperMinzoom(chainLengthM(path)),
       up: upSlot,
       down: downSlot,
       aIdx: refA.segIdx,
@@ -1231,14 +1233,20 @@ export function resolveTapers(
     lineId: string,
     fromStart: boolean,
     metres: number,
+    minzoom: number,
   ) => {
     let byChain = trims.get(segIdx);
     if (!byChain) trims.set(segIdx, (byChain = new Map<number, Map<string, TaperTrim>>()));
     let byLine = byChain.get(chainIdx);
     if (!byLine) byChain.set(chainIdx, (byLine = new Map<string, TaperTrim>()));
     const trim = byLine.get(lineId) ?? { startM: 0, endM: 0 };
-    if (fromStart) trim.startM += metres;
-    else trim.endM += metres;
+    if (fromStart) {
+      trim.startM += metres;
+      if (metres > 0) trim.startMinzoom = minzoom;
+    } else {
+      trim.endM += metres;
+      if (metres > 0) trim.endMinzoom = minzoom;
+    }
     byLine.set(lineId, trim);
   };
 
@@ -1261,6 +1269,7 @@ export function resolveTapers(
       candidate.lineId,
       candidate.aFromStart,
       candidate.aHalf,
+      candidate.minzoom,
     );
     addTrim(
       candidate.bIdx,
@@ -1268,6 +1277,7 @@ export function resolveTapers(
       candidate.lineId,
       candidate.bFromStart,
       candidate.bHalf,
+      candidate.minzoom,
     );
     curves.push({
       lineId: candidate.lineId,

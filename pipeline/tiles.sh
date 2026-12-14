@@ -31,10 +31,6 @@ fi
 # Modes are zoom-gated in shared/lnvg.ts; matching the tile minzoom keeps the
 # urban layers out of low-zoom tiles entirely rather than just hiding them.
 #
-# `stations` is left to the drop rate as before. It is no longer what the map
-# draws below z16, only what the search box reads and what a stop off its own
-# corridor falls back to.
-
 # How much of a neighbouring tile's geometry the pass below carries, in 256ths
 # of a tile. tippecanoe's default 5 is sized for geometry that is drawn where
 # it lies; a route band is not. MapLibre stencil-clips each tile's lines to the
@@ -62,13 +58,12 @@ tippecanoe \
   --minimum-zoom=4 --maximum-zoom=13 \
   --buffer="$BUFFER" \
   -P \
-  --drop-densest-as-needed \
-  --extend-zooms-if-still-dropping \
+  --no-feature-limit \
+  --no-tile-size-limit \
   --simplification=2 \
   --no-tiny-polygon-reduction \
   --detect-shared-borders \
   -L routes:"$BUILD/routes.geojsonl" \
-  -L stations:"$BUILD/stations.geojsonl" \
   "${CLOSURES[@]}" \
   2>&1 | tail -3
 
@@ -103,6 +98,19 @@ for marks in "$BUILD"/stopmarks-z*.geojsonl; do
     -L stopmarks:"$marks" \
     2>&1 | tail -1
   JOIN+=("$WORK/stopmarks-z$z.pmtiles")
+done
+
+for stations in "$BUILD"/stations-z*.geojsonl; do
+  [[ -s "$stations" ]] || continue
+  z="${stations##*stations-z}"
+  z="${z%.geojsonl}"
+  tippecanoe \
+    -o "$WORK/stations-z$z.pmtiles" --force \
+    --minimum-zoom="$z" --maximum-zoom=13 \
+    -P --drop-rate=1 --no-tile-size-limit --no-feature-limit \
+    -L stations:"$stations" \
+    2>&1 | tail -1
+  JOIN+=("$WORK/stations-z$z.pmtiles")
 done
 
 # -pk here for the same reason as above: the join must not be where a mark that

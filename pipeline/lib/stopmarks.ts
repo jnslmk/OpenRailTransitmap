@@ -284,15 +284,17 @@ export function buildStopMarks(
       let a = chain[Math.max(0, hit.vi - 1)];
       let b = chain[Math.min(chain.length - 1, hit.vi + 1)];
       let bestD = Infinity;
-      for (const [p, q] of [
-        [chain[hit.vi - 1], chain[hit.vi]],
-        [chain[hit.vi], chain[hit.vi + 1]],
-      ] as [Coord | undefined, Coord | undefined][]) {
+      let segmentIndex = Math.max(0, hit.vi - 1);
+      for (const [p, q, index] of [
+        [chain[hit.vi - 1], chain[hit.vi], hit.vi - 1],
+        [chain[hit.vi], chain[hit.vi + 1], hit.vi],
+      ] as [Coord | undefined, Coord | undefined, number][]) {
         if (!p || !q) continue;
         const { d, foot } = projectToSegment(p, q, st.coord);
         if (d < bestD) {
           bestD = d;
           anchor = foot;
+          segmentIndex = index;
           a = p;
           b = q;
         }
@@ -303,7 +305,32 @@ export function buildStopMarks(
       for (const id of bundle.lineIds) if (st.served.has(id)) servedCount++;
       if (servedCount === 0) continue;
 
-      const bearing = crossBearing(a, b);
+      // Measure a local 25 m tangent around the snapped point; a single short
+      // OSM switch segment can point quite differently from its corridor.
+      const walk = (direction: -1 | 1): Coord => {
+        let point = anchor;
+        let index = direction < 0 ? segmentIndex : segmentIndex + 1;
+        let remaining = 12.5;
+        while (index >= 0 && index < chain.length) {
+          const next = chain[index];
+          const kx = M_PER_DEG * Math.cos((point[1] * Math.PI) / 180);
+          const distance = Math.hypot((next[0] - point[0]) * kx, (next[1] - point[1]) * M_PER_DEG);
+          if (distance >= remaining && distance > 0) {
+            const t = remaining / distance;
+            return [point[0] + (next[0] - point[0]) * t, point[1] + (next[1] - point[1]) * t];
+          }
+          remaining -= distance;
+          point = next;
+          index += direction;
+        }
+        return point;
+      };
+      const localA = walk(-1);
+      const localB = walk(1);
+      const bearing = crossBearing(
+        localA[0] === localB[0] && localA[1] === localB[1] ? a : localA,
+        localA[0] === localB[0] && localA[1] === localB[1] ? b : localB,
+      );
       const list = hitsByStation.get(st.id);
       const entry: BundleHit = { bundleIdx: bi, d: bestD, coord: anchor, bearing, servedCount };
       if (list) list.push(entry);
