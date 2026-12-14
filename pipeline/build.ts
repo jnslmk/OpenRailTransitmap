@@ -142,7 +142,7 @@ async function parseRelations(path: string): Promise<Relation[]> {
 
 const LONG_DISTANCE_REFS = /^(ICE|IC|EC|ECE|NJ|EN|RJ|TGV|THA|FLX|D|CNL)\s*\d*/i;
 
-function classify(tags: Record<string, string>): Mode | null {
+export function classify(tags: Record<string, string>): Mode | null {
   const route = tags.route;
   if (route === 'subway') return 'subway';
   if (route === 'tram') return 'tram';
@@ -619,8 +619,12 @@ async function main() {
     const members = line.relations
       .map((id) => relationById.get(id))
       .filter((r) => r !== undefined)
-      .sort((a, b) => a.id.localeCompare(b.id));
-    const groups = splitDistantRelations(members, geom);
+      // Numeric ordering is stable across locales; IDs still change if the
+      // lowest relation in a disconnected component is removed from OSM.
+      .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0));
+    const groups = splitDistantRelations(members, geom).sort((a, b) =>
+      BigInt(a[0].id) < BigInt(b[0].id) ? -1 : BigInt(a[0].id) > BigInt(b[0].id) ? 1 : 0,
+    );
     if (groups.length < 2) continue;
     groups.forEach((group, i) => {
       const id = i === 0 ? line.id : `${line.id}|relation-${group[0].id}`;
@@ -665,6 +669,7 @@ async function main() {
     [...useCount.keys()].filter((id) => heavyWays.has(id)),
     geom,
     (id) => useCount.get(id) ?? 0,
+    20,
   );
   for (const line of lines.values()) {
     if (line.mode === 'tram' || line.mode === 'subway' || line.mode === 'coach') continue;
@@ -885,11 +890,18 @@ async function main() {
     segInfos.map((segment, segIdx) => ({ ...segment, slots: segSlots[segIdx] })),
     lineModes,
   );
-  const { tapered, skippedAmbiguous, skippedShort, skippedCollision, shortened, occupiedLanding } =
-    taperDiagnostics;
+  const {
+    tapered,
+    skippedAmbiguous,
+    skippedShort,
+    skippedSharp,
+    skippedCollision,
+    shortened,
+    occupiedLanding,
+  } = taperDiagnostics;
   console.log(
     `==> ${tapered} slot tapers (${skippedAmbiguous} skipped: ambiguous junction, ` +
-      `${skippedShort} skipped: chain too short, ${skippedCollision} skipped: trims collided)`,
+      `${skippedShort} skipped: chain too short, ${skippedSharp} skipped: sharp turn, ${skippedCollision} skipped: trims collided)`,
   );
   // A shortened ramp is still preferable to the hard step it replaces.
   console.log(`==> ${shortened} tapers ramped shorter than asked, to fit the chain they had`);
@@ -1462,7 +1474,7 @@ async function main() {
         .map((f) => ({
           id: f.properties.id,
           name: f.properties.name,
-          at: f.geometry.coordinates,
+          at: f.geometry.coordinates.map((value) => Math.round(value * 100000) / 100000),
           lines: f.properties.lines.split(','),
           uicRef: f.properties.uic_ref,
           stopId: f.properties.stopId,
@@ -1554,7 +1566,9 @@ async function main() {
   console.log(`==> OSM colour coverage: ${tagged}/${fromOsm.length} (${pct}%)`);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

@@ -56,6 +56,18 @@ function segment(lineIds: string[], chain: Coord[], slots: [string, number][]): 
   return { lineIds, chains: [chain], slots: new Map(slots) };
 }
 
+test('reports sharp taper paths separately from short chains', () => {
+  const junction: Coord = [10.52, 52.26];
+  const before: Coord[] = [[junction[0] - 200 * M_LON, junction[1]], junction];
+  const after: Coord[] = [junction, [junction[0] - 200 * M_LON, junction[1]]];
+  const result = resolveTapers(
+    [segment(['a'], before, [['a', 0]]), segment(['a'], after, [['a', 1]])],
+    new Map([['a', 'regional']]),
+  );
+  assert.ok(result.diagnostics.skippedSharp > 0);
+  assert.equal(result.diagnostics.skippedShort, 0);
+});
+
 test('balances a large slot shift across a very short intermediate chain', () => {
   const left = eastward(10.52, 52.26, 400);
   const middle = eastward(left[1][0], left[1][1], 6);
@@ -429,6 +441,7 @@ test('resolveTapers pairs a line through a busy junction despite an unrelated br
     tapered: 1,
     skippedAmbiguous: 0,
     skippedShort: 0,
+    skippedSharp: 0,
     skippedCollision: 0,
     shortened: 1,
     occupiedLanding: 0,
@@ -480,6 +493,7 @@ test('resolveTapers pairs the straight-through trunk at a 3-way T-junction and s
     tapered: 0,
     skippedAmbiguous: 0,
     skippedShort: 0,
+    skippedSharp: 0,
     skippedCollision: 0,
     shortened: 0,
     occupiedLanding: 0,
