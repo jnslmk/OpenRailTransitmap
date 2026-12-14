@@ -132772,3 +132772,1376 @@
 {"t":"2026-12-13","e":"planned","id":"5A11E.9","effect":"diverted","direction":"against-km","works":"Bridge works","routes":[3522],"from":{"name":"Ludwigsh.(Rh)ÜbS","ril100":"RL  S","lon":8.444001,"lat":49.476463},"to":{"name":"Ludwigsh.(Rh)Ü.N","ril100":"RL  N","lon":8.430943,"lat":49.482942},"begin":"2026-12-27T21:15:00","end":"2026-12-30T04:15:00"}
 {"t":"2026-12-13","e":"planned","id":"76644.1","effect":"closed","direction":"both","works":"Rail replacement","routes":[2505],"from":{"name":"Du-Hochfeld S Vb","ril100":"EDHDO","lon":6.775564,"lat":51.412124},"to":{"name":"Mülheim (Ruhr)-Speldorf","ril100":"EMRS","lon":6.85051,"lat":51.42663},"begin":"2026-12-27T01:30:00","end":"2026-12-27T06:00:00"}
 {"t":"2026-12-13","e":"planned","id":"76791.1","effect":"single-track","direction":"with-km","works":"Rail replacement","routes":[2525],"from":{"name":"Düsseldorf Hbf","ril100":"KD","lon":6.794206,"lat":51.219613},"to":{"name":"Düsseldorf-Gerresheim","ril100":"KDGE","lon":6.86493,"lat":51.220229},"begin":"2026-12-27T23:45:00","end":"2026-12-29T04:25:00"}
+{"t":"2026-12-14","e":"revised","id":"38E2D.1","was":{"begin":"2026-12-13T05:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"39192.1","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"39506.6","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"39506.7","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"39506.8","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"39929.1","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"39929.2","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"39929.26","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"39929.3","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"39929.4","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"39929.5","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3AD98.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3AD98.2","was":{"begin":"2026-12-13T05:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3AD98.3","was":{"begin":"2026-12-13T05:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3AD98.8","was":{"begin":"2026-12-13T05:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3AF3D.3","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3AF3D.4","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3AF3D.5","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"3AF5B.10","effect":"other","direction":"against-km","works":"Bridge works","routes":[2533],"from":{"name":"Neuss Gbf","ril100":"KNG","lon":6.68669,"lat":51.207454},"to":{"name":"Neuss Gbf","ril100":"KNG","lon":6.68669,"lat":51.207454},"begin":"2026-12-28T21:00:00","end":"2027-01-01T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"3AF5B.6","effect":"closed","direction":"both","works":"Bridge works","routes":[2535],"from":{"name":"Neuss Erftkanal","ril100":"KERF","lon":6.689828,"lat":51.219736},"to":{"name":"Weißenberg","ril100":"KWEB","lon":6.676454,"lat":51.222845},"begin":"2026-12-28T21:00:00","end":"2027-01-01T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"3AF5B.7","effect":"slower","direction":"with-km","works":"Bridge works","routes":[2550],"from":{"name":"Neuss Westseite","ril100":"KN  W","lon":6.684362,"lat":51.204473},"to":{"name":"Düsseldorf-Bilk","ril100":"KDBI","lon":6.727453,"lat":51.207909},"begin":"2026-12-28T21:00:00","end":"2027-01-01T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"3AF5B.8","effect":"slower","direction":"with-km","works":"Bridge works","routes":[2580],"from":{"name":"Neuss Ostseite","ril100":"KN  O","lon":6.679655,"lat":51.198427},"to":{"name":"Neuss Erftkanal","ril100":"KERF","lon":6.688242,"lat":51.219112},"begin":"2026-12-28T21:00:00","end":"2027-01-01T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"3AF5B.9","effect":"closed","direction":"both","works":"Bridge works","routes":[2533],"from":{"name":"Neuss Gbf","ril100":"KNG","lon":6.68669,"lat":51.207454},"to":{"name":"Neuss Erftkanal","ril100":"KERF","lon":6.688155,"lat":51.219099},"begin":"2026-12-28T21:00:00","end":"2027-01-01T05:00:00"}
+{"t":"2026-12-14","e":"revised","id":"3B111.1","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3B111.2","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3B111.3","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3B2A3.1","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3B2A3.2","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3B2A3.3","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3B2A3.4","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3B2A3.5","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3B3C0.1","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3B3C0.2","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3B559.2","was":{"begin":"2026-12-13T19:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3B571.30","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3B5F9.1","was":{"begin":"2026-12-13T06:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3C3AE.1","was":{"begin":"2026-12-13T08:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3C3AE.2","was":{"begin":"2026-12-13T08:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3C3AE.3","was":{"begin":"2026-12-13T08:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3CCD3.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3CCD3.3","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3D009.4","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"3F92C.2","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"401C3.2","effect":"closed","direction":"both","works":"Track renewal with ballast cleaning, formation layer and drainage","routes":[6185],"from":{"name":"Gardelegen West","ril100":"LGA W","lon":11.366436,"lat":52.512059},"to":{"name":"Möringen Abzw","ril100":"LMGNA","lon":11.736499,"lat":52.579682},"begin":"2026-12-13T00:00:00","end":"2027-11-06T17:00:00"}
+{"t":"2026-12-14","e":"planned","id":"40215.3","effect":"closed","direction":"both","works":"Track renewal with ballast cleaning, formation layer and drainage","routes":[6185],"from":{"name":"Schönhausen West Abzw","ril100":"LSHW","lon":12.016535,"lat":52.59446},"to":{"name":"Bamme","ril100":"LBM","lon":12.432082,"lat":52.601966},"begin":"2026-12-13T00:00:00","end":"2027-10-23T17:00:00"}
+{"t":"2026-12-14","e":"revised","id":"40605.3","was":{"begin":"2026-12-13T00:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40605.4","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40744.4","was":{"begin":"2026-12-13T00:20:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40744.5","was":{"begin":"2026-12-13T00:20:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40744.6","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40760.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"409E6.1","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"409E6.10","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"409E6.12","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"409E6.4","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"409E6.5","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"409E6.7","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"409E6.8","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"409E6.9","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.1","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.10","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.11","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.12","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.2","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.3","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.4","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.5","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.50","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.54","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.55","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.56","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.57","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.58","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.59","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.6","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.60","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.61","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.7","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.8","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.82","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.83","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.84","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.85","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.86","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.87","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"40A3B.9","was":{"begin":"2026-12-13T23:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"411D3.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"411D3.2","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"411D3.3","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"411D3.4","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"411D3.5","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.10","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.11","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.12","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.13","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.14","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.15","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.16","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.17","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.18","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.19","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.2","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.20","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.21","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.3","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.32","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.4","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.5","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.6","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.7","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.8","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41EF8.9","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41F64.21","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41F64.22","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41F64.23","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41F64.24","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41F64.25","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41F64.26","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41F64.27","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"41F64.28","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.10","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.11","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.12","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.13","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.14","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.15","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.16","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.17","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.18","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.19","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.20","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.21","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.22","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.23","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.24","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.25","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.26","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.27","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.31","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.8","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"4200C.9","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"4BFF3.3","effect":"closed","direction":"both","works":"Booked maintenance slot (line)","routes":[3031],"from":{"name":"Koblenz-Pfaffendorf","ril100":"KPFD","lon":7.600213,"lat":50.341255},"to":{"name":"Koblenz-Pfaffendorf","ril100":"KPFD","lon":7.600213,"lat":50.341255},"begin":"2026-12-15T22:00:00","end":"2026-12-16T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"4C02F.3","effect":"slower","direction":"against-km","works":"Booked maintenance slot (line)","routes":[3507],"from":{"name":"Niederlahnst N","ril100":"KNL N","lon":7.596439,"lat":50.320083},"to":{"name":"Niederlahnst N","ril100":"KNL N","lon":7.596439,"lat":50.320083},"begin":"2026-12-16T22:00:00","end":"2026-12-17T05:00:00"}
+{"t":"2026-12-14","e":"revised","id":"4C597.1","was":{"works":"Replacement of major points components"},"now":{"works":"Booked maintenance slot (line)"}}
+{"t":"2026-12-14","e":"revised","id":"4C597.10","was":{"works":"Replacement of major points components"},"now":{"works":"Booked maintenance slot (line)"}}
+{"t":"2026-12-14","e":"revised","id":"4C597.11","was":{"works":"Replacement of major points components"},"now":{"works":"Booked maintenance slot (line)"}}
+{"t":"2026-12-14","e":"revised","id":"4C597.12","was":{"works":"Replacement of major points components"},"now":{"works":"Booked maintenance slot (line)"}}
+{"t":"2026-12-14","e":"revised","id":"4C597.13","was":{"works":"Replacement of major points components"},"now":{"works":"Booked maintenance slot (line)"}}
+{"t":"2026-12-14","e":"revised","id":"4C597.2","was":{"works":"Replacement of major points components"},"now":{"works":"Booked maintenance slot (line)"}}
+{"t":"2026-12-14","e":"revised","id":"4C597.3","was":{"works":"Replacement of major points components"},"now":{"works":"Booked maintenance slot (line)"}}
+{"t":"2026-12-14","e":"revised","id":"4C597.4","was":{"works":"Replacement of major points components"},"now":{"works":"Booked maintenance slot (line)"}}
+{"t":"2026-12-14","e":"revised","id":"4C597.5","was":{"works":"Replacement of major points components"},"now":{"works":"Booked maintenance slot (line)"}}
+{"t":"2026-12-14","e":"revised","id":"4C597.6","was":{"works":"Replacement of major points components"},"now":{"works":"Booked maintenance slot (line)"}}
+{"t":"2026-12-14","e":"revised","id":"4C597.7","was":{"works":"Replacement of major points components"},"now":{"works":"Booked maintenance slot (line)"}}
+{"t":"2026-12-14","e":"revised","id":"4C597.8","was":{"works":"Replacement of major points components"},"now":{"works":"Booked maintenance slot (line)"}}
+{"t":"2026-12-14","e":"revised","id":"4C597.9","was":{"works":"Replacement of major points components"},"now":{"works":"Booked maintenance slot (line)"}}
+{"t":"2026-12-14","e":"planned","id":"4FB04.1","effect":"closed","direction":"both","works":"Booked maintenance slot (junction)","routes":[2243],"from":{"name":"Bottrop Süd","ril100":"EBTS","lon":6.945206,"lat":51.508904},"to":{"name":"Essen-Dellwig                     (Abzw)","ril100":"EEDZ","lon":6.927093,"lat":51.488437},"begin":"2026-12-28T01:00:00","end":"2026-12-28T08:00:00"}
+{"t":"2026-12-14","e":"planned","id":"4FB04.10","effect":"slower","direction":"against-km","works":"Booked maintenance slot (junction)","routes":[2243],"from":{"name":"Bottrop Süd","ril100":"EBTS","lon":6.945206,"lat":51.508904},"to":{"name":"Bottrop Süd","ril100":"EBTS","lon":6.945206,"lat":51.508904},"begin":"2026-12-28T01:00:00","end":"2026-12-28T08:00:00"}
+{"t":"2026-12-14","e":"planned","id":"4FB04.2","effect":"closed","direction":"both","works":"Booked maintenance slot (junction)","routes":[2280],"from":{"name":"Essen Streckenwechsel 2244/2280","ril100":"EEFR","lon":6.914039,"lat":51.489399},"to":{"name":"Oberhausen Walzwerk","ril100":"EWAZ","lon":6.855846,"lat":51.48663},"begin":"2026-12-28T01:00:00","end":"2026-12-28T08:00:00"}
+{"t":"2026-12-14","e":"planned","id":"4FB04.3","effect":"closed","direction":"both","works":"Booked maintenance slot (junction)","routes":[2242],"from":{"name":"Gerschede","ril100":"EGED","lon":6.941099,"lat":51.501856},"to":{"name":"Gerschede","ril100":"EGED","lon":6.941099,"lat":51.501856},"begin":"2026-12-28T01:00:00","end":"2026-12-28T08:00:00"}
+{"t":"2026-12-14","e":"planned","id":"4FB04.4","effect":"closed","direction":"both","works":"Booked maintenance slot (junction)","routes":[2244],"from":{"name":"Essen Prosper-Levin","ril100":"EPRL","lon":6.935754,"lat":51.493265},"to":{"name":"Essen Streckenwechsel 2244/2280","ril100":"EEFR","lon":6.914039,"lat":51.489399},"begin":"2026-12-28T01:00:00","end":"2026-12-28T08:00:00"}
+{"t":"2026-12-14","e":"planned","id":"4FB04.5","effect":"other","direction":"against-km","works":"Booked maintenance slot (junction)","routes":[2243],"from":{"name":"Bottrop Süd","ril100":"EBTS","lon":6.945206,"lat":51.508904},"to":{"name":"Bottrop Süd","ril100":"EBTS","lon":6.945206,"lat":51.508904},"begin":"2026-12-28T01:00:00","end":"2026-12-28T08:00:00"}
+{"t":"2026-12-14","e":"planned","id":"4FB04.6","effect":"other","direction":"against-km","works":"Booked maintenance slot (junction)","routes":[2243],"from":{"name":"Bottrop Süd","ril100":"EBTS","lon":6.945206,"lat":51.508904},"to":{"name":"Bottrop Süd","ril100":"EBTS","lon":6.945206,"lat":51.508904},"begin":"2026-12-28T01:00:00","end":"2026-12-28T08:00:00"}
+{"t":"2026-12-14","e":"planned","id":"4FB04.7","effect":"other","direction":"with-km","works":"Booked maintenance slot (junction)","routes":[2320],"from":{"name":"Oberhausen Walzwerk","ril100":"EWAZ","lon":6.857307,"lat":51.487009},"to":{"name":"Ob-Osterf West","ril100":"EOS E","lon":6.877179,"lat":51.498956},"begin":"2026-12-28T01:00:00","end":"2026-12-28T08:00:00"}
+{"t":"2026-12-14","e":"planned","id":"4FB04.8","effect":"other","direction":"against-km","works":"Booked maintenance slot (junction)","routes":[2243],"from":{"name":"Bottrop Süd","ril100":"EBTS","lon":6.945206,"lat":51.508904},"to":{"name":"Bottrop Süd","ril100":"EBTS","lon":6.945206,"lat":51.508904},"begin":"2026-12-28T01:00:00","end":"2026-12-28T08:00:00"}
+{"t":"2026-12-14","e":"planned","id":"4FB04.9","effect":"other","direction":"against-km","works":"Booked maintenance slot (junction)","routes":[2206],"from":{"name":"Bottrop Süd","ril100":"EBTS","lon":6.947881,"lat":51.5098},"to":{"name":"Bottrop Süd","ril100":"EBTS","lon":6.947881,"lat":51.5098},"begin":"2026-12-28T01:00:00","end":"2026-12-28T08:00:00"}
+{"t":"2026-12-14","e":"revised","id":"53A2E.24","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"53A2E.25","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"53A2E.4","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"53A2E.45","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"53A2E.5","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"53A2E.51","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"53A2E.6","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"53A2E.66","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"53A2E.67","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"53A2E.68","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"53A2E.69","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"59308.1","was":{"begin":"2026-12-13T23:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"59308.2","was":{"begin":"2026-12-13T23:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5A11E.1","was":{"begin":"2026-12-13T21:15:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5A11E.2","was":{"begin":"2026-12-13T21:15:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5A11E.3","was":{"begin":"2026-12-13T21:15:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5A11E.4","was":{"begin":"2026-12-13T21:15:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5A11E.5","was":{"begin":"2026-12-13T21:15:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5A11E.6","was":{"begin":"2026-12-13T21:15:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5A7A6.1","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5AFD1.1","was":{"begin":"2026-12-13T08:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5B0E6.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5B0E6.2","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5B0E6.3","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5B0E6.5","was":{"begin":"2026-12-13T01:55:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5B0E6.6","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5B1CB.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5B1CB.2","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5B1CB.3","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5B1CB.4","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"5B1CB.5","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"5D2D7.31","effect":"diverted","direction":"against-km","works":"Other works","routes":[4705],"from":{"name":"Stg Flughf Fern","ril100":"TFLF","lon":9.19198,"lat":48.692306},"to":{"name":"Stg Flughf Fern","ril100":"TFLF","lon":9.19198,"lat":48.692306},"begin":"2026-12-28T23:00:00","end":"2026-12-29T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"5D2D7.32","effect":"diverted","direction":"against-km","works":"Other works","routes":[4813],"from":{"name":"Stuttgart Filder","ril100":"TFLD","lon":9.195493,"lat":48.695172},"to":{"name":"Stuttgart Filder","ril100":"TFLD","lon":9.195493,"lat":48.695172},"begin":"2026-12-28T23:00:00","end":"2026-12-29T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"5D2D7.33","effect":"single-track","direction":"against-km","works":"Other works","routes":[4813],"from":{"name":"Stuttgart Filder Heerstraße","ril100":"TFLH","lon":9.179264,"lat":48.70233},"to":{"name":"Stuttgart Hbf","ril100":"TST","lon":9.182974,"lat":48.784034},"begin":"2026-12-28T23:00:00","end":"2026-12-29T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"5D2D7.34","effect":"diverted","direction":"against-km","works":"Other works","routes":[4813],"from":{"name":"Stuttgart Hbf","ril100":"TST","lon":9.182974,"lat":48.784034},"to":{"name":"Stuttgart Hbf","ril100":"TST","lon":9.182974,"lat":48.784034},"begin":"2026-12-28T23:00:00","end":"2026-12-29T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"5D2D7.35","effect":"slower","direction":"with-km","works":"Other works","routes":[4705,4813],"from":{"name":"Stuttgart Filder Heerstraße","ril100":"TFLH","lon":9.179279,"lat":48.702322},"to":{"name":"Stuttgart Filder Heerstraße","ril100":"TFLH","lon":9.179264,"lat":48.70233},"begin":"2026-12-28T23:00:00","end":"2026-12-29T05:00:00"}
+{"t":"2026-12-14","e":"revised","id":"6729F.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"6729F.2","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"67552.5","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"67552.6","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"67552.7","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"67552.8","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"67893.1","effect":"single-track","direction":"against-km","works":"Points rail grinding","routes":[1740],"from":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.591236,"lat":53.591755},"to":{"name":"Brh-L Abstellbf","ril100":"HBHLA","lon":8.599575,"lat":53.579127},"begin":"2026-12-16T22:00:00","end":"2026-12-16T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"67893.2","effect":"other","direction":"against-km","works":"Points rail grinding","routes":[1740],"from":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.591236,"lat":53.591755},"to":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.591236,"lat":53.591755},"begin":"2026-12-16T22:00:00","end":"2026-12-16T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"67893.3","effect":"closed","direction":"both","works":"Points rail grinding","routes":[1740],"from":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.591236,"lat":53.591755},"to":{"name":"Bremerhaven-Lehe Pbf","ril100":"HBHL","lon":8.600579,"lat":53.566326},"begin":"2026-12-17T00:00:00","end":"2026-12-17T01:15:00"}
+{"t":"2026-12-14","e":"planned","id":"67893.4","effect":"other","direction":"against-km","works":"Points rail grinding","routes":[1740],"from":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.591236,"lat":53.591755},"to":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.591236,"lat":53.591755},"begin":"2026-12-17T01:15:00","end":"2026-12-17T02:30:00"}
+{"t":"2026-12-14","e":"planned","id":"67893.5","effect":"single-track","direction":"with-km","works":"Points rail grinding","routes":[1740],"from":{"name":"Brh-L Abstellbf","ril100":"HBHLA","lon":8.599575,"lat":53.579127},"to":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.591236,"lat":53.591755},"begin":"2026-12-17T01:15:00","end":"2026-12-17T02:30:00"}
+{"t":"2026-12-14","e":"planned","id":"67893.6","effect":"closed","direction":"both","works":"Points rail grinding","routes":[1310],"from":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.591236,"lat":53.591755},"to":{"name":"Dorum","ril100":"ADO","lon":8.575771,"lat":53.688646},"begin":"2026-12-17T01:15:00","end":"2026-12-17T02:30:00"}
+{"t":"2026-12-14","e":"revised","id":"67918.2","was":{"begin":"2026-12-13T23:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"67918.3","was":{"begin":"2026-12-13T23:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"67918.4","was":{"begin":"2026-12-13T23:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"67918.5","was":{"begin":"2026-12-13T23:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"67918.6","was":{"begin":"2026-12-13T23:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"67CF1.28","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"67CF1.29","effect":"other","direction":"against-km","works":"Signalling works","routes":[2616],"from":{"name":"Köln Bbf","ril100":"KKB","lon":6.951774,"lat":50.949514},"to":{"name":"Köln Bbf","ril100":"KKB","lon":6.951774,"lat":50.949514},"begin":"2026-12-28T21:00:00","end":"2027-01-08T21:00:00"}
+{"t":"2026-12-14","e":"revised","id":"6E8D6.1","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"6E8D6.2","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"6EFC6.2","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"6EFC6.3","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"703F3.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"703F3.2","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"703F3.3","was":{"begin":"2026-12-13T22:45:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"703F3.4","was":{"begin":"2026-12-13T22:45:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"703F3.5","was":{"begin":"2026-12-13T22:45:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"703F3.6","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"704DD.5","was":{"begin":"2026-12-13T00:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"704DD.6","was":{"begin":"2026-12-13T00:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"705B8.1","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"705B8.2","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"705B8.3","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"705B8.4","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"705B8.5","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"707AA.4","was":{"begin":"2026-12-13T01:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"707C2.1","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"707C2.2","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"70C1C.1","was":{"begin":"2026-12-13T23:35:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"70C1C.2","was":{"begin":"2026-12-13T23:35:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"70C25.1","was":{"begin":"2026-12-13T00:45:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"70C25.2","was":{"begin":"2026-12-13T00:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"70D1B.1","was":{"begin":"2026-12-13T18:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"70FB4.1","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"70FB4.2","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"710B3.3","effect":"slower","direction":"against-km","works":"Overhead line works","routes":[6153],"from":{"name":"Fangschleuse","ril100":"BFS","lon":13.824823,"lat":52.406709},"to":{"name":"Fangschleuse","ril100":"BFS","lon":13.824823,"lat":52.406709},"begin":"2026-12-13T00:00:00","end":"2026-12-16T04:10:00"}
+{"t":"2026-12-14","e":"planned","id":"710B3.4","effect":"slower","direction":"against-km","works":"Overhead line works","routes":[6153],"from":{"name":"Fangschleuse","ril100":"BFS","lon":13.824823,"lat":52.406709},"to":{"name":"Fangschleuse","ril100":"BFS","lon":13.824823,"lat":52.406709},"begin":"2026-12-13T00:00:00","end":"2026-12-16T04:10:00"}
+{"t":"2026-12-14","e":"revised","id":"71971.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"71971.2","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"723CC.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"723CC.2","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"727C1.3","was":{"begin":"2026-12-13T01:15:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"727C1.4","was":{"begin":"2026-12-13T01:15:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"727C1.5","was":{"begin":"2026-12-13T05:55:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"7289A.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"72BF7.2","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"72EC4.1","effect":"slower","direction":"with-km","works":"Culvert works","routes":[1220],"from":{"name":"Dauenhof","ril100":"ADH","lon":9.680802,"lat":53.852612},"to":{"name":"Wrist","ril100":"AWST","lon":9.74774,"lat":53.931865},"begin":"2026-12-15T10:00:00","end":"2026-12-16T10:00:00"}
+{"t":"2026-12-14","e":"planned","id":"72EC4.2","effect":"slower","direction":"against-km","works":"Culvert works","routes":[1220],"from":{"name":"Wrist","ril100":"AWST","lon":9.74774,"lat":53.931865},"to":{"name":"Dauenhof","ril100":"ADH","lon":9.680802,"lat":53.852612},"begin":"2026-12-15T10:00:00","end":"2026-12-16T10:00:00"}
+{"t":"2026-12-14","e":"revised","id":"72F5D.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"72F5D.10","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"72F5D.11","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"72F5D.12","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"72F5D.2","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"72F5D.3","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"72F5D.4","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"72F5D.5","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"72F5D.6","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"72F5D.7","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"72F5D.8","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"72F5D.9","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"73021.1","effect":"single-track","direction":"against-km","works":"Rail grinding","routes":[3507],"from":{"name":"Kaub","ril100":"FKAU","lon":7.768253,"lat":50.083648},"to":{"name":"Kaub","ril100":"FKAU","lon":7.768253,"lat":50.083648},"begin":"2026-12-17T01:00:00","end":"2026-12-17T05:00:00"}
+{"t":"2026-12-14","e":"revised","id":"7334F.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"7334F.2","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"7359F.1","effect":"slower","direction":"with-km","works":"Cable works","routes":[4260],"from":{"name":"Appenweier Kurve","ril100":"RAPK","lon":7.965433,"lat":48.543174},"to":{"name":"Kehl","ril100":"RKL","lon":7.806346,"lat":48.576659},"begin":"2026-12-18T22:00:00","end":"2026-12-20T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7359F.10","effect":"other","direction":"against-km","works":"Cable works","routes":[4260],"from":{"name":"Kork","ril100":"RKOR","lon":7.874399,"lat":48.570182},"to":{"name":"Kork","ril100":"RKOR","lon":7.874399,"lat":48.570182},"begin":"2026-12-18T22:00:00","end":"2026-12-20T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7359F.2","effect":"other","direction":"against-km","works":"Cable works","routes":[4260],"from":{"name":"Kork","ril100":"RKOR","lon":7.874399,"lat":48.570182},"to":{"name":"Kork","ril100":"RKOR","lon":7.874399,"lat":48.570182},"begin":"2026-12-18T22:00:00","end":"2026-12-20T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7359F.3","effect":"other","direction":"against-km","works":"Cable works","routes":[4260],"from":{"name":"Kork","ril100":"RKOR","lon":7.874399,"lat":48.570182},"to":{"name":"Kork","ril100":"RKOR","lon":7.874399,"lat":48.570182},"begin":"2026-12-18T22:00:00","end":"2026-12-20T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7359F.4","effect":"diverted","direction":"with-km","works":"Cable works","routes":[4260],"from":{"name":"Kork","ril100":"RKOR","lon":7.874399,"lat":48.570182},"to":{"name":"Kehl","ril100":"RKL","lon":7.806346,"lat":48.576659},"begin":"2026-12-18T22:00:00","end":"2026-12-20T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7359F.5","effect":"closed","direction":"both","works":"Cable works","routes":[4260],"from":{"name":"Kork","ril100":"RKOR","lon":7.874399,"lat":48.570182},"to":{"name":"Kehl Grenze","ril100":"RXKL","lon":7.801043,"lat":48.575609},"begin":"2026-12-18T22:00:00","end":"2026-12-20T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7359F.6","effect":"closed","direction":"both","works":"Cable works","routes":[4260],"from":{"name":"Appenweier Kurve","ril100":"RAPK","lon":7.965433,"lat":48.543174},"to":{"name":"Kork","ril100":"RKOR","lon":7.874399,"lat":48.570182},"begin":"2026-12-18T22:00:00","end":"2026-12-20T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7359F.7","effect":"diverted","direction":"against-km","works":"Cable works","routes":[4260],"from":{"name":"Kork","ril100":"RKOR","lon":7.874399,"lat":48.570182},"to":{"name":"Kork","ril100":"RKOR","lon":7.874399,"lat":48.570182},"begin":"2026-12-18T22:00:00","end":"2026-12-20T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7359F.8","effect":"other","direction":"against-km","works":"Cable works","routes":[4260],"from":{"name":"Kehl","ril100":"RKL","lon":7.806346,"lat":48.576659},"to":{"name":"Kehl","ril100":"RKL","lon":7.806346,"lat":48.576659},"begin":"2026-12-18T22:00:00","end":"2026-12-20T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7359F.9","effect":"other","direction":"against-km","works":"Cable works","routes":[4260],"from":{"name":"Kehl","ril100":"RKL","lon":7.806346,"lat":48.576659},"to":{"name":"Kehl","ril100":"RKL","lon":7.806346,"lat":48.576659},"begin":"2026-12-18T22:00:00","end":"2026-12-20T06:00:00"}
+{"t":"2026-12-14","e":"revised","id":"7367E.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"7367E.3","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"7367E.4","was":{"begin":"2026-12-13T07:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"7368A.1","effect":"slower","direction":"against-km","works":"Overhead line works","routes":[1740],"from":{"name":"Osterholz-Scharmbeck","ril100":"HOSS","lon":8.797585,"lat":53.222915},"to":{"name":"Osterholz-Scharmbeck","ril100":"HOSS","lon":8.797585,"lat":53.222915},"begin":"2026-12-13T00:00:00","end":"2027-12-11T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"736CD.10","effect":"single-track","direction":"against-km","works":"Overhead line works","routes":[6362],"from":{"name":"Neumark (Sachs)","ril100":"DNM","lon":12.352572,"lat":50.660121},"to":{"name":"Werdau","ril100":"DWR","lon":12.366936,"lat":50.725537},"begin":"2026-12-15T23:30:00","end":"2026-12-16T04:50:00"}
+{"t":"2026-12-14","e":"revised","id":"736CD.6","was":{"end":"2026-12-16T04:00:00"},"now":{"end":"2026-12-16T03:30:00"}}
+{"t":"2026-12-14","e":"revised","id":"736CD.7","was":{"end":"2026-12-16T04:00:00"},"now":{"end":"2026-12-16T03:30:00"}}
+{"t":"2026-12-14","e":"revised","id":"736CD.8","was":{"end":"2026-12-16T04:00:00"},"now":{"end":"2026-12-16T03:30:00"}}
+{"t":"2026-12-14","e":"revised","id":"738E2.1","was":{"begin":"2026-12-13T23:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"738E2.2","was":{"begin":"2026-12-13T23:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"738E2.3","was":{"begin":"2026-12-13T23:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"738E2.4","was":{"begin":"2026-12-13T23:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"743B2.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"7450D.2","was":{"begin":"2026-12-13T23:25:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"74587.1","was":{"begin":"2026-12-13T20:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"74587.2","was":{"begin":"2026-12-13T20:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"74587.3","was":{"begin":"2026-12-13T20:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"74587.4","was":{"begin":"2026-12-13T20:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"74587.5","was":{"begin":"2026-12-13T20:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"74587.6","was":{"begin":"2026-12-13T20:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"7458A.1","was":{"begin":"2026-12-13T21:40:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"7458A.2","was":{"begin":"2026-12-13T21:40:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"7458A.3","was":{"begin":"2026-12-13T23:50:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"7458E.7","effect":"closed","direction":"both","works":"Other works","routes":[2414],"from":{"name":"Düsseldorf Abstellbahnhof","ril100":"KDA","lon":6.812066,"lat":51.205455},"to":{"name":"Düsseldorf Hbf","ril100":"KD","lon":6.790493,"lat":51.211215},"begin":"2026-12-28T08:00:00","end":"2026-12-28T18:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7458E.8","effect":"closed","direction":"both","works":"Other works","routes":[2415],"from":{"name":"Düsseldorf Emma","ril100":"KEM","lon":6.79714,"lat":51.208554},"to":{"name":"Düsseldorf Abstellbahnhof","ril100":"KDA","lon":6.81136,"lat":51.20642},"begin":"2026-12-28T08:00:00","end":"2026-12-28T18:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7458E.9","effect":"closed","direction":"both","works":"Other works","routes":[2419],"from":{"name":"Düsseldorf Emma","ril100":"KEM","lon":6.797038,"lat":51.208708},"to":{"name":"Düsseldorf Abstellbahnhof","ril100":"KDA","lon":6.81109,"lat":51.206786},"begin":"2026-12-28T08:00:00","end":"2026-12-28T18:00:00"}
+{"t":"2026-12-14","e":"revised","id":"747C8.10","was":{"begin":"2026-12-13T21:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"747C8.6","was":{"begin":"2026-12-13T21:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"747C8.7","was":{"begin":"2026-12-13T21:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"747C8.8","was":{"begin":"2026-12-13T21:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"747C8.9","was":{"begin":"2026-12-13T21:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"747E9.1","was":{"end":"2026-12-16T05:00:00"},"now":{"end":"2026-12-17T05:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"747E9.2","was":{"end":"2026-12-16T05:00:00"},"now":{"end":"2026-12-17T05:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"748F3.21","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"748F3.6","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"749D4.2","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"74CCA.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"74D56.1","effect":"single-track","direction":"with-km","works":"Other works","routes":[6340],"from":{"name":"Weimar","ril100":"UWM","lon":11.326334,"lat":50.991558},"to":{"name":"Vieselbach","ril100":"UVI","lon":11.138041,"lat":50.992927},"begin":"2026-12-28T22:10:00","end":"2026-12-29T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"74D56.2","effect":"other","direction":"against-km","works":"Other works","routes":[6340],"from":{"name":"Vieselbach","ril100":"UVI","lon":11.138041,"lat":50.992927},"to":{"name":"Weimar","ril100":"UWM","lon":11.326334,"lat":50.991558},"begin":"2026-12-28T22:10:00","end":"2026-12-29T04:30:00"}
+{"t":"2026-12-14","e":"revised","id":"74E68.1","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"74E68.2","was":{"begin":"2026-12-13T21:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"74F22.1","effect":"slower","direction":"against-km","works":"Other works","routes":[5520],"from":{"name":"Geltendorf","ril100":"MGE","lon":11.038043,"lat":48.106051},"to":{"name":"Geltendorf","ril100":"MGE","lon":11.038043,"lat":48.106051},"begin":"2026-12-13T00:00:00","end":"2026-12-18T18:00:00"}
+{"t":"2026-12-14","e":"planned","id":"74F22.2","effect":"other","direction":"against-km","works":"Other works","routes":[5520],"from":{"name":"Geltendorf","ril100":"MGE","lon":11.038043,"lat":48.106051},"to":{"name":"Geltendorf","ril100":"MGE","lon":11.038043,"lat":48.106051},"begin":"2026-12-13T00:00:00","end":"2026-12-18T18:00:00"}
+{"t":"2026-12-14","e":"revised","id":"74F55.1","was":{"begin":"2026-12-13T21:50:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"74FB5.1","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"74FB5.2","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"74FB5.3","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"752F4.1","was":{"begin":"2026-12-13T06:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"753B2.3","was":{"begin":"2026-12-13T22:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"753B2.4","was":{"begin":"2026-12-13T22:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"7544F.1","was":{"begin":"2026-12-13T23:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"7546B.3","was":{"begin":"2026-12-13T05:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"7546B.4","was":{"begin":"2026-12-13T05:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"754AA.1","effect":"diverted","direction":"against-km","works":"Overhead line inspection","routes":[1732,1754],"from":{"name":"Hannover Messe/Laatzen","ril100":"HHML","lon":9.793123,"lat":52.316249},"to":{"name":"Hannover-Wülfel","ril100":"HWU","lon":9.788295,"lat":52.32456},"begin":"2026-12-15T23:30:00","end":"2026-12-16T05:30:00"}
+{"t":"2026-12-14","e":"planned","id":"754AA.2","effect":"slower","direction":"against-km","works":"Overhead line inspection","routes":[1754],"from":{"name":"Hannover-Wülfel","ril100":"HWU","lon":9.788295,"lat":52.32456},"to":{"name":"Hannover-Wülfel","ril100":"HWU","lon":9.788295,"lat":52.32456},"begin":"2026-12-15T23:30:00","end":"2026-12-16T05:30:00"}
+{"t":"2026-12-14","e":"planned","id":"754AA.3","effect":"other","direction":"against-km","works":"Overhead line inspection","routes":[1754],"from":{"name":"Hannover-Wülfel","ril100":"HWU","lon":9.788295,"lat":52.32456},"to":{"name":"Hannover-Wülfel","ril100":"HWU","lon":9.788295,"lat":52.32456},"begin":"2026-12-15T23:30:00","end":"2026-12-16T05:30:00"}
+{"t":"2026-12-14","e":"planned","id":"754AA.4","effect":"other","direction":"against-km","works":"Overhead line inspection","routes":[1732],"from":{"name":"Hannover Messe/Laatzen","ril100":"HHML","lon":9.793123,"lat":52.316249},"to":{"name":"Hannover-Wülfel","ril100":"HWU","lon":9.78799,"lat":52.324422},"begin":"2026-12-15T23:30:00","end":"2026-12-16T05:30:00"}
+{"t":"2026-12-14","e":"planned","id":"754AA.5","effect":"single-track","direction":"against-km","works":"Overhead line inspection","routes":[1732],"from":{"name":"Rethen (Leine)","ril100":"HRTN","lon":9.819925,"lat":52.285091},"to":{"name":"Hannover-Wülfel","ril100":"HWU","lon":9.78799,"lat":52.324422},"begin":"2026-12-16T23:30:00","end":"2026-12-17T04:50:00"}
+{"t":"2026-12-14","e":"planned","id":"754AA.6","effect":"single-track","direction":"against-km","works":"Overhead line inspection","routes":[1732],"from":{"name":"Rethen (Leine)","ril100":"HRTN","lon":9.819925,"lat":52.285091},"to":{"name":"Hannover-Wülfel","ril100":"HWU","lon":9.78799,"lat":52.324422},"begin":"2026-12-17T02:00:00","end":"2026-12-17T04:00:00"}
+{"t":"2026-12-14","e":"planned","id":"754AA.7","effect":"other","direction":"against-km","works":"Overhead line inspection","routes":[1754],"from":{"name":"Hannover-Wülfel","ril100":"HWU","lon":9.788295,"lat":52.32456},"to":{"name":"Hannover-Wülfel","ril100":"HWU","lon":9.788295,"lat":52.32456},"begin":"2026-12-17T02:00:00","end":"2026-12-17T04:00:00"}
+{"t":"2026-12-14","e":"planned","id":"754AA.8","effect":"other","direction":"against-km","works":"Overhead line inspection","routes":[1754],"from":{"name":"Hannover-Wülfel","ril100":"HWU","lon":9.788295,"lat":52.32456},"to":{"name":"Hannover-Wülfel","ril100":"HWU","lon":9.788295,"lat":52.32456},"begin":"2026-12-16T23:30:00","end":"2026-12-17T04:50:00"}
+{"t":"2026-12-14","e":"revised","id":"7570A.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"75838.1","was":{"begin":"2026-12-13T21:40:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"75A07.1","effect":"diverted","direction":"against-km","works":"Sleeper replacement","routes":[9133],"from":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.558488,"lat":53.600178},"to":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.558488,"lat":53.600178},"begin":"2026-12-20T22:00:00","end":"2026-12-21T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"75A07.2","effect":"other","direction":"with-km","works":"Sleeper replacement","routes":[9133],"from":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.558488,"lat":53.600178},"to":{"name":"Weddewarden Abzweig","ril100":"HBHW","lon":8.547618,"lat":53.598966},"begin":"2026-12-20T22:00:00","end":"2026-12-21T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"75A07.3","effect":"slower","direction":"against-km","works":"Sleeper replacement","routes":[1740],"from":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.591236,"lat":53.591755},"to":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.591236,"lat":53.591755},"begin":"2026-12-20T22:00:00","end":"2026-12-21T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"75A07.4","effect":"other","direction":"against-km","works":"Sleeper replacement","routes":[1740],"from":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.591236,"lat":53.591755},"to":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.591236,"lat":53.591755},"begin":"2026-12-20T22:00:00","end":"2026-12-21T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"75A07.5","effect":"slower","direction":"against-km","works":"Sleeper replacement","routes":[9133],"from":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.558488,"lat":53.600178},"to":{"name":"Bremerhaven-Speckenbüttel","ril100":"HBHP","lon":8.558488,"lat":53.600178},"begin":"2026-12-20T22:00:00","end":"2026-12-21T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"75A3A.1","effect":"other","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Bad Endorf (Oberbay)","ril100":"MBEF","lon":12.301747,"lat":47.904904},"to":{"name":"Bad Endorf (Oberbay)","ril100":"MBEF","lon":12.301747,"lat":47.904904},"begin":"2026-12-20T00:00:00","end":"2026-12-20T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"75A3A.2","effect":"single-track","direction":"with-km","works":"Rail replacement","routes":[5703],"from":{"name":"Simssee","ril100":"MSIM","lon":12.227223,"lat":47.874053},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-20T00:00:00","end":"2026-12-20T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"75A3A.3","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Bad Endorf (Oberbay)","ril100":"MBEF","lon":12.301747,"lat":47.904904},"to":{"name":"Bad Endorf (Oberbay)","ril100":"MBEF","lon":12.301747,"lat":47.904904},"begin":"2026-12-20T00:00:00","end":"2026-12-20T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"75A73.2","effect":"closed","direction":"both","works":"Other works","routes":[6185],"from":{"name":"Schönhausen West Abzw","ril100":"LSHW","lon":12.016535,"lat":52.59446},"to":{"name":"Möringen Abzw","ril100":"LMGNA","lon":11.736499,"lat":52.579682},"begin":"2026-12-13T00:00:00","end":"2027-10-23T17:00:00"}
+{"t":"2026-12-14","e":"planned","id":"75A73.3","effect":"closed","direction":"both","works":"Other works","routes":[6107],"from":{"name":"Schönhausen West Abzw","ril100":"LSHW","lon":12.016481,"lat":52.594354},"to":{"name":"Schönhausen West Abzw","ril100":"LSHW","lon":12.016481,"lat":52.594354},"begin":"2026-12-13T00:00:00","end":"2027-10-23T17:00:00"}
+{"t":"2026-12-14","e":"revised","id":"75A99.1","was":{"begin":"2026-12-13T10:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"75A99.2","was":{"begin":"2026-12-13T10:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"75A99.4","was":{"begin":"2026-12-13T21:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"75A99.5","was":{"begin":"2026-12-13T21:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"75A99.7","was":{"begin":"2026-12-13T21:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"75A99.9","was":{"begin":"2026-12-13T21:10:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"75AA3.6","effect":"closed","direction":"both","works":"Other works","routes":[6185],"from":{"name":"Gardelegen West","ril100":"LGA W","lon":11.366436,"lat":52.512059},"to":{"name":"Oebisfelde","ril100":"LOE","lon":10.984701,"lat":52.439837},"begin":"2026-12-13T00:00:00","end":"2027-11-06T17:00:00"}
+{"t":"2026-12-14","e":"planned","id":"75AEF.1","effect":"single-track","direction":"against-km","works":"Rail replacement","routes":[2670],"from":{"name":"Düsseldorf Hbf","ril100":"KD","lon":6.794001,"lat":51.219764},"to":{"name":"Düsseldorf Hbf","ril100":"KD","lon":6.794001,"lat":51.219764},"begin":"2026-12-14T23:05:00","end":"2026-12-15T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"75AEF.2","effect":"single-track","direction":"against-km","works":"Rail replacement","routes":[2670],"from":{"name":"Langenfeld Pbf","ril100":"KLA P","lon":6.937983,"lat":51.10296},"to":{"name":"Langenfeld Pbf","ril100":"KLA P","lon":6.937983,"lat":51.10296},"begin":"2026-12-14T23:05:00","end":"2026-12-15T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"75B9B.1","effect":"closed","direction":"both","works":"Replacement of major points components","routes":[5851],"from":{"name":"Manching","ril100":"MMNG","lon":11.518061,"lat":48.72784},"to":{"name":"Manching","ril100":"MMNG","lon":11.518061,"lat":48.72784},"begin":"2026-12-19T01:30:00","end":"2026-12-19T05:35:00"}
+{"t":"2026-12-14","e":"planned","id":"75B9B.2","effect":"diverted","direction":"against-km","works":"Replacement of major points components","routes":[5851],"from":{"name":"Manching","ril100":"MMNG","lon":11.518061,"lat":48.72784},"to":{"name":"Manching","ril100":"MMNG","lon":11.518061,"lat":48.72784},"begin":"2026-12-19T01:30:00","end":"2026-12-19T05:35:00"}
+{"t":"2026-12-14","e":"planned","id":"75B9B.3","effect":"slower","direction":"against-km","works":"Replacement of major points components","routes":[5851],"from":{"name":"Manching","ril100":"MMNG","lon":11.518061,"lat":48.72784},"to":{"name":"Manching","ril100":"MMNG","lon":11.518061,"lat":48.72784},"begin":"2026-12-19T01:30:00","end":"2026-12-19T05:35:00"}
+{"t":"2026-12-14","e":"revised","id":"75CD2.1","was":{"begin":"2026-12-13T23:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"75CE3.1","effect":"diverted","direction":"against-km","works":"Track renewal","routes":[6153],"from":{"name":"Fangschleuse","ril100":"BFS","lon":13.824823,"lat":52.406709},"to":{"name":"Fangschleuse","ril100":"BFS","lon":13.824823,"lat":52.406709},"begin":"2026-12-13T00:00:00","end":"2027-12-11T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"75CE3.2","effect":"diverted","direction":"against-km","works":"Track renewal","routes":[6153],"from":{"name":"Fangschleuse","ril100":"BFS","lon":13.824823,"lat":52.406709},"to":{"name":"Fangschleuse","ril100":"BFS","lon":13.824823,"lat":52.406709},"begin":"2026-12-13T00:00:00","end":"2027-12-11T23:59:00"}
+{"t":"2026-12-14","e":"revised","id":"75E21.1","was":{"begin":"2026-12-13T23:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"75E21.2","was":{"begin":"2026-12-13T23:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"75F5A.1","effect":"other","direction":"against-km","works":"Rail replacement","routes":[5702,5703],"from":{"name":"Rosenheim","ril100":"MRO","lon":12.119205,"lat":47.849925},"to":{"name":"Rosenheim","ril100":"MRO","lon":12.119271,"lat":47.85001},"begin":"2026-12-23T00:50:00","end":"2026-12-23T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"75F5A.2","effect":"single-track","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Rosenheim Ost","ril100":"MART","lon":12.138611,"lat":47.847812},"to":{"name":"Rosenheim","ril100":"MRO","lon":12.119271,"lat":47.85001},"begin":"2026-12-23T00:50:00","end":"2026-12-23T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"75F5A.3","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Rosenheim","ril100":"MRO","lon":12.119271,"lat":47.85001},"to":{"name":"Rosenheim","ril100":"MRO","lon":12.119271,"lat":47.85001},"begin":"2026-12-23T00:50:00","end":"2026-12-23T04:40:00"}
+{"t":"2026-12-14","e":"revised","id":"75FA2.1","was":{"begin":"2026-12-13T07:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"75FBE.1","effect":"slower","direction":"with-km","works":"Rail replacement","routes":[5553],"from":{"name":"München Ost Pbf S-Bahn","ril100":"MOP S","lon":11.604948,"lat":48.12732},"to":{"name":"München Leuchtenbergring","ril100":"MLEU","lon":11.61606,"lat":48.134172},"begin":"2026-12-16T01:00:00","end":"2026-12-16T04:20:00"}
+{"t":"2026-12-14","e":"planned","id":"75FBE.2","effect":"diverted","direction":"with-km","works":"Rail replacement","routes":[5553],"from":{"name":"München Ost Pbf S-Bahn","ril100":"MOP S","lon":11.604948,"lat":48.12732},"to":{"name":"München Leuchtenbergring","ril100":"MLEU","lon":11.61606,"lat":48.134172},"begin":"2026-12-16T01:00:00","end":"2026-12-16T04:20:00"}
+{"t":"2026-12-14","e":"planned","id":"76108.1","effect":"single-track","direction":"with-km","works":"Rail replacement","routes":[4000],"from":{"name":"Freiburg (Breisgau) Hbf","ril100":"RF","lon":7.841666,"lat":47.99789},"to":{"name":"Leutersberg","ril100":"RLS","lon":7.777572,"lat":47.967094},"begin":"2026-12-15T00:01:00","end":"2026-12-15T04:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7612C.1","effect":"single-track","direction":"with-km","works":"Rail replacement","routes":[4930],"from":{"name":"Waiblingen","ril100":"TWN","lon":9.300313,"lat":48.826495},"to":{"name":"Neustadt-Hohenacker","ril100":"TNHO","lon":9.324734,"lat":48.859295},"begin":"2026-12-14T22:00:00","end":"2026-12-17T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"7612C.2","effect":"diverted","direction":"against-km","works":"Rail replacement","routes":[4930],"from":{"name":"Neustadt-Hohenacker","ril100":"TNHO","lon":9.324734,"lat":48.859295},"to":{"name":"Neustadt-Hohenacker","ril100":"TNHO","lon":9.324734,"lat":48.859295},"begin":"2026-12-14T22:00:00","end":"2026-12-17T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"7612C.3","effect":"slower","direction":"with-km","works":"Rail replacement","routes":[4930],"from":{"name":"Waiblingen","ril100":"TWN","lon":9.300313,"lat":48.826495},"to":{"name":"Neustadt-Hohenacker","ril100":"TNHO","lon":9.324734,"lat":48.859295},"begin":"2026-12-14T22:00:00","end":"2026-12-17T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"76179.1","effect":"diverted","direction":"against-km","works":"Rail replacement","routes":[4000],"from":{"name":"Freiburg (Breisgau) Hbf","ril100":"RF","lon":7.841666,"lat":47.99789},"to":{"name":"Freiburg (Breisgau) Hbf","ril100":"RF","lon":7.841666,"lat":47.99789},"begin":"2026-12-16T00:01:00","end":"2026-12-16T04:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76179.2","effect":"single-track","direction":"against-km","works":"Rail replacement","routes":[4000],"from":{"name":"Leutersberg","ril100":"RLS","lon":7.777572,"lat":47.967094},"to":{"name":"Freiburg (Breisgau) Hbf","ril100":"RF","lon":7.841666,"lat":47.99789},"begin":"2026-12-16T00:01:00","end":"2026-12-16T04:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7619D.1","effect":"diverted","direction":"against-km","works":"Replacement of major points components","routes":[4000],"from":{"name":"Weil am Rhein","ril100":"RW","lon":7.60826,"lat":47.594054},"to":{"name":"Weil am Rhein","ril100":"RW","lon":7.60826,"lat":47.594054},"begin":"2026-12-18T00:01:00","end":"2026-12-18T04:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7619D.2","effect":"single-track","direction":"with-km","works":"Replacement of major points components","routes":[4000],"from":{"name":"Weil am Rhein","ril100":"RW","lon":7.60826,"lat":47.594054},"to":{"name":"Basel Bad Bf","ril100":"RB","lon":7.608203,"lat":47.567759},"begin":"2026-12-18T00:01:00","end":"2026-12-18T04:00:00"}
+{"t":"2026-12-14","e":"planned","id":"761A1.1","effect":"diverted","direction":"against-km","works":"Track and points overhaul","routes":[5860],"from":{"name":"Regensburg Hbf","ril100":"NRH","lon":12.099648,"lat":49.011893},"to":{"name":"Regensburg Hbf","ril100":"NRH","lon":12.099648,"lat":49.011893},"begin":"2026-12-15T07:00:00","end":"2026-12-16T17:00:00"}
+{"t":"2026-12-14","e":"planned","id":"761A1.2","effect":"diverted","direction":"against-km","works":"Track and points overhaul","routes":[5860],"from":{"name":"Regensburg Hbf","ril100":"NRH","lon":12.099648,"lat":49.011893},"to":{"name":"Regensburg Hbf","ril100":"NRH","lon":12.099648,"lat":49.011893},"begin":"2026-12-15T07:00:00","end":"2026-12-16T17:00:00"}
+{"t":"2026-12-14","e":"planned","id":"761A1.3","effect":"diverted","direction":"against-km","works":"Track and points overhaul","routes":[5860],"from":{"name":"Regensburg Hbf","ril100":"NRH","lon":12.099648,"lat":49.011893},"to":{"name":"Regensburg Hbf","ril100":"NRH","lon":12.099648,"lat":49.011893},"begin":"2026-12-15T07:00:00","end":"2026-12-16T17:00:00"}
+{"t":"2026-12-14","e":"revised","id":"761F8.1","was":{"begin":"2026-12-13T23:30:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"76216.1","was":{"begin":"2026-12-13T05:00:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"76262.1","effect":"diverted","direction":"against-km","works":"Rail replacement","routes":[4000],"from":{"name":"Appenweier Nord","ril100":"RAPR","lon":7.976478,"lat":48.551467},"to":{"name":"Appenweier Nord","ril100":"RAPR","lon":7.976478,"lat":48.551467},"begin":"2026-12-17T01:10:00","end":"2026-12-17T04:25:00"}
+{"t":"2026-12-14","e":"planned","id":"76262.2","effect":"single-track","direction":"with-km","works":"Rail replacement","routes":[4000],"from":{"name":"Achern","ril100":"RAH","lon":8.065271,"lat":48.633972},"to":{"name":"Appenweier Nord","ril100":"RAPR","lon":7.976478,"lat":48.551467},"begin":"2026-12-17T01:10:00","end":"2026-12-17T04:25:00"}
+{"t":"2026-12-14","e":"revised","id":"7627A.1","was":{"begin":"2026-12-20T22:00:00","end":"2026-12-21T01:00:00"},"now":{"begin":"2026-12-21T01:30:00","end":"2026-12-21T04:30:00"}}
+{"t":"2026-12-14","e":"revised","id":"7627A.2","was":{"begin":"2026-12-20T22:00:00","end":"2026-12-21T01:00:00"},"now":{"begin":"2026-12-21T01:30:00","end":"2026-12-21T04:30:00"}}
+{"t":"2026-12-14","e":"revised","id":"7627A.3","was":{"begin":"2026-12-21T01:00:00","end":"2026-12-21T04:00:00"},"now":{"begin":"2026-12-20T22:30:00","end":"2026-12-21T01:30:00"}}
+{"t":"2026-12-14","e":"revised","id":"7627A.4","was":{"begin":"2026-12-21T01:00:00","end":"2026-12-21T04:00:00"},"now":{"begin":"2026-12-20T22:30:00","end":"2026-12-21T01:30:00"}}
+{"t":"2026-12-14","e":"planned","id":"76440.1","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-18T01:40:00","end":"2026-12-18T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.10","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Rottau","ril100":"MROT","lon":12.423858,"lat":47.813773},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-18T01:40:00","end":"2026-12-18T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.11","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-19T01:50:00","end":"2026-12-19T05:50:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.12","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-21T00:10:00","end":"2026-12-21T05:20:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.13","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-22T01:40:00","end":"2026-12-22T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.14","effect":"single-track","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Rottau","ril100":"MROT","lon":12.423858,"lat":47.813773},"to":{"name":"Bad Endorf (Oberbay)","ril100":"MBEF","lon":12.301747,"lat":47.904904},"begin":"2026-12-19T01:50:00","end":"2026-12-19T05:50:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.15","effect":"single-track","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Rottau","ril100":"MROT","lon":12.423858,"lat":47.813773},"to":{"name":"Bad Endorf (Oberbay)","ril100":"MBEF","lon":12.301747,"lat":47.904904},"begin":"2026-12-22T01:40:00","end":"2026-12-22T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.16","effect":"diverted","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-18T01:40:00","end":"2026-12-18T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.17","effect":"diverted","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-19T01:50:00","end":"2026-12-19T05:50:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.18","effect":"diverted","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-22T01:40:00","end":"2026-12-22T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.19","effect":"diverted","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-21T00:10:00","end":"2026-12-21T05:20:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.2","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-19T01:50:00","end":"2026-12-19T05:50:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.20","effect":"single-track","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Rottau","ril100":"MROT","lon":12.423858,"lat":47.813773},"to":{"name":"Bad Endorf (Oberbay)","ril100":"MBEF","lon":12.301747,"lat":47.904904},"begin":"2026-12-21T00:10:00","end":"2026-12-21T05:20:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.21","effect":"single-track","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Rottau","ril100":"MROT","lon":12.423858,"lat":47.813773},"to":{"name":"Bad Endorf (Oberbay)","ril100":"MBEF","lon":12.301747,"lat":47.904904},"begin":"2026-12-18T01:40:00","end":"2026-12-18T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.3","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-21T00:10:00","end":"2026-12-21T05:20:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.4","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-22T01:40:00","end":"2026-12-22T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.5","effect":"other","direction":"with-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Rottau","ril100":"MROT","lon":12.423858,"lat":47.813773},"begin":"2026-12-18T01:40:00","end":"2026-12-18T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.6","effect":"other","direction":"with-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Rottau","ril100":"MROT","lon":12.423858,"lat":47.813773},"begin":"2026-12-19T01:50:00","end":"2026-12-19T05:50:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.7","effect":"other","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-21T00:10:00","end":"2026-12-21T05:20:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.8","effect":"other","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"to":{"name":"Prien a Chiemsee","ril100":"MPR","lon":12.346911,"lat":47.855119},"begin":"2026-12-22T01:40:00","end":"2026-12-22T04:40:00"}
+{"t":"2026-12-14","e":"planned","id":"76440.9","effect":"single-track","direction":"against-km","works":"Rail replacement","routes":[5703],"from":{"name":"Rottau","ril100":"MROT","lon":12.423858,"lat":47.813773},"to":{"name":"Bad Endorf (Oberbay)","ril100":"MBEF","lon":12.301747,"lat":47.904904},"begin":"2026-12-18T01:40:00","end":"2026-12-18T04:40:00"}
+{"t":"2026-12-14","e":"revised","id":"76449.1","was":{"begin":"2026-12-13T21:20:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"76489.1","effect":"diverted","direction":"against-km","works":"Track welding","routes":[6273],"from":{"name":"Wülknitz","ril100":"DWU","lon":13.389036,"lat":51.368869},"to":{"name":"Wülknitz","ril100":"DWU","lon":13.389036,"lat":51.368869},"begin":"2026-12-17T23:15:00","end":"2026-12-18T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76489.2","effect":"single-track","direction":"against-km","works":"Track welding","routes":[6273],"from":{"name":"Wülknitz","ril100":"DWU","lon":13.389036,"lat":51.368869},"to":{"name":"Wülknitz","ril100":"DWU","lon":13.389036,"lat":51.368869},"begin":"2026-12-17T23:15:00","end":"2026-12-18T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"764E1.1","effect":"diverted","direction":"against-km","works":"Platform works","routes":[2657],"from":{"name":"Overath-Vilkerath","ril100":"KOVV","lon":7.321475,"lat":50.961579},"to":{"name":"Overath-Vilkerath","ril100":"KOVV","lon":7.321475,"lat":50.961579},"begin":"2026-12-13T00:00:00","end":"2027-03-31T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"764E3.1","effect":"single-track","direction":"against-km","works":"Rail replacement","routes":[2650],"from":{"name":"Düsseldorf Emma","ril100":"KEM","lon":6.799553,"lat":51.208649},"to":{"name":"Düsseldorf Emma","ril100":"KEM","lon":6.799553,"lat":51.208649},"begin":"2026-12-21T22:00:00","end":"2026-12-22T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7652D.1","effect":"single-track","direction":"with-km","works":"Rail replacement","routes":[2340],"from":{"name":"Duisburg-Mühlenberg","ril100":"KMUH","lon":6.672947,"lat":51.379839},"to":{"name":"Trompet","ril100":"KTR","lon":6.669155,"lat":51.413234},"begin":"2026-12-28T23:30:00","end":"2026-12-29T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76667.1","effect":"other","direction":"against-km","works":"Rail replacement","routes":[5453],"from":{"name":"Tutzing","ril100":"MTZ","lon":11.272729,"lat":47.9068},"to":{"name":"Tutzing","ril100":"MTZ","lon":11.272729,"lat":47.9068},"begin":"2026-12-15T00:15:00","end":"2026-12-19T04:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76667.2","effect":"diverted","direction":"against-km","works":"Rail replacement","routes":[5504],"from":{"name":"Tutzing","ril100":"MTZ","lon":11.272586,"lat":47.906852},"to":{"name":"Tutzing","ril100":"MTZ","lon":11.272586,"lat":47.906852},"begin":"2026-12-15T00:15:00","end":"2026-12-19T04:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76667.3","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[5504],"from":{"name":"Tutzing","ril100":"MTZ","lon":11.272586,"lat":47.906852},"to":{"name":"Tutzing","ril100":"MTZ","lon":11.272586,"lat":47.906852},"begin":"2026-12-15T00:15:00","end":"2026-12-19T04:00:00"}
+{"t":"2026-12-14","e":"planned","id":"766B8.1","effect":"single-track","direction":"against-km","works":"Rail replacement","routes":[2143],"from":{"name":"Linderhausen","ril100":"KLIH","lon":7.30321,"lat":51.297999},"to":{"name":"Gevelsberg West","ril100":"KGVW","lon":7.312834,"lat":51.317066},"begin":"2026-12-28T00:30:00","end":"2026-12-28T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"766B8.2","effect":"single-track","direction":"against-km","works":"Rail replacement","routes":[2525],"from":{"name":"Linderhausen","ril100":"KLIH","lon":7.303239,"lat":51.297762},"to":{"name":"Linderhausen","ril100":"KLIH","lon":7.303239,"lat":51.297762},"begin":"2026-12-28T00:30:00","end":"2026-12-28T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"766B8.3","effect":"diverted","direction":"against-km","works":"Rail replacement","routes":[2143],"from":{"name":"Gevelsberg West","ril100":"KGVW","lon":7.312834,"lat":51.317066},"to":{"name":"Gevelsberg West","ril100":"KGVW","lon":7.312834,"lat":51.317066},"begin":"2026-12-28T00:30:00","end":"2026-12-28T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"766F0.1","effect":"other","direction":"against-km","works":"Replacement of major points components","routes":[5702],"from":{"name":"Rosenheim","ril100":"MRO","lon":12.119205,"lat":47.849925},"to":{"name":"Rosenheim","ril100":"MRO","lon":12.119205,"lat":47.849925},"begin":"2026-12-19T01:00:00","end":"2026-12-19T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"766F0.2","effect":"slower","direction":"against-km","works":"Replacement of major points components","routes":[5702],"from":{"name":"Rosenheim","ril100":"MRO","lon":12.119205,"lat":47.849925},"to":{"name":"Rosenheim","ril100":"MRO","lon":12.119205,"lat":47.849925},"begin":"2026-12-19T01:00:00","end":"2026-12-19T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"766F0.3","effect":"slower","direction":"against-km","works":"Replacement of major points components","routes":[5622],"from":{"name":"Rosenheim","ril100":"MRO","lon":12.119165,"lat":47.849874},"to":{"name":"Rosenheim","ril100":"MRO","lon":12.119165,"lat":47.849874},"begin":"2026-12-19T01:00:00","end":"2026-12-19T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"766F0.4","effect":"single-track","direction":"with-km","works":"Replacement of major points components","routes":[5702],"from":{"name":"Rosenheim","ril100":"MRO","lon":12.119205,"lat":47.849925},"to":{"name":"Rosenheim Süd","ril100":"MARS","lon":12.136338,"lat":47.83829},"begin":"2026-12-19T01:00:00","end":"2026-12-19T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"766F0.5","effect":"diverted","direction":"against-km","works":"Replacement of major points components","routes":[5702],"from":{"name":"Rosenheim","ril100":"MRO","lon":12.119205,"lat":47.849925},"to":{"name":"Rosenheim","ril100":"MRO","lon":12.119205,"lat":47.849925},"begin":"2026-12-19T01:00:00","end":"2026-12-19T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76785.1","effect":"slower","direction":"with-km","works":"Sleeper replacement","routes":[5510],"from":{"name":"München Heimeranplatz","ril100":"MHP","lon":11.529761,"lat":48.134171},"to":{"name":"München Süd","ril100":"MS","lon":11.553338,"lat":48.122291},"begin":"2026-12-15T00:00:00","end":"2026-12-16T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76785.2","effect":"single-track","direction":"against-km","works":"Sleeper replacement","routes":[5510],"from":{"name":"München Süd","ril100":"MS","lon":11.553338,"lat":48.122291},"to":{"name":"München Hbf","ril100":"MH","lon":11.558651,"lat":48.139927},"begin":"2026-12-15T00:00:00","end":"2026-12-16T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76785.3","effect":"slower","direction":"against-km","works":"Sleeper replacement","routes":[5510],"from":{"name":"München Süd","ril100":"MS","lon":11.553338,"lat":48.122291},"to":{"name":"München Süd","ril100":"MS","lon":11.553338,"lat":48.122291},"begin":"2026-12-15T00:00:00","end":"2026-12-16T00:30:00"}
+{"t":"2026-12-14","e":"planned","id":"76785.4","effect":"slower","direction":"against-km","works":"Sleeper replacement","routes":[5510],"from":{"name":"München Süd","ril100":"MS","lon":11.553338,"lat":48.122291},"to":{"name":"München Süd","ril100":"MS","lon":11.553338,"lat":48.122291},"begin":"2026-12-15T04:30:00","end":"2026-12-16T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76785.5","effect":"diverted","direction":"against-km","works":"Sleeper replacement","routes":[5510],"from":{"name":"München Süd","ril100":"MS","lon":11.553338,"lat":48.122291},"to":{"name":"München Süd","ril100":"MS","lon":11.553338,"lat":48.122291},"begin":"2026-12-15T00:00:00","end":"2026-12-16T00:30:00"}
+{"t":"2026-12-14","e":"planned","id":"76785.6","effect":"diverted","direction":"against-km","works":"Sleeper replacement","routes":[5510],"from":{"name":"München Süd","ril100":"MS","lon":11.553338,"lat":48.122291},"to":{"name":"München Süd","ril100":"MS","lon":11.553338,"lat":48.122291},"begin":"2026-12-15T04:30:00","end":"2026-12-16T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"767BB.1","effect":"diverted","direction":"against-km","works":"Rail replacement","routes":[2910],"from":{"name":"Hamm Rbf Hda","ril100":"EHRBD","lon":7.784112,"lat":51.646983},"to":{"name":"Hamm Rbf Hda","ril100":"EHRBD","lon":7.784112,"lat":51.646983},"begin":"2026-12-28T22:00:00","end":"2026-12-29T05:00:00"}
+{"t":"2026-12-14","e":"planned","id":"767E4.1","effect":"single-track","direction":"with-km","works":"Replacement of major points components","routes":[6004],"from":{"name":"Berlin Ostkreuz (S-Bahn)","ril100":"BOKS","lon":13.467956,"lat":52.503221},"to":{"name":"Berlin Wuhlheide (S-Bahn)","ril100":"BWHH","lon":13.554231,"lat":52.468539},"begin":"2026-12-21T22:00:00","end":"2026-12-22T03:50:00"}
+{"t":"2026-12-14","e":"planned","id":"767E4.2","effect":"closed","direction":"both","works":"Replacement of major points components","routes":[6004],"from":{"name":"Berlin Wuhlheide (S-Bahn)","ril100":"BWHH","lon":13.554231,"lat":52.468539},"to":{"name":"Berlin-Rummelsburg (S-Bahn)","ril100":"BRH","lon":13.479135,"lat":52.501015},"begin":"2026-12-21T22:00:00","end":"2026-12-22T03:50:00"}
+{"t":"2026-12-14","e":"planned","id":"7682E.1","effect":"other","direction":"against-km","works":"Rail replacement","routes":[5501],"from":{"name":"Reichertshausen (Ilm)","ril100":"MRS","lon":11.510135,"lat":48.471084},"to":{"name":"Reichertshausen (Ilm)","ril100":"MRS","lon":11.510135,"lat":48.471084},"begin":"2026-12-20T00:15:00","end":"2026-12-20T04:15:00"}
+{"t":"2026-12-14","e":"planned","id":"7682E.2","effect":"single-track","direction":"with-km","works":"Rail replacement","routes":[5501],"from":{"name":"Petershausen (Oberbay)","ril100":"MPE","lon":11.469351,"lat":48.412834},"to":{"name":"Pfaffenhofen (Ilm)","ril100":"MPF","lon":11.511978,"lat":48.522953},"begin":"2026-12-20T00:15:00","end":"2026-12-20T04:15:00"}
+{"t":"2026-12-14","e":"planned","id":"7682E.4","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[5501],"from":{"name":"Reichertshausen (Ilm)","ril100":"MRS","lon":11.510135,"lat":48.471084},"to":{"name":"Reichertshausen (Ilm)","ril100":"MRS","lon":11.510135,"lat":48.471084},"begin":"2026-12-20T00:15:00","end":"2026-12-20T00:45:00"}
+{"t":"2026-12-14","e":"planned","id":"7682E.5","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[5501],"from":{"name":"Reichertshausen (Ilm)","ril100":"MRS","lon":11.510135,"lat":48.471084},"to":{"name":"Reichertshausen (Ilm)","ril100":"MRS","lon":11.510135,"lat":48.471084},"begin":"2026-12-20T03:45:00","end":"2026-12-20T04:15:00"}
+{"t":"2026-12-14","e":"planned","id":"76846.1","effect":"diverted","direction":"against-km","works":"Rail grinding","routes":[5320,5900],"from":{"name":"Nürnberg Hbf","ril100":"NN","lon":11.08229,"lat":49.445392},"to":{"name":"Nürnberg Hbf","ril100":"NN","lon":11.082241,"lat":49.445513},"begin":"2026-12-17T21:10:00","end":"2026-12-17T22:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76846.2","effect":"other","direction":"against-km","works":"Rail grinding","routes":[5907],"from":{"name":"Nürnberg Hbf","ril100":"NN","lon":11.067749,"lat":49.442222},"to":{"name":"Nürnberg Hbf","ril100":"NN","lon":11.067749,"lat":49.442222},"begin":"2026-12-17T21:10:00","end":"2026-12-18T01:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76846.3","effect":"other","direction":"against-km","works":"Rail grinding","routes":[5320],"from":{"name":"Nürnberg Hbf","ril100":"NN","lon":11.08229,"lat":49.445392},"to":{"name":"Nürnberg Hbf","ril100":"NN","lon":11.08229,"lat":49.445392},"begin":"2026-12-17T21:10:00","end":"2026-12-18T01:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76846.4","effect":"diverted","direction":"against-km","works":"Rail grinding","routes":[5900],"from":{"name":"Nürnberg Hbf","ril100":"NN","lon":11.082241,"lat":49.445513},"to":{"name":"Nürnberg Hbf","ril100":"NN","lon":11.082241,"lat":49.445513},"begin":"2026-12-17T21:30:00","end":"2026-12-18T01:00:00"}
+{"t":"2026-12-14","e":"revised","id":"7687E.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"7694D.1","was":{"begin":"2026-12-13T01:45:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"revised","id":"7694D.2","was":{"begin":"2026-12-13T01:45:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"7696B.1","effect":"slower","direction":"against-km","works":"Signalling works","routes":[5812],"from":{"name":"Straubing","ril100":"NST","lon":12.573994,"lat":48.877064},"to":{"name":"Straubing","ril100":"NST","lon":12.573994,"lat":48.877064},"begin":"2026-12-13T00:00:00","end":"2027-01-29T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7696B.2","effect":"diverted","direction":"against-km","works":"Signalling works","routes":[5830],"from":{"name":"Straubing","ril100":"NST","lon":12.574073,"lat":48.876943},"to":{"name":"Straubing","ril100":"NST","lon":12.574073,"lat":48.876943},"begin":"2026-12-13T00:00:00","end":"2027-01-29T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7696B.3","effect":"diverted","direction":"against-km","works":"Signalling works","routes":[5812],"from":{"name":"Straubing","ril100":"NST","lon":12.573994,"lat":48.877064},"to":{"name":"Straubing","ril100":"NST","lon":12.573994,"lat":48.877064},"begin":"2026-12-13T00:00:00","end":"2027-01-29T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7696B.4","effect":"slower","direction":"against-km","works":"Signalling works","routes":[5830],"from":{"name":"Straubing","ril100":"NST","lon":12.574073,"lat":48.876943},"to":{"name":"Straubing","ril100":"NST","lon":12.574073,"lat":48.876943},"begin":"2026-12-13T00:00:00","end":"2027-01-29T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7696B.5","effect":"slower","direction":"against-km","works":"Signalling works","routes":[5812],"from":{"name":"Straubing","ril100":"NST","lon":12.573994,"lat":48.877064},"to":{"name":"Straubing","ril100":"NST","lon":12.573994,"lat":48.877064},"begin":"2026-12-13T00:00:00","end":"2027-01-29T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"7696B.6","effect":"diverted","direction":"against-km","works":"Signalling works","routes":[5812],"from":{"name":"Straubing","ril100":"NST","lon":12.573994,"lat":48.877064},"to":{"name":"Straubing","ril100":"NST","lon":12.573994,"lat":48.877064},"begin":"2026-12-13T00:00:00","end":"2027-01-29T06:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76989.1","effect":"other","direction":"against-km","works":"Other works","routes":[6107],"from":{"name":"Solpke","ril100":"LSK","lon":11.294356,"lat":52.500297},"to":{"name":"Solpke","ril100":"LSK","lon":11.294356,"lat":52.500297},"begin":"2026-12-13T00:00:00","end":"2027-05-19T22:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76989.2","effect":"other","direction":"against-km","works":"Other works","routes":[6107],"from":{"name":"Solpke","ril100":"LSK","lon":11.294356,"lat":52.500297},"to":{"name":"Solpke","ril100":"LSK","lon":11.294356,"lat":52.500297},"begin":"2026-12-13T00:00:00","end":"2027-05-19T22:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76992.1","effect":"closed","direction":"both","works":"Signalling works","routes":[5630],"from":{"name":"Geiselhöring","ril100":"MGLG","lon":12.392174,"lat":48.822403},"to":{"name":"Radldorf (Niederbay)","ril100":"NRA","lon":12.443081,"lat":48.874635},"begin":"2026-12-13T00:00:00","end":"2027-02-26T02:00:00"}
+{"t":"2026-12-14","e":"planned","id":"769D9.1","effect":"other","direction":"against-km","works":"Other works","routes":[6107],"from":{"name":"Stendal Hauptbahnhof","ril100":"LS","lon":11.854776,"lat":52.594829},"to":{"name":"Stendal Hauptbahnhof","ril100":"LS","lon":11.854776,"lat":52.594829},"begin":"2026-12-13T00:00:00","end":"2027-12-11T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"769D9.2","effect":"other","direction":"against-km","works":"Other works","routes":[6107],"from":{"name":"Stendal Hauptbahnhof","ril100":"LS","lon":11.854776,"lat":52.594829},"to":{"name":"Stendal Hauptbahnhof","ril100":"LS","lon":11.854776,"lat":52.594829},"begin":"2026-12-13T00:00:00","end":"2027-12-11T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"769D9.3","effect":"other","direction":"against-km","works":"Other works","routes":[6107],"from":{"name":"Stendal Hauptbahnhof","ril100":"LS","lon":11.854776,"lat":52.594829},"to":{"name":"Stendal Hauptbahnhof","ril100":"LS","lon":11.854776,"lat":52.594829},"begin":"2026-12-13T00:00:00","end":"2027-12-11T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"769E0.1","effect":"other","direction":"against-km","works":"Other works","routes":[6110],"from":{"name":"Brandbg Hbf Gbf","ril100":"LB  G","lon":12.577046,"lat":52.404202},"to":{"name":"Brandbg Hbf Gbf","ril100":"LB  G","lon":12.577046,"lat":52.404202},"begin":"2026-12-13T00:00:00","end":"2027-10-14T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"769E0.2","effect":"other","direction":"against-km","works":"Other works","routes":[6110],"from":{"name":"Brandbg Hbf Gbf","ril100":"LB  G","lon":12.577046,"lat":52.404202},"to":{"name":"Brandbg Hbf Gbf","ril100":"LB  G","lon":12.577046,"lat":52.404202},"begin":"2026-12-13T00:00:00","end":"2027-10-14T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"769E0.3","effect":"other","direction":"against-km","works":"Other works","routes":[6110],"from":{"name":"Brandbg Hbf Gbf","ril100":"LB  G","lon":12.577046,"lat":52.404202},"to":{"name":"Brandbg Hbf Gbf","ril100":"LB  G","lon":12.577046,"lat":52.404202},"begin":"2026-12-13T00:00:00","end":"2027-12-11T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"769E3.1","effect":"other","direction":"against-km","works":"Other works","routes":[6107],"from":{"name":"Oebisfelde","ril100":"LOE","lon":10.984888,"lat":52.439463},"to":{"name":"Oebisfelde","ril100":"LOE","lon":10.984888,"lat":52.439463},"begin":"2026-12-13T00:00:00","end":"2027-01-31T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"769E3.3","effect":"other","direction":"against-km","works":"Other works","routes":[6107],"from":{"name":"Oebisfelde","ril100":"LOE","lon":10.984888,"lat":52.439463},"to":{"name":"Oebisfelde","ril100":"LOE","lon":10.984888,"lat":52.439463},"begin":"2026-12-13T00:00:00","end":"2027-01-31T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"769E3.5","effect":"other","direction":"against-km","works":"Other works","routes":[6107],"from":{"name":"Oebisfelde","ril100":"LOE","lon":10.984888,"lat":52.439463},"to":{"name":"Oebisfelde","ril100":"LOE","lon":10.984888,"lat":52.439463},"begin":"2026-12-13T00:00:00","end":"2027-01-31T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"769E3.7","effect":"other","direction":"against-km","works":"Other works","routes":[6107],"from":{"name":"Oebisfelde","ril100":"LOE","lon":10.984888,"lat":52.439463},"to":{"name":"Oebisfelde","ril100":"LOE","lon":10.984888,"lat":52.439463},"begin":"2026-12-13T00:00:00","end":"2027-01-31T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"769E3.9","effect":"other","direction":"against-km","works":"Other works","routes":[6107],"from":{"name":"Oebisfelde","ril100":"LOE","lon":10.984888,"lat":52.439463},"to":{"name":"Oebisfelde","ril100":"LOE","lon":10.984888,"lat":52.439463},"begin":"2026-12-13T00:00:00","end":"2027-01-31T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"769F7.1","effect":"single-track","direction":"against-km","works":"Replacement of major points components","routes":[5501],"from":{"name":"Eichstätt Bahnhof","ril100":"MEB","lon":11.163595,"lat":48.869828},"to":{"name":"Eichstätt Bahnhof","ril100":"MEB","lon":11.163595,"lat":48.869828},"begin":"2026-12-21T00:30:00","end":"2026-12-21T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"769F7.2","effect":"slower","direction":"against-km","works":"Replacement of major points components","routes":[5323],"from":{"name":"Eichstätt Bahnhof","ril100":"MEB","lon":11.163652,"lat":48.869893},"to":{"name":"Eichstätt Bahnhof","ril100":"MEB","lon":11.163652,"lat":48.869893},"begin":"2026-12-21T04:00:00","end":"2026-12-21T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"769F7.3","effect":"single-track","direction":"with-km","works":"Replacement of major points components","routes":[5501],"from":{"name":"Tauberfeld","ril100":"MTA","lon":11.275586,"lat":48.819278},"to":{"name":"Solnhofen","ril100":"MSO","lon":10.994073,"lat":48.891971},"begin":"2026-12-21T00:30:00","end":"2026-12-21T01:00:00"}
+{"t":"2026-12-14","e":"planned","id":"769F7.4","effect":"other","direction":"against-km","works":"Replacement of major points components","routes":[5501],"from":{"name":"Eichstätt Bahnhof","ril100":"MEB","lon":11.163595,"lat":48.869828},"to":{"name":"Eichstätt Bahnhof","ril100":"MEB","lon":11.163595,"lat":48.869828},"begin":"2026-12-21T00:30:00","end":"2026-12-21T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"769F7.5","effect":"slower","direction":"against-km","works":"Replacement of major points components","routes":[5323],"from":{"name":"Eichstätt Bahnhof","ril100":"MEB","lon":11.163652,"lat":48.869893},"to":{"name":"Eichstätt Bahnhof","ril100":"MEB","lon":11.163652,"lat":48.869893},"begin":"2026-12-21T00:30:00","end":"2026-12-21T01:00:00"}
+{"t":"2026-12-14","e":"planned","id":"769F7.6","effect":"single-track","direction":"against-km","works":"Replacement of major points components","routes":[5501],"from":{"name":"Eichstätt Bahnhof","ril100":"MEB","lon":11.163595,"lat":48.869828},"to":{"name":"Eichstätt Bahnhof","ril100":"MEB","lon":11.163595,"lat":48.869828},"begin":"2026-12-21T04:00:00","end":"2026-12-21T04:30:00"}
+{"t":"2026-12-14","e":"planned","id":"76A7B.1","effect":"diverted","direction":"against-km","works":"Signalling works","routes":[3912],"from":{"name":"Kassel Rbf","ril100":"FKR","lon":9.464282,"lat":51.325565},"to":{"name":"Kassel Rbf","ril100":"FKR","lon":9.464282,"lat":51.325565},"begin":"2026-12-13T00:00:00","end":"2027-12-11T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"76A7B.2","effect":"diverted","direction":"with-km","works":"Signalling works","routes":[3912],"from":{"name":"Kassel Rbf","ril100":"FKR","lon":9.464282,"lat":51.325565},"to":{"name":"Kassel Rbf Süd","ril100":"FKR S","lon":9.453828,"lat":51.320442},"begin":"2026-12-13T00:00:00","end":"2027-12-11T23:59:00"}
+{"t":"2026-12-14","e":"revised","id":"76AE2.1","was":{"begin":"2026-12-13T00:01:00"},"now":{"begin":"2026-12-13T00:00:00"}}
+{"t":"2026-12-14","e":"planned","id":"76C00.1","effect":"slower","direction":"with-km","works":"Sleeper replacement","routes":[5600],"from":{"name":"München Ost Pbf Fernbahn","ril100":"MOP F","lon":11.605304,"lat":48.127067},"to":{"name":"München Ost Riedenburger Straße","ril100":"MOP R","lon":11.624924,"lat":48.135115},"begin":"2026-12-13T00:00:00","end":"2026-12-18T18:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76C00.2","effect":"closed","direction":"both","works":"Sleeper replacement","routes":[5600],"from":{"name":"München Ost Pbf Fernbahn","ril100":"MOP F","lon":11.605304,"lat":48.127067},"to":{"name":"München-Riem West","ril100":"MRI W","lon":11.656904,"lat":48.136209},"begin":"2026-12-13T00:00:00","end":"2026-12-18T18:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76C00.3","effect":"closed","direction":"both","works":"Sleeper replacement","routes":[5610],"from":{"name":"Mü O Riedenb Str","ril100":"MOP R","lon":11.624924,"lat":48.135115},"to":{"name":"München Ost Rbf","ril100":"MOR","lon":11.633021,"lat":48.134433},"begin":"2026-12-13T00:00:00","end":"2026-12-18T18:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76C00.4","effect":"diverted","direction":"against-km","works":"Sleeper replacement","routes":[5616],"from":{"name":"München Ost Pbf Fernbahn","ril100":"MOP F","lon":11.605533,"lat":48.126974},"to":{"name":"München Ost Pbf Fernbahn","ril100":"MOP F","lon":11.605533,"lat":48.126974},"begin":"2026-12-13T00:00:00","end":"2026-12-18T18:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76C35.1","effect":"diverted","direction":"against-km","works":"Platform works","routes":[5903],"from":{"name":"Rückersdorf (Mittelfr)","ril100":"NRUE","lon":11.231769,"lat":49.4912},"to":{"name":"Rückersdorf (Mittelfr)","ril100":"NRUE","lon":11.231769,"lat":49.4912},"begin":"2026-12-13T00:00:00","end":"2026-12-21T16:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76C68.1","effect":"diverted","direction":"against-km","works":"Replacement of major points components","routes":[5320,5900],"from":{"name":"Nürnberg Hbf","ril100":"NN","lon":11.08229,"lat":49.445392},"to":{"name":"Nürnberg Hbf","ril100":"NN","lon":11.082241,"lat":49.445513},"begin":"2026-12-15T23:30:00","end":"2026-12-16T02:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76C68.2","effect":"single-track","direction":"against-km","works":"Replacement of major points components","routes":[5320],"from":{"name":"Nürnberg Hbf","ril100":"NN","lon":11.08229,"lat":49.445392},"to":{"name":"Nürnberg-Eibach","ril100":"NNEI","lon":11.048101,"lat":49.410127},"begin":"2026-12-16T02:00:00","end":"2026-12-16T04:35:00"}
+{"t":"2026-12-14","e":"planned","id":"76C68.3","effect":"diverted","direction":"against-km","works":"Replacement of major points components","routes":[5320],"from":{"name":"Nürnberg Hbf","ril100":"NN","lon":11.08229,"lat":49.445392},"to":{"name":"Nürnberg Hbf","ril100":"NN","lon":11.08229,"lat":49.445392},"begin":"2026-12-16T02:00:00","end":"2026-12-16T04:35:00"}
+{"t":"2026-12-14","e":"planned","id":"76CD4.1","effect":"single-track","direction":"with-km","works":"Minor scheduled maintenance","routes":[6025],"from":{"name":"Berlin Olympiastadion","ril100":"BOLS","lon":13.242744,"lat":52.511283},"to":{"name":"Berlin-Stresow","ril100":"BSRW","lon":13.209536,"lat":52.531938},"begin":"2026-12-21T01:40:00","end":"2026-12-21T04:25:00"}
+{"t":"2026-12-14","e":"planned","id":"76CD4.2","effect":"closed","direction":"both","works":"Minor scheduled maintenance","routes":[6025],"from":{"name":"Berlin-Stresow","ril100":"BSRW","lon":13.209536,"lat":52.531938},"to":{"name":"Berlin Olympiastadion","ril100":"BOLS","lon":13.242744,"lat":52.511283},"begin":"2026-12-21T01:40:00","end":"2026-12-21T04:10:00"}
+{"t":"2026-12-14","e":"planned","id":"76DC7.1","effect":"other","direction":"against-km","works":"Track renewal with ballast cleaning, formation layer and drainage","routes":[6362],"from":{"name":"Gößnitz","ril100":"DGZ","lon":12.429171,"lat":50.893119},"to":{"name":"Gößnitz","ril100":"DGZ","lon":12.429171,"lat":50.893119},"begin":"2026-12-13T00:00:00","end":"2027-08-02T04:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76DC7.2","effect":"other","direction":"against-km","works":"Track renewal with ballast cleaning, formation layer and drainage","routes":[6265],"from":{"name":"Gößnitz","ril100":"DGZ","lon":12.4294,"lat":50.893102},"to":{"name":"Gößnitz","ril100":"DGZ","lon":12.4294,"lat":50.893102},"begin":"2026-12-13T00:00:00","end":"2027-08-02T04:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76DC7.3","effect":"other","direction":"against-km","works":"Track renewal with ballast cleaning, formation layer and drainage","routes":[6268],"from":{"name":"Gößnitz","ril100":"DGZ","lon":12.429089,"lat":50.893155},"to":{"name":"Gößnitz","ril100":"DGZ","lon":12.429089,"lat":50.893155},"begin":"2026-12-13T00:00:00","end":"2027-08-02T04:00:00"}
+{"t":"2026-12-14","e":"planned","id":"76ECD.1","effect":"closed","direction":"both","works":"Overhead line works","routes":[6362],"from":{"name":"Gößnitz","ril100":"DGZ","lon":12.429171,"lat":50.893119},"to":{"name":"Crimmitschau","ril100":"DCU","lon":12.392994,"lat":50.815078},"begin":"2026-12-13T00:00:00","end":"2027-01-31T23:59:00"}
+{"t":"2026-12-14","e":"planned","id":"76F05.2","effect":"slower","direction":"against-km","works":"Rail replacement","routes":[6100],"from":{"name":"Breddin","ril100":"WBDN","lon":12.224181,"lat":52.886069},"to":{"name":"Breddin","ril100":"WBDN","lon":12.224181,"lat":52.886069},"begin":"2026-12-20T22:00:00","end":"2026-12-21T06:20:00"}
+{"t":"2026-12-14","e":"planned","id":"76F05.3","effect":"single-track","direction":"against-km","works":"Rail replacement","routes":[6100],"from":{"name":"Glöwen","ril100":"WGF","lon":12.083871,"lat":52.903496},"to":{"name":"Zernitz","ril100":"WZR","lon":12.357054,"lat":52.889401},"begin":"2026-12-21T00:00:00","end":"2026-12-21T04:20:00"}
+{"t":"2026-12-14","e":"planned","id":"76F05.4","effect":"diverted","direction":"against-km","works":"Rail replacement","routes":[6100],"from":{"name":"Glöwen","ril100":"WGF","lon":12.083871,"lat":52.903496},"to":{"name":"Glöwen","ril100":"WGF","lon":12.083871,"lat":52.903496},"begin":"2026-12-21T00:00:00","end":"2026-12-21T04:20:00"}
+{"t":"2026-12-14","e":"planned","id":"76F05.5","effect":"diverted","direction":"against-km","works":"Rail replacement","routes":[6100],"from":{"name":"Breddin","ril100":"WBDN","lon":12.224181,"lat":52.886069},"to":{"name":"Breddin","ril100":"WBDN","lon":12.224181,"lat":52.886069},"begin":"2026-12-21T00:00:00","end":"2026-12-21T04:20:00"}
+{"t":"2026-12-14","e":"planned","id":"76F05.6","effect":"other","direction":"against-km","works":"Rail replacement","routes":[6100],"from":{"name":"Breddin","ril100":"WBDN","lon":12.224181,"lat":52.886069},"to":{"name":"Breddin","ril100":"WBDN","lon":12.224181,"lat":52.886069},"begin":"2026-12-21T00:00:00","end":"2026-12-21T04:20:00"}
+{"t":"2026-12-14","e":"planned","id":"76F2A.1","effect":"closed","direction":"both","works":"Track welding","routes":[5027],"from":{"name":"Selb-Plößberg","ril100":"NSP","lon":12.119845,"lat":50.189129},"to":{"name":"Rehau","ril100":"NRU","lon":12.03245,"lat":50.250557},"begin":"2026-12-16T23:20:00","end":"2026-12-17T05:15:00"}
+{"t":"2026-12-14","e":"planned","id":"76F5F.1","effect":"single-track","direction":"against-km","works":"Replacement of major points components","routes":[5100],"from":{"name":"Hof Hbf","ril100":"NHO","lon":11.922786,"lat":50.307873},"to":{"name":"Oberkotzau","ril100":"NOKP","lon":11.931881,"lat":50.266351},"begin":"2026-12-14T22:55:00","end":"2026-12-15T04:25:00"}
+{"t":"2026-12-14","e":"planned","id":"76F5F.2","effect":"diverted","direction":"against-km","works":"Replacement of major points components","routes":[5100],"from":{"name":"Hof Hbf","ril100":"NHO","lon":11.922786,"lat":50.307873},"to":{"name":"Oberkotzau","ril100":"NOKP","lon":11.931881,"lat":50.266351},"begin":"2026-12-14T22:55:00","end":"2026-12-15T04:25:00"}
+{"t":"2026-12-14","e":"withdrawn","id":"38F8D.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"38F8D.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"38F8D.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"392B0.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"392B0.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"392B0.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"392B0.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"3AC72.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"3B2A3.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"3B2A3.11"}
+{"t":"2026-12-14","e":"withdrawn","id":"3B2A3.12"}
+{"t":"2026-12-14","e":"withdrawn","id":"3B2A3.15"}
+{"t":"2026-12-14","e":"withdrawn","id":"3B2A3.17"}
+{"t":"2026-12-14","e":"withdrawn","id":"3B2A3.18"}
+{"t":"2026-12-14","e":"withdrawn","id":"3B2A3.19"}
+{"t":"2026-12-14","e":"withdrawn","id":"3B2A3.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"3B2A3.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"3B2A3.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"40237.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"40365.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"40365.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"40F8A.11"}
+{"t":"2026-12-14","e":"withdrawn","id":"478BC.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"478BC.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"478BC.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CC4.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CC4.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CC4.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CD0.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CD0.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CD0.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CDC.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CDC.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CDC.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CE8.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CE8.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CE8.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CF4.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CF4.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"47CF4.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"47D00.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"47D00.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"47D00.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"47D00.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"47D00.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"47EEC.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"47EEC.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"47EEC.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"47EEC.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"47EEC.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"47EEC.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"47EF8.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"47EF8.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"47EF8.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"47EF8.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"47EF8.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"47EF8.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F04.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F04.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F04.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F04.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F04.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F10.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F10.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F10.11"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F10.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F10.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F10.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F10.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F10.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F10.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F10.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"47F10.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DC6.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DC6.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DC6.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DC6.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DC6.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DC6.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DC6.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DC6.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DC6.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DC6.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.12"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.13"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.14"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.15"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"48DE1.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"48E60.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"48E60.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"48E60.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"48E60.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"48F08.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"48F08.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"48F08.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"49134.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"49134.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"49134.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"49134.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"49134.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"49134.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"49134.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"494F3.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"494F3.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"494F3.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"49644.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"49644.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"49644.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"49644.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"496EC.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"496EC.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"496EC.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"496EC.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"496EC.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"496EC.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"496EC.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"496EC.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"496EC.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"496EC.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BF6D.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BF6D.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BF6D.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BF6D.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0CD.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0CD.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0CD.11"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0CD.12"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0CD.13"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0CD.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0CD.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0CD.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0CD.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0CD.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0CD.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0CD.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0CD.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2D3.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2D3.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2D3.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2D3.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4FEA6.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4FEA6.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4FEA6.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4FEA6.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4FEA6.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"50CD7.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"50CD7.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"50F53.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"50F53.11"}
+{"t":"2026-12-14","e":"withdrawn","id":"50F53.12"}
+{"t":"2026-12-14","e":"withdrawn","id":"50F53.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"50F53.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"50F53.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"5A8DA.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"5A8DA.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"5A8DA.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAD.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAD.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAD.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAD.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAD.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAF.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAF.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAF.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAF.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAF.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAF.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAF.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAF.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AAF.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AB1.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AB1.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AB1.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AB4.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AB4.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AB4.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AB4.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AB4.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AB8.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"65AB8.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"65E58.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"65E58.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"65E58.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"65E58.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"674AB.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"67787.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"67787.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"6786C.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"6786C.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"6786C.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"6786C.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"67FE8.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"67FE8.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"67FE8.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"6804E.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"6804E.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"6804E.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"68077.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"68A13.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"68A13.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"68A13.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"68A13.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"6BBC1.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"6BBC1.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"6BBC1.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"6BBC1.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"6BBC1.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"70226.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"70226.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"703DD.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"70B3D.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"70B3D.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"70B3D.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"70B3D.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"71CB7.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"71CB7.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"71CB7.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"7224C.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"722D6.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"722D6.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"7279D.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"7279D.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"7279D.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"7283B.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"7283B.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"7285F.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"7285F.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"7285F.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"72942.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"72942.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"72ABE.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"72ABE.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"72AC6.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"72AC6.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"72B1B.11"}
+{"t":"2026-12-14","e":"withdrawn","id":"72B1B.13"}
+{"t":"2026-12-14","e":"withdrawn","id":"72B1B.15"}
+{"t":"2026-12-14","e":"withdrawn","id":"72B1B.17"}
+{"t":"2026-12-14","e":"withdrawn","id":"72B1B.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"72B1B.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"72D70.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"72DCC.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"72DCC.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"72DCC.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"7366C.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"7366C.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"7367E.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"736B6.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"736B6.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"736B6.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"736B6.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"736B6.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"736B6.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"736B6.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"74535.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"74535.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"74535.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"747E6.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"747E6.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"74AFF.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"74AFF.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"74B68.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"74B68.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"752EC.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"752EC.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"752EC.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"752EC.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"752EC.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"75390.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75390.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75390.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"75390.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"75390.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"75390.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"755BF.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"755BF.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"755BF.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"756CB.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"759B1.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"759B1.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"759EA.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75E7B.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75E7B.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75E7B.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"75E96.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75E96.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75E96.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"75E96.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"75EA4.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75EEE.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75EEE.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75F66.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75F66.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75FDB.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75FDB.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75FDB.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"75FDB.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"75FDB.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"7610E.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"7610E.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"7610E.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"7610E.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"76143.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"76143.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"76149.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"7614F.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"3B2A3.13"}
+{"t":"2026-12-14","e":"withdrawn","id":"3B2A3.14"}
+{"t":"2026-12-14","e":"withdrawn","id":"3B2A3.16"}
+{"t":"2026-12-14","e":"withdrawn","id":"3CCD9.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"3CCD9.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"40F8A.12"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BFB5.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BFB5.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BFB5.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BFB5.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BFB5.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BFCD.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BFCD.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BFCD.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BFCD.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BFCD.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BFD9.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BFD9.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4BFD9.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C090.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C090.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C090.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C090.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C090.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0B4.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0B4.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0B4.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0B4.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0B4.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0B4.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0B4.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C0B4.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2DF.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2DF.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2DF.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2DF.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2DF.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2DF.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C393.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C393.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C393.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C801.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C801.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C801.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C801.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C801.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C801.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C969.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C969.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C969.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C969.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C999.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C999.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C999.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C999.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C999.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C999.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CCE1.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CCE1.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CCE1.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D017.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D017.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D017.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D017.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D09C.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D09C.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D09C.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D09C.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D09C.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D09C.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D2F5.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D319.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D319.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D319.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D319.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D319.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D319.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D8DE.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D8DE.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D8DE.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D8EA.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D8EA.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D8EA.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D8EA.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D8EA.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D8EA.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D8EA.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D8EA.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D96E.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D96E.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D96E.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D96E.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D96E.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D96E.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D992.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D992.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D992.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D992.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9B6.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9B6.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9B6.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9B6.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9B6.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9B6.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DD92.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DD92.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DD92.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DD92.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DD92.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"50CD7.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"50CD7.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"65E58.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"65E58.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"65E58.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"66730.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"66730.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"674AB.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"674AB.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"674AB.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"674AB.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"674AB.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"67787.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"67787.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"67787.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"6BBC1.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"6FBA8.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"6FBA8.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"6FBA8.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"70AE0.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"70AE0.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"70AE0.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"70AE0.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"72507.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"72805.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"72807.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"72854.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"72854.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"72DCC.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"72DCC.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"72DCC.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"72DCC.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"72DCC.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"72F80.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"7366C.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"7366C.11"}
+{"t":"2026-12-14","e":"withdrawn","id":"7366C.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"7366C.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"7366C.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"7366C.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"7366C.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"7366C.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"7366C.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"737EC.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"737EC.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"73806.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"73806.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"73806.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"73AFB.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"73AFB.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"73AFB.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"73B45.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"73B45.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"73B45.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"73B45.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"73B45.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"73B45.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"73B45.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"73B45.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"73C20.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"73C20.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"74535.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"74535.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"74535.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"74535.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"747E6.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"747E6.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"74931.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"74931.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"74931.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"74DB0.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"74DB0.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.11"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.12"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.13"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.14"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.15"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.16"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.17"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.18"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.19"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"75016.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"750AF.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"750AF.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"750AF.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"7537B.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"7537B.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"754D4.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"754D4.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"754D4.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"75606.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"756CB.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"757C2.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"757E6.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"757E6.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"759A1.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"759A1.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"759A1.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"75A04.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75A04.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75AE7.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75B84.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75B84.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75B84.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"75C01.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75C01.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"75C01.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75C01.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"75D08.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75D08.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75E0B.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75E0B.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75E0B.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"75EA4.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75EA4.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"75EF2.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75EF2.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75EF2.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"75EF2.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"75EF2.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"76034.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"76034.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"76034.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"76143.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"76143.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"761D5.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"761D5.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"762E8.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"762E8.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C03B.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C03B.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C03B.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C053.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C053.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C053.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C084.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C084.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C084.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C084.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C084.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C21F.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C21F.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C21F.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C21F.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C21F.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C645.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C645.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C645.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C645.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C645.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C645.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C735.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C735.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C735.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C735.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C735.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C735.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C735.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CD7D.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CD7D.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CD7D.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CD7D.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CD7D.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CD7D.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CD7D.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CD7D.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CDA1.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CDA1.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CDA1.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CDA1.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CDA1.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CDA1.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CDA1.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D00B.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D00B.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D00B.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D00B.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D00B.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D00B.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D33D.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D33D.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D33D.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D3B5.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D3B5.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D3B5.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D3B5.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D3B5.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D3B5.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9F2.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9F2.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9F2.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9F2.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9F2.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9F2.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9F2.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9FE.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9FE.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9FE.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9FE.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9FE.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9FE.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D9FE.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DD9E.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DD9E.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DD9E.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DD9E.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DD9E.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"5BE2B.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"5BE2B.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"5BE2B.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"5BE2B.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"5BE2B.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"5BE2B.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"5BE2B.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"75C01.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"75C01.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"75C01.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"75C01.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"75C01.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"75C01.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C05F.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C05F.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C05F.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C146.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C146.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C146.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C146.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C146.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C146.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C1A6.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C1A6.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C1A6.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C1A6.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C1A6.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C1A6.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C1A6.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C1E2.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C1E2.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C1E2.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C213.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C213.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C213.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2A3.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2A3.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2A3.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2A3.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2A3.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2A3.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C2A3.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C54F.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C54F.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C54F.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C54F.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C54F.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C5FD.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C5FD.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C5FD.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C5FD.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C5FD.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C705.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C705.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C705.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C705.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C705.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C705.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C705.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C771.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C771.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C771.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C771.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C771.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C771.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C771.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C771.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C771.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"4C771.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CA71.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CA71.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CA71.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CA71.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CAA1.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CAA1.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CAA1.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CAA1.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CAAD.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CAAD.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CAAD.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CAAD.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CAAD.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CAD1.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CAD1.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CAD1.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CB6D.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CB6D.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CB6D.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CB91.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CB91.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CB91.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CB91.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CB9D.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CB9D.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CB9D.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CE91.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CE91.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D13A.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D13A.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D13A.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D13A.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D13A.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D13A.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D13A.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D475.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D475.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D475.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D475.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D475.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D475.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D499.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D499.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D499.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D499.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4E1.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4E1.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4E1.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4E1.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4E1.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4E1.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4E1.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4F9.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4F9.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4F9.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4F9.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4F9.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4F9.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4F9.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D4F9.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D571.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D571.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D571.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D57D.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D57D.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D57D.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D57D.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D57D.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D57D.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D57D.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D595.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D595.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D595.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D595.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D746.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D746.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D746.11"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D746.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D746.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D746.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D746.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D746.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D746.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D746.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D746.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D752.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D752.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D752.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D752.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D752.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D752.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D752.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D78E.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D78E.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D78E.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D78E.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D78E.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D78E.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D78E.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4D78E.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DAA6.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DAA6.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DAA6.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DAA6.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DACA.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DACA.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DACA.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DACA.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DACA.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DACA.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DACA.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DAD6.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DAD6.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DAD6.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB06.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB06.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB06.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB06.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB06.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB06.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB12.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB12.10"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB12.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB12.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB12.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB12.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB12.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB12.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB12.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"4DB12.9"}
+{"t":"2026-12-14","e":"withdrawn","id":"53C79.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"53C79.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"53C79.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"53C79.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"53C79.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"53C79.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"4177C.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CF51.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CF51.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CF51.3"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CF51.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"4CF51.5"}
+{"t":"2026-12-14","e":"withdrawn","id":"75D77.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75F43.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"75F43.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"75FBD.4"}
+{"t":"2026-12-14","e":"withdrawn","id":"75FBD.6"}
+{"t":"2026-12-14","e":"withdrawn","id":"75FBD.7"}
+{"t":"2026-12-14","e":"withdrawn","id":"75FBD.8"}
+{"t":"2026-12-14","e":"withdrawn","id":"76445.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"76445.2"}
+{"t":"2026-12-14","e":"withdrawn","id":"5A74F.1"}
+{"t":"2026-12-14","e":"withdrawn","id":"5A74F.2"}
