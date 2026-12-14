@@ -51,3 +51,37 @@ test('lineScore falls back across network-stripped longdistance keys', () => {
   assert.equal(lineScore(file, 'regional|gvh|re 1'), line);
   assert.equal(lineScore(file, 'regional||re 1'), null);
 });
+
+test('station sub-names fall back to their parent and city prefixes require uniqueness', () => {
+  const score = {
+    ...line,
+    stations: { 'Frankfurt (Main) Hbf': sample, 'Berlin Ostkreuz': sample },
+  };
+  for (const suffix of [
+    'Südseite',
+    'Nordseite',
+    'Westseite',
+    'Ostseite',
+    '(tief)',
+    '(oben)',
+    '(S-Bahn)',
+    'Gleis 3',
+  ]) {
+    assert.equal(
+      stationScoreName(score, `Frankfurt (Main) Hauptbahnhof ${suffix}`),
+      'Frankfurt (Main) Hbf',
+    );
+  }
+  assert.equal(stationScoreName(score, 'Ostkreuz'), 'Berlin Ostkreuz');
+  assert.equal(
+    stationScoreName(
+      { ...score, stations: { ...score.stations, 'Andere Ostkreuz': sample } },
+      'Ostkreuz',
+    ),
+    undefined,
+  );
+  assert.equal(
+    stationScoreName({ ...score, stations: { 'Berlin Neustadt': sample } }, 'Neustadt'),
+    undefined,
+  );
+});

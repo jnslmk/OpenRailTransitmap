@@ -13,6 +13,7 @@ import {
   drawsEveryOperator,
   drawsNoOperator,
   noOperators,
+  normalizeOperatorName,
   operatorExpression,
   operatorKey,
   operatorShown,
@@ -152,4 +153,27 @@ test('a link from the old single-operator drop-down still means what it said', (
 test('the signature ignores the order the reader clicked in', () => {
   assert.equal(operatorKey(filter(true, 'a', 'b')), operatorKey(filter(true, 'b', 'a')));
   assert.notEqual(operatorKey(filter(true, 'a')), operatorKey(filter(false, 'a')));
+});
+
+test('normalize common operator variants without merging regions', () => {
+  assert.equal(normalizeOperatorName('DB Regio AG Nord'), 'DB Regio Nord');
+  assert.equal(
+    normalizeOperatorName('Abellio Rail Mitteldeutschland GmbH'),
+    'Abellio Rail Mitteldeutschland',
+  );
+  assert.equal(normalizeOperatorName('National Express Rail GmbH'), 'National Express');
+  assert.notEqual(
+    normalizeOperatorName('DB Regio AG Nord'),
+    normalizeOperatorName('DB Regio Bayern'),
+  );
+  assert.equal(normalizeOperatorName('  '), '');
+  for (const name of ['DB Regio Nord', 'DB Regio AG Nord']) {
+    const f = filter(true, 'DB Regio AG Nord');
+    assert.equal(operatorShown(f, name), true);
+    assert.equal(drawn(f)(name), true);
+  }
+  assert.equal(
+    operatorKey(filter(true, 'DB Regio AG Nord')),
+    operatorKey(filter(true, 'DB Regio Nord')),
+  );
 });

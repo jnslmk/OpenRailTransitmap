@@ -67,6 +67,19 @@ import { asyncBufferFromUrl, parquetMetadataAsync, parquetReadObjects } from 'hy
 
 import { namesMatch, normaliseName } from './stop-ids.ts';
 
+// Preserve geographic qualifiers: stripping them makes distinct towns identical.
+function punctualityName(name: string): string {
+  return normaliseName(name.replace(/\(([^)]+)\)/g, ' $1 '));
+}
+
+function punctualityNamesMatch(a: string, b: string): boolean {
+  const na = punctualityName(a),
+    nb = punctualityName(b);
+  if (na === nb && na !== '') return true;
+  // The feed has no coordinates; require all meaningful town words to agree.
+  return !/[()]/.test(a + b) && namesMatch(a, b);
+}
+
 // ---------------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------------
@@ -268,7 +281,7 @@ export function buildIndex(
     if (!ref) continue;
     const candidate: Candidate = {
       id,
-      exact: new Set(names.map((n) => normaliseName(n)).filter(Boolean)),
+      exact: new Set(names.map((n) => punctualityName(n)).filter(Boolean)),
       raw: names,
     };
     const bucket = byRef.get(ref);
@@ -286,7 +299,7 @@ export function buildIndex(
     // Exact first, and if exactly one line claims the station exactly, that is
     // the answer even when a second line's fuzzy rule would also have fired -
     // an abbreviation match is a weaker claim than the name spelled out.
-    const normalised = normaliseName(stationName);
+    const normalised = punctualityName(stationName);
     let matched: string | null = null;
     let count = 0;
     if (normalised) {
@@ -304,7 +317,7 @@ export function buildIndex(
     }
 
     for (const c of candidates) {
-      if (c.raw.some((n) => namesMatch(n, stationName))) {
+      if (c.raw.some((n) => punctualityNamesMatch(n, stationName))) {
         matched = c.id;
         count++;
       }
@@ -423,7 +436,7 @@ export function buildLongDistanceIndex(
     if (modeOf(id) !== LONGDISTANCE_MODE) continue;
     candidates.push({
       id,
-      exact: new Set(names.map((n) => normaliseName(n)).filter(Boolean)),
+      exact: new Set(names.map((n) => punctualityName(n)).filter(Boolean)),
       raw: names,
     });
   }
@@ -436,11 +449,11 @@ export function buildLongDistanceIndex(
   function servesVector(stationName: string): boolean[] {
     let hit = servesMemo.get(stationName);
     if (hit) return hit;
-    const normalised = normaliseName(stationName);
+    const normalised = punctualityName(stationName);
     hit = candidates.map(
       (c) =>
         (normalised !== '' && c.exact.has(normalised)) ||
-        c.raw.some((n) => namesMatch(n, stationName)),
+        c.raw.some((n) => punctualityNamesMatch(n, stationName)),
     );
     servesMemo.set(stationName, hit);
     return hit;
