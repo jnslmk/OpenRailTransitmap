@@ -216,3 +216,54 @@ test('quantised overlapping prefix before a genuine taper extension is trimmed',
     [8, 0],
   ]);
 });
+
+test('buildSmoothTaperCurve stays monotonic and loop-free across a 90-degree Z-jog track bridge', () => {
+  // Real-world parallel-track bridge from Hannover: heading west with a 10m
+  // northward lateral jog in the middle and a large 6 -> 1 slot offset.
+  const coords: [number, number][] = [
+    [9.78295, 52.37313],
+    [9.78274, 52.37312],
+    [9.78271, 52.37321],
+    [9.78251, 52.3732],
+  ];
+  const zoom = 14.61;
+  const curve = buildSmoothTaperCurve(coords, 6, 1, zoom, coords[0], coords[coords.length - 1]);
+  assert.equal(curve.length, 15);
+
+  // Every step must progress monotonically westward (decreasing x) with no
+  // sideways loop or backtracking flung out by the rotated jog normal.
+  const px = curve.map((c) => toMercatorPx(c, zoom));
+  for (let i = 1; i < px.length; i++) {
+    assert.ok(
+      px[i][0] <= px[i - 1][0] + 1e-6,
+      `step ${i} looped east: ${px[i - 1][0]} -> ${px[i][0]}`,
+    );
+  }
+  const spanX = Math.abs(px[px.length - 1][0] - px[0][0]);
+  for (const [x] of px) {
+    assert.ok(
+      x >= Math.min(px[0][0], px[px.length - 1][0]) - 1e-6 &&
+        x <= Math.max(px[0][0], px[px.length - 1][0]) + 1e-6,
+      `point x=${x} overshot endpoint span (${spanX}px)`,
+    );
+  }
+});
+
+test('buildSmoothTaperCurve avoids folding on a short curved span with large offset', () => {
+  const coords: [number, number][] = [
+    [9.77, 52.37],
+    [9.77015, 52.37001],
+    [9.7703, 52.37005],
+    [9.77045, 52.37012],
+  ];
+  const zoom = 14.61;
+  const curve = buildSmoothTaperCurve(coords, -6, -6, zoom, coords[0], coords[coords.length - 1]);
+  const px = curve.map((c) => toMercatorPx(c, zoom));
+  const cdx = px[px.length - 1][0] - px[0][0];
+  const cdy = px[px.length - 1][1] - px[0][1];
+  for (let i = 1; i < px.length; i++) {
+    const sdx = px[i][0] - px[i - 1][0];
+    const sdy = px[i][1] - px[i - 1][1];
+    assert.ok(sdx * cdx + sdy * cdy >= -1e-6, `step ${i} looped backwards against endpoint chord`);
+  }
+});
