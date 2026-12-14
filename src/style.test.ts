@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createExpression, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import { LNVG, STOP_TIERS, stopRank } from '../shared/lnvg.ts';
+import { LNVG, MODES, STOP_TIERS, stopRank } from '../shared/lnvg.ts';
 import {
   buildStyle,
   servedByModes,
@@ -22,7 +22,11 @@ const style = buildStyle({ base: '/' });
 const layer = (id: string) => {
   const found = style.layers.find((l) => l.id === id);
   assert.ok(found, `no layer ${id}`);
-  return found as unknown as { layout?: Record<string, unknown>; paint?: Record<string, unknown> };
+  return found as unknown as {
+    layout?: Record<string, unknown>;
+    paint?: Record<string, unknown>;
+    filter?: unknown;
+  };
 };
 
 type Compiled = { evaluate: (globals: unknown, feature: unknown) => unknown };
@@ -512,5 +516,20 @@ test('route badge displacement follows the band slot and route seams use round c
   assert.equal(positive[1], -negative[1]);
   for (const id of ['route-regional', 'route-regional-casing', 'route-regional-highlight']) {
     assert.equal(layer(id).layout!['line-cap'], 'round');
+  }
+  // The focus copies redraw the selected/hovered line with round caps while
+  // the main layers switch to butt caps; they stay hidden until the app sets them.
+  for (const mode of MODES) {
+    for (const id of [
+      `route-${mode}-focus`,
+      `route-${mode}-focus-highlight`,
+      `taper-${mode}-focus`,
+      `taper-${mode}-focus-highlight`,
+    ]) {
+      const focus = layer(id);
+      assert.equal(focus.layout!['line-cap'], 'round');
+      assert.equal(focus.layout!['visibility'], 'none');
+      assert.deepEqual(focus.filter, ['==', ['get', 'line'], '']);
+    }
   }
 });

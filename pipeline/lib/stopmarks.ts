@@ -31,6 +31,7 @@
 import type { Coord } from './track.ts';
 import { metres } from './track.ts';
 import type { ResolvedSmoothTaper } from './taper.ts';
+import { STOP_TIER_BY_RANK } from '../../shared/lnvg.ts';
 
 const M_PER_DEG = 111320;
 const DEG = 180 / Math.PI;
@@ -253,7 +254,10 @@ export function buildStopMarks(
     for (const taper of tapersByLine.get(id) ?? []) {
       // A single mark position is shared by all zooms. Prefer the static slot
       // if the bar is fully visible before this taper and its fallback stubs do.
-      if ((rank === 0 ? 8 : 11) < taper.minzoom) continue;
+      // Bars: rank 0 is full from z8, ranks 1-2 from z11, and tram stops only
+      // from their own z12 mark tier.
+      const barZoom = Math.max(rank === 0 ? 8 : 11, STOP_TIER_BY_RANK[rank]?.mark ?? 11);
+      if (barZoom < taper.minzoom) continue;
       const [minX, minY, maxX, maxY] = taperBounds.get(taper)!;
       if (
         anchor[0] < minX - 0.0001 ||
