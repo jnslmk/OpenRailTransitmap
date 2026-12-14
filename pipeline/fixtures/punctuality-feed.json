@@ -1,0 +1,188 @@
+[
+  {
+    "line_number": "RE5",
+    "train_type": "RE",
+    "station": "Biberach Süd",
+    "expected": null
+  },
+  {
+    "line_number": "S2",
+    "train_type": "",
+    "station": "Neustadt a Rübenberge",
+    "expected": "suburban|gvh|s2"
+  },
+  {
+    "line_number": "S1",
+    "train_type": "Bus",
+    "station": "Düsseldorf-Eller Süd",
+    "expected": null
+  },
+  {
+    "line_number": "S3",
+    "train_type": "",
+    "station": "Frankfurt (Main) Lokalbahnhof",
+    "expected": "suburban|rmv|s3"
+  },
+  {
+    "line_number": "RE8",
+    "train_type": "",
+    "station": "Neustadt (Dosse)",
+    "expected": null
+  },
+  {
+    "line_number": "S8",
+    "train_type": "S",
+    "station": "Offenbach (Main) Marktplatz",
+    "expected": "suburban|rmv|s8"
+  },
+  {
+    "line_number": "RB56",
+    "train_type": "RB",
+    "station": "Kahl (Main)",
+    "expected": "regional|rmv;vab|rb56"
+  },
+  {
+    "line_number": "RE3",
+    "train_type": "",
+    "station": "St. Wendel",
+    "expected": "regional|rmv;rnn;saarvv|re3"
+  },
+  {
+    "line_number": "RB41",
+    "train_type": "STB",
+    "station": "Sonneberg (Thür) Ost",
+    "expected": null
+  },
+  {
+    "line_number": "RE6",
+    "train_type": "RE",
+    "station": "Landau (Pfalz) West",
+    "expected": null
+  },
+  {
+    "line_number": "S5",
+    "train_type": "",
+    "station": "Berlin Jannowitzbrücke",
+    "expected": "suburban|vbb|s5",
+    "recovered": true
+  },
+  {
+    "line_number": "S3",
+    "train_type": "",
+    "station": "München Donnersbergerbrücke",
+    "expected": "suburban|mvv|s3",
+    "recovered": true
+  },
+  {
+    "line_number": "S6",
+    "train_type": "",
+    "station": "München-Trudering",
+    "expected": "suburban|mvv|s6",
+    "recovered": true
+  },
+  {
+    "line_number": "S3",
+    "train_type": "",
+    "station": "Berlin-Friedrichshagen",
+    "expected": "suburban|vbb|s3",
+    "recovered": true
+  },
+  {
+    "line_number": "S46",
+    "train_type": "S",
+    "station": "Berlin Hermannstraße",
+    "expected": "suburban|vbb|s46",
+    "recovered": true
+  },
+  {
+    "line_number": "S15",
+    "train_type": "S",
+    "station": "Berlin-Wedding",
+    "expected": "suburban|vbb|s15",
+    "recovered": true
+  },
+  {
+    "line_number": "S42",
+    "train_type": "",
+    "station": "Berlin-Halensee",
+    "expected": "suburban|vbb|s42",
+    "recovered": true
+  },
+  {
+    "line_number": "S3",
+    "train_type": "",
+    "station": "München Isartor",
+    "expected": "suburban|mvv|s3",
+    "recovered": true
+  },
+  {
+    "line_number": "S46",
+    "train_type": "",
+    "station": "Berlin Hohenzollerndamm",
+    "expected": "suburban|vbb|s46",
+    "recovered": true
+  },
+  {
+    "line_number": "S3",
+    "train_type": "",
+    "station": "Berlin-Stresow",
+    "expected": "suburban|vbb|s3",
+    "recovered": true
+  },
+  {
+    "line_number": "S3",
+    "train_type": "S",
+    "station": "Berlin Alexanderplatz",
+    "expected": "suburban|vbb|s3",
+    "recovered": true
+  },
+  {
+    "line_number": "S25",
+    "train_type": "S",
+    "station": "Berlin Humboldthain",
+    "expected": "suburban|vbb|s25",
+    "recovered": true
+  },
+  {
+    "line_number": "RB34",
+    "train_type": "",
+    "station": "Schöneck-Kilianstädten",
+    "expected": "regional|rmv|rb34",
+    "recovered": true
+  },
+  {
+    "line_number": "S7",
+    "train_type": "S",
+    "station": "München-Mittersendling",
+    "expected": "suburban|mvv|s7",
+    "recovered": true
+  },
+  {
+    "line_number": "S85",
+    "train_type": "",
+    "station": "Berlin-Altglienicke",
+    "expected": "suburban|vbb|s85",
+    "recovered": true
+  },
+  {
+    "line_number": "S1",
+    "train_type": "",
+    "station": "Berlin-Zehlendorf",
+    "expected": "suburban|vbb|s1",
+    "recovered": true
+  },
+  {
+    "line_number": "S9",
+    "train_type": "",
+    "station": "Offenbach (Main) Ledermuseum",
+    "expected": "suburban|rmv|s9",
+    "recovered": true
+  },
+  {
+    "line_number": "S7",
+    "train_type": "S",
+    "station": "Berlin Springpfuhl",
+    "expected": "suburban|vbb|s7",
+    "recovered": true
+  }
+]

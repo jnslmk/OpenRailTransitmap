@@ -645,3 +645,105 @@ test(
     console.log('Punctuality replay:', counts, `losses: ${dir}/losses.tsv`);
   },
 );
+
+test('equal-base matches outrank fuzzy candidates and ties remain ambiguous', () => {
+  const one = buildIndex(
+    { a: ['Sand (Niederbayern) Nord'], b: ['Sand (Niederbayern) Norden'] },
+    () => 'regional',
+    () => 'RE1',
+  );
+  assert.equal(one.match('re1', 'Sand (Niederbay) Nord'), 'a');
+  const two = buildIndex(
+    { a: ['Sand (Niederbayern)'], b: ['Sand (Niederbayer)'] },
+    () => 'regional',
+    () => 'RE1',
+  );
+  assert.equal(two.match('re1', 'Sand (Niederbay)'), null);
+});
+
+test('real feed replay cases resolve to the expected line', () => {
+  const registry = JSON.parse(readFileSync('data/lines.json', 'utf8')) as {
+    lines: { id: string; ref: string; mode: string }[];
+  };
+  const stations = JSON.parse(readFileSync('data/line-stations.json', 'utf8')) as Record<
+    string,
+    string[]
+  >;
+  const cases = JSON.parse(readFileSync('pipeline/fixtures/punctuality-feed.json', 'utf8')) as {
+    line_number: string;
+    train_type: string;
+    station: string;
+    expected: string | null;
+    recovered?: boolean;
+  }[];
+  const lines = new Map(registry.lines.map((line) => [line.id, line]));
+  const ix = buildIndex(
+    stations,
+    (id) => lines.get(id)?.mode,
+    (id) => lines.get(id)?.ref,
+  );
+  for (const [ref, station, expected] of [
+    ['s41', 'Berlin Südkreuz', 'suburban|vbb|s41'],
+    ['s41', 'Berlin Ostkreuz', 'suburban|vbb|s41'],
+    ['s4', 'München Karlsplatz', 'suburban|mvv|s4'],
+    ['s6', 'München-Laim Pbf', 'suburban|mvv|s6'],
+    ['s5', 'Berlin Jannowitzbrücke', 'suburban|vbb|s5'],
+  ])
+    assert.equal(ix.match(ref, station), expected, station);
+  const recovered = cases.filter((row) => row.recovered);
+  assert.ok(recovered.length >= 10);
+  const lost = recovered.filter(
+    (row) => !ix.match(rowRef(row.line_number, row.train_type), row.station),
+  );
+  assert.ok(
+    lost.length <= 0,
+    `recovered feed pairs lost: ${lost.map((row) => row.station).join(', ')}`,
+  );
+  for (const row of cases)
+    assert.equal(
+      ix.match(rowRef(row.line_number, row.train_type), row.station),
+      row.expected,
+      `${row.line_number} / ${row.station}`,
+    );
+});
+
+test('ambiguous fuzzy rows cannot jump to a different town', () => {
+  for (const [feed, town, wrong] of [
+    ['Biberach Süd', 'Biberach (Riß)', 'Südkreuz (Ringbahn)'],
+    ['Burg (Dithm)', 'Burg (Dithmarschen)', 'Würzburg Hbf'],
+    ['Berg (Pfalz)', 'Berg (Pfalz) Hbf', 'Nürnberg Hbf'],
+    ['Münster (Westf) Hbf', 'Münster (Hessen)', 'Bahnhof'],
+  ]) {
+    const ix = buildIndex(
+      { a: [town], b: [wrong] },
+      () => 'regional',
+      () => 'RE1',
+    );
+    assert.notEqual(ix.match('re1', feed), 'b', feed);
+  }
+});
+
+test('weighted real-feed replay retains baseline coverage', () => {
+  const registry = JSON.parse(readFileSync('data/lines.json', 'utf8')) as {
+    lines: { id: string; ref: string; mode: string }[];
+  };
+  const stations = JSON.parse(readFileSync('data/line-stations.json', 'utf8')) as Record<
+    string,
+    string[]
+  >;
+  const rows = JSON.parse(readFileSync('pipeline/fixtures/punctuality-weighted.json', 'utf8')) as [
+    string,
+    string,
+    number,
+    string,
+  ][];
+  const lines = new Map(registry.lines.map((line) => [line.id, line]));
+  const ix = buildIndex(
+    stations,
+    (id) => lines.get(id)?.mode,
+    (id) => lines.get(id)?.ref,
+  );
+  let lost = 0;
+  for (const [ref, station, count] of rows) if (!ix.match(ref, station)) lost += count;
+  assert.ok(lost <= 16000, `lost ${lost} baseline feed rows`);
+});
