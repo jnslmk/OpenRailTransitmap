@@ -7,14 +7,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createExpression, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import { STOP_TIERS, stopRank } from '../shared/lnvg.ts';
+import { LNVG, MODES, STOP_TIERS, stopRank } from '../shared/lnvg.ts';
 import {
   buildStyle,
   servedByModes,
   selectionOpacity,
+  collapsedOpacity,
   highlightOpacity,
   STATION_FILTERS,
   STOP_MARK_LAYERS,
+  ROUTE_LAYER_IDS,
 } from './style.ts';
 import { PILL_PITCH, PILL_THICKNESS, pillLength } from './stopmarks.ts';
 
@@ -22,7 +24,11 @@ const style = buildStyle({ base: '/' });
 const layer = (id: string) => {
   const found = style.layers.find((l) => l.id === id);
   assert.ok(found, `no layer ${id}`);
-  return found as unknown as { layout?: Record<string, unknown>; paint?: Record<string, unknown> };
+  return found as unknown as {
+    layout?: Record<string, unknown>;
+    paint?: Record<string, unknown>;
+    filter?: unknown;
+  };
 };
 
 type Compiled = { evaluate: (globals: unknown, feature: unknown) => unknown };
@@ -88,7 +94,20 @@ test('route badges do not appear before their mode tracks', () => {
   assert.equal(visible(10, { mode: 'tram', ref: '1' }), true);
   assert.equal(visible(14, { mode: 'regional', ref: 'RE 7', lenM: 50 }), false);
   assert.equal(visible(14, { mode: 'regional', ref: 'RE 7', lenM: 250 }), true);
-  assert.ok((badges.layout?.['text-padding'] as number) >= 24);
+  assert.equal(visible(14, { mode: 'regional', ref: 'RE 7', taperFallback: 1 }), false);
+  assert.equal(badges.layout?.['text-padding'], 8);
+  assert.equal(badges.layout?.['symbol-placement'], 'line');
+  const colour = evaluate(layer('route-badges').paint!['text-color']);
+  assert.equal(colour(12, { textColour: '#000000' }), '#000000');
+  assert.equal(colour(12, {}), LNVG.white);
+});
+
+test('station positions appear at the true-position zoom', () => {
+  const position = style.layers.find((l) => l.id === 'station-positions');
+  assert.equal(position?.minzoom, 16);
+  const filter = evaluate(STATION_FILTERS['station-positions']);
+  assert.equal(filter(16, { lineCount: 1, pill: 1, pillOffsetM: 5 }), false);
+  assert.equal(filter(16, { lineCount: 1, pill: 1 }), true);
 });
 
 test('every layer the app reaches for by name is in the style', () => {
@@ -98,6 +117,24 @@ test('every layer the app reaches for by name is in the style', () => {
       `${id} is missing`,
     );
   }
+});
+
+test('every station bar references a registered pill image', () => {
+  for (let rank = 0; rank <= 3; rank++) {
+    for (const id of [`stop-marks-r${rank}`, `stop-labels-r${rank}`, `stop-labels-r${rank}-ew`]) {
+      const image = evaluate(layer(id).layout!['icon-image'])(12, { span: 3 });
+      const match = /^stop-pill-(muted-)?(\d+)$/.exec(String(image));
+      assert.ok(match, `${id}: ${String(image)}`);
+      assert.equal(Boolean(match[1]), rank === 3, id);
+      assert.equal(match[2], '3');
+    }
+  }
+});
+
+test('rank 1 names clear dots before bars appear', () => {
+  const offset = evaluate(layer('stop-labels-r1').layout!['text-radial-offset']);
+  assert.equal(offset(10, { span: 8 }), 0.9);
+  assert.ok((offset(11, { span: 8 }) as number) > 0.9);
 });
 
 test('a bar sits on exactly the bands its centre ordinal names', () => {
@@ -132,11 +169,8 @@ test('a bar is as long as the bands it covers', () => {
 });
 
 test('a rank 0 bar is exact as soon as the spread is big enough to be exact', () => {
-  // Rank 0 crosses over to bars at z7, where the spread has collapsed so far
-  // that a bar drawn at it would be a speck - so below z8.5 the bar is drawn
-  // larger than its bands and is an approximation (see the next test). From the
-  // crossing up it is the same exact mechanism every other tier uses, and the
-  // compensation in `icon-offset` has to have gone back to 1 to leave it alone.
+  // Once spread exceeds the size floor, the bar follows the same exact
+  // mechanism as every other tier and its offset compensation is 1.
   const size = evaluate(layer('stop-marks-r0').layout!['icon-size']);
   const offset = evaluate(layer('stop-marks-r0').layout!['icon-offset']);
   const band = evaluate(layer('route-regional').paint!['line-offset']);
@@ -153,7 +187,7 @@ test('a rank 0 bar is exact as soon as the spread is big enough to be exact', ()
   }
 });
 
-test('and between those zooms it still lies across the lines it names', () => {
+test('rank 0 bars overlap served lines during the fade and cover them above z8', () => {
   // The one place the bar is not exact. Its offset is fixed for the width of a
   // zoom bucket while the bands it names keep spreading apart continuously, so
   // within a bucket the bar drifts towards the middle of the bundle. What must
@@ -166,7 +200,7 @@ test('and between those zooms it still lies across the lines it names', () => {
 
   // Outermost band ordinals a rank 0 stop might cover, worst cases first: a
   // stop at one edge of a 24-band trunk is where the drift is largest.
-  for (const zoom of [6.5, 7.4, 7.99, 8.4, 9.6]) {
+  for (const zoom of [7.4, 7.5, 7.7, 7.9, 8, 8.4, 9.6]) {
     for (const [lo, hi] of [
       [-23, 0],
       [-11.5, 11.5],
@@ -180,6 +214,12 @@ test('and between those zooms it still lies across the lines it names', () => {
       const centre = scale * (offset(zoom, { mid }) as number[])[0];
       const reach = (pillLength(span) * scale) / 2;
       const bands = [band(zoom, { offset: lo }) as number, band(zoom, { offset: hi }) as number];
+      // At z7 the fixed tile offset cannot cover both ends of every wide
+      // bundle throughout the fade; it must still overlap the served bands.
+      if (zoom < 8) {
+        assert.ok(bands[0] <= centre + reach && bands[1] >= centre - reach);
+        continue;
+      }
       for (const b of bands) {
         assert.ok(
           b >= centre - reach - 1e-9 && b <= centre + reach + 1e-9,
@@ -191,20 +231,20 @@ test('and between those zooms it still lies across the lines it names', () => {
 });
 
 test('nothing changes size as a rank 0 dot becomes a rank 0 bar', () => {
-  // The changeover swaps the shape and must not swap the size with it: at z7
+  // The changeover swaps the shape and must not swap the size with it: at z8
   // the dot is exactly as wide as the bar is thick, so the mark stays put and
   // only fills out. This is what pins the icon-size floor to its value.
   const radius = evaluate(layer('stop-dots-r0').paint!['circle-radius']);
   const size = evaluate(layer('stop-marks-r0').layout!['icon-size']);
-  const dotWidth = 2 * (radius(7, {}) as number);
-  const barThickness = (size(7, {}) as number) * PILL_THICKNESS;
+  const dotWidth = 2 * (radius(8, {}) as number);
+  const barThickness = (size(8, {}) as number) * PILL_THICKNESS;
   assert.ok(
     Math.abs(dotWidth - barThickness) < 1e-6,
     `dot is ${dotWidth} across, bar is ${barThickness} thick`,
   );
 });
 
-test('rank 0 changes over at z7 and the other tiers still change over at z11', () => {
+test('rank 0 changes over at z8 and the other tiers still change over at z11', () => {
   const changeover = (rank: number) => ({
     dotsEnd: (layer(`stop-dots-r${rank}`) as unknown as { maxzoom: number }).maxzoom,
     barAt: (z: number) => evaluate(layer(`stop-marks-r${rank}`).paint!['icon-opacity'])(z, {}),
@@ -212,10 +252,15 @@ test('rank 0 changes over at z7 and the other tiers still change over at z11', (
   });
 
   const main = changeover(0);
-  assert.equal(main.dotsEnd, 7);
+  assert.equal(main.dotsEnd, 8);
   assert.equal(main.barAt(6.4), 0);
-  assert.equal(main.barAt(7), 1);
-  assert.equal(main.dotAt(7), 0);
+  assert.equal(main.barAt(7.4), 0);
+  assert.equal(main.barAt(7.6), 0);
+  assert.equal(main.dotAt(7.6), 1);
+  assert.equal(main.barAt(7.8), 1);
+  assert.equal(main.dotAt(7.8), 0);
+  assert.equal(main.barAt(8), 1);
+  assert.equal(main.dotAt(8), 0);
 
   // Rank 1 is the only other tier drawn as a dot first: ranks 2 and 3 are not
   // on the map at all until z11 and z12, by which time the bar is the mark.
@@ -288,6 +333,7 @@ test('the ranking sorts the stops it is meant to', () => {
   assert.equal(stopRank(['regional'], 1, false), 2, 'a one-line halt waits for z11');
   assert.equal(stopRank(['tram'], 6, false), 3, 'a busy tram stop is still a tram stop');
   assert.equal(stopRank(['tram', 'subway'], 2, false), 1, 'unless the U-Bahn calls too');
+  assert.equal(stopRank(['subway'], 4, true), 1, 'a subway-only Hbf is not a national anchor');
 });
 
 // ---------------------------------------------------------------------------
@@ -401,4 +447,131 @@ test('the vector basemap shows rail tracks under routes without duplicating plac
     'rail tracks sit below route bands',
   );
   assert.deepEqual(layer('basemap-street-names').layout?.['text-font'], ['Fira Sans Regular']);
+});
+
+test('station labels partition bearings and stay in the runtime filter lists', () => {
+  for (const tier of STOP_TIERS) {
+    const normal = `stop-labels-r${tier.rank}`;
+    const ew = `${normal}-ew`;
+    const a = evaluate(STATION_FILTERS[normal]);
+    const b = evaluate(STATION_FILTERS[ew]);
+    assert.ok(STOP_MARK_LAYERS.includes(ew));
+    assert.deepEqual(layer(normal).layout!['text-variable-anchor'], [
+      'left',
+      'right',
+      'top',
+      'bottom',
+    ]);
+    assert.deepEqual(layer(ew).layout!['text-variable-anchor'], ['top', 'bottom', 'left', 'right']);
+    for (const bearing of [-270, -45, 0, 44, 45, 90, 135, 136, 180, 270, 450]) {
+      const p = { rank: tier.rank, primary: 1, bearing };
+      const horizontal = ((bearing % 180) + 180) % 180;
+      assert.equal(b(12, p), horizontal >= 45 && horizontal <= 135);
+      assert.equal(a(12, p), !b(12, p));
+    }
+  }
+});
+
+test('city labels get collision priority and station names grow with bars', () => {
+  assert.equal(layer('city-labels').layout!['text-padding'], 12);
+  assert.ok(
+    style.layers.findIndex((l) => l.id === 'city-labels') >
+      style.layers.findIndex((l) => l.id === 'stop-labels-r0'),
+  );
+  const offset = evaluate(layer('stop-labels-r0').layout!['text-radial-offset']);
+  assert.ok((offset(10, { span: 8 }) as number) > (offset(9, { span: 8 }) as number));
+});
+
+test('tram marks and labels use the smaller muted sprite', () => {
+  for (const id of ['stop-marks-r3', 'stop-labels-r3', 'stop-labels-r3-ew']) {
+    assert.equal(evaluate(layer(id).layout!['icon-image'])(13, { span: 3 }), 'stop-pill-muted-3');
+    assert.equal(layer(id).paint!['icon-halo-color'], '#5a5a5a');
+    assert.ok(
+      (evaluate(layer(id).layout!['icon-size'])(13, {}) as number) <
+        (evaluate(layer('stop-marks-r2').layout!['icon-size'])(13, {}) as number),
+    );
+  }
+});
+
+test('station names hide only while a matching city is eligible', () => {
+  const visible = evaluate(STATION_FILTERS['stop-labels-r0']);
+  const base = { rank: 0, primary: 1, bearing: 0 };
+  for (const z of [8, 9, 11]) {
+    assert.equal(visible(z, { ...base, cityPop: 500000, cityIsCity: 1 }), false);
+    assert.equal(visible(z, base), true);
+  }
+  assert.equal(visible(12, { ...base, cityPop: 500000, cityIsCity: 1 }), true);
+  assert.equal(visible(8, { ...base, cityPop: 30000 }), true);
+  assert.equal(visible(9, { ...base, cityPop: 30000 }), false);
+  assert.equal(visible(8, { ...base, cityPop: 0, cityIsCity: 1 }), false);
+  assert.equal(visible(8, { ...base, cityPop: 0, cityIsCity: 0 }), true);
+});
+
+test('route badge displacement follows the band slot and route seams use round caps at full opacity', () => {
+  const badge = layer('route-badges').layout!;
+  const offset = evaluate(badge['text-offset']);
+  assert.equal(badge['text-rotation-alignment'], 'map');
+  assert.deepEqual(offset(13, { offset: 0 }), [0, 0]);
+  const positive = offset(13, { offset: 2 }) as number[];
+  const negative = offset(13, { offset: -2 }) as number[];
+  assert.ok(positive[1] > 0);
+  assert.equal(positive[1], -negative[1]);
+  for (const id of ['route-regional', 'route-regional-casing', 'route-regional-highlight']) {
+    assert.equal(layer(id).layout!['line-cap'], 'round');
+  }
+  // The focus copies redraw the selected/hovered line with round caps while
+  // the main layers switch to butt caps; they stay hidden until the app sets them.
+  for (const mode of MODES) {
+    for (const id of [
+      `route-${mode}-focus`,
+      `route-${mode}-focus-highlight`,
+      `taper-${mode}-focus`,
+      `taper-${mode}-focus-highlight`,
+    ]) {
+      const focus = layer(id);
+      assert.equal(focus.layout!['line-cap'], 'round');
+      assert.equal(focus.layout!['visibility'], 'none');
+      assert.deepEqual(focus.filter, ['==', ['get', 'line'], '']);
+    }
+  }
+});
+
+test('collapsed corridor offsets and station bars use the compact frame', () => {
+  const band = evaluate(layer('route-longdistance').paint!['line-offset']);
+  const centre = evaluate(layer('stop-marks-r0').layout!['icon-offset']);
+  const image = evaluate(layer('stop-marks-r0').layout!['icon-image']);
+  const badge = evaluate(layer('route-badges').layout!['text-offset']);
+  const countBadge = evaluate(layer('ld-count-badges').layout!['text-offset']);
+  const label = evaluate(layer('stop-labels-r0').layout!['text-radial-offset']);
+  const p = { offset: 8, offsetC: 1, mid: 8, midC: 1, span: 31, spanC: 3 };
+  for (const zoom of [12, 13.5]) {
+    assert.equal(band(zoom, p), band(zoom, { offset: 1 }));
+    assert.deepEqual(centre(zoom, p), centre(zoom, { mid: 1 }));
+    assert.equal(image(zoom, p), 'stop-pill-3');
+    assert.deepEqual(badge(13, p), badge(13, { offset: 1 }));
+    assert.deepEqual(countBadge(zoom, p), countBadge(zoom, { offset: 1 }));
+    assert.equal(label(13, { span: 31, spanC: 3 }), label(13, { span: 3, spanC: 3 }));
+  }
+  for (const zoom of [14, 15]) {
+    assert.equal(band(zoom, p), band(zoom, { offset: 8 }));
+    assert.deepEqual(centre(zoom, p), centre(zoom, { mid: 8 }));
+    assert.equal(image(zoom, p), 'stop-pill-31');
+    assert.equal(label(zoom, { span: 31, spanC: 3 }), label(zoom, { span: 31, spanC: 31 }));
+  }
+  assert.ok((band(13.75, p) as number) > (band(13.75, { offset: 1 }) as number));
+  assert.ok((band(13.75, p) as number) < (band(13.75, { offset: 8 }) as number));
+  assert.deepEqual(badge(14, p), badge(14, { offset: 8 }));
+  assert.ok(ROUTE_LAYER_IDS.includes('ld-count-badges'));
+  const collapsedLayout = layer('ld-count-badges').layout!;
+  assert.equal(collapsedLayout['text-allow-overlap'], true);
+  assert.equal(collapsedLayout['text-ignore-placement'], true);
+  assert.equal(layer('ld-count-badges').filter === undefined, false);
+});
+
+test('coincident dimmed corridor strokes composite to the target opacity', () => {
+  const opacity = evaluate(collapsedOpacity(0.1));
+  const alpha = opacity(12, { ldCount: 31 }) as number;
+  assert.ok(Math.abs(1 - (1 - alpha) ** 31 - 0.1) < 1e-10);
+  assert.equal(opacity(14, { ldCount: 31 }), 0.1);
+  assert.equal(opacity(12, {}), 0.1);
 });

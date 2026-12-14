@@ -161,8 +161,18 @@ A row matches a line when **both** hold:
 
 1. `rowRef(line_number, train_type)` equals the line's normalised `ref`; and
 2. the row's `station_name` matches one of that line's station names
-   (`normaliseName` for the exact path, `namesMatch` from `pipeline/stop-ids.ts`
-   for the abbreviation-tolerant fallback).
+   (qualifier-preserving exact names first, then equal-base and fuzzy matches
+   with geographic qualifier checks and an ambiguity guard).
+
+Operator and platform qualifiers such as `(KVG)` are not geographic, and a
+different base name cannot be rescued by them. Named geographic aliases are
+accepted only for the same base town, including the historical Münster
+`(b Dieburg)` / `(Hessen)` alias. Fuzzy matches also check the winning
+candidate's town and directional suffix: a north, south, east or west stop is
+not substituted for another town or the opposite direction, and a bare generic
+`Bahnhof` cannot stand in for a named town. Explicit line-station aliases cover
+real stops omitted from an OSM line relation (RE2 Geisingen, RE72 Aichstetten)
+without suffix-matching a different town's station.
 
 Where two lines with the same ref genuinely call at the same station, the row is
 **dropped, not guessed at** — a wrong attribution silently corrupts a published

@@ -7,13 +7,25 @@ import maplibregl, {
 import { Protocol } from 'pmtiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
-import { LNVG, MODES, MODE_SPECS, textOn, type Mode } from '../shared/lnvg.ts';
+import {
+  LNVG,
+  MODES,
+  MODE_SPECS,
+  textOn,
+  spreadAt,
+  BUNDLE_PITCH_PX,
+  LD_COLLAPSE_START,
+  LD_COLLAPSE_END,
+  type Mode,
+} from '../shared/lnvg.ts';
 import {
   buildStyle,
   selectionOpacity,
+  collapsedOpacity,
   highlightOpacity,
   servedByModes,
   routeBadgeFilter,
+  collapsedBadgeFilter,
   STATION_FILTERS,
   STOP_MARK_LAYERS,
   CLOSURE_LAYER_IDS,
@@ -64,12 +76,15 @@ import {
   type PlannerHost,
   type AlternativeItinerary,
 } from './planner.ts';
-import type { Itinerary, Place } from './routing.ts';
+import { BIKE_MODES, type Itinerary, type Place } from './routing.ts';
 import {
   journeyView,
   snappedLegPaths,
   legOverlapOffsets,
-  pathMidpoint,
+  divergingAltPoint,
+  pathLength,
+  resolvePlaceName,
+  BIKE_LEG_COLOUR,
   type JourneyFocus,
 } from './itinerary.ts';
 import { ChromeToggleControl, labelControls, ZoomReadoutControl, DEBUG } from './controls.ts';
@@ -77,8 +92,15 @@ import { fetchDepartures, LiveDataError, type Departure } from './live.ts';
 import { loadPunctuality } from './punctuality.ts';
 import { loadLogos } from './logos.ts';
 import { parseClosure, type ClosureRecord } from './closures.ts';
-import { operatorExpression, operatorKey, withOperator, operatorShown } from './operators.ts';
-import { buildSmoothTaperCurve, type LngLat } from './tapers.ts';
+import {
+  operatorExpression,
+  operatorKey,
+  withOperator,
+  operatorShown,
+  normalizeOperatorName,
+  drawsEveryOperator,
+} from './operators.ts';
+import { buildSmoothTaperCurve, mergeTaperPieces, type LngLat } from './tapers.ts';
 import './styles.css';
 
 /** Vite injects the Pages sub-path here; ensures tile/glyph URLs resolve. */
@@ -107,8 +129,25 @@ export interface Registry {
 async function main() {
   maplibregl.addProtocol('pmtiles', new Protocol().tile);
 
-  const registry = (await (await fetch(`${BASE}lines.json`)).json()) as Registry;
+  const [registry, stationData] = await Promise.all([
+    fetch(`${BASE}lines.json`).then((r) => r.json() as Promise<Registry>),
+    fetch(`${BASE}stations.json`)
+      .then((r) => (r.ok ? (r.json() as Promise<StationIndexEntry[]>) : []))
+      .catch(() => [] as StationIndexEntry[]),
+  ]);
   const byId = new Map(registry.lines.map((l) => [l.id, l]));
+  const stationIndex = new Map(
+    stationData.map((st) => [
+      st.id,
+      {
+        ...st,
+        lines: st.lines
+          .map((id) => byId.get(id))
+          .filter((l): l is LineRecord => !!l)
+          .sort(compareLines),
+      },
+    ]),
+  );
 
   const initial = { center: [9.73, 52.63] as [number, number], zoom: 7 };
   const state: ViewState = readState(initial);
@@ -231,6 +270,21 @@ async function main() {
     },
     'bottom-right',
   );
+  const credits = attribution.querySelector('details')!;
+  credits.classList.add('map-credits-more');
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && credits.open) {
+      credits.open = false;
+      credits.querySelector('summary')?.focus();
+      e.preventDefault();
+    }
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!credits.contains(e.target as Node)) credits.open = false;
+  });
+  credits.addEventListener('focusout', (e) => {
+    if (!credits.contains(e.relatedTarget as Node | null)) credits.open = false;
+  });
   const sources = attribution.querySelector('.map-credits-sources')!;
 
   // Credits are earned once data is shown; adding one leaves the disclosure alone.
@@ -292,13 +346,25 @@ async function main() {
       shownItinerary && state.tab === 'plan'
         ? ['*', highlightOpacity(state.selected, hoveredLine), 0.14]
         : highlightOpacity(state.selected, hoveredLine);
+    const filteredOperators = !drawsEveryOperator(state.operators);
+    const opacityFor = (value: number | ExpressionSpecification, mode: Mode) =>
+      mode === 'longdistance' && !filteredOperators ? collapsedOpacity(value) : value;
     for (const mode of MODES) {
       for (const prefix of ['route', 'taper']) {
+        const cap = state.selected || hoveredLine || quiet < 1 ? 'butt' : 'round';
+        for (const suffix of ['', '-casing', '-highlight']) {
+          const id = `${prefix}-${mode}${suffix}`;
+          if (map.getLayer(id)) map.setLayoutProperty(id, 'line-cap', cap);
+        }
         if (map.getLayer(`${prefix}-${mode}`)) {
-          map.setPaintProperty(`${prefix}-${mode}`, 'line-opacity', op);
+          map.setPaintProperty(`${prefix}-${mode}`, 'line-opacity', opacityFor(op, mode));
         }
         if (map.getLayer(`${prefix}-${mode}-casing`)) {
-          map.setPaintProperty(`${prefix}-${mode}-casing`, 'line-opacity', casingOp);
+          map.setPaintProperty(
+            `${prefix}-${mode}-casing`,
+            'line-opacity',
+            opacityFor(casingOp, mode),
+          );
         }
         if (map.getLayer(`${prefix}-${mode}-highlight`)) {
           map.setPaintProperty(`${prefix}-${mode}-highlight`, 'line-opacity', hl);
@@ -306,6 +372,43 @@ async function main() {
       }
     }
     if (map.getLayer('route-badges')) map.setPaintProperty('route-badges', 'text-opacity', op);
+    if (map.getLayer('ld-count-badges')) {
+      map.setPaintProperty('ld-count-badges', 'text-opacity', op);
+    }
+    applyFocusLayers(op, hl, quiet >= 1);
+  }
+
+  /**
+   * The selected or hovered line, redrawn with round caps over the butt-capped
+   * network. Dimming switches the main layers to butt caps so translucent caps
+   * cannot stack into knots; the focused line stays opaque, and without round
+   * caps every seam along it would show as a white notch.
+   */
+  function applyFocusLayers(op: unknown, hl: unknown, enabled = true) {
+    const ids = [...new Set([state.selected, hoveredLine].filter((id): id is string => !!id))];
+    const focused: ExpressionSpecification = ['in', ['get', 'line'], ['literal', ids]];
+    const notTaper: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
+    for (const mode of MODES) {
+      const visible = enabled && ids.length > 0 && state.modes.has(mode);
+      for (const prefix of ['route', 'taper']) {
+        const base = `${prefix}-${mode}`;
+        const filter: ExpressionSpecification =
+          prefix === 'route'
+            ? ['all', ['==', ['get', 'mode'], mode], notTaper, focused]
+            : ['all', ['==', ['get', 'mode'], mode], focused];
+        for (const [suffix, opacity] of [
+          ['-focus-highlight', hl],
+          ['-focus', op],
+        ] as const) {
+          const id = `${base}${suffix}`;
+          if (!map.getLayer(id)) continue;
+          map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+          if (!visible) continue;
+          map.setFilter(id, filter);
+          map.setPaintProperty(id, 'line-opacity', opacity);
+        }
+      }
+    }
   }
 
   function setHoveredLine(id: string | null) {
@@ -322,7 +425,15 @@ async function main() {
     // line panel under it would be a second answer to the same click.
     if (shownClosure || shownStation) return;
     const line = state.selected ? (byId.get(state.selected) ?? null) : null;
-    renderLinePanel(line, { onClose: () => select(null), stationName });
+    renderLinePanel(line, {
+      onClose: () => {
+        const station = returnStation;
+        returnStation = null;
+        if (station) openStation(station);
+        else select(null);
+      },
+      stationName,
+    });
   }
 
   // Wait for the map before requesting the shared list and inspector evidence.
@@ -408,6 +519,7 @@ async function main() {
    * one of the three can own the column, and closing has to know which.
    */
   let shownStation: StationRecord | null = null;
+  let returnStation: StationRecord | null = null;
 
   /**
    * Bring the chrome back within reach of a fresh selection.
@@ -458,12 +570,44 @@ async function main() {
     const selected = state.selected
       ? ['in', `,${state.selected},`, ['concat', ',', ['get', 'lines'], ',']]
       : true;
+    const visibleLines = registry.lines.filter((line) =>
+      operatorShown(state.operators, line.operator),
+    );
+    const operatorFilter: unknown = drawsEveryOperator(state.operators)
+      ? true
+      : !visibleLines.length
+        ? false
+        : stationData.length
+          ? [
+              'in',
+              ['to-string', ['coalesce', ['get', 'station'], ['get', 'id']]],
+              [
+                'literal',
+                stationData
+                  .filter((st) =>
+                    st.lines.some((id) => {
+                      const line = byId.get(id);
+                      return line && operatorShown(state.operators, line.operator);
+                    }),
+                  )
+                  .map((st) => st.id),
+              ],
+            ]
+          : [
+              'any',
+              ...visibleLines.map((line) => [
+                'in',
+                `,${line.id},`,
+                ['concat', ',', ['to-string', ['get', 'lines']], ','],
+              ]),
+            ];
     for (const [id, base] of Object.entries(STATION_FILTERS)) {
       map.setFilter(id, [
         'all',
         base,
         served,
         selected,
+        operatorFilter,
         !(shownItinerary && state.tab === 'plan'),
       ] as never);
     }
@@ -485,9 +629,23 @@ async function main() {
         if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
       }
     }
+    applyRouteEmphasis();
     // Operator is a data-driven filter rather than a layer toggle.
-    const byOperator = operatorExpression(state.operators);
+    const byOperator = operatorExpression(
+      state.operators,
+      registry.lines.map((line) => line.operator),
+    );
     const modeFilter = routeBadgeFilter([...state.modes]);
+    map.setLayoutProperty(
+      'ld-count-badges',
+      'visibility',
+      state.modes.has('longdistance') && drawsEveryOperator(state.operators) ? 'visible' : 'none',
+    );
+    const countFilter = collapsedBadgeFilter();
+    map.setFilter(
+      'ld-count-badges',
+      (byOperator ? ['all', countFilter, byOperator] : countFilter) as never,
+    );
     map.setFilter(
       'route-badges',
       (byOperator ? ['all', modeFilter, byOperator] : modeFilter) as never,
@@ -527,7 +685,7 @@ async function main() {
 
   function refreshLegend() {
     const layers = MODES.map((m) => `route-${m}`).filter((id) => map.getLayer(id));
-    if (!layers.length) return;
+    if (!layers.length || !map.isSourceLoaded('rail') || map.isMoving()) return;
 
     const c = map.getCenter();
     const key =
@@ -549,6 +707,16 @@ async function main() {
       set.add(id);
       lines.set(mode, set);
       ids.add(id);
+    }
+    if (!ids.size && state.operators.only && !state.operators.names.size) {
+      for (const f of map.queryRenderedFeatures({
+        layers: MODES.map((m) => `route-${m}-highlight`).filter((id) => map.getLayer(id)),
+      })) {
+        const mode = f.properties.mode as Mode;
+        const set = lines.get(mode) ?? new Set<string>();
+        set.add(String(f.properties.line));
+        lines.set(mode, set);
+      }
     }
     setVisibleModes(new Map([...lines].map(([mode, set]) => [mode, set.size])));
     setVisibleLines(ids);
@@ -576,7 +744,7 @@ async function main() {
 
     const ops = new Map<string, Set<string>>();
     for (const f of map.queryRenderedFeatures({ layers })) {
-      const operator = String(f.properties.operator ?? '');
+      const operator = normalizeOperatorName(String(f.properties.operator ?? ''));
       // A line whose operator the data does not name has nothing to list it
       // under; it is drawn, and stays drawn, under whatever the filter allows.
       if (!operator) continue;
@@ -619,6 +787,9 @@ async function main() {
   map.on('idle', refreshLegend);
 
   function select(id: string | null, stationName?: string) {
+    hideHoverTip();
+    if (id && stationName && shownStation) returnStation = shownStation;
+    else if (!stationName) returnStation = null;
     state.selected = id;
     // One selection at a time: a line takes the column from a closure or a
     // station rather than stacking under it.
@@ -639,7 +810,6 @@ async function main() {
   const ITINERARY_SOURCE = 'itinerary';
   const ITINERARY_ALT_SOURCE = 'itinerary-alts';
   const NO_ITINERARY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
-  const BIKE_LEG_MODES = new Set(['BIKE', 'RENTAL', 'BIKE_RENTAL']);
   let shownItinerary: Itinerary | null = null;
   let shownAlternatives: AlternativeItinerary[] = [];
 
@@ -660,10 +830,10 @@ async function main() {
     const paths = snappedLegPaths(view);
     const offsets = legOverlapOffsets(view.legs, paths);
 
-    for (const { leg, index, number, colour } of view.legs) {
+    for (const { leg, index, number, colour, textColour } of view.legs) {
       const coords = paths[index];
       if (!coords || coords.length < 2) continue;
-      const kind = leg.transit ? 'transit' : BIKE_LEG_MODES.has(leg.mode) ? 'bike' : 'walk';
+      const kind = leg.transit ? 'transit' : BIKE_MODES.has(leg.mode) ? 'bike' : 'walk';
       const overlapOffset = leg.transit ? (offsets.get(index) ?? 0) : 0;
       const label = leg.transit ? `${number} · ${leg.line || leg.mode}` : '';
       features.push({
@@ -671,7 +841,8 @@ async function main() {
         geometry: { type: 'LineString', coordinates: coords },
         properties: {
           kind,
-          colour,
+          colour: kind === 'bike' ? BIKE_LEG_COLOUR : colour,
+          textColour,
           leg: index,
           number,
           overlapOffset,
@@ -720,14 +891,17 @@ async function main() {
       features.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [first.from.lon, first.from.lat] },
-        properties: { kind: 'origin', label: first.from.name },
+        properties: {
+          kind: 'origin',
+          label: resolvePlaceName(first.from.name, state.plan.from?.name),
+        },
       });
     }
     if (last?.to) {
       features.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [last.to.lon, last.to.lat] },
-        properties: { kind: 'dest', label: last.to.name },
+        properties: { kind: 'dest', label: resolvePlaceName(last.to.name, state.plan.to?.name) },
       });
     }
     return { type: 'FeatureCollection', features };
@@ -741,6 +915,7 @@ async function main() {
       const view = journeyView(it);
       const paths = snappedLegPaths(view);
       let longestPath: [number, number][] = [];
+      let longestLength = 0;
       for (const coords of paths) {
         if (coords.length < 2) continue;
         features.push({
@@ -748,9 +923,16 @@ async function main() {
           geometry: { type: 'LineString', coordinates: coords },
           properties: { kind: 'alt-line', altIndex: index },
         });
-        if (coords.length > longestPath.length) longestPath = coords;
+        const length = pathLength(coords);
+        if (length > longestLength) {
+          longestPath = coords;
+          longestLength = length;
+        }
       }
-      const mid = pathMidpoint(longestPath);
+      const mid = divergingAltPoint(
+        longestPath,
+        shownItinerary ? snappedLegPaths(journeyView(shownItinerary)) : [],
+      );
       if (mid) {
         features.push({
           type: 'Feature',
@@ -891,7 +1073,7 @@ async function main() {
         'line-dasharray': [0.35, 1.45],
       },
     });
-    // Cycling legs: crisp dashed Railway Blue.
+    // Cycling legs use a dashed, muted blue-grey stroke.
     map.addLayer({
       id: 'itinerary-bike',
       type: 'line',
@@ -899,7 +1081,7 @@ async function main() {
       filter: ['==', ['get', 'kind'], 'bike'],
       layout: { 'line-cap': 'butt', 'line-join': 'round' },
       paint: {
-        'line-color': LNVG.darkBlue,
+        'line-color': BIKE_LEG_COLOUR,
         'line-width': itineraryWidth(0.84),
         'line-dasharray': [2.2, 1.2],
       },
@@ -1007,7 +1189,7 @@ async function main() {
         'text-pitch-alignment': 'viewport',
       },
       paint: {
-        'text-color': LNVG.white,
+        'text-color': ['coalesce', ['get', 'textColour'], '#ffffff'],
         'text-halo-color': ['get', 'colour'] as ExpressionSpecification,
         'text-halo-width': 2.6,
       },
@@ -1037,6 +1219,7 @@ async function main() {
   }
 
   function drawItinerary(it: Itinerary | null, alternatives: AlternativeItinerary[] = []) {
+    if (it && (shownStation || shownClosure || state.selected)) select(null);
     shownItinerary = it;
     shownAlternatives = it ? alternatives : [];
     focusedJourneyPart = null;
@@ -1080,7 +1263,15 @@ async function main() {
     }
     const pad = Math.min(64, mapRect.height / 5, mapRect.width / 5);
     map.fitBounds(bounds, {
-      padding: { top: pad, bottom: Math.min(48, pad), left: pad, right: pad + controlInset },
+      padding: {
+        top: pad,
+        bottom: Math.min(48, pad),
+        left: pad,
+        right: Math.max(
+          pad + controlInset,
+          window.matchMedia('(max-width: 820px)').matches ? 64 : 48,
+        ),
+      },
       maxZoom,
       duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600,
     });
@@ -1109,6 +1300,24 @@ async function main() {
     for (const layer of ['itinerary-transit', 'itinerary-walk', 'itinerary-bike']) {
       if (map.getLayer(layer)) map.setPaintProperty(layer, 'line-opacity', opacity);
     }
+    if (map.getLayer('itinerary-casing'))
+      map.setPaintProperty(
+        'itinerary-casing',
+        'line-opacity',
+        focusedJourneyPart ? ['*', opacity, 0.94] : 0.94,
+      );
+    if (map.getLayer('itinerary-joints')) {
+      map.setPaintProperty('itinerary-joints', 'circle-opacity', opacity);
+      map.setPaintProperty('itinerary-joints', 'circle-stroke-opacity', opacity);
+    }
+    for (const [layer, prop, normal] of [
+      ['itinerary-alt-casing', 'line-opacity', 0.78],
+      ['itinerary-alt-line', 'line-opacity', 0.45],
+      ['itinerary-alt-labels', 'text-opacity', 1],
+    ] as const) {
+      if (map.getLayer(layer))
+        map.setPaintProperty(layer, prop, focusedJourneyPart ? normal * 0.25 : normal);
+    }
     if (map.getLayer('itinerary-leg-badges')) {
       map.setPaintProperty('itinerary-leg-badges', 'text-opacity', opacity);
     }
@@ -1121,12 +1330,25 @@ async function main() {
     }
   }
 
-  function focusJourneyPart(focus: JourneyFocus) {
+  async function focusJourneyPart(focus: JourneyFocus) {
     focusedJourneyPart = focus;
     applyJourneyFocus();
     if (shownItinerary && focus?.kind === 'change') {
       const change = journeyView(shownItinerary).interchanges.find((c) => c.number === focus.index);
-      if (change) fitJourneyPoints(change.path, 17);
+      if (change) {
+        if (state.chrome === 'expanded' && window.matchMedia('(max-width: 820px)').matches) {
+          setChrome('full');
+          await Promise.allSettled(
+            document
+              .getElementById('app')!
+              .getAnimations()
+              .map((animation) => animation.finished),
+          );
+          if (focusedJourneyPart !== focus) return;
+          map.resize();
+        }
+        fitJourneyPoints(change.path, 17);
+      }
     }
   }
 
@@ -1137,6 +1359,8 @@ async function main() {
 
   // --- smooth screen-space S-curve tapers -----------------------------------
   let taperRaf = 0;
+  let cachedTapers: GeoJSON.Feature[] = [];
+  let taperDataKey = '';
 
   function scheduleSmoothTapers() {
     if (taperRaf) return;
@@ -1150,10 +1374,6 @@ async function main() {
     const src = map.getSource<GeoJSONSource>('smooth-tapers');
     if (!src) return;
     const zoom = map.getZoom();
-    if (zoom < 7.5) {
-      src.setData({ type: 'FeatureCollection', features: [] });
-      return;
-    }
 
     const bounds = map.getBounds();
     const padLon = (bounds.getEast() - bounds.getWest()) * 0.25;
@@ -1168,12 +1388,7 @@ async function main() {
       filter: ['==', ['get', 'taper'], 1],
     });
 
-    // Keep the single longest piece per taperId across buffered tile copies so
-    // adjacent tiles never double-composite when opacity < 1.
-    const bestByTaperId = new Map<
-      string,
-      { span: number; coords: LngLat[]; p: Record<string, unknown> }
-    >();
+    const piecesByTaperId = new Map<string, { pieces: LngLat[][]; p: Record<string, unknown> }>();
 
     for (const f of raw) {
       if (f.geometry.type !== 'LineString' && f.geometry.type !== 'MultiLineString') continue;
@@ -1205,31 +1420,42 @@ async function main() {
 
       for (const coords of parts) {
         if (coords.length < 2) continue;
-        let span = 0;
-        for (let i = 1; i < coords.length; i++) {
-          span += Math.hypot(coords[i][0] - coords[i - 1][0], coords[i][1] - coords[i - 1][1]);
-        }
-        const prev = bestByTaperId.get(tid);
-        if (!prev || span > prev.span) {
-          bestByTaperId.set(tid, { span, coords, p });
-        }
+        const entry = piecesByTaperId.get(tid) ?? { pieces: [], p };
+        entry.pieces.push(coords);
+        piecesByTaperId.set(tid, entry);
       }
     }
 
     const features: GeoJSON.Feature[] = [];
-    for (const { coords, p } of bestByTaperId.values()) {
-      const up = Number(p.offsetUp);
-      const down = Number(p.offsetDown);
-      if (!Number.isFinite(up) || !Number.isFinite(down)) continue;
-
-      const ax = Number(p.ax);
-      const ay = Number(p.ay);
-      const bx = Number(p.bx);
-      const by = Number(p.by);
+    for (const [taperId, { pieces, p }] of piecesByTaperId) {
+      const ax = Number(p.ax),
+        ay = Number(p.ay),
+        bx = Number(p.bx),
+        by = Number(p.by);
       const anchorA: LngLat | undefined =
         Number.isFinite(ax) && Number.isFinite(ay) ? [ax, ay] : undefined;
       const anchorB: LngLat | undefined =
         Number.isFinite(bx) && Number.isFinite(by) ? [bx, by] : undefined;
+      const coords = mergeTaperPieces(pieces, anchorA, anchorB);
+      const blend = Math.max(
+        0,
+        Math.min(1, (zoom - LD_COLLAPSE_START) / (LD_COLLAPSE_END - LD_COLLAPSE_START)),
+      );
+      const interpolateOffset = (actual: unknown, collapsed: unknown) => {
+        const value = Number(actual);
+        const compact = collapsed == null ? value : Number(collapsed);
+        // Match the style's interpolation of displacement, including pitch spread.
+        const compactDisplacement = compact * spreadAt(LD_COLLAPSE_START);
+        const expandedDisplacement = value * spreadAt(LD_COLLAPSE_END);
+        return zoom <= LD_COLLAPSE_START
+          ? compact
+          : zoom >= LD_COLLAPSE_END
+            ? value
+            : (compactDisplacement * (1 - blend) + expandedDisplacement * blend) / spreadAt(zoom);
+      };
+      const up = interpolateOffset(p.offsetUp, p.offsetUpC);
+      const down = interpolateOffset(p.offsetDown, p.offsetDownC);
+      if (!Number.isFinite(up) || !Number.isFinite(down)) continue;
 
       const smooth = buildSmoothTaperCurve(coords, up, down, zoom, anchorA, anchorB);
       if (smooth.length < 2) continue;
@@ -1238,25 +1464,50 @@ async function main() {
         type: 'Feature',
         geometry: { type: 'LineString', coordinates: smooth },
         properties: {
+          taperId,
           line: p.line,
           ref: p.ref,
           name: p.name,
           mode: p.mode,
           colour: p.colour,
+          textColour: p.textColour,
           operator: p.operator,
           network: p.network,
+          ...(p.ldCount != null ? { ldCount: p.ldCount } : {}),
         },
       });
     }
 
-    src.setData({ type: 'FeatureCollection', features });
+    if (!map.isSourceLoaded('rail')) {
+      const currentIds = new Set(features.map((f) => String(f.properties?.taperId)));
+      for (const old of cachedTapers) {
+        if (currentIds.has(String(old.properties?.taperId)) || old.geometry.type !== 'LineString')
+          continue;
+        if (
+          old.geometry.coordinates.some(
+            ([lon, lat]) => lon >= minLon && lon <= maxLon && lat >= minLat && lat <= maxLat,
+          )
+        )
+          features.push(old);
+      }
+    }
+    features.sort((a, b) =>
+      String(a.properties?.taperId).localeCompare(String(b.properties?.taperId)),
+    );
+    cachedTapers = features;
+    const dataKey = JSON.stringify(cachedTapers);
+    if (dataKey !== taperDataKey) {
+      taperDataKey = dataKey;
+      src.setData({ type: 'FeatureCollection', features: cachedTapers });
+    }
   }
 
+  map.on('idle', scheduleSmoothTapers);
   map.on('move', scheduleSmoothTapers);
   map.on('zoom', scheduleSmoothTapers);
   map.on('moveend', scheduleSmoothTapers);
   map.on('sourcedata', (e) => {
-    if (e.sourceId === 'rail') scheduleSmoothTapers();
+    if (e.sourceId === 'rail' && e.isSourceLoaded) scheduleSmoothTapers();
   });
 
   // Floating hover tooltip & multi-line bundle disambiguation picker, attached
@@ -1271,6 +1522,8 @@ async function main() {
   bundlePicker.className = 'bundle-picker';
   bundlePicker.hidden = true;
   bundlePicker.setAttribute('role', 'dialog');
+  bundlePicker.setAttribute('aria-labelledby', 'bundle-picker-title');
+  let bundleOpener: HTMLElement | null = null;
   map.getContainer().appendChild(bundlePicker);
 
   function hideHoverTip() {
@@ -1283,6 +1536,8 @@ async function main() {
     bundlePicker.hidden = true;
     bundlePicker.innerHTML = '';
     setHoveredLine(null);
+    (bundleOpener?.isConnected ? bundleOpener : map.getCanvas()).focus();
+    bundleOpener = null;
   }
 
   function showHoverTip(line: LineRecord, point: { x: number; y: number }) {
@@ -1305,10 +1560,12 @@ async function main() {
 
   function openBundlePicker(lines: LineRecord[], point: { x: number; y: number }) {
     hideHoverTip();
+    bundleOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     bundlePicker.innerHTML = '';
     const head = document.createElement('div');
     head.className = 'bundle-picker-head';
     const title = document.createElement('span');
+    title.id = 'bundle-picker-title';
     title.textContent = t().linesHere(lines.length);
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -1348,10 +1605,11 @@ async function main() {
     const box = map.getContainer().getBoundingClientRect();
     const w = bundlePicker.offsetWidth || 224;
     const h = bundlePicker.offsetHeight || 180;
-    const left = Math.min(box.width - w - 10, Math.max(10, point.x + 12));
-    const top = Math.min(box.height - h - 10, Math.max(10, point.y - 16));
+    const left = Math.max(10, Math.min(point.x + 12, box.width - w - 56));
+    const top = Math.max(10, Math.min(point.y - 16, box.height - h - 44));
     bundlePicker.style.left = `${left}px`;
     bundlePicker.style.top = `${top}px`;
+    (list.querySelector<HTMLButtonElement>('button') ?? closeBtn).focus();
   }
 
   /** Generous hit-test bounding box around a pointer/touch point. */
@@ -1394,9 +1652,14 @@ async function main() {
     ...STATION_LAYERS.filter((id) => map.getLayer(id)),
     ...CLOSURE_HIT_LAYER_IDS.filter((id) => map.getLayer(id)),
     ...routeLayers.filter((id) => map.getLayer(id)),
+    ...['route-badges', 'ld-count-badges'].filter((id) => map.getLayer(id)),
   ];
 
   map.on('click', (e) => {
+    if (!bundlePicker.hidden) {
+      closeBundlePicker();
+      return;
+    }
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     const layers = clickable();
     if (!layers.length) return;
@@ -1435,7 +1698,41 @@ async function main() {
       }
     }
 
-    const station = hits.find((f) => STATION_LAYERS.includes(f.layer.id));
+    if (shownItinerary && state.tab === 'plan') {
+      if (focusedJourneyPart) focusPlannerPart(null);
+      return;
+    }
+    const badgeHits = map.queryRenderedFeatures(hitBox(e.point), {
+      layers: map.getLayer('route-badges') ? ['route-badges'] : [],
+    });
+    const badgeIds = new Set(badgeHits.map((f) => String(f.properties.line)));
+    if (badgeIds.size === 1) {
+      const badge = byId.get([...badgeIds][0]);
+      if (badge) {
+        closeBundlePicker();
+        select(badge.id);
+        return;
+      }
+    }
+    const hasRoute = hits.some(
+      (f) =>
+        routeLayers.includes(f.layer.id) ||
+        f.layer.id === 'route-badges' ||
+        f.layer.id === 'ld-count-badges',
+    );
+    const station = hits.find((f) => {
+      if (!STATION_LAYERS.includes(f.layer.id)) return false;
+      if (!f.layer.id.startsWith('stop-labels-') || !hasRoute || f.geometry.type !== 'Point')
+        return true;
+      const anchor = map.project(f.geometry.coordinates as [number, number]);
+      const zoom = map.getZoom();
+      const span =
+        zoom < LD_COLLAPSE_END
+          ? Number(f.properties.spanC ?? f.properties.span ?? 1)
+          : Number(f.properties.span ?? 1);
+      const half = (Math.max(0, span - 1) * BUNDLE_PITCH_PX * spreadAt(zoom)) / 2;
+      return Math.hypot(anchor.x - e.point.x, anchor.y - e.point.y) <= Math.max(18, half + 10);
+    });
     if (station) {
       closeBundlePicker();
       openStation(stationOf(station));
@@ -1453,22 +1750,24 @@ async function main() {
     const seen = new Set<string>();
     const routeLines: LineRecord[] = [];
     for (const f of hits) {
-      if (!routeLayers.includes(f.layer.id)) continue;
+      if (
+        !routeLayers.includes(f.layer.id) &&
+        f.layer.id !== 'route-badges' &&
+        f.layer.id !== 'ld-count-badges'
+      )
+        continue;
       const id = String(f.properties.line);
       if (seen.has(id)) continue;
       seen.add(id);
       const rec = byId.get(id);
       if (rec) routeLines.push(rec);
-      if (routeLines.length >= 12) break;
     }
 
+    routeLines.sort(
+      (a, b) => Number(badgeIds.has(b.id)) - Number(badgeIds.has(a.id)) || compareLines(a, b),
+    );
     if (routeLines.length === 0) {
-      closeBundlePicker();
-      if (shownItinerary && state.tab === 'plan' && focusedJourneyPart) {
-        focusPlannerPart(null);
-      } else {
-        select(null);
-      }
+      select(null);
       return;
     }
 
@@ -1482,6 +1781,7 @@ async function main() {
   });
 
   map.on('mousemove', (e) => {
+    if (window.matchMedia('(hover: none)').matches) return;
     const layers = clickable();
     if (!layers.length) {
       map.getCanvas().style.cursor = '';
@@ -1529,6 +1829,8 @@ async function main() {
   });
 
   function showClosure(record: ClosureRecord) {
+    hideHoverTip();
+    returnStation = null;
     const hadSelection = state.selected !== null;
     state.selected = null;
     shownStation = null;
@@ -1565,6 +1867,8 @@ async function main() {
     const props = f.properties as Record<string, string>;
     const id = props.station;
     if (!id) return stationRecord(props, mark, byId);
+    const indexed = stationIndex.get(id);
+    if (indexed) return indexed;
     const [hit] = map.querySourceFeatures('rail', {
       sourceLayer: 'stations',
       filter: ['==', ['get', 'id'], id],
@@ -1586,6 +1890,8 @@ async function main() {
    * the peek, so the panel it just built is one tap from being read.
    */
   function openStation(station: StationRecord) {
+    hideHoverTip();
+    returnStation = null;
     const sameStation =
       shownStation &&
       (station.id
@@ -1601,7 +1907,11 @@ async function main() {
     shownClosure = null;
     shownStation = station;
     if (hadSelection) applySelection();
-    map.flyTo({ center: station.at, zoom: Math.max(map.getZoom(), 12) });
+    map.flyTo({
+      center: station.at,
+      zoom: Math.max(map.getZoom(), 12),
+      duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : undefined,
+    });
     renderStationPanel(station, {
       onClose: closeStation,
       onDirections: (dir, st) => planFrom(st, dir),
@@ -1647,10 +1957,11 @@ async function main() {
       kind: station.stopId ? 'STOP' : 'PLACE',
     };
     setPlannerPlace(dir, place);
-    // Focus follows the reader to the field they just filled, rather than
-    // staying on the search row or the badge the Plan tab has just hidden.
+    // Focus the empty counterpart, or the field just filled when both are set.
     const fields = document.querySelectorAll<HTMLInputElement>('.plan-root .plan-field input');
-    fields[dir === 'from' ? 0 : 1]?.focus();
+    const filled = dir === 'from' ? 0 : 1;
+    const counterpart = fields[1 - filled];
+    (counterpart && !counterpart.value.trim() ? counterpart : fields[filled])?.focus();
     persist();
   }
 
@@ -1728,7 +2039,9 @@ async function main() {
   const plannerHost: PlannerHost = {
     state: state.plan,
     onItinerary: drawItinerary,
-    onFocus: focusJourneyPart,
+    onFocus: (focus) => {
+      void focusJourneyPart(focus);
+    },
     persist,
     onRoutingUsed: setRoutingAttributionUsed,
   };
@@ -1774,7 +2087,7 @@ async function main() {
     onRetryScores: () => refreshCoverage(true),
     onOpenClosure: showClosure,
     onOpenStation: (station) => openStation(station),
-    searchStations: (q) => searchStations(map, q, byId),
+    searchStations: (q) => searchStations(map, q, byId, stationData),
   });
 
   // The operator marks, alongside the map rather than before it: the panel is
@@ -1834,36 +2147,65 @@ async function main() {
   (window as unknown as { __map: MLMap }).__map = map;
 }
 
-/**
- * Station search runs against rendered features, which keeps it instant and
- * avoids shipping a separate index. It therefore only finds stations within the
- * current viewport's loaded tiles - the UI says so when nothing matches.
- */
-function searchStations(map: MLMap, query: string, byId: Map<string, LineRecord>): StationRecord[] {
+interface StationIndexEntry {
+  id: string;
+  name: string;
+  at: [number, number];
+  lines: string[];
+  uicRef: string;
+  stopId: string;
+  rank: number;
+}
+
+function searchStations(
+  map: MLMap,
+  query: string,
+  byId: Map<string, LineRecord>,
+  index: StationIndexEntry[],
+): StationRecord[] {
   const q = query.trim().toLowerCase();
   if (q.length < 2) return [];
-  const seen = new Set<string>();
-  return map
-    .querySourceFeatures('rail', { sourceLayer: 'stations' })
-    .filter((f) => {
-      const name = String(f.properties?.name ?? '');
-      if (!name.toLowerCase().includes(q) || seen.has(name)) return false;
-      seen.add(name);
-      return true;
-    })
-    .sort(
-      (a, b) =>
-        Number(String(b.properties.name).toLowerCase() === q) -
-        Number(String(a.properties.name).toLowerCase() === q),
+  const records = new Map<string, StationRecord & { rank: number }>();
+  for (const st of index) {
+    if (!st.name.toLowerCase().includes(q)) continue;
+    records.set(st.id || st.name, {
+      ...st,
+      lines: st.lines
+        .map((id) => byId.get(id))
+        .filter((l): l is LineRecord => !!l)
+        .sort(compareLines),
+    });
+  }
+  for (const f of map.querySourceFeatures('rail', { sourceLayer: 'stations' })) {
+    const p = f.properties as Record<string, string>;
+    if (
+      !String(p.name ?? '')
+        .toLowerCase()
+        .includes(q)
     )
-    .slice(0, 8)
-    .map((f) =>
-      stationRecord(
-        f.properties as Record<string, string>,
-        (f.geometry as GeoJSON.Point).coordinates as [number, number],
-        byId,
-      ),
+      continue;
+    const st = stationRecord(
+      p,
+      (f.geometry as GeoJSON.Point).coordinates as [number, number],
+      byId,
     );
+    const key = st.id || st.name;
+    if (!records.has(key)) records.set(key, { ...st, rank: Number(p.rank) || 0 });
+  }
+  const center = map.getCenter();
+  const distance = (st: StationRecord) => Math.hypot(st.at[0] - center.lng, st.at[1] - center.lat);
+  return [...records.values()]
+    .sort((a, b) => {
+      const score = (st: StationRecord) =>
+        st.name.toLowerCase() === q ? 2 : st.name.toLowerCase().startsWith(q) ? 1 : 0;
+      return (
+        score(b) - score(a) ||
+        a.rank - b.rank ||
+        b.lines.length - a.lines.length ||
+        distance(a) - distance(b)
+      );
+    })
+    .slice(0, 8);
 }
 
 /**

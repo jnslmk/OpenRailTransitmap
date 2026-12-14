@@ -13,6 +13,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
 
 import {
   normaliseRef,
@@ -514,4 +518,330 @@ test('omits byTimeOfDay and byDayOfWeek when plannedTime is never supplied', () 
   assert.equal(line.byTimeOfDay, undefined);
   assert.equal(line.byDayOfWeek, undefined);
   assert.deepEqual(agg.networkTemporal(), {});
+});
+
+test('geographic qualifiers cannot attribute a row to a different town', () => {
+  const lines = {
+    a: ['Neustadt am Rübenberge', 'Bergheim bei Salzburg'],
+    b: ['Neustadt (Dosse)', 'Mühlhausen (Thür)'],
+  };
+  const ix = buildIndex(
+    lines,
+    () => 'regional',
+    () => 'RE8',
+  );
+  assert.equal(ix.match('re8', 'Neustadt (Dosse)'), 'b');
+  assert.equal(ix.match('re8', 'Neustadt (Holst)'), null);
+  assert.equal(ix.match('re8', 'Bergheim (Erft)'), null);
+  assert.equal(ix.match('re8', 'Mühlhausen (Enz)'), null);
+  const ld = buildLongDistanceIndex(lines, () => 'longdistance');
+  assert.equal(ld.match(['Neustadt (Dosse)', 'Bergheim (Erft)']), null);
+});
+
+test('real station names retain compatible feed qualifiers and platform suffixes', () => {
+  const real = JSON.parse(readFileSync('data/line-stations.json', 'utf8')) as Record<
+    string,
+    string[]
+  >;
+  const stationNames = new Set(Object.values(real).flat());
+  for (const [feed, osm] of [
+    ['Sand (Niederbay)', 'Sand (Niederbayern)'],
+    ['Weilheim (Oberbay)', 'Weilheim (Oberbayern)'],
+    ['Reinfeld (Holst)', 'Reinfeld (Holstein)'],
+    ['Metzingen (Württ)', 'Metzingen (Württemberg)'],
+    ['Ebstorf (Kr Uelzen)', 'Ebstorf'],
+    ['Jesewitz (b Leipzig)', 'Jesewitz (bei Leipzig)'],
+    ['Berlin Ostkreuz', 'Berlin Ostkreuz (Ostbahn)'],
+    ['Neustadt (Weinstr) Hbf', 'Neustadt (Weinstraße) Hauptbahnhof'],
+    ['Leipzig Hbf', 'Leipzig Hauptbahnhof (Tiefgleise)'],
+    ['Münster (b Dieburg)', 'Münster(Hessen)'],
+  ]) {
+    assert.ok(stationNames.has(osm), osm);
+    const ix = buildIndex(
+      { line: [osm] },
+      () => 'regional',
+      () => 'RE1',
+    );
+    assert.equal(ix.match('re1', feed), 'line', `${feed} / ${osm}`);
+  }
+});
+
+// Opt in with PUNCTUALITY_REPLAY=1. The committed scores contain station
+// sets, not original ride IDs; long-distance sets are therefore proxies.
+test(
+  'replay committed scores against the pre-audit join',
+  { skip: !process.env.PUNCTUALITY_REPLAY },
+  async () => {
+    const dir = resolve('.codex-tmp/punctuality-replay');
+    mkdirSync(dir, { recursive: true });
+    for (const file of ['punctuality.ts', 'stop-ids.ts']) {
+      writeFileSync(`${dir}/${file}`, execFileSync('git', ['show', `e73d35c:pipeline/${file}`]));
+    }
+    const baseline = (await import(
+      pathToFileURL(`${dir}/punctuality.ts`).href
+    )) as typeof import('./punctuality.ts');
+    const registry = JSON.parse(readFileSync('data/lines.json', 'utf8')) as {
+      lines: { id: string; ref: string; mode: string }[];
+    };
+    const stations = JSON.parse(readFileSync('data/line-stations.json', 'utf8')) as Record<
+      string,
+      string[]
+    >;
+    const scores = JSON.parse(readFileSync('data/punctuality.json', 'utf8')) as {
+      lines: Record<string, { stations: Record<string, unknown> }>;
+    };
+    const byId = new Map(registry.lines.map((line) => [line.id, line]));
+    const mode = (id: string) => byId.get(id)?.mode;
+    const ref = (id: string) => byId.get(id)?.ref;
+    const oldRegional = baseline.buildIndex(stations, mode, ref);
+    const newRegional = buildIndex(stations, mode, ref);
+    const oldLong = baseline.buildLongDistanceIndex(stations, mode);
+    const newLong = buildLongDistanceIndex(stations, mode);
+    const counts = {
+      pairs: 0,
+      baseline: 0,
+      current: 0,
+      lost: 0,
+      gained: 0,
+      moved: 0,
+      longSets: 0,
+      longBaseline: 0,
+      longCurrent: 0,
+      longLost: 0,
+      longGained: 0,
+      longMoved: 0,
+    };
+    const losses: string[] = [];
+    for (const [id, score] of Object.entries(scores.lines)) {
+      const line = byId.get(id);
+      if (!line) continue;
+      const names = Object.keys(score.stations);
+      if (line.mode === 'longdistance') {
+        counts.longSets++;
+        const before = oldLong.match(names),
+          after = newLong.match(names);
+        if (before) counts.longBaseline++;
+        if (after) counts.longCurrent++;
+        if (before && !after) counts.longLost++;
+        if (!before && after) counts.longGained++;
+        if (before && after && before !== after) counts.longMoved++;
+      } else
+        for (const name of names) {
+          counts.pairs++;
+          const key = normaliseRef(line.ref);
+          const before = oldRegional.match(key, name),
+            after = newRegional.match(key, name);
+          if (before) counts.baseline++;
+          if (after) counts.current++;
+          if (before && !after) {
+            counts.lost++;
+            losses.push(`${id}\t${name}\t${before}`);
+          }
+          if (!before && after) counts.gained++;
+          if (before && after && before !== after) counts.moved++;
+        }
+    }
+    writeFileSync(`${dir}/losses.tsv`, losses.join('\n'));
+    console.log('Punctuality replay:', counts, `losses: ${dir}/losses.tsv`);
+  },
+);
+
+test('equal-base matches outrank fuzzy candidates and ties remain ambiguous', () => {
+  const one = buildIndex(
+    { a: ['Sand (Niederbayern) Nord'], b: ['Sand (Niederbayern) Norden'] },
+    () => 'regional',
+    () => 'RE1',
+  );
+  assert.equal(one.match('re1', 'Sand (Niederbay) Nord'), 'a');
+  const two = buildIndex(
+    { a: ['Sand (Niederbayern)'], b: ['Sand (Niederbayer)'] },
+    () => 'regional',
+    () => 'RE1',
+  );
+  assert.equal(two.match('re1', 'Sand (Niederbay)'), null);
+});
+
+test('real feed replay cases resolve to the expected line', () => {
+  const registry = JSON.parse(readFileSync('data/lines.json', 'utf8')) as {
+    lines: { id: string; ref: string; mode: string }[];
+  };
+  const stations = JSON.parse(readFileSync('data/line-stations.json', 'utf8')) as Record<
+    string,
+    string[]
+  >;
+  const cases = JSON.parse(readFileSync('pipeline/fixtures/punctuality-feed.json', 'utf8')) as {
+    line_number: string;
+    train_type: string;
+    station: string;
+    expected: string | null;
+    recovered?: boolean;
+  }[];
+  const lines = new Map(registry.lines.map((line) => [line.id, line]));
+  const ix = buildIndex(
+    stations,
+    (id) => lines.get(id)?.mode,
+    (id) => lines.get(id)?.ref,
+  );
+  for (const [ref, station, expected] of [
+    ['s41', 'Berlin Südkreuz', 'suburban|vbb|s41'],
+    ['s41', 'Berlin Ostkreuz', 'suburban|vbb|s41'],
+    ['s4', 'München Karlsplatz', 'suburban|mvv|s4'],
+    ['s6', 'München-Laim Pbf', 'suburban|mvv|s6'],
+    ['s5', 'Berlin Jannowitzbrücke', 'suburban|vbb|s5'],
+  ])
+    assert.equal(ix.match(ref, station), expected, station);
+  const recovered = cases.filter((row) => row.recovered);
+  assert.ok(recovered.length >= 10);
+  const lost = recovered.filter(
+    (row) => !ix.match(rowRef(row.line_number, row.train_type), row.station),
+  );
+  assert.ok(
+    lost.length <= 0,
+    `recovered feed pairs lost: ${lost.map((row) => row.station).join(', ')}`,
+  );
+  for (const row of cases)
+    assert.equal(
+      ix.match(rowRef(row.line_number, row.train_type), row.station),
+      row.expected,
+      `${row.line_number} / ${row.station}`,
+    );
+});
+
+test('ambiguous fuzzy rows cannot jump to a different town', () => {
+  for (const [feed, town, wrong] of [
+    ['Biberach Süd', 'Biberach (Riß)', 'Südkreuz (Ringbahn)'],
+    ['Burg (Dithm)', 'Burg (Dithmarschen)', 'Würzburg Hbf'],
+    ['Berg (Pfalz)', 'Berg (Pfalz) Hbf', 'Nürnberg Hbf'],
+    ['Münster (Westf) Hbf', 'Münster (Hessen)', 'Bahnhof'],
+  ]) {
+    const ix = buildIndex(
+      { a: [town], b: [wrong] },
+      () => 'regional',
+      () => 'RE1',
+    );
+    assert.notEqual(ix.match('re1', feed), 'b', feed);
+  }
+});
+
+test('a single fuzzy candidate cannot pull a row to another town or direction', () => {
+  for (const [feed, wrong] of [
+    ['Biberach Süd', 'Südkreuz (Ringbahn)'],
+    ['Neustadt Süd', 'Hauptbahnhof Süd'],
+    ['Steinach Süd', 'Hauptbahnhof Süd'],
+    ['Halle-Neustadt', 'Neustadt(Kr Marburg)'],
+    ['Halle-Neustadt', 'Neustadt (Schwarzwald)'],
+    ['Halle-Neustadt', 'Neustadt'],
+    ['Burg (Dithm)', 'Würzburg Hbf'],
+    ['Münster (Westf) Hbf', 'Bahnhof'],
+    ['Kahla (Thür)', 'Kahl (KVG)'],
+    ['Sonneberg (Thür) Nord', 'Sonneberg Hbf'],
+    ['Biberach Süd', 'Biberach Nord'],
+  ]) {
+    for (const stops of [[wrong], [wrong, 'Fulda']]) {
+      const ix = buildIndex(
+        { a: stops },
+        () => 'regional',
+        () => 'RB56',
+      );
+      assert.equal(ix.match('rb56', feed), null, `${feed} / ${stops.join(', ')}`);
+    }
+  }
+  const ix = buildIndex(
+    { a: ['Kahl (KVG)'], b: ['Biberach Süd'] },
+    () => 'regional',
+    () => 'RB56',
+  );
+  assert.equal(ix.match('rb56', 'Kahl (Main)'), 'a');
+  assert.equal(ix.match('rb56', 'Biberach Süd'), 'b');
+});
+
+test('qualified suffix fragments and bare generic stations stay unsafe in reverse', () => {
+  for (const [feed, wrong] of [
+    ['Würzburg Hbf', 'Burg (Dithm)'],
+    ['Nürnberg Hbf', 'Berg (Pfalz)'],
+    ['Frankfurt (Main) Hbf', 'Bahnhof (S-Bahn)'],
+  ]) {
+    const ix = buildIndex(
+      { a: [wrong, 'Fulda'] },
+      () => 'regional',
+      () => 'RE1',
+    );
+    assert.equal(ix.match('re1', feed), null, `${feed} / ${wrong}`);
+  }
+  // A nearby-town "b/bei" qualifier is the documented baseline exception only
+  // when it qualifies the candidate, not the feed.
+  const near = buildIndex(
+    { a: ['Burg (b Magdeburg)'] },
+    () => 'regional',
+    () => 'RE1',
+  );
+  assert.equal(near.match('re1', 'Berlin-Charlottenburg'), 'a');
+  const feedQualified = buildIndex(
+    { a: ['Bauerbach'] },
+    () => 'suburban',
+    () => 'S4',
+  );
+  assert.equal(feedQualified.match('s4', 'Auerbach (b Mosbach)'), null);
+});
+
+test('explicit line aliases recover real missing OSM stops without suffix bleed', () => {
+  const registry = JSON.parse(readFileSync('data/lines.json', 'utf8')) as {
+    lines: { id: string; ref: string; mode: string }[];
+  };
+  const stations = JSON.parse(readFileSync('data/line-stations.json', 'utf8')) as Record<
+    string,
+    string[]
+  >;
+  const lines = new Map(registry.lines.map((line) => [line.id, line]));
+  const ix = buildIndex(
+    stations,
+    (id) => lines.get(id)?.mode,
+    (id) => lines.get(id)?.ref,
+  );
+  assert.equal(ix.match('re2', 'Geisingen'), 'regional|kvv;tgo;vsb;vhb|re 2');
+  assert.equal(ix.match('re72', 'Aichstetten'), 'regional||re 72');
+});
+
+test('lowercase St matches Sankt like the full feed spelling', () => {
+  const ix = buildIndex(
+    { a: ['Sankt Wendel'] },
+    () => 'regional',
+    () => 'RE1',
+  );
+  assert.equal(ix.match('re1', 'St. Wendel'), 'a');
+  assert.equal(ix.match('re1', 'st Wendel'), 'a');
+});
+
+test('weighted real-feed replay retains baseline coverage', () => {
+  const registry = JSON.parse(readFileSync('data/lines.json', 'utf8')) as {
+    lines: { id: string; ref: string; mode: string }[];
+  };
+  const stations = JSON.parse(readFileSync('data/line-stations.json', 'utf8')) as Record<
+    string,
+    string[]
+  >;
+  const rows = JSON.parse(readFileSync('pipeline/fixtures/punctuality-weighted.json', 'utf8')) as [
+    string,
+    string,
+    number,
+    string,
+  ][];
+  const lines = new Map(registry.lines.map((line) => [line.id, line]));
+  const ix = buildIndex(
+    stations,
+    (id) => lines.get(id)?.mode,
+    (id) => lines.get(id)?.ref,
+  );
+  let lost = 0;
+  const moved: string[] = [];
+  for (const [ref, station, count, expected] of rows) {
+    const actual = ix.match(ref, station);
+    if (!actual) lost += count;
+    else if (actual !== expected)
+      moved.push(`${ref} / ${station}: ${expected} -> ${actual} (${count})`);
+  }
+  assert.deepEqual(moved, [], 'baseline feed rows moved to another line');
+  // Stricter cross-town/directional/glued-suffix/generic-Bahnhof checks add
+  // ~1.8k rows that the baseline wrongly attributed to another line.
+  assert.ok(lost <= 17600, `lost ${lost} baseline feed rows`);
 });

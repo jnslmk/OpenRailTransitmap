@@ -10,7 +10,13 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chainWays, collapseParallelTracks, type Coord } from './lib/track.ts';
+import {
+  canonicalCorridorWays,
+  chainWays,
+  collapseParallelTracks,
+  splitParallelWaySpans,
+  type Coord,
+} from './lib/track.ts';
 
 /** Metres, at Braunschweig's latitude, as a longitude/latitude delta. */
 const M_LAT = 1 / 111320;
@@ -26,6 +32,63 @@ function eastward(x: number, y: number, len: number, off = 0): Coord[] {
 }
 
 const geomOf = (ways: Record<string, Coord[]>) => new Map(Object.entries(ways));
+
+test('differently segmented parallel heavy rail shares only the covered spans', () => {
+  const x = 10.52,
+    y = 52.26;
+  const geom = geomOf({
+    whole: eastward(x, y, 900),
+    a: eastward(x, y, 400, 10),
+    b: eastward(x + 400 * M_LON, y, 500, 10),
+    c: eastward(x, y, 250, 22),
+    d: eastward(x + 250 * M_LON, y, 650, 22),
+  });
+  const spans = splitParallelWaySpans([...geom.keys()], geom);
+  const expand = (id: string) => spans.get(id) ?? [id];
+  const ids = ['whole', 'a', 'b', 'c', 'd'].flatMap(expand);
+  const canonical = canonicalCorridorWays(ids, geom, (id) => (id.startsWith('whole:') ? 3 : 1));
+  const whole = expand('whole').map((id) => canonical.get(id));
+  assert.equal(whole.length, 3);
+  assert.deepEqual(
+    expand('a').map((id) => canonical.get(id)),
+    whole.slice(0, 2),
+  );
+  assert.deepEqual(
+    expand('b').map((id) => canonical.get(id)),
+    whole.slice(2),
+  );
+  assert.deepEqual(
+    expand('c').map((id) => canonical.get(id)),
+    whole.slice(0, 1),
+  );
+  assert.deepEqual(
+    expand('d').map((id) => canonical.get(id)),
+    whole.slice(1),
+  );
+});
+
+test('canonical heavy rail alignments combine nearby tracks but keep diverging and wide tracks', () => {
+  const geom = geomOf({
+    a: eastward(10.52, 52.26, 800),
+    b: eastward(10.52, 52.26, 800, 8),
+    c: eastward(10.52, 52.26, 800, 20),
+    wide: eastward(10.52, 52.26, 800, 55),
+    diverge: [
+      [10.52, 52.26],
+      [10.52 + 800 * M_LON, 52.26 + 70 * M_LAT],
+    ],
+    crossing: [
+      [10.52, 52.26],
+      [10.52, 52.26 + 800 * M_LAT],
+    ],
+  });
+  const map = canonicalCorridorWays([...geom.keys()], geom, (id) => (id === 'a' ? 10 : 0));
+  assert.equal(map.get('b'), 'a');
+  assert.equal(map.get('c'), 'a');
+  assert.notEqual(map.get('wide'), 'a');
+  assert.notEqual(map.get('diverge'), 'a');
+  assert.notEqual(map.get('crossing'), 'a');
+});
 
 test('collapses the opposite track of a double-track corridor', () => {
   const geom = geomOf({

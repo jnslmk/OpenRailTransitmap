@@ -928,3 +928,24 @@ test('a zero-budget build reuses an isolated cache without fetching untried stat
   assert.equal(result.budgetUsed, 0);
   assert.equal(fetch.mock.callCount(), 0);
 });
+
+test('distance-filtered stop matching accepts feed abbreviations', () => {
+  for (const [a, b] of [
+    ['Freiburg (Breisgau) Hbf', 'Freiburg (Brsg) Hbf'],
+    ['Dillingen (Donau)', 'Dillingen an der Donau'],
+    ['Leipzig Hbf', 'Leipzig Hauptbahnhof (Tiefgleise)'],
+  ]) {
+    assert.equal(namesMatch(a, b), true);
+    assert.equal(namesMatch(b, a), true);
+    assert.deepEqual(
+      bestMatch([stop('feed', b, 51, 8)], {
+        id: 'station',
+        name: a,
+        lat: 51,
+        lon: 8,
+        mode: 'rail',
+      }),
+      { id: 'feed' },
+    );
+  }
+});

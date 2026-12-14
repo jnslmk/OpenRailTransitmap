@@ -95,8 +95,27 @@ export function stationScoreName(score: LineScore, name: string): string | undef
       .trim()
       .toLowerCase()
       .replace(/\bhauptbahnhof\b/g, 'hbf');
-  const matches = Object.keys(score.stations).filter((n) => key(n) === key(name));
-  return matches.length === 1 ? matches[0] : undefined;
+  const names = Object.keys(score.stations);
+  const unique = (matches: string[]) => (matches.length === 1 ? matches[0] : undefined);
+  const exact = names.filter((n) => key(n) === key(name));
+  if (exact.length) return unique(exact);
+  // Only remove platform/side descriptors, never geographic qualifiers.
+  const parent = key(name)
+    .replace(
+      /(?:\s*\((?:tief|oben|s-bahn)\)|\s+(?:südseite|nordseite|westseite|ostseite|gleis\s+\S+))\s*$/i,
+      '',
+    )
+    .trim();
+  if (parent !== key(name)) {
+    const parents = names.filter((n) => key(n) === parent);
+    if (parents.length) return unique(parents);
+  }
+  // A city prefix is safe only when the complete suffix is unique. Generic
+  // station words and town names must never stand in for a particular city.
+  if (!parent.includes(' ') && !/^(?:hbf|bahnhof|neustadt)$/i.test(parent)) {
+    return unique(names.filter((n) => key(n).endsWith(` ${parent}`)));
+  }
+  return undefined;
 }
 
 /** A line's stations, worst first - the order the breakdown is read in. */

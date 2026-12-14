@@ -1,3 +1,4 @@
+import { collapsedSlots } from './lib/collapsed-slots.ts';
 /**
  * Stage 2: turn the osmium extract into renderable GeoJSON plus a line registry.
  *
@@ -14,9 +15,11 @@
  * a perpendicular offset ordinal.
  */
 
+import { cityLabelMatcher } from './lib/citylabels.ts';
 import { lineBounds, type RouteFeature } from './lib/line-bounds.ts';
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
 import { createReadStream } from 'node:fs';
 import { parse as parseYaml } from 'yaml';
 import { writeFeatures } from './lib/write.ts';
@@ -29,9 +32,16 @@ import {
   normaliseColour,
   stopRank,
   tileBufferUnits,
+  textOn,
   type Mode,
 } from '../shared/lnvg.ts';
-import { chainWays, collapseParallelTracks, type Coord } from './lib/track.ts';
+import {
+  canonicalCorridorWays,
+  chainWays,
+  collapseParallelTracks,
+  splitParallelWaySpans,
+  type Coord,
+} from './lib/track.ts';
 import {
   chainLengthM,
   dampTransientBumps,
@@ -40,7 +50,8 @@ import {
   trimEnd,
 } from './lib/taper.ts';
 import { coorientChains } from './lib/orient.ts';
-import { mergeOverlappingLines } from './lib/lines.ts';
+import { geometrySnapshot } from './geometry-snapshot.ts';
+import { mergeOverlappingLines, splitDistantRelations } from './lib/lines.ts';
 import { buildStopMarks, dedupePrimaryLabels, type MarkBundle } from './lib/stopmarks.ts';
 import { buildRailGraph, nearestNode, routeBetween, metres, type RailWay } from './lib/railpath.ts';
 import {
@@ -135,7 +146,7 @@ async function parseRelations(path: string): Promise<Relation[]> {
 
 const LONG_DISTANCE_REFS = /^(ICE|IC|EC|ECE|NJ|EN|RJ|TGV|THA|FLX|D|CNL)\s*\d*/i;
 
-function classify(tags: Record<string, string>): Mode | null {
+export function classify(tags: Record<string, string>): Mode | null {
   const route = tags.route;
   if (route === 'subway') return 'subway';
   if (route === 'tram') return 'tram';
@@ -150,7 +161,11 @@ function classify(tags: Record<string, string>): Mode | null {
   // S-Bahn: tagged network:metro, or an S-prefixed ref.
   if (tags['network:metro'] === 's-bahn' || /^S\s?\d+/i.test(ref)) return 'suburban';
   if (service === 'commuter') return 'suburban';
-  if (LONG_DISTANCE_REFS.test(ref)) return 'longdistance';
+  if (
+    LONG_DISTANCE_REFS.test(ref) ||
+    /\b(?:ICE\s*\d+|European Sleeper)\b/i.test([ref, tags.name, tags.operator].join(' '))
+  )
+    return 'longdistance';
   if (service === 'regional' || service === 'night') return 'regional';
   return ref ? 'regional' : null;
 }
@@ -602,6 +617,32 @@ async function main() {
   }
   console.log(`==> ${geom.size} way geometries (${railWays.length} heavy rail)`);
 
+  const relationById = new Map(relations.map((rel) => [rel.id, rel]));
+  for (const line of [...lines.values()]) {
+    if (line.network.trim() || line.mode === 'longdistance' || line.mode === 'coach') continue;
+    const members = line.relations
+      .map((id) => relationById.get(id))
+      .filter((r) => r !== undefined)
+      // Numeric ordering is stable across locales; IDs still change if the
+      // lowest relation in a disconnected component is removed from OSM.
+      .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0));
+    const groups = splitDistantRelations(members, geom).sort((a, b) =>
+      BigInt(a[0].id) < BigInt(b[0].id) ? -1 : BigInt(a[0].id) > BigInt(b[0].id) ? 1 : 0,
+    );
+    if (groups.length < 2) continue;
+    groups.forEach((group, i) => {
+      const id = i === 0 ? line.id : `${line.id}|relation-${group[0].id}`;
+      const component: Line = {
+        ...line,
+        id,
+        relations: group.map((r) => r.id),
+        wayIds: [...new Set(group.flatMap((r) => r.wayIds))],
+        stopIds: new Set(group.flatMap((r) => r.stopIds)),
+      };
+      lines.set(id, component);
+    });
+  }
+
   // Collapse the second track of every double-track corridor, so each line is
   // drawn once rather than as two strokes a lane apart. Once over the whole
   // network settles which track of each corridor is the one to draw, so that
@@ -612,6 +653,35 @@ async function main() {
   const useCount = new Map<string, number>();
   for (const line of lines.values()) {
     for (const w of line.wayIds) useCount.set(w, (useCount.get(w) ?? 0) + 1);
+  }
+  const heavyWays = new Set(railWays.map((way) => way.id));
+  const spans = splitParallelWaySpans(
+    [...useCount.keys()].filter((id) => heavyWays.has(id)),
+    geom,
+  );
+  for (const line of lines.values()) {
+    if (line.mode === 'tram' || line.mode === 'subway' || line.mode === 'coach') continue;
+    line.wayIds = line.wayIds.flatMap((id) => spans.get(id) ?? [id]);
+  }
+  for (const ids of spans.values()) for (const id of ids) heavyWays.add(id);
+  useCount.clear();
+  for (const line of lines.values())
+    for (const id of line.wayIds) {
+      useCount.set(id, (useCount.get(id) ?? 0) + 1);
+    }
+  const corridorWays = canonicalCorridorWays(
+    [...useCount.keys()].filter((id) => heavyWays.has(id)),
+    geom,
+    (id) => useCount.get(id) ?? 0,
+    20,
+  );
+  for (const line of lines.values()) {
+    if (line.mode === 'tram' || line.mode === 'subway' || line.mode === 'coach') continue;
+    line.wayIds = [...new Set(line.wayIds.map((id) => corridorWays.get(id) ?? id))];
+  }
+  useCount.clear();
+  for (const line of lines.values()) {
+    for (const id of line.wayIds) useCount.set(id, (useCount.get(id) ?? 0) + 1);
   }
   const everyWay = [...useCount.keys()];
   const canonical = new Set(
@@ -657,7 +727,9 @@ async function main() {
     const la = lines.get(a)!,
       lb = lines.get(b)!;
     const d = MODE_SPECS[lb.mode].order - MODE_SPECS[la.mode].order;
-    return d !== 0 ? d : la.ref.localeCompare(lb.ref, 'de', { numeric: true });
+    return d !== 0
+      ? d
+      : la.ref.localeCompare(lb.ref, 'de', { numeric: true }) || a.localeCompare(b);
   }
 
   const segments = new Map<string, { lineIds: string[]; wayIds: string[] }>();
@@ -768,6 +840,22 @@ async function main() {
     segSlots.push(seg.slots);
   }
   const slotFor = (segIdx: number, lineId: string) => segSlots[segIdx].get(lineId)!;
+  const ldCounts = segInfos.map(
+    (seg) => seg.lineIds.filter((id) => lineModes.get(id) === 'longdistance').length,
+  );
+  const segCollapsedSlots = segInfos.map((seg, segIdx) =>
+    ldCounts[segIdx] < 3
+      ? segSlots[segIdx]
+      : collapsedSlots(
+          [...seg.lineIds]
+            .sort((a, b) => slotFor(segIdx, a) - slotFor(segIdx, b))
+            .map((id) => ({ id, mode: lineModes.get(id)! })),
+        ),
+  );
+  const collapsedFor = (segIdx: number, lineId: string) => segCollapsedSlots[segIdx].get(lineId)!;
+  console.log(
+    `==> ${ldCounts.filter((n) => n >= 3).length} segments collapse long-distance lines (maximum ${ldCounts.reduce((max, n) => Math.max(max, n), 0)})`,
+  );
 
   {
     // Slots spanned vs lines actually present, per segment: 0 for compacted
@@ -814,19 +902,35 @@ async function main() {
   // Gathering stays in this pipeline because it owns the stitched corridor
   // geometry. Pairing, orientation and trim-collision decisions live behind
   // taper.ts's resolveTapers seam, where direct consumers can exercise them.
+  const taperSegments = segInfos.map((segment, segIdx) => ({
+    ...segment,
+    slots: segSlots[segIdx],
+    slotsC: segCollapsedSlots[segIdx],
+  }));
+  const junctionDecisions: import('./lib/taper.ts').JunctionDecision[] | undefined = process.env
+    .GEOMETRY_SNAPSHOT
+    ? []
+    : undefined;
+  const taperResolution = resolveTapers(taperSegments, lineModes, junctionDecisions);
+  const { curves, trims, diagnostics: taperDiagnostics } = taperResolution;
+  if (process.env.GEOMETRY_SNAPSHOT) {
+    writeFileSync(
+      process.env.GEOMETRY_SNAPSHOT,
+      JSON.stringify(geometrySnapshot(taperSegments, taperResolution, junctionDecisions)),
+    );
+  }
   const {
-    curves,
-    trims,
-    diagnostics: taperDiagnostics,
-  } = resolveTapers(
-    segInfos.map((segment, segIdx) => ({ ...segment, slots: segSlots[segIdx] })),
-    lineModes,
-  );
-  const { tapered, skippedAmbiguous, skippedShort, skippedCollision, shortened, occupiedLanding } =
-    taperDiagnostics;
+    tapered,
+    skippedAmbiguous,
+    skippedShort,
+    skippedSharp,
+    skippedCollision,
+    shortened,
+    occupiedLanding,
+  } = taperDiagnostics;
   console.log(
     `==> ${tapered} slot tapers (${skippedAmbiguous} skipped: ambiguous junction, ` +
-      `${skippedShort} skipped: chain too short, ${skippedCollision} skipped: trims collided)`,
+      `${skippedShort} skipped: chain too short, ${skippedSharp} skipped: sharp turn, ${skippedCollision} skipped: trims collided)`,
   );
   // A shortened ramp is still preferable to the hard step it replaces.
   console.log(`==> ${shortened} tapers ramped shorter than asked, to fit the chain they had`);
@@ -849,8 +953,42 @@ async function main() {
         const eM = trim?.endM ?? 0;
         if (sM === 0 && eM === 0) return chain;
         let c = chain;
-        if (sM > 0) c = trimEnd(c, sM, true)?.kept ?? c;
-        if (eM > 0) c = trimEnd(c, eM, false)?.kept ?? c;
+        for (const [distance, fromStart, minzoom] of [
+          [sM, true, trim?.startMinzoom],
+          [eM, false, trim?.endMinzoom],
+        ] as const) {
+          if (distance <= 0) continue;
+          const cut = trimEnd(c, distance, fromStart);
+          if (!cut) continue;
+          c = cut.kept;
+          const modeMinzoom = MODE_SPECS[line.mode].minzoom;
+          if (minzoom !== undefined && minzoom > modeMinzoom) {
+            const fallback = {
+              type: 'Feature' as const,
+              geometry: { type: 'LineString' as const, coordinates: cut.cut },
+              tippecanoe: { minzoom: modeMinzoom, maxzoom: minzoom - 1 },
+              properties: {
+                line: line.id,
+                ref: line.ref,
+                name: line.name,
+                mode: line.mode,
+                colour: line.colour,
+                textColour: textOn(line.colour),
+                operator: line.operator,
+                network: line.network,
+                offset: slotFor(segIdx, lineId),
+                offsetC: collapsedFor(segIdx, lineId),
+                ...(line.mode === 'longdistance' && ldCounts[segIdx] >= 3
+                  ? { ldCount: ldCounts[segIdx] }
+                  : {}),
+                bundle: n,
+                taperFallback: 1,
+                lenM: 0,
+              },
+            };
+            features.push(fallback);
+          }
+        }
         return c;
       });
       const totalLenM = parts.reduce((sum, c) => sum + chainLengthM(c), 0);
@@ -866,9 +1004,14 @@ async function main() {
           name: line.name,
           mode: line.mode,
           colour: line.colour,
+          textColour: textOn(line.colour),
           operator: line.operator,
           network: line.network,
           offset: slotFor(segIdx, lineId),
+          offsetC: collapsedFor(segIdx, lineId),
+          ...(line.mode === 'longdistance' && ldCounts[segIdx] >= 3
+            ? { ldCount: ldCounts[segIdx] }
+            : {}),
           bundle: n,
           lenM: Math.round(totalLenM),
         },
@@ -881,7 +1024,7 @@ async function main() {
   // The client renders each visible taper as a smooth C1 cosine S-curve at the
   // live zoom (src/tapers.ts), eliminating stair-step artifacts completely while
   // cutting vector-tile feature count by ~5x.
-  curves.forEach(({ lineId, bundle, minzoom, path, up, down }, taperId) => {
+  curves.forEach(({ lineId, bundle, minzoom, path, up, down, upC, downC, ldCount }, taperId) => {
     const line = lines.get(lineId)!;
     maxAbsOffset = Math.max(maxAbsOffset, Math.abs(up), Math.abs(down));
     const first = path[0];
@@ -896,9 +1039,13 @@ async function main() {
         name: line.name,
         mode: line.mode,
         colour: line.colour,
+        textColour: textOn(line.colour),
         operator: line.operator,
         network: line.network,
         offset: (up + down) / 2,
+        offsetC: (upC + downC) / 2,
+        offsetUpC: upC,
+        offsetDownC: downC,
         taper: 1,
         taperId,
         offsetUp: up,
@@ -907,6 +1054,7 @@ async function main() {
         ay: first[1],
         bx: last[0],
         by: last[1],
+        ...(ldCount ? { ldCount } : {}),
         bundle,
       },
     });
@@ -952,6 +1100,7 @@ async function main() {
           name: line.name,
           mode: line.mode,
           colour: line.colour,
+          textColour: textOn(line.colour),
           operator: line.operator,
           network: line.network,
           offset: 0,
@@ -1174,12 +1323,33 @@ async function main() {
       lineIds: ordered,
       chains: seg.chains,
       slots: ordered.map((id) => slotFor(segIdx, id)),
+      slotsC: ordered.map((id) => collapsedFor(segIdx, id)),
     };
   });
 
+  const consolidatedPills = new Map<string, Coord[]>();
   const marks = buildStopMarks(
     markBundles,
-    stations.map((st) => ({ id: st.id, coord: st.geometry.coordinates, served: st.served })),
+    stations.map((st) => {
+      const modes = [...new Set([...st.served].map((id) => lines.get(id)!.mode))];
+      return {
+        id: st.id,
+        coord: st.geometry.coordinates,
+        served: st.served,
+        name: st.props.name,
+        rank: st.served.size
+          ? stopRank(modes, st.served.size, /Hbf|Hauptbahnhof/.test(st.props.name))
+          : 3,
+      };
+    }),
+    {
+      tapers: curves,
+      onConsolidated: (id, coord) => {
+        const list = consolidatedPills.get(id) ?? [];
+        list.push(coord);
+        consolidatedPills.set(id, list);
+      },
+    },
   );
 
   const stationFeatures = stations.map((st) => {
@@ -1219,7 +1389,18 @@ async function main() {
         // radius keeps the old dot there rather than vanishing - and so does
         // every coach stop, because a GTFS shape is not one of the bundles the
         // marks are measured on.
-        pill: marks.get(st.id)?.length ? 1 : 0,
+        pill: marks.has(st.id) ? 1 : 0,
+        pillOffsetM:
+          marks.get(st.id)?.length || consolidatedPills.has(st.id)
+            ? Math.round(
+                Math.min(
+                  ...[
+                    ...(marks.get(st.id) ?? []).map((mark) => mark.coord),
+                    ...(consolidatedPills.get(st.id) ?? []),
+                  ].map((coord) => metres(st.geometry.coordinates, coord)),
+                ),
+              )
+            : -1,
       },
     };
   });
@@ -1228,7 +1409,9 @@ async function main() {
   console.log(`==> ${stationFeatures.length} stations (${servedCount} with at least one line)`);
 
   const byRank = new Map<number, number>();
+  const matchCityLabel = cityLabelMatcher(places);
   const markFeatures = stationFeatures.flatMap((f) => {
+    const city = matchCityLabel(f.properties.name, f.geometry.coordinates);
     if (!f.properties.lineCount) return [];
     const rank = f.properties.rank;
     byRank.set(rank, (byRank.get(rank) ?? 0) + 1);
@@ -1244,9 +1427,12 @@ async function main() {
         bearing: 0,
         mid: 0,
         span: 1,
+        midC: 0,
+        spanC: 1,
         lines: String(f.properties.lines).split(',').filter(Boolean),
       },
     ];
+    if (!list.length) return [];
 
     // One name per station, on the widest of its bars - a junction has a mark
     // per corridor and would otherwise be labelled once per corridor too.
@@ -1257,11 +1443,15 @@ async function main() {
       properties: {
         station: f.properties.id,
         name: f.properties.name,
+        cityPop: city?.properties.population ?? -1,
+        cityIsCity: city?.properties.place === 'city' ? 1 : 0,
         // The lines *this bar* covers, not the station's - so switching a mode
         // off takes away the bars that were only ever about that mode.
         lines: m.lines.join(','),
         span: m.span,
         mid: Number(m.mid.toFixed(3)),
+        midC: Number(m.midC.toFixed(3)),
+        spanC: m.spanC,
         bearing: Number(m.bearing.toFixed(1)),
         rank,
         lineCount: f.properties.lineCount,
@@ -1320,7 +1510,38 @@ async function main() {
   // --- write ----------------------------------------------------------------
   await writeFeatures(`${OUT}/routes.geojsonl`, features);
   writeFileSync('public/line-bounds.json', JSON.stringify(lineBounds(features)));
-  await writeFeatures(`${OUT}/stations.geojsonl`, stationFeatures);
+  const servedStations = stationFeatures.filter((f) => f.properties.lineCount > 0);
+  writeFileSync(
+    'public/stations.json',
+    JSON.stringify(
+      servedStations
+        .sort(
+          (a, b) =>
+            a.properties.rank - b.properties.rank ||
+            b.properties.lineCount - a.properties.lineCount ||
+            a.properties.id.localeCompare(b.properties.id),
+        )
+        .map((f) => ({
+          id: f.properties.id,
+          name: f.properties.name,
+          at: f.geometry.coordinates.map((value) => Math.round(value * 100000) / 100000),
+          lines: f.properties.lines.split(','),
+          uicRef: f.properties.uic_ref,
+          stopId: f.properties.stopId,
+          rank: f.properties.rank,
+        })),
+    ),
+  );
+  const stationsByZoom = new Map<number, typeof stationFeatures>();
+  for (const station of servedStations) {
+    const z = markTileZoom(station.properties.rank);
+    const bucket = stationsByZoom.get(z) ?? [];
+    bucket.push(station);
+    stationsByZoom.set(z, bucket);
+  }
+  for (const [z, bucket] of stationsByZoom) {
+    await writeFeatures(`${OUT}/stations-z${z}.geojsonl`, bucket);
+  }
 
   // The marks go out one file per tier, keyed by the zoom that tier appears at,
   // because that zoom is the only thing tippecanoe will let us say per *pass*
@@ -1395,7 +1616,9 @@ async function main() {
   console.log(`==> OSM colour coverage: ${tagged}/${fromOsm.length} (${pct}%)`);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

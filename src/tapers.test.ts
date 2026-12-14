@@ -1,7 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BUNDLE_PITCH_PX, spreadAt } from '../shared/lnvg.ts';
-import { buildSmoothTaperCurve, cosineEase, fromMercatorPx, toMercatorPx } from './tapers.ts';
+import {
+  buildSmoothTaperCurve,
+  cosineEase,
+  fromMercatorPx,
+  mergeTaperPieces,
+  toMercatorPx,
+} from './tapers.ts';
 
 test('Mercator pixel round-trip preserves coordinates', () => {
   const pt: [number, number] = [9.8013, 52.3109];
@@ -18,6 +24,28 @@ test('cosineEase is C1-smooth and bounded on [0, 1]', () => {
   // Zero slope near ends: tiny change in first 1% vs middle 1%
   assert.ok(cosineEase(0.01) < 0.001);
   assert.ok(cosineEase(0.51) - cosineEase(0.5) > 0.015);
+});
+
+test('clipped curved taper uses visible arc length and distances to anchors', () => {
+  const zoom = 14;
+  const base = toMercatorPx([10, 52], zoom);
+  const point = (x: number, y: number) => fromMercatorPx([base[0] + x, base[1] + y], zoom);
+  const coords = [point(10, 0), point(30, 0), point(30, 20)];
+  const curve = buildSmoothTaperCurve(coords, 0, 1, zoom, point(0, 0), point(30, 30));
+  const pitch = BUNDLE_PITCH_PX * spreadAt(zoom);
+  const start = toMercatorPx(curve[0], zoom);
+  const end = toMercatorPx(curve.at(-1)!, zoom);
+  assert.ok(Math.abs((start[1] - base[1]) / pitch - cosineEase(1 / 6)) < 1e-6);
+  assert.ok(Math.abs((base[0] + 30 - end[0]) / pitch - cosineEase(5 / 6)) < 1e-6);
+});
+
+test('a reversed taper retains a consistent normal instead of flipping offsets', () => {
+  const zoom = 14;
+  const a: [number, number] = [9.8, 52.31];
+  const b: [number, number] = [9.804, 52.31];
+  const curve = buildSmoothTaperCurve([a, b, a], 1, 1, zoom);
+  const originalY = toMercatorPx(a, zoom)[1];
+  for (const point of curve) assert.ok(toMercatorPx(point, zoom)[1] > originalY);
 });
 
 test('buildSmoothTaperCurve matches exact right-hand bandOffset at both ends', () => {
@@ -43,4 +71,148 @@ test('buildSmoothTaperCurve matches exact right-hand bandOffset at both ends', (
     const curY = toMercatorPx(curve[i], zoom)[1];
     assert.ok(curY > prevY, `step ${i} not monotonic`);
   }
+});
+
+test('taper piece stitching preserves curved vertices with reversing projection', () => {
+  const anchorA: [number, number] = [0, 0];
+  const anchorB: [number, number] = [10, 0];
+  // Projection along the chord runs 0, 6, 4, 10: the middle vertex projects
+  // backwards but must stay verbatim in the rendered geometry.
+  const curved: [number, number][] = [
+    [0, 0],
+    [6, 1],
+    [4, 2],
+    [10, 0],
+  ];
+  assert.deepEqual(mergeTaperPieces([curved], anchorA, anchorB), curved);
+});
+
+test('taper piece stitching skips only the overlapping prefix and keeps curve tails', () => {
+  const anchorA: [number, number] = [0, 0];
+  const anchorB: [number, number] = [10, 0];
+  const first: [number, number][] = [
+    [0, 0],
+    [3, 1],
+    [5, 0],
+  ];
+  const second: [number, number][] = [
+    [4, -1],
+    [6, 2],
+    [8, 1],
+    [10, 0],
+  ];
+  const reversed: [number, number][] = [...second].reverse();
+  const merged = mergeTaperPieces([first, reversed], anchorA, anchorB);
+  assert.deepEqual(merged, [
+    [0, 0],
+    [3, 1],
+    [5, 0],
+    [6, 2],
+    [8, 1],
+    [10, 0],
+  ]);
+});
+
+test('unclipped curved taper is reusable without anchors as its longest piece', () => {
+  const a: [number, number][] = [
+    [0, 0],
+    [1, 1],
+    [2, 0],
+  ];
+  const longer: [number, number][] = [
+    [0, 0],
+    [5, 3],
+    [4, 4],
+    [10, 0],
+  ];
+  assert.deepEqual(mergeTaperPieces([a, longer]), longer);
+});
+
+test('identical duplicate curved pieces with a trailing vertex below the interior maximum are not retraced', () => {
+  const anchorA: [number, number] = [0, 0];
+  const anchorB: [number, number] = [10, 0];
+  // Projections: 0, 8, 6 — the final vertex lies behind the interior maximum.
+  const curved: [number, number][] = [
+    [0, 0],
+    [8, 1],
+    [6, 2],
+  ];
+  assert.deepEqual(mergeTaperPieces([curved, curved], anchorA, anchorB), curved);
+  const extended: [number, number][] = [
+    [0, 0],
+    [8, 1],
+    [6, 2],
+    [9, 0],
+    [12, 0],
+  ];
+  assert.deepEqual(mergeTaperPieces([curved, extended], anchorA, anchorB), extended);
+});
+
+test('clip-boundary fragment sharing only the start vertex does not append a backwards retrace', () => {
+  const anchorA: [number, number] = [0, 0];
+  const anchorB: [number, number] = [10, 0];
+  const full: [number, number][] = [
+    [0, 0],
+    [5, 0],
+    [10, 0],
+  ];
+  const fragment: [number, number][] = [
+    [0, 0],
+    [2, 0],
+  ];
+  assert.deepEqual(mergeTaperPieces([full, fragment], anchorA, anchorB), full);
+  // Quantised tile-clip endpoint near the interior of the merged path.
+  const clipped: [number, number][] = [
+    [0, 0],
+    [2, 1e-5],
+  ];
+  assert.deepEqual(mergeTaperPieces([full, clipped], anchorA, anchorB), full);
+  // A fragment that genuinely advances past the merged endpoint is appended.
+  const extension: [number, number][] = [
+    [0, 0],
+    [7, 1],
+  ];
+  assert.deepEqual(
+    mergeTaperPieces(
+      [
+        [
+          [0, 0],
+          [5, 0],
+        ],
+        extension,
+      ],
+      anchorA,
+      anchorB,
+    ),
+    [
+      [0, 0],
+      [5, 0],
+      [7, 1],
+    ],
+  );
+});
+
+test('quantised overlapping prefix before a genuine taper extension is trimmed', () => {
+  const anchorA: [number, number] = [0, 0];
+  const anchorB: [number, number] = [10, 0];
+  // Shorter clipped piece is seen first; the longer piece shares only its
+  // start vertex exactly and repeats the prefix slightly off-path due to tile
+  // quantisation before extending to [8, 0].
+  const short: [number, number][] = [
+    [0, 0],
+    [2, 1e-5],
+    [4, 1e-5],
+  ];
+  const longer: [number, number][] = [
+    [0, 0],
+    [2, 2e-5],
+    [4, 2e-5],
+    [8, 0],
+  ];
+  assert.deepEqual(mergeTaperPieces([short, longer], anchorA, anchorB), [
+    [0, 0],
+    [2, 1e-5],
+    [4, 1e-5],
+    [8, 0],
+  ]);
 });

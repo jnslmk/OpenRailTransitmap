@@ -17,9 +17,8 @@
  * band its centre ordinal names, at every zoom, with no expression having to
  * know what the other is doing. Image length is measured in the same unit, so a
  * six-band bar covers six bands. The price is that the bar's *thickness* scales
- * with the spread too, which is why below z11 - where the spread deliberately
- * collapses so national-scale bundles read as one trunk - the marks are drawn
- * as plain dots instead and the pills fade in over the changeover.
+ * with the spread too, so at low zoom the marks start as plain dots and
+ * the pills fade in as the collapsed bundles spread apart.
  */
 
 import type { Map as MLMap } from 'maplibre-gl';
@@ -48,6 +47,7 @@ const MAX_SPAN = 64;
 
 /** Image ids are `<prefix><span>`, so the style can build one with `concat`. */
 export const PILL_IMAGE_PREFIX = 'stop-pill-';
+export const MUTED_PILL_IMAGE_PREFIX = 'stop-pill-muted-';
 
 /** Image length in `icon-size` 1 pixels: the bands covered, plus a round end. */
 export const pillLength = (span: number) => (Math.max(1, span) - 1) * PILL_PITCH + PILL_THICKNESS;
@@ -57,13 +57,13 @@ export const pillLength = (span: number) => (Math.max(1, span) - 1) * PILL_PITCH
  * displayed size; a supersampled bitmap aliases when its atlas is minified
  * without mipmaps. The halo supplies the outline, with padding for its AA.
  */
-function drawPill(span: number): ImageData {
+function drawPill(span: number, muted = false): ImageData {
   const length = pillLength(span);
   const w = Math.ceil(length) + 2 * PADDING;
   const h = PILL_THICKNESS + 2 * PADDING;
   const image = new ImageData(w, h);
   const halfSegment = (length - PILL_THICKNESS) / 2;
-  const radius = PILL_THICKNESS / 2 - PILL_STROKE;
+  const radius = PILL_THICKNESS / 2 - (muted ? PILL_STROKE * 0.8 : PILL_STROKE);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const dx = Math.max(0, Math.abs(x + 0.5 - w / 2) - halfSegment);
@@ -88,10 +88,10 @@ function drawPill(span: number): ImageData {
  */
 export function registerPillImages(map: MLMap): void {
   map.on('styleimagemissing', (e: { id: string }) => {
-    const match = new RegExp(`^${PILL_IMAGE_PREFIX}(\\d+)$`).exec(e.id);
+    const match = new RegExp(`^${PILL_IMAGE_PREFIX}(muted-)?(\\d+)$`).exec(e.id);
     if (!match || map.hasImage(e.id)) return;
-    const span = Math.min(MAX_SPAN, Number(match[1]));
-    const image = drawPill(span);
+    const span = Math.min(MAX_SPAN, Number(match[2]));
+    const image = drawPill(span, Boolean(match[1]));
     map.addImage(e.id, image, { sdf: true });
   });
 }

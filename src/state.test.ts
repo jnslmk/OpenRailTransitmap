@@ -45,3 +45,11 @@ test('bike carriage cannot be restored for a walking journey', () => {
   assert.equal(restored('?bike=0&carry=1').plan.carriage, false);
   assert.equal(restored('?bike=90&carry=1').plan.carriage, true);
 });
+
+test('bike URL values snap to the nearest supported slider step', () => {
+  assert.equal(restored('?bike=15').plan.bikeMinutes, 15);
+  assert.equal(restored('?bike=37').plan.bikeMinutes, 30);
+  assert.equal(restored('?bike=100').plan.bikeMinutes, 90);
+  assert.equal(restored('?bike=-2').plan.bikeMinutes, 0);
+  assert.equal(restored('?bike=garbage').plan.bikeMinutes, restored('').plan.bikeMinutes);
+});

@@ -29,6 +29,9 @@
  */
 
 import type { Coord } from './track.ts';
+import { metres } from './track.ts';
+import type { ResolvedSmoothTaper } from './taper.ts';
+import { STOP_TIER_BY_RANK } from '../../shared/lnvg.ts';
 
 const M_PER_DEG = 111320;
 const DEG = 180 / Math.PI;
@@ -45,6 +48,7 @@ export interface MarkBundle {
    * that knows where they landed. See its corridor-wide slot block.
    */
   slots: number[];
+  slotsC?: number[];
   /** The stitched corridor. Marks are anchored on these exact coordinates. */
   chains: Coord[][];
 }
@@ -54,6 +58,8 @@ export interface MarkStation {
   id: string;
   coord: Coord;
   served: Set<string>;
+  name?: string;
+  rank?: number;
 }
 
 export interface StopMark {
@@ -69,11 +75,15 @@ export interface StopMark {
   mid: number;
   /** How many band slots the bar covers. 1 is a plain dot. */
   span: number;
+  midC: number;
+  spanC: number;
   /** The lines that stop here, in bundle order. */
   lines: string[];
 }
 
 export interface MarkOptions {
+  tapers?: readonly ResolvedSmoothTaper[];
+  onConsolidated?: (station: string, coord: Coord) => void;
   /**
    * How far a station may sit from the corridor drawn for it. Stop members are
    * already snapped to a station within 300 m (see `build.ts`), so a corridor
@@ -172,6 +182,8 @@ interface Draft {
   bearing: number;
   lo: number;
   hi: number;
+  loC: number;
+  hiC: number;
   lines: string[];
   d: number;
 }
@@ -210,6 +222,73 @@ export function buildStopMarks(
   const maxM = opts.maxM ?? 300;
   const mergeDeg = opts.mergeDeg ?? 25;
   const mergeCrossM = opts.mergeCrossM ?? 12;
+  const tapersByLine = new Map<string, ResolvedSmoothTaper[]>();
+  const taperBounds = new Map<ResolvedSmoothTaper, [number, number, number, number]>();
+  for (const taper of opts.tapers ?? []) {
+    const list = tapersByLine.get(taper.lineId) ?? [];
+    list.push(taper);
+    tapersByLine.set(taper.lineId, list);
+    let minX = Infinity,
+      minY = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity;
+    for (const [x, y] of taper.path) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+    taperBounds.set(taper, [minX, minY, maxX, maxY]);
+  }
+
+  const effectiveSlot = (
+    id: string,
+    anchor: Coord,
+    bearing: number,
+    fallback: number,
+    rank: number,
+    collapsed = false,
+  ): number => {
+    let bestDistance = 3;
+    let result = fallback;
+    for (const taper of tapersByLine.get(id) ?? []) {
+      // A single mark position is shared by all zooms. Prefer the static slot
+      // if the bar is fully visible before this taper and its fallback stubs do.
+      // Bars: rank 0 is full from z8, ranks 1-2 from z11, and tram stops only
+      // from their own z12 mark tier.
+      const barZoom = Math.max(rank === 0 ? 8 : 11, STOP_TIER_BY_RANK[rank]?.mark ?? 11);
+      if (barZoom < taper.minzoom) continue;
+      const [minX, minY, maxX, maxY] = taperBounds.get(taper)!;
+      if (
+        anchor[0] < minX - 0.0001 ||
+        anchor[0] > maxX + 0.0001 ||
+        anchor[1] < minY - 0.0001 ||
+        anchor[1] > maxY + 0.0001
+      )
+        continue;
+      const lengths = taper.path.slice(1).map((p, i) => metres(taper.path[i], p));
+      const total = lengths.reduce((a, b) => a + b, 0);
+      if (!total) continue;
+      let walked = 0;
+      for (let i = 0; i < lengths.length; i++) {
+        const a = taper.path[i],
+          b = taper.path[i + 1];
+        const hit = projectToSegment(a, b, anchor);
+        if (hit.d < bestDistance && headingDelta(crossBearing(a, b), bearing) < 30) {
+          const t = (walked + metres(a, hit.foot)) / total;
+          const eased = 0.5 - 0.5 * Math.cos(Math.PI * t);
+          const up = collapsed ? taper.upC : taper.up;
+          const down = collapsed ? taper.downC : taper.down;
+          const raw = up + (down - up) * eased;
+          const diff = Math.abs(((((crossBearing(a, b) - bearing) % 360) + 540) % 360) - 180);
+          result = diff > 90 ? -raw : raw;
+          bestDistance = hit.d;
+        }
+        walked += lengths[i];
+      }
+    }
+    return result;
+  };
 
   // Stations are smeared over their 3x3 cell neighbourhood, so a corridor
   // vertex only ever needs to look in the one cell it falls in. 20k stations
@@ -284,15 +363,17 @@ export function buildStopMarks(
       let a = chain[Math.max(0, hit.vi - 1)];
       let b = chain[Math.min(chain.length - 1, hit.vi + 1)];
       let bestD = Infinity;
-      for (const [p, q] of [
-        [chain[hit.vi - 1], chain[hit.vi]],
-        [chain[hit.vi], chain[hit.vi + 1]],
-      ] as [Coord | undefined, Coord | undefined][]) {
+      let segmentIndex = Math.max(0, hit.vi - 1);
+      for (const [p, q, index] of [
+        [chain[hit.vi - 1], chain[hit.vi], hit.vi - 1],
+        [chain[hit.vi], chain[hit.vi + 1], hit.vi],
+      ] as [Coord | undefined, Coord | undefined, number][]) {
         if (!p || !q) continue;
         const { d, foot } = projectToSegment(p, q, st.coord);
         if (d < bestD) {
           bestD = d;
           anchor = foot;
+          segmentIndex = index;
           a = p;
           b = q;
         }
@@ -303,7 +384,32 @@ export function buildStopMarks(
       for (const id of bundle.lineIds) if (st.served.has(id)) servedCount++;
       if (servedCount === 0) continue;
 
-      const bearing = crossBearing(a, b);
+      // Measure a local 25 m tangent around the snapped point; a single short
+      // OSM switch segment can point quite differently from its corridor.
+      const walk = (direction: -1 | 1): Coord => {
+        let point = anchor;
+        let index = direction < 0 ? segmentIndex : segmentIndex + 1;
+        let remaining = 12.5;
+        while (index >= 0 && index < chain.length) {
+          const next = chain[index];
+          const kx = M_PER_DEG * Math.cos((point[1] * Math.PI) / 180);
+          const distance = Math.hypot((next[0] - point[0]) * kx, (next[1] - point[1]) * M_PER_DEG);
+          if (distance >= remaining && distance > 0) {
+            const t = remaining / distance;
+            return [point[0] + (next[0] - point[0]) * t, point[1] + (next[1] - point[1]) * t];
+          }
+          remaining -= distance;
+          point = next;
+          index += direction;
+        }
+        return point;
+      };
+      const localA = walk(-1);
+      const localB = walk(1);
+      const bearing = crossBearing(
+        localA[0] === localB[0] && localA[1] === localB[1] ? a : localA,
+        localA[0] === localB[0] && localA[1] === localB[1] ? b : localB,
+      );
       const list = hitsByStation.get(st.id);
       const entry: BundleHit = { bundleIdx: bi, d: bestD, coord: anchor, bearing, servedCount };
       if (list) list.push(entry);
@@ -358,19 +464,138 @@ export function buildStopMarks(
       const hit = hitByBundle.get(bi)!;
       const flags = bundle.lineIds.map((id) => anchored.has(id));
       for (const [first, last] of runs(flags)) {
+        const slots = bundle.lineIds
+          .slice(first, last + 1)
+          .map((id, i) =>
+            effectiveSlot(id, hit.coord, hit.bearing, bundle.slots[first + i], st.rank ?? 3),
+          );
+        const slotsC = bundle.lineIds
+          .slice(first, last + 1)
+          .map((id, i) =>
+            effectiveSlot(
+              id,
+              hit.coord,
+              hit.bearing,
+              (bundle.slotsC ?? bundle.slots)[first + i],
+              st.rank ?? 3,
+              true,
+            ),
+          );
         list.push({
           station: stId,
           bundle: bi,
           coord: hit.coord,
           bearing: hit.bearing,
-          lo: bundle.slots[first],
-          hi: bundle.slots[last],
+          lo: Math.min(...slots),
+          hi: Math.max(...slots),
+          loC: Math.min(...slotsC),
+          hiC: Math.max(...slotsC),
           lines: bundle.lineIds.slice(first, last + 1),
           d: hit.d,
         });
       }
     }
     if (list.length) drafts.set(stId, list);
+  }
+
+  // Consolidate duplicate station nodes only within the same slot frame.
+  // Different bundle frames cannot safely have their ordinal spans unioned.
+  const normalizeName = (s: string) => s.trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+  const sameName = (a: string, b: string) => {
+    a = normalizeName(a);
+    b = normalizeName(b);
+    return (
+      !!a &&
+      !!b &&
+      (a === b || (a.length >= 5 && b.endsWith(` ${a}`)) || (b.length >= 5 && a.endsWith(` ${b}`)))
+    );
+  };
+  const byBundle = new Map<number, Draft[]>();
+  const orderedStations = [...stations].sort(
+    (a, b) =>
+      (a.rank ?? 3) - (b.rank ?? 3) || b.served.size - a.served.size || a.id.localeCompare(b.id),
+  );
+  for (const st of orderedStations) {
+    const list = drafts.get(st.id);
+    if (!list || !st.name) continue;
+    const remaining: Draft[] = [];
+    for (const draft of list) {
+      const candidates = byBundle.get(draft.bundle) ?? [];
+      const host = candidates.find((candidate) => {
+        if (candidate.station === st.id) return false;
+        const owner = stationById.get(candidate.station)!;
+        if (
+          !owner.name ||
+          !sameName(st.name!, owner.name) ||
+          metres(draft.coord, candidate.coord) > 55
+        )
+          return false;
+        const lines = new Set([...draft.lines, ...candidate.lines]);
+        const ids = bundles[draft.bundle].lineIds;
+        const indexes = ids.map((id, i) => (lines.has(id) ? i : -1)).filter((i) => i >= 0);
+        return (
+          indexes.length > 0 && indexes[indexes.length - 1] - indexes[0] + 1 === indexes.length
+        );
+      });
+      if (host) {
+        opts.onConsolidated?.(st.id, host.coord);
+        host.lo = Math.min(host.lo, draft.lo);
+        host.hi = Math.max(host.hi, draft.hi);
+        host.loC = Math.min(host.loC, draft.loC);
+        host.hiC = Math.max(host.hiC, draft.hiC);
+        for (const id of draft.lines) if (!host.lines.includes(id)) host.lines.push(id);
+      } else {
+        remaining.push(draft);
+        candidates.push(draft);
+        byBundle.set(draft.bundle, candidates);
+      }
+    }
+    drafts.set(st.id, remaining);
+  }
+
+  // Nearby parallel bundles may describe the two tracks of the same stop.
+  // Keep the host's slot frame; ordinals from another bundle cannot be unioned.
+  const nearby = new Map<string, Draft[]>();
+  const gridSize = 0.001;
+  for (const st of orderedStations) {
+    const remaining: Draft[] = [];
+    for (const draft of drafts.get(st.id) ?? []) {
+      const x = Math.floor(draft.coord[0] / gridSize);
+      const y = Math.floor(draft.coord[1] / gridSize);
+      let host: Draft | undefined;
+      for (let dx = -1; dx <= 1 && !host; dx++) {
+        for (let dy = -1; dy <= 1 && !host; dy++) {
+          host = (nearby.get(`${x + dx}:${y + dy}`) ?? []).find((candidate) => {
+            if (candidate.bundle === draft.bundle) return false;
+            // Different bundle slot frames cannot describe each other's bands.
+            if (draft.lines.some((id) => !candidate.lines.includes(id))) return false;
+            const owner = stationById.get(candidate.station)!;
+            if (
+              candidate.station !== st.id &&
+              (!st.name || !owner.name || !sameName(st.name, owner.name))
+            )
+              return false;
+            const tram = [...draft.lines, ...candidate.lines].every((id) => id.startsWith('tram|'));
+            if (!tram && !draft.lines.some((id) => candidate.lines.includes(id))) return false;
+            return (
+              metres(draft.coord, candidate.coord) <= (tram ? 25 : 45) &&
+              headingDelta(draft.bearing, candidate.bearing) <= 25
+            );
+          });
+        }
+      }
+      if (host) {
+        for (const id of draft.lines) if (!host.lines.includes(id)) host.lines.push(id);
+        if (st.id !== host.station) opts.onConsolidated?.(st.id, host.coord);
+      } else {
+        remaining.push(draft);
+        const key = `${x}:${y}`;
+        const cell = nearby.get(key) ?? [];
+        cell.push(draft);
+        nearby.set(key, cell);
+      }
+    }
+    if (drafts.has(st.id)) drafts.set(st.id, remaining);
   }
 
   // Merge the seams: bars on one station lying along the same heading are one
@@ -404,6 +629,8 @@ export function buildStopMarks(
         bearing: g.bearing,
         mid: (g.lo + g.hi) / 2,
         span: Math.round(g.hi - g.lo) + 1,
+        midC: (g.loC + g.hiC) / 2,
+        spanC: Math.round(g.hiC - g.loC) + 1,
         lines: g.lines,
       })),
     );

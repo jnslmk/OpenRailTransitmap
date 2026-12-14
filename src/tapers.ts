@@ -67,6 +67,121 @@ export function cosineEase(t: number): number {
 }
 
 /**
+ * Merge tile-clipped pieces of one taper into one polyline. Projection onto
+ * the anchor chord is used only to orient and order pieces; each piece's own
+ * vertices are kept verbatim, and only the overlapping prefix of a following
+ * piece is dropped. Curved or hairpin tapers whose projection reverses along
+ * the path must not lose vertices to the chord filter.
+ */
+export function mergeTaperPieces(
+  pieces: readonly LngLat[][],
+  anchorA?: LngLat,
+  anchorB?: LngLat,
+): LngLat[] {
+  const nonEmpty = pieces
+    .map((piece) =>
+      piece.filter(
+        (point, i) => i === 0 || point[0] !== piece[i - 1][0] || point[1] !== piece[i - 1][1],
+      ),
+    )
+    .filter((piece) => piece.length > 0);
+  if (!nonEmpty.length) return [];
+  if (!anchorA || !anchorB) {
+    const length = (piece: LngLat[]) =>
+      piece
+        .slice(1)
+        .reduce(
+          (total, point, i) => total + Math.hypot(point[0] - piece[i][0], point[1] - piece[i][1]),
+          0,
+        );
+    return [
+      ...nonEmpty.reduce((longest, piece) => (length(piece) > length(longest) ? piece : longest)),
+    ];
+  }
+  const [ax, ay] = anchorA;
+  const [bx, by] = anchorB;
+  const projection = (c: LngLat) => (c[0] - ax) * (bx - ax) + (c[1] - ay) * (by - ay);
+  const oriented = nonEmpty.map((piece) =>
+    projection(piece[0]) > projection(piece[piece.length - 1]) ? [...piece].reverse() : piece,
+  );
+  const sorted = oriented.sort((a, b) => projection(a[0]) - projection(b[0]));
+  const coords: LngLat[] = [];
+  const coordKey = (p: LngLat) => `${p[0].toFixed(9)},${p[1].toFixed(9)}`;
+  const latestIndex = new Map<string, number>();
+  const append = (pts: readonly LngLat[]) => {
+    for (const point of pts) {
+      const last = coords[coords.length - 1];
+      if (last && last[0] === point[0] && last[1] === point[1]) continue;
+      latestIndex.set(coordKey(point), coords.length);
+      coords.push(point);
+    }
+  };
+  const onMergedPath = (point: LngLat) => {
+    // Vector-tile clipping quantises boundary points to the tile grid (about
+    // 0.6 m at z14), so containment tolerates a few metres.
+    const tolerance2 = 2.5e-5 ** 2;
+    for (let i = 1; i < coords.length; i++) {
+      const a = coords[i - 1];
+      const b = coords[i];
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len2 = dx * dx + dy * dy;
+      const t =
+        len2 === 0
+          ? 0
+          : Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / len2));
+      const qx = a[0] + t * dx;
+      const qy = a[1] + t * dy;
+      if ((point[0] - qx) ** 2 + (point[1] - qy) ** 2 <= tolerance2) return true;
+    }
+    return false;
+  };
+  for (const piece of sorted) {
+    if (!coords.length) {
+      append(piece);
+      continue;
+    }
+    // Match shared vertices against the already-merged path. Identical tile
+    // duplicates and clipped overlaps share original vertices, so this keeps
+    // curved tails verbatim without retracing an overlapping suffix/prefix.
+    let lastPathIndex = -1;
+    let lastPieceIndex = -1;
+    for (let i = 0; i < piece.length; i++) {
+      const hit = latestIndex.get(coordKey(piece[i]));
+      if (hit !== undefined && hit >= lastPathIndex) {
+        lastPathIndex = hit;
+        lastPieceIndex = i;
+      }
+    }
+    if (lastPieceIndex >= 0) {
+      const rest = piece.slice(lastPieceIndex + 1);
+      if (rest.length) {
+        const furthest = coords.reduce((max, p) => Math.max(max, projection(p)), -Infinity);
+        const extendsBeyond =
+          lastPathIndex === coords.length - 1 ||
+          rest.some((p) => projection(p) > furthest + 1e-12) ||
+          !onMergedPath(rest[rest.length - 1]);
+        if (extendsBeyond) {
+          // Drop a quantised-overlap prefix inside the remainder before the
+          // genuine extension beyond the current merged path.
+          let skip = 0;
+          while (skip < rest.length && onMergedPath(rest[skip])) skip++;
+          if (skip < rest.length) append(rest.slice(skip));
+        }
+      }
+      continue;
+    }
+    // No shared original vertex (e.g. only clipping-boundary points overlap):
+    // fall back to advancing past the furthest chord projection already drawn.
+    const furthest = coords.reduce((max, p) => Math.max(max, projection(p)), -Infinity);
+    let start = 0;
+    while (start < piece.length && projection(piece[start]) <= furthest + 1e-12) start++;
+    if (start < piece.length) append(piece.slice(start));
+  }
+  return coords;
+}
+
+/**
  * Build a smooth displaced [lon, lat][] curve for one taper feature at `zoom`.
  * `anchorA` and `anchorB` are the full unclipped endpoints (`ax, ay, bx, by`)
  * so a feature clipped at a vector-tile boundary still evaluates its true
@@ -87,23 +202,18 @@ export function buildSmoothTaperCurve(
 
   const aPx = anchorA ? toMercatorPx(anchorA, zoom) : sampled[0];
   const bPx = anchorB ? toMercatorPx(anchorB, zoom) : sampled[sampled.length - 1];
-  const abx = bPx[0] - aPx[0];
-  const aby = bPx[1] - aPx[1];
-  const abLen2 = abx * abx + aby * aby;
-
-  // Use arc-length parameter directly when the feature is unclipped (matching
-  // its full anchors within tile-quantization tolerance) so curved 90°-180°
-  // turns stay strictly monotonic. Fall back to chord projection only when
-  // clipped at a vector-tile boundary.
-  const unclippedTolPx = 4;
-  const isUnclipped =
-    !anchorA ||
-    !anchorB ||
-    (Math.hypot(sampled[0][0] - aPx[0], sampled[0][1] - aPx[1]) <= unclippedTolPx &&
-      Math.hypot(
-        sampled[sampled.length - 1][0] - bPx[0],
-        sampled[sampled.length - 1][1] - bPx[1],
-      ) <= unclippedTolPx);
+  // The missing pieces are only known by their endpoints. Approximate their
+  // lengths by straight distances, retaining the visible piece's arc length.
+  const startDistance = Math.hypot(pxPts[0][0] - aPx[0], pxPts[0][1] - aPx[1]);
+  const last = pxPts[pxPts.length - 1];
+  const endDistance = Math.hypot(last[0] - bPx[0], last[1] - bPx[1]);
+  let pieceLength = 0;
+  for (let i = 1; i < pxPts.length; i++) {
+    pieceLength += Math.hypot(pxPts[i][0] - pxPts[i - 1][0], pxPts[i][1] - pxPts[i - 1][1]);
+  }
+  const total = startDistance + pieceLength + endDistance;
+  const startT = total > 0 ? startDistance / total : 0;
+  const endT = total > 0 ? (startDistance + pieceLength) / total : 1;
 
   // Raw unresampled endpoint tangents keep end normals strictly perpendicular
   // to the upstream/downstream parent bands even on short-trim bridges.
@@ -113,6 +223,7 @@ export function buildSmoothTaperCurve(
   const rawEndDy = pxPts[pxPts.length - 1][1] - pxPts[pxPts.length - 2][1];
 
   const out: LngLat[] = [];
+  let previousNormal: [number, number] | undefined;
   for (let i = 0; i < sampled.length; i++) {
     const p = sampled[i];
     let dx: number;
@@ -131,18 +242,19 @@ export function buildSmoothTaperCurve(
     }
     const len = Math.hypot(dx, dy);
 
-    const t =
-      isUnclipped || abLen2 <= 1e-9
-        ? i / (sampled.length - 1)
-        : Math.max(0, Math.min(1, ((p[0] - aPx[0]) * abx + (p[1] - aPx[1]) * aby) / abLen2));
+    const t = startT + (endT - startT) * (i / (sampled.length - 1));
 
     const slot = offsetUp + (offsetDown - offsetUp) * cosineEase(t);
     const disp = slot * spread;
 
     // Right-hand unit normal in screen/Mercator space (+x east, +y south):
     // travelling east (1, 0) -> right is south (0, +1) = (-dy, dx).
-    const nx = len > 1e-9 ? -dy / len : 0;
-    const ny = len > 1e-9 ? dx / len : 0;
+    let nx = len > 1e-9 ? -dy / len : (previousNormal?.[0] ?? 0);
+    let ny = len > 1e-9 ? dx / len : (previousNormal?.[1] ?? 0);
+    if (previousNormal && nx * previousNormal[0] + ny * previousNormal[1] < -0.5) {
+      [nx, ny] = previousNormal;
+    }
+    previousNormal = [nx, ny];
 
     out.push(fromMercatorPx([p[0] + nx * disp, p[1] + ny * disp], zoom));
   }

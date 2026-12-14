@@ -1,0 +1,304 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { MODE_SPECS, markTileZoom } from '../shared/lnvg.ts';
+
+type Point = [number, number];
+type Feature = {
+  geometry: { type: string; coordinates: Point[] };
+  properties: {
+    line: string;
+    taper?: number;
+    taperFallback?: number;
+    rank: number;
+    id: string;
+    offset: number;
+    offsetC: number;
+    offsetUp: number;
+    offsetDown: number;
+    offsetUpC: number;
+    offsetDownC: number;
+    ldCount?: number;
+    midC: number;
+    spanC: number;
+  };
+  tippecanoe?: { minzoom: number; maxzoom: number };
+};
+const root = process.cwd();
+const way = (id: number, coords: Point[]) => ({
+  type: 'Feature',
+  id: `w${id}`,
+  geometry: { type: 'LineString', coordinates: coords },
+  properties: { railway: 'rail' },
+});
+const station = (id: number, name: string, coord: Point) => ({
+  type: 'Feature',
+  id: `n${id}`,
+  geometry: { type: 'Point', coordinates: coord },
+  properties: { name, uic_ref: `u${id}` },
+});
+const relation = (id: number, ref: string, ways: number[], stops: number[] = []) =>
+  `r${id} Ttype=route,route=train,ref=${ref} M${[...ways.map((w) => `w${w}@`), ...stops.map((s) => `n${s}@stop`)].join(',')}`;
+function build(
+  routes: string[],
+  ways: ReturnType<typeof way>[],
+  stations: ReturnType<typeof station>[] = [],
+) {
+  const dir = mkdtempSync(join(tmpdir(), 'build-test-'));
+  try {
+    mkdirSync(`${dir}/config`, { recursive: true });
+    mkdirSync(`${dir}/.work/extract`, { recursive: true });
+    writeFileSync(
+      `${dir}/config/regions.yaml`,
+      'active: test\nregions:\n  test:\n    name: Test\n',
+    );
+    writeFileSync(`${dir}/.work/extract/routes.opl`, routes.join('\n'));
+    for (const [name, rows] of Object.entries({
+      'rail-ways': ways,
+      stations,
+      places: [],
+      stops: [],
+    })) {
+      writeFileSync(
+        `${dir}/.work/extract/${name}.geojsonseq`,
+        rows.map((row) => JSON.stringify(row)).join('\n'),
+      );
+    }
+    execFileSync(
+      process.execPath,
+      [
+        '--import',
+        resolve(root, 'node_modules/tsx/dist/loader.mjs'),
+        resolve(root, 'pipeline/build.ts'),
+      ],
+      {
+        cwd: dir,
+        env: { ...process.env, WORK_DIR: '.work', STOP_ID_BUDGET: '0', REGION: 'test' },
+        stdio: 'pipe',
+      },
+    );
+    const read = (file: string) => readFileSync(`${dir}/${file}`, 'utf8');
+    const features = (file: string): Feature[] =>
+      read(file)
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Feature);
+    return {
+      routes: features('.work/build/routes.geojsonl'),
+      marks: readdirSync(`${dir}/.work/build`)
+        .filter((f) => /^stopmarks-z\d+\.geojsonl$/.test(f))
+        .flatMap((f) => features(`.work/build/${f}`)),
+      stations: JSON.parse(read('public/stations.json')) as {
+        id: string;
+        name: string;
+        at: number[];
+        lines: string[];
+        uicRef: string;
+        stopId: string;
+        rank: number;
+      }[],
+      buckets: Object.fromEntries(
+        readdirSync(`${dir}/.work/build`)
+          .filter((f) => /^stations-z\d+\.geojsonl$/.test(f))
+          .map((f) => [f, features(`.work/build/${f}`)]),
+      ),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('emits fallback stubs across the gap cut for a higher-zoom taper', () => {
+  const result = build(
+    [relation(1, 'RE1', [1, 2]), relation(2, 'RE2', [2])],
+    [
+      way(1, [
+        [10, 52],
+        [10.003, 52],
+      ]),
+      way(2, [
+        [10.003, 52],
+        [10.006, 52],
+      ]),
+    ],
+  );
+  const taper = result.routes.find((f) => f.properties.taper === 1);
+  const stubs = result.routes.filter((f) => f.properties.taperFallback === 1);
+  assert.ok(taper);
+  assert.equal(stubs.length, 2);
+  for (const stub of stubs) {
+    assert.equal(stub.properties.line, taper.properties.line);
+    assert.equal(stub.properties.offsetC, stub.properties.offset);
+    assert.equal(taper.properties.offsetUpC, taper.properties.offsetUp);
+    assert.equal(taper.properties.offsetDownC, taper.properties.offsetDown);
+    assert.equal(stub.tippecanoe?.minzoom, MODE_SPECS.regional.minzoom);
+    assert.equal(stub.tippecanoe?.maxzoom, taper.tippecanoe!.minzoom - 1);
+    const main = result.routes.find(
+      (f) =>
+        f.properties.line === stub.properties.line &&
+        f.geometry.type === 'LineString' &&
+        !f.properties.taper &&
+        !f.properties.taperFallback &&
+        f.geometry.coordinates.some((p) =>
+          stub.geometry.coordinates.some((q) => p[0] === q[0] && p[1] === q[1]),
+        ),
+    );
+    assert.ok(main, 'stub meets trimmed route');
+    assert.ok(
+      stub.geometry.coordinates.some((p) =>
+        taper.geometry.coordinates.some((q) => p[0] === q[0] && p[1] === q[1]),
+      ),
+      'stub covers taper gap',
+    );
+  }
+});
+
+test('writes served stations in ranked order and their zoom buckets', () => {
+  const result = build(
+    [relation(1, 'RE1', [1], [1, 2, 3, 5]), relation(2, 'RE2', [1], [1, 5])],
+    [
+      way(1, [
+        [10, 52],
+        [10.02, 52],
+      ]),
+    ],
+    [
+      station(3, 'C', [10.01234567, 52.000006]),
+      station(2, 'B', [10.01, 52]),
+      station(1, 'A Hbf', [10, 52]),
+      station(4, 'Unserved', [10.03, 52]),
+      station(5, 'D', [10.015, 52]),
+    ],
+  );
+  assert.deepEqual(
+    result.stations.map((s) => s.id),
+    ['n1', 'n5', 'n2', 'n3'],
+  );
+  assert.deepEqual(result.stations[3], {
+    id: 'n3',
+    name: 'C',
+    at: [10.01235, 52.00001],
+    lines: ['regional||re1'],
+    uicRef: 'u3',
+    stopId: '',
+    rank: 2,
+  });
+  assert.deepEqual(result.stations[0].lines, ['regional||re1', 'regional||re2']);
+  const bucketed = Object.entries(result.buckets).flatMap(([file, entries]) =>
+    entries.map((f) => {
+      assert.equal(file, `stations-z${markTileZoom(f.properties.rank)}.geojsonl`);
+      return f.properties.id;
+    }),
+  );
+  assert.deepEqual(bucketed.sort(), ['n1', 'n2', 'n3', 'n5']);
+});
+
+test('splits empty-network lines by distant components with stable numeric IDs', () => {
+  const routes = [
+    relation(20, 'RE7', [1]),
+    relation(3, 'RE7', [2]),
+    relation(11, 'RE7', [3]),
+    relation(4, 'RE7', [4]),
+  ];
+  const ways = [
+    way(1, [
+      [10, 52],
+      [10.01, 52],
+    ]),
+    way(2, [
+      [10.01, 52],
+      [10.02, 52],
+    ]),
+    way(3, [
+      [11, 52],
+      [11.01, 52],
+    ]),
+    way(4, [
+      [11.01, 52],
+      [11.02, 52],
+    ]),
+  ];
+  const ids = (input: string[]) =>
+    [...new Set(build(input, ways).routes.map((f) => f.properties.line))].sort();
+  assert.deepEqual(ids(routes), ['regional||re7', 'regional||re7|relation-4']);
+  assert.deepEqual(ids([...routes].reverse()), ids(routes));
+});
+
+test('emits collapsed route offsets and stop mark frame for shared long-distance lines', () => {
+  const result = build(
+    [
+      relation(1, 'ICE1', [1], [1]),
+      relation(2, 'ICE2', [1], [1]),
+      relation(3, 'ICE3', [1], [1]),
+      relation(4, 'ICE4', [1], [1]),
+      relation(5, 'RE1', [1], [1]),
+      relation(6, 'RE2', [1], [1]),
+    ],
+    [
+      way(1, [
+        [10, 52],
+        [10.01, 52],
+      ]),
+    ],
+    [station(1, 'Test', [10.001, 52])],
+  );
+  const routes = result.routes.filter((f) => !f.properties.taper && !f.properties.taperFallback);
+  const ld = routes.filter((f) => f.properties.line.startsWith('longdistance|'));
+  assert.equal(ld.length, 4);
+  assert.equal(new Set(ld.map((f) => f.properties.offsetC)).size, 1);
+  assert.ok(ld.every((f) => f.properties.ldCount === 4));
+  assert.deepEqual(
+    [...new Set(routes.map((f) => f.properties.offsetC))].sort((a, b) => a - b),
+    [-1, 0, 1],
+  );
+  const marks = result.marks;
+  assert.equal(marks[0].properties.midC, 0);
+  assert.equal(marks[0].properties.spanC, 3);
+});
+
+test('tapers and fallback stubs carry their segment collapsed frames', () => {
+  const result = build(
+    [
+      relation(1, 'ICE1', [1, 2]),
+      relation(2, 'ICE2', [2]),
+      relation(3, 'ICE3', [2]),
+      relation(4, 'RE1', [1, 2]),
+    ],
+    [
+      way(1, [
+        [10, 52],
+        [10.006, 52],
+      ]),
+      way(2, [
+        [10.006, 52],
+        [10.012, 52],
+      ]),
+    ],
+  );
+  const taper = result.routes.find(
+    (f) => f.properties.taper && f.properties.line.startsWith('longdistance|'),
+  );
+  assert.ok(taper);
+  assert.equal(
+    taper.properties.offsetC,
+    (taper.properties.offsetUpC + taper.properties.offsetDownC) / 2,
+  );
+  assert.notDeepEqual(
+    [taper.properties.offsetUpC, taper.properties.offsetDownC],
+    [taper.properties.offsetUp, taper.properties.offsetDown],
+  );
+  assert.equal(taper.properties.ldCount, 3);
+  const stubs = result.routes.filter(
+    (f) => f.properties.taperFallback && f.properties.line === taper.properties.line,
+  );
+  assert.ok(stubs.some((f) => f.properties.ldCount === 3));
+  assert.ok(
+    stubs.some(
+      (f) => f.properties.ldCount === undefined && f.properties.offsetC === f.properties.offset,
+    ),
+  );
+});

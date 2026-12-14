@@ -579,7 +579,7 @@ function toLeg(raw: RawLeg): Leg {
   };
 }
 
-const BIKE_MODES = new Set(['BIKE', 'RENTAL', 'BIKE_RENTAL']);
+export const BIKE_MODES = new Set(['BIKE', 'BICYCLE', 'RENTAL', 'BIKE_RENTAL']);
 
 function parseFareTransfers(transfers: RawFareTransfer[] | undefined): ItineraryFare | null {
   if (!transfers?.length) return null;

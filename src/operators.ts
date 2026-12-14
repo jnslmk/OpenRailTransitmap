@@ -15,6 +15,35 @@
 
 import type { ExpressionSpecification } from 'maplibre-gl';
 
+/** Canonical display/filter name, retaining regional subsidiaries. */
+export function normalizeOperatorName(raw: string): string {
+  let name = raw.trim().replace(/\s+/g, ' ');
+  // Joint operators are not a single company; preserve their identity.
+  if (/[;/]/.test(name)) return name;
+  name = name
+    .replace(/\s+\b(?:AG|GmbH|mbH|e\.V\.)(?=\s|$|[,.-])/gi, '')
+    .replace(/[\s,.-]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  name = name.replace(/^National Express(?: Rail)?$/i, 'National Express');
+  return name;
+}
+
+// Expand canonical names to the common OSM spellings understood by MapLibre,
+// whose expression language cannot apply the normalization function itself.
+function operatorVariants(raw: string): string[] {
+  const canonical = normalizeOperatorName(raw);
+  const variants = new Set([raw, canonical]);
+  if (!canonical || /[;/]/.test(canonical)) return [...variants];
+  for (const suffix of ['AG', 'GmbH', 'mbH', 'e.V.']) variants.add(`${canonical} ${suffix}`);
+  if (/^DB Regio /i.test(canonical)) variants.add(canonical.replace(/^DB Regio /i, 'DB Regio AG '));
+  if (canonical === 'National Express') {
+    variants.add('National Express Rail');
+    variants.add('National Express Rail GmbH');
+  }
+  return [...variants];
+}
+
 export interface OperatorFilter {
   /** true: only `names` is drawn. false: everything but `names` is drawn. */
   only: boolean;
@@ -32,7 +61,9 @@ export const drawsNoOperator = (f: OperatorFilter) => f.only && f.names.size ===
 
 /** Whether this operator's lines are drawn. A line with no operator is `''`. */
 export function operatorShown(f: OperatorFilter, operator: string): boolean {
-  return f.only ? f.names.has(operator) : !f.names.has(operator);
+  const key = normalizeOperatorName(operator);
+  const named = [...f.names].some((name) => normalizeOperatorName(name) === key);
+  return f.only ? named : !named;
 }
 
 /**
@@ -42,10 +73,10 @@ export function operatorShown(f: OperatorFilter, operator: string): boolean {
  * filtered off the map.
  */
 export function withOperator(f: OperatorFilter, operator: string, on: boolean): OperatorFilter {
-  const names = new Set(f.names);
+  const key = normalizeOperatorName(operator);
+  const names = new Set([...f.names].filter((name) => normalizeOperatorName(name) !== key));
   // In an allow-list, "on" means listed; in a deny-list it means not listed.
-  if (on === f.only) names.add(operator);
-  else names.delete(operator);
+  if (on === f.only) names.add(key);
   return { only: f.only, names };
 }
 
@@ -94,7 +125,7 @@ export function writeOperators(q: URLSearchParams, f: OperatorFilter): void {
  * reader clicked them in.
  */
 export const operatorKey = (f: OperatorFilter): string =>
-  `${f.only ? '=' : '!'}${[...f.names].sort().join(SEP)}`;
+  `${f.only ? '=' : '!'}${[...new Set([...f.names].map(normalizeOperatorName))].sort().join(SEP)}`;
 
 /**
  * The operator half of the route filter, or null when there is nothing to
@@ -104,12 +135,17 @@ export const operatorKey = (f: OperatorFilter): string =>
  * to null, and `in` on a null needle is a runtime error, which in MapLibre
  * means a warning on the console and a layer that paints nothing at all.
  */
-export function operatorExpression(f: OperatorFilter): ExpressionSpecification | null {
+export function operatorExpression(
+  f: OperatorFilter,
+  rawOperators: Iterable<string> = [],
+): ExpressionSpecification | null {
   if (drawsEveryOperator(f)) return null;
+  const keys = new Set([...f.names].map(normalizeOperatorName));
+  const spellings = [...rawOperators].filter((name) => keys.has(normalizeOperatorName(name)));
   const named: ExpressionSpecification = [
     'in',
     ['to-string', ['get', 'operator']],
-    ['literal', [...f.names]],
+    ['literal', [...new Set([...f.names].flatMap(operatorVariants).concat(spellings))]],
   ];
   return f.only ? named : ['!', named];
 }
