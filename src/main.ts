@@ -902,7 +902,10 @@ async function main() {
    */
   let legendKey = '';
 
-  function refreshLegend() {
+  /** Bumped to abandon a count in progress: the view moved, or a newer one began. */
+  let legendRun = 0;
+
+  async function refreshLegend() {
     if (!map.getLayer('route-count') || !map.isSourceLoaded('rail') || map.isMoving()) return;
 
     const c = map.getCenter();
@@ -911,19 +914,18 @@ async function main() {
       `${map.getCanvas().width}x${map.getCanvas().height}/` +
       `${[...state.modes].sort().join(',')}/${operatorKey(state.operators)}/${state.closures}`;
     if (key === legendKey) return;
-    legendKey = key;
+    const run = ++legendRun;
 
     countClosures();
 
     // One read of the tiles for both counts: at a national zoom that is tens
     // of thousands of features, and reading them twice was most of the cost.
     // Count distinct lines, not features: one line is many tile segments.
-    const countable = queryCountable();
     const lines = new Map<Mode, Set<string>>();
     const ids = new Set<string>();
     const everyone = new Map<Mode, Set<string>>();
     const ops = new Map<string, Set<string>>();
-    for (const f of countable) {
+    for await (const f of countableFeatures(run)) {
       const mode = f.properties.mode as Mode;
       const id = String(f.properties.line);
       const rawOperator = String(f.properties.operator ?? '');
@@ -946,6 +948,9 @@ async function main() {
       lines.set(mode, set);
       ids.add(id);
     }
+    // Abandoned part-way: the view moved on, and a newer count owns the panel.
+    if (run !== legendRun) return;
+    legendKey = key;
     // Everything filtered out by "only nothing" still lists its modes.
     const counted =
       !ids.size && state.operators.only && !state.operators.names.size ? everyone : lines;
@@ -961,14 +966,33 @@ async function main() {
    * read off `route-count`, which carries neither filter, and held to the
    * zoom each mode starts at the way its own layer is. The layer paints at
    * zero opacity; that hides it from the eye, not from a query.
+   *
+   * Read a cell of the screen at a time, yielding in between. A national view
+   * is forty thousand features, which is a tenth of a second of unbroken work
+   * in one query and a dropped frame or six for anyone who touches the page
+   * meanwhile; in nine slices none of them is long enough to be felt. A line
+   * that crosses cells is read more than once, which the callers' sets absorb.
    */
-  function queryCountable() {
-    if (!map.getLayer('route-count')) return [];
+  async function* countableFeatures(run: number) {
+    if (!map.getLayer('route-count')) return;
     const zoom = map.getZoom();
-    return map.queryRenderedFeatures({ layers: ['route-count'] }).filter((f) => {
-      const mode = f.properties.mode as Mode;
-      return state.modes.has(mode) && zoom >= (MODE_SPECS[mode]?.minzoom ?? 0);
-    });
+    const { clientWidth: w, clientHeight: h } = map.getCanvas();
+    const grid = zoom < 11 ? 3 : 1;
+    for (let row = 0; row < grid; row++) {
+      for (let col = 0; col < grid; col++) {
+        if (run !== legendRun || map.isMoving()) return;
+        const box: [[number, number], [number, number]] = [
+          [(col * w) / grid, (row * h) / grid],
+          [((col + 1) * w) / grid, ((row + 1) * h) / grid],
+        ];
+        const cell = grid === 1 ? undefined : box;
+        for (const f of map.queryRenderedFeatures(cell, { layers: ['route-count'] })) {
+          const mode = f.properties.mode as Mode;
+          if (state.modes.has(mode) && zoom >= (MODE_SPECS[mode]?.minzoom ?? 0)) yield f;
+        }
+        if (grid > 1) await new Promise((resolve) => window.setTimeout(resolve, 0));
+      }
+    }
   }
 
   /**
@@ -1009,6 +1033,7 @@ async function main() {
   let legendTimer = 0;
   let legendIdle = 0;
   function cancelLegend() {
+    legendRun++;
     window.clearTimeout(legendTimer);
     if (legendIdle) window.cancelIdleCallback(legendIdle);
     legendTimer = legendIdle = 0;
@@ -1025,7 +1050,7 @@ async function main() {
           () => {
             legendIdle = 0;
             legendCounted = true;
-            refreshLegend();
+            void refreshLegend();
           },
           { timeout: 1500 },
         );
