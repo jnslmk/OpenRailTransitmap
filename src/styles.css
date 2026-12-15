@@ -972,6 +972,330 @@ h2 {
   flex: 0 0 auto;
 }
 
+/* --- timetable ------------------------------------------------------------ */
+
+.evidence-tabs {
+  margin: 10px 0 14px;
+}
+.tt {
+  font-variant-numeric: tabular-nums;
+}
+.tt-body {
+  margin-top: 12px;
+}
+/* The day before stays readable while the next one loads, and says so. */
+.tt-body[aria-busy='true']:has(.tt-stops) {
+  opacity: 0.45;
+}
+.tt-days-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.tt-date {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--grey);
+  border-radius: 4px;
+  padding: 4px 8px;
+}
+.tt-days-head .text-action {
+  margin: 0;
+}
+.tt-week {
+  display: grid;
+  grid-template-columns: 24px repeat(7, minmax(0, 1fr)) 24px;
+  gap: 2px;
+}
+.tt-step,
+.tt-day,
+.tt-time {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  padding: 0;
+  cursor: pointer;
+}
+.tt-step {
+  font-size: 18px;
+  line-height: 1;
+  color: var(--accent);
+}
+.tt-step:disabled {
+  color: var(--grey);
+  cursor: default;
+}
+.tt-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.tt-weekday {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.tt-day[aria-current] .tt-date-no {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.tt-step:not(:disabled):hover,
+.tt-day:hover,
+.tt-time:hover {
+  background: var(--ground);
+}
+.tt-day[aria-pressed='true'],
+.tt-time[aria-pressed='true'] {
+  background: var(--accent);
+  color: #fff;
+}
+.tt-day[aria-pressed='true'] .tt-weekday {
+  color: inherit;
+}
+
+.tt-directions {
+  margin-bottom: 10px;
+}
+.tt-directions .tab {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+.tt-origin {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.tt-origin .select {
+  min-width: 0;
+  font-size: 13px;
+  padding: 6px 8px;
+}
+
+.tt-list {
+  margin-top: 10px;
+}
+.tt-list summary {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+}
+.tt-span {
+  float: right;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.tt-times {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  gap: 2px;
+  margin-top: 6px;
+}
+.tt-hours {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 8px;
+  margin-top: 6px;
+}
+.tt-hour {
+  padding: 4px 8px 4px 0;
+  border-right: 1px solid var(--grey);
+  font-size: 13px;
+  font-weight: 600;
+}
+.tt-minutes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.tt-minutes .tt-time {
+  min-width: 30px;
+}
+.tt-time {
+  padding: 4px 2px;
+  font-size: 13px;
+  text-align: center;
+}
+.tt-time.past:not([aria-pressed='true']) {
+  color: var(--muted);
+}
+.tt-time sup {
+  margin-left: 1px;
+  font-size: 10px;
+  line-height: 0;
+}
+.tt-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 6px;
+}
+.tt-key b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tt-run {
+  display: grid;
+  grid-template-columns: 28px 1fr 28px;
+  align-items: center;
+  margin: 12px 0 4px;
+  border-top: 1px solid var(--grey);
+  padding-top: 10px;
+}
+.tt-run .tt-step {
+  min-height: 34px;
+}
+.tt-run h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+}
+.tt-run h3 span {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.tt-stops {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.tt-stops th,
+.tt-stops td {
+  padding: 5px 0 5px 6px;
+  vertical-align: top;
+  text-align: right;
+  font-weight: 400;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.tt-stops tbody > tr > * {
+  padding-top: calc(5px + var(--gap, 0px));
+}
+.tt-stops tbody th {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tt-stops thead th {
+  position: sticky;
+  top: -12px;
+  z-index: 1;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+}
+.tt-stops thead th:first-child,
+.tt-stops tbody .tt-clock {
+  padding-left: 0;
+  text-align: left;
+}
+.tt-stops thead th:nth-child(3) {
+  text-align: left;
+}
+.tt-stops tbody td:nth-last-child(-n + 2) {
+  color: var(--muted);
+}
+.tt-clock,
+.tt-stops tbody tr:first-child th,
+.tt-stops tbody tr:last-child th,
+.tt-stops tbody .origin th {
+  font-weight: 500;
+}
+.tt-wait {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  color: var(--muted);
+}
+/* The line in its own colour with the map's white stop marks laid over it. The
+   rail is drawn per row, from mark to mark, so the first has nothing above it
+   and the last nothing below. */
+.tt-stops tbody .tt-rail {
+  position: relative;
+  width: 22px;
+  min-width: 22px;
+  padding-left: 0;
+}
+.tt-rail::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  background: var(--line);
+}
+tr:first-child > .tt-rail::before {
+  top: calc(14px + var(--gap, 0px));
+}
+tr:last-child > .tt-rail::before {
+  bottom: auto;
+  height: calc(14px + var(--gap, 0px));
+}
+.tt-rail::after {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: calc(10px + var(--gap, 0px));
+  width: 11px;
+  height: 7px;
+  border: 1.5px solid var(--ink);
+  border-radius: 2px;
+  background: #fff;
+}
+.tt-source {
+  margin-top: 12px;
+  line-height: 1.4;
+}
+
+@media (pointer: coarse) {
+  .tt-day,
+  .tt-time,
+  .tt-date,
+  .tt-list summary,
+  .tt-step {
+    min-height: 44px;
+  }
+  .tt-list summary {
+    padding-block: 12px;
+  }
+  .tt-minutes .tt-time {
+    min-width: 44px;
+  }
+  .tt-hour {
+    padding-top: 13px;
+  }
+  .tt-run {
+    grid-template-columns: 44px 1fr 44px;
+  }
+}
+
 /* --- closure panel -------------------------------------------------------- */
 
 /* Not a line badge: it carries no line colour and nothing to read, so it drops

@@ -596,6 +596,51 @@ async function run(page) {
 
   // --- the single content slot ---------------------------------------------
 
+  await testCase('a line opens its timetable, and the day is in the link', async () => {
+    const line = encodeURIComponent('regional|gvh;vrb|re50');
+    await page.setViewportSize(DESKTOP);
+    await page.goto(`${BASE}?line=${line}#9.00/52.2600/10.3500`);
+    await page.waitForSelector('body.ready', { timeout: 60000 });
+    eq(await page.locator('.tt-days').count(), 0, 'nothing is asked of the timetable unopened');
+    await page.click('#evidence-timetable');
+    // The answer is a live one: hold to its shape, never to its times.
+    await page.waitForSelector('.tt-stops tbody tr, .tt-body .text-action', { timeout: 30000 });
+    if (!(await page.locator('.tt-stops').count())) return skip('Transitous did not answer');
+
+    const run = () =>
+      page.$$eval('.tt-stops tbody tr', (rows) =>
+        rows.map((r) => [...r.cells].map((c) => c.firstChild?.textContent ?? '')),
+      );
+    const stops = await run();
+    check(stops.length > 2, 'the run lists its stops', `${stops.length} rows`);
+    const other = stops.map((r) => r[2]);
+    await page.click('.tt-directions .tab:not(.on)');
+    const back = (await run()).map((r) => r[2]);
+    const shared = other.filter((name) => back.includes(name));
+    eq(
+      back.filter((name) => shared.includes(name)).join(),
+      [...shared].reverse().join(),
+      'the other direction calls in the opposite order',
+    );
+
+    const origin = await page.locator('.tt-run h3').textContent();
+    const second = (await run())[1][2];
+    await page.selectOption('#tt-origin', { label: second });
+    eq(
+      await page.locator('.tt-run h3').textContent(),
+      origin,
+      'a later stop of the same run keeps that run',
+    );
+
+    await page.click('[aria-label="Next week"]');
+    await page.waitForFunction(() => !document.querySelector('.tt-body[aria-busy]'));
+    const day = await page.locator('.tt-date').inputValue();
+    eq(new URL(page.url()).searchParams.get('day'), day, 'the day is in the URL');
+    await page.reload();
+    await page.waitForSelector('.tt-date', { timeout: 60000 });
+    eq(await page.locator('.tt-date').inputValue(), day, 'and a shared link restores it');
+  });
+
   await testCase('a phone shows one content slot and Back hands it back', async () => {
     await goto(page, BERLIN, '', PHONE);
     check(await shown(page, '#sidebar'), 'the rail is the slot to begin with');

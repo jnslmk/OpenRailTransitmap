@@ -105,6 +105,35 @@ export interface Strings {
   onTimeExplainer: (threshold: number) => string;
   departureCount: (n: number) => string;
   minutesLate: (n: string) => string;
+  evidence: string;
+  timetable: string;
+  timetableLoading: string;
+  timetableUnavailable: string;
+  timetableEmpty: (ref: string, day: string) => string;
+  timetableEmptyHint: string;
+  timetableWeek: string;
+  timetableDate: string;
+  timetableToday: string;
+  timetableEarlierWeek: string;
+  timetableLaterWeek: string;
+  timetableDirection: string;
+  timetableTo: (ends: string) => string;
+  timetableFrom: string;
+  timetableDayList: (n: number) => string;
+  timetableElapsed: (mins: number) => string;
+  timetableEnds: (stop: string) => string;
+  timetableElsewhere: (n: number, stop: string) => string;
+  timetablePrevious: string;
+  timetableNext: string;
+  timetableDuration: (mins: number) => string;
+  timetableTime: string;
+  timetableStop: string;
+  timetableLeg: string;
+  timetableTotal: string;
+  timetableLegHint: string;
+  timetableTotalHint: string;
+  timetableWait: (arrival: string, mins: number) => string;
+  timetableSource: (stops: string) => string;
   closures: string;
   showClosures: string;
   closureCount: (n: number) => string;
@@ -375,6 +404,45 @@ const STRINGS: Strings = {
   // English way even though every name in them is German.
   departureCount: (n) => `${n.toLocaleString('en')} scheduled`,
   minutesLate: (n) => `${n} min late`,
+  evidence: 'Line information',
+  timetable: 'Timetable',
+  timetableLoading: 'Loading timetable…',
+  timetableUnavailable: 'Timetable unavailable',
+  timetableEmpty: (ref, day) => `No ${ref} departures found for ${day}.`,
+  // Both are ordinary, and the feed does not say which: claiming "does not
+  // run" would be wrong for a line it files under another number.
+  timetableEmptyHint:
+    'It may not run that day, the timetable for that date may not be published yet, or the source may list it under another number.',
+  timetableWeek: 'Day',
+  timetableDate: 'Choose a date',
+  timetableToday: 'Today',
+  timetableEarlierWeek: 'Previous week',
+  timetableLaterWeek: 'Next week',
+  timetableDirection: 'Direction',
+  timetableTo: (ends) => `To ${ends}`,
+  timetableFrom: 'From',
+  timetableDayList: (n) => (n === 1 ? '1 departure' : `All ${n} departures`),
+  // Hours only once there are some, so a local line stays in plain minutes.
+  timetableElapsed: (mins) =>
+    mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')} h`,
+  timetableEnds: (stop) => `to ${stop}`,
+  timetableElsewhere: (n, stop) =>
+    `${n} more this way ${n === 1 ? 'does' : 'do'} not leave from ${stop}.`,
+  timetablePrevious: 'Earlier departure',
+  timetableNext: 'Later departure',
+  timetableDuration: (mins) => {
+    const h = Math.floor(mins / 60);
+    return h ? `${h} h ${String(mins % 60).padStart(2, '0')} min` : `${mins} min`;
+  },
+  timetableTime: 'Time',
+  timetableStop: 'Stop',
+  timetableLeg: 'Leg',
+  timetableTotal: 'Total',
+  timetableLegHint: 'Minutes since leaving the stop before',
+  timetableTotalHint: 'Minutes since the first stop',
+  timetableWait: (arrival, mins) => `arrives ${arrival}, waits ${mins} min`,
+  timetableSource: (stops) =>
+    `Scheduled times, without live delays, for services calling at ${stops}. Timetable via Transitous.`,
   closures: 'Construction',
   showClosures: 'Closures and works',
   closureCount: (n) => `${n} in view`,
