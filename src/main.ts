@@ -1681,6 +1681,10 @@ async function main() {
     taperTimer = window.setTimeout(() => {
       taperTimer = 0;
       if (map.isMoving()) return; // `moveend` schedules the next attempt.
+      // Tiles still arriving would each ask for another rebuild, and every
+      // rebuild is a tile-sized job for the same workers that are parsing them.
+      // The last tile to land announces the source as loaded and schedules this.
+      if (!map.isSourceLoaded('rail')) return;
       if (!taperDirty) return;
       taperDirty = false;
       refreshSmoothTapers();
