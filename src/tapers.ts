@@ -94,6 +94,23 @@ function evalHermite(
 /** Cosine of the sharpest interior turn (20 deg) allowed before switching to Hermite. */
 const SHARP_TURN_COS = Math.cos((20 * Math.PI) / 180);
 
+/** Furthest a track may run from its own chord and still be replaced by a curve between its ends. */
+const HERMITE_MAX_STRAY_M = 8;
+
+/** Furthest any vertex of `coords` lies from the straight line between its ends, in metres. */
+function strayFromChordM(coords: readonly LngLat[]): number {
+  const [lon0, lat0] = coords[0];
+  const k = Math.cos((lat0 * Math.PI) / 180);
+  const local = (c: LngLat) => [(c[0] - lon0) * 111320 * k, (c[1] - lat0) * 111320];
+  const [bx, by] = local(coords[coords.length - 1]);
+  const len2 = bx * bx + by * by;
+  return coords.reduce((max, c) => {
+    const [x, y] = local(c);
+    const t = len2 ? Math.max(0, Math.min(1, (x * bx + y * by) / len2)) : 0;
+    return Math.max(max, Math.hypot(x - t * bx, y - t * by));
+  }, 0);
+}
+
 /** Build a C1-tangential Hermite curve between two displaced endpoints. */
 function hermiteBetween(
   p0: [number, number],
@@ -299,9 +316,11 @@ export function buildSmoothTaperCurve(
 
   // Displacing along local normals loops or hooks across a Z-jog (sharp
   // interior turn), on a span shorter than twice the shift, or on a fold. A
-  // Hermite spline between the two displaced endpoints cannot. A path that
-  // doubles back keeps the normals: its two end normals point opposite ways.
+  // Hermite spline between the two displaced endpoints cannot, but it ignores
+  // every vertex between them, so a longer bend keeps following its track. A
+  // path that doubles back keeps the normals: its end normals point opposite ways.
   const reverses = minDot < -0.5;
+  const nearChord = strayFromChordM(coords) <= HERMITE_MAX_STRAY_M;
   const hermite = () =>
     hermiteBetween(
       [pxPts[0][0] - t0[1] * disp0, pxPts[0][1] + t0[0] * disp0],
@@ -313,7 +332,7 @@ export function buildSmoothTaperCurve(
   if (
     !reverses &&
     (pxPts.length <= 2 ||
-      minDot < SHARP_TURN_COS ||
+      (nearChord && minDot < SHARP_TURN_COS) ||
       Math.max(Math.abs(disp0), Math.abs(disp1)) > total * 0.5)
   ) {
     return hermite();
@@ -363,7 +382,7 @@ export function buildSmoothTaperCurve(
     const cdy = sampled[i][1] - sampled[i - 1][1];
     const ddx = displaced[i][0] - displaced[i - 1][0];
     const ddy = displaced[i][1] - displaced[i - 1][1];
-    if (!reverses && cdx * ddx + cdy * ddy < 0) return hermite();
+    if (!reverses && nearChord && cdx * ddx + cdy * ddy < 0) return hermite();
   }
 
   return displaced.map((p) => fromMercatorPx(p, zoom));

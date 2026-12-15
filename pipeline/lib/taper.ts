@@ -666,7 +666,9 @@ export function dampTransientBumps(
   modes: ReadonlyMap<string, Mode>,
 ): DampResult {
   const byEnd = new Map<string, EndRef[]>();
-  const NEAR_CELL_DEG = 0.0012; // ~133 m lat / ~82 m lon in Germany (> max nearJunctionM)
+  // One cell must exceed the widest `nearJunctionM` east-west too, where a degree
+  // shrinks to 64 km at 55 N: 0.0018 deg is at least 115 m.
+  const NEAR_CELL_DEG = 0.0018;
   const endGrid = new Map<string, { ref: EndRef; coord: Coord }[]>();
   const chainLens: number[][] = segments.map((segment) =>
     segment.chains.map((chain) => (chain.length >= 2 ? chainLengthM(chain) : 0)),
