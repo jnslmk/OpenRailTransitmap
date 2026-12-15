@@ -14,7 +14,8 @@ import {
   type LineScore,
   type PunctualityFile,
 } from './punctuality.ts';
-import type { ChromeMode, Tab, ViewState } from './state.ts';
+import type { ChromeMode, Evidence, Tab, ViewState } from './state.ts';
+import { stopTimetable } from './timetable-view.ts';
 import { renderPlanner, type PlannerHost } from './planner.ts';
 import {
   endMoved,
@@ -899,7 +900,7 @@ function buildSidebar() {
 /** Show the half of the workspace the state names; the other is left mounted. */
 function syncTab() {
   const plan = opts.state.tab === 'plan';
-  document.querySelectorAll<HTMLButtonElement>('.tabs .tab').forEach((button) => {
+  document.querySelectorAll<HTMLButtonElement>('#sidebar .tabs .tab').forEach((button) => {
     const on = button.dataset.tab === opts.state.tab;
     button.classList.toggle('on', on);
     button.setAttribute('aria-selected', String(on));
@@ -1341,6 +1342,7 @@ function runSearch(query: string, container: HTMLElement) {
  */
 function openInspector(title: string, identity: HTMLElement[]): HTMLElement {
   const host = document.getElementById('detail')!;
+  stopTimetable();
   const active = document.activeElement;
   const workspace = document.getElementById('sidebar')!;
   if (
@@ -1404,6 +1406,7 @@ function openInspector(title: string, identity: HTMLElement[]): HTMLElement {
  */
 function closeInspector() {
   const host = document.getElementById('detail')!;
+  stopTimetable();
   inspectorTitle = null;
   host.setAttribute('aria-label', 'Selection details');
   announce('');
@@ -1547,7 +1550,13 @@ function lineLocator(line: LineRecord) {
 
 export function renderLinePanel(
   line: LineRecord | null,
-  handlers: { onClose: () => void; stationName?: string },
+  handlers: {
+    onClose: () => void;
+    stationName?: string;
+    onEvidence: (evidence: Evidence) => void;
+    /** Fill the timetable panel. main.ts knows the stations; this only frames it. */
+    loadTimetable: (container: HTMLElement, line: LineRecord) => void;
+  },
 ) {
   inspectorClose = handlers.onClose;
   if (!line) {
@@ -1573,7 +1582,15 @@ export function renderLinePanel(
   punct.dataset.line = line.id;
   punct.appendChild(el('p', 'muted small', s.loadingPunctuality));
   if (handlers.stationName) punct.dataset.station = handlers.stationName;
-  body.append(lineLocator(line), punct);
+  const timetable = el('div');
+  body.append(
+    lineLocator(line),
+    evidenceTabs({ punctuality: punct, timetable }, handlers.onEvidence, () =>
+      handlers.loadTimetable(timetable, line),
+    ),
+    punct,
+    timetable,
+  );
   updateLocator();
   if (coverage !== undefined) setLinePunctuality(line.id, lineScore(coverage, line.id), coverage);
 
@@ -1585,6 +1602,65 @@ export function renderLinePanel(
       [s.stations, String(line.stops)],
     ]),
   );
+}
+
+/**
+ * How well a line runs, and when: two answers of a screen or more each, so
+ * they take turns rather than one burying the other. The timetable is asked
+ * for only once it is looked at, since it costs a public API a real query.
+ */
+function evidenceTabs(
+  panels: Record<Evidence, HTMLElement>,
+  onEvidence: (evidence: Evidence) => void,
+  onTimetable: () => void,
+): HTMLElement {
+  const s = t();
+  const bar = el('div', 'tabs evidence-tabs');
+  bar.setAttribute('role', 'tablist');
+  bar.setAttribute('aria-label', s.evidence);
+  const keys: Evidence[] = ['punctuality', 'timetable'];
+  const buttons = keys.map((key) => {
+    const b = el('button', 'tab', s[key]);
+    b.type = 'button';
+    b.id = `evidence-${key}`;
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-controls', `evidence-panel-${key}`);
+    b.onclick = () => {
+      show(key);
+      onEvidence(key);
+    };
+    b.onkeydown = (event) => {
+      const other = keys[1 - keys.indexOf(key)];
+      const to = { ArrowLeft: other, ArrowRight: other, Home: keys[0], End: keys[1] }[event.key];
+      if (!to) return;
+      event.preventDefault();
+      const target = buttons[keys.indexOf(to)];
+      target.click();
+      target.focus();
+    };
+    const panel = panels[key];
+    panel.id = `evidence-panel-${key}`;
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', b.id);
+    bar.appendChild(b);
+    return b;
+  });
+  let asked = false;
+  function show(active: Evidence) {
+    keys.forEach((key, i) => {
+      const on = key === active;
+      buttons[i].classList.toggle('on', on);
+      buttons[i].setAttribute('aria-selected', String(on));
+      buttons[i].tabIndex = on ? 0 : -1;
+      panels[key].hidden = !on;
+    });
+    if (active === 'timetable' && !asked) {
+      asked = true;
+      onTimetable();
+    }
+  }
+  show(opts.state.evidence);
+  return bar;
 }
 
 /**

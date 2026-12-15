@@ -56,6 +56,15 @@ GitHub Pages and rebuilt nightly.
   to it would put a third of departures at a negative delay. Built from
   Deutsche Bahn's published delay record (CC BY 4.0); regional and S-Bahn only,
   for now. See [`docs/punctuality.md`](docs/punctuality.md).
+- **The line's timetable, day by day.** A second tab on the line panel: pick a
+  date, a direction and a departure, and read that run stop by stop - clock
+  times, minutes from the stop before, minutes since the start, and any wait of
+  three minutes or more. The whole day's departures are listed from any stop on
+  the line, with letters marking the runs that end somewhere else. For trains
+  running today, delays and cancellations are shown over the plan. Scheduled
+  times from [Transitous](https://transitous.org), asked for only when the tab
+  is opened; the line, tab and date are all in the link. See
+  [`docs/live-data.md`](docs/live-data.md).
 - **What is shut today.** Construction closures from DB InfraGO's own
   possession register, drawn as a hazard stripe along the track they actually
   close — routed onto the real alignment rather than chorded between the two

@@ -94,6 +94,64 @@ equivalent count for `ref:IFOPT` timed out twice and is still unknown — worth
 measuring off the extract during the pipeline run instead, where the data is
 already local.
 
+### A line's whole day, from the same endpoint
+
+Nothing in MOTIS answers "what does this line do on Saturday", but `/stoptimes`
+comes close: with `fetchStops=true` every departure carries the rest of its run
+(`nextStops`) and every arrival the part before (`previousStops`), scheduled
+times included. `src/timetable.ts` asks one stop on the line - the *anchor* - for
+a day of each and joins them on `tripId`. Measured 2026-12-15:
+
+| line | requests | gzipped | what came back |
+|---|---:|---:|---|
+| RE50 Wolfsburg - Hildesheim | 2 | 11 KB | 39 runs, 11 stops |
+| S8 München | 2 | 104 KB | 131 runs, 32 stops |
+| U6 Berlin | 2 | 1.6 MB | 456 runs, 24 stops |
+
+That is why the tab loads on a click rather than with the panel, and why a day
+already seen is kept for the session. City metros are the expensive case.
+
+What it took to make the answer trustworthy:
+
+- **`v6`, not `v1`.** `v1` puts the train number in `routeShortName`, so every
+  ICE 13 is an `ICE 791` and the line is nowhere in the answer. `v6` returns the
+  line (`13`, without the product) and the train (`tripShortName`) separately.
+- **`both=true` is not both halves.** A through train comes back once, as a
+  departure, without its `previousStops`. Two requests are needed.
+- **`n` is a minimum, not a cap**, and outranks `window`: an empty day returns
+  the next event after it. Anything outside the day is dropped.
+- **The stop's position goes along with its id** (`center`, `radius=200`). Ids
+  in `stop-ids.json` go stale, and the neighbouring stop of another feed may
+  publish further ahead: RE50 in September 2027 was only in VBN's.
+- **The anchor is a quiet stop near the middle.** If the line is not found
+  there, the busiest stop is asked, then the farthest. If it is found but stops
+  are missing, one more is asked for the branch.
+- **Two feeds file the same train.** A run whose every call is made by another
+  within a minute is dropped.
+
+Limits worth knowing: a short working that never reaches an anchor is not seen,
+which is why the panel names the stops it asked; a line the feed files under
+another number (`IC 30` at the time of writing) comes back empty, and the panel
+says that this is one of the possible reasons; and `fetchStops` is marked
+experimental upstream, so this is the first place to look if timetables vanish.
+
+**Today's delays are a separate, smaller question** (`src/timetable-live.ts`).
+The day stays the plan (`realtimeMode=OFF`), so it can be cached and its rows
+do not move about. Over it, near now only (90 minutes back, three hours ahead):
+
+- one `/v6/stoptimes` at the stop the departures are listed from, without
+  `fetchStops`, with `realtimeMode=REALTIME_ANNOTATION_ONLY`: windowed and
+  ordered by planned time, as the list is, but carrying `departure` and
+  `cancelled` beside the plan;
+- one `/v6/trip?tripId=…&detailedLegs=false` for the run on screen, about 8 KB,
+  with expected times and cancellations at every stop.
+
+Both are matched to the timetable on planned time, not on ids: the timetable
+keeps one feed's copy of a train, and the live one is often the other feed's
+(RE50: VBN's copy plans, DELFI's carries the delays). The trip asked about is
+the one the stop answer named. Both are asked again after a minute while the
+tab is on screen; a failure leaves the plan showing and is retried later.
+
 ## 2. Trains moving along the lines — `/api/v1/map/trips`
 
 Also works, and better than expected. Required parameters are `min`, `max`

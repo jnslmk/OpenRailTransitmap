@@ -23,7 +23,7 @@
 
 import { normaliseColour } from '../shared/lnvg.ts';
 
-const BASE_URL = 'https://api.transitous.org/api/v1';
+const BASE_URL = 'https://api.transitous.org/api';
 
 /** Rail-borne mode filter for the request: heavy rail, light rail, tram, and
  *  subway. Mandatory: an unfiltered query against a Hauptbahnhof returns
@@ -69,8 +69,9 @@ export async function request<T>(
   path: string,
   params: Record<string, string>,
   signal: AbortSignal,
+  version: 'v1' | 'v6' = 'v1',
 ): Promise<T> {
-  const url = `${BASE_URL}${path}?${new URLSearchParams(params)}`;
+  const url = `${BASE_URL}/${version}${path}?${new URLSearchParams(params)}`;
 
   let res: Response;
   try {
