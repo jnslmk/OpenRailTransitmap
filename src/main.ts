@@ -1736,24 +1736,68 @@ async function main() {
       // The last tile to land announces the source as loaded and schedules this.
       if (!map.isSourceLoaded('rail')) return;
       if (!taperDirty) return;
+      // Let a first pass finish: its curves are the sooner ones on screen.
+      if (firstPassRunning) return scheduleSmoothTapers();
       taperDirty = false;
       void refreshSmoothTapers();
     }, TAPER_SETTLE_MS);
   }
 
+  /**
+   * The exception to waiting: a map with no curves at all does not sit out its
+   * last tile. One pass runs over whatever has arrived as soon as the first
+   * tiles do, so the junctions curve about when their lines appear; the settled
+   * pass still follows and completes them. Once there are curves on screen this
+   * never runs again.
+   */
+  const TAPER_FIRST_MS = 0;
+  let firstPassTimer = 0;
+  let firstPassRunning = false;
+  function scheduleFirstTapers() {
+    if (firstPassTimer || firstPassRunning || cachedTapers.length) return;
+    firstPassTimer = window.setTimeout(() => {
+      firstPassTimer = 0;
+      // A loaded source is the settled pass's job, and it is already scheduled.
+      if (map.isMoving() || map.isSourceLoaded('rail') || cachedTapers.length) return;
+      firstPassRunning = true;
+      void refreshSmoothTapers(true).finally(() => {
+        firstPassRunning = false;
+      });
+    }, TAPER_FIRST_MS);
+  }
+
   /** Bumped to abandon a rebuild in progress: the view moved, or a newer one began. */
   let taperRun = 0;
   const SLICE_MS = 8;
-  const yieldToMain = () => new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+  /** Just under a long task, for the one pass that has a frame between slices to wait out. */
+  const FIRST_SLICE_MS = 45;
+  // A message rather than a zero timeout: nested timers are held back 4 ms
+  // each, which between 8 ms slices was a third of every rebuild.
+  const yieldToMain = () =>
+    new Promise<void>((resolve) => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => {
+        port1.close();
+        resolve();
+      };
+      port2.postMessage(null);
+    });
 
-  async function refreshSmoothTapers() {
+  /**
+   * `first` is the pass that runs while tiles are still landing. It is in a
+   * hurry: only what is on screen, one tile's copy of each taper instead of
+   * merging them all (the buffer is wide enough that a copy is nearly always
+   * whole), and longer slices. The settled pass redoes all of it properly.
+   */
+  async function refreshSmoothTapers(first = false) {
     const src = map.getSource<GeoJSONSource>('smooth-tapers');
     if (!src) return;
     const run = ++taperRun;
+    const sliceMs = first ? FIRST_SLICE_MS : SLICE_MS;
     /** Give the main thread back when a slice has run long; false if abandoned. */
     let sliceStart = performance.now();
     const stillWanted = async () => {
-      if (performance.now() - sliceStart < SLICE_MS) return true;
+      if (performance.now() - sliceStart < sliceMs) return true;
       await yieldToMain();
       sliceStart = performance.now();
       if (run === taperRun && !map.isMoving()) return true;
@@ -1764,8 +1808,9 @@ async function main() {
     const zoom = map.getZoom();
 
     const bounds = map.getBounds();
-    const padLon = (bounds.getEast() - bounds.getWest()) * taperPad(zoom);
-    const padLat = (bounds.getNorth() - bounds.getSouth()) * taperPad(zoom);
+    const pad = first ? 0 : taperPad(zoom);
+    const padLon = (bounds.getEast() - bounds.getWest()) * pad;
+    const padLat = (bounds.getNorth() - bounds.getSouth()) * pad;
     const minLon = bounds.getWest() - padLon;
     const maxLon = bounds.getEast() + padLon;
     const minLat = bounds.getSouth() - padLat;
@@ -1801,15 +1846,17 @@ async function main() {
         continue;
       }
 
+      const tid =
+        typeof p.taperId === 'number' || typeof p.taperId === 'string'
+          ? String(p.taperId)
+          : `${typeof p.line === 'string' ? p.line : ''}:${ax},${ay}`;
+      if (first && piecesByTaperId.has(tid)) continue;
+
       if (f.geometry.type !== 'LineString' && f.geometry.type !== 'MultiLineString') continue;
       const parts: LngLat[][] =
         f.geometry.type === 'LineString'
           ? [f.geometry.coordinates as LngLat[]]
           : (f.geometry.coordinates as LngLat[][]);
-      const tid =
-        typeof p.taperId === 'number' || typeof p.taperId === 'string'
-          ? String(p.taperId)
-          : `${typeof p.line === 'string' ? p.line : ''}:${ax},${ay}`;
 
       for (const coords of parts) {
         if (coords.length < 2) continue;
@@ -1886,6 +1933,8 @@ async function main() {
           features.push(old);
       }
     }
+    // Nothing found and nothing shown: not worth a job for the workers.
+    if (!features.length && !taperDataKey) return;
     // Code-point order: this only has to be the same every time, and a locale
     // collation of thousands of ids is not free.
     const idOf = (f: GeoJSON.Feature) => String(f.properties?.taperId);
@@ -1911,6 +1960,7 @@ async function main() {
     if (id !== undefined && !tilesSeen.has(String(id))) {
       tilesSeen.add(String(id));
       taperDirty = true;
+      scheduleFirstTapers();
     }
     if (e.isSourceLoaded && !map.isMoving()) scheduleSmoothTapers();
   });
