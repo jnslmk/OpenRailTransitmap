@@ -1771,10 +1771,10 @@ async function main() {
     const minLat = bounds.getSouth() - padLat;
     const maxLat = bounds.getNorth() + padLat;
 
-    const raw = map.querySourceFeatures('rail', {
-      sourceLayer: 'routes',
-      filter: ['==', ['get', 'taper'], 1],
-    });
+    // Tapers have a source layer of their own, which no style layer names, so
+    // the workers never parse it for drawing (pipeline/tiles.sh). An archive
+    // built without that layer draws no curves: rebuild the tiles.
+    const raw = map.querySourceFeatures('rail', { sourceLayer: 'tapers' });
 
     const piecesByTaperId = new Map<string, { pieces: LngLat[][]; p: Record<string, unknown> }>();
 
