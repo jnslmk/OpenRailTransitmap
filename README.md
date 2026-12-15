@@ -60,7 +60,8 @@ GitHub Pages and rebuilt nightly.
   date, a direction and a departure, and read that run stop by stop - clock
   times, minutes from the stop before, minutes since the start, and any wait of
   three minutes or more. The whole day's departures are listed from any stop on
-  the line, with letters marking the runs that end somewhere else. Scheduled
+  the line, with letters marking the runs that end somewhere else. For trains
+  running today, delays and cancellations are shown over the plan. Scheduled
   times from [Transitous](https://transitous.org), asked for only when the tab
   is opened; the line, tab and date are all in the link. See
   [`docs/live-data.md`](docs/live-data.md).

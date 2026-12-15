@@ -158,6 +158,13 @@ times shown, so they can be checked. Sparse days list full times; dense ones are
 set by the hour and start folded, as the list does on phones. Changing the day,
 direction or stop keeps the nearest departure to the one being read.
 
+Today, delays are laid over the plan without moving it: planned times stay in
+place, a late departure gets its minutes under it in the station board's red,
+a late stop its expected time under the planned one, and a cancelled one is
+struck through and says so. The run's heading says how late it is at the next
+stop it has not left. Only trains running now or within three hours are asked
+about; anything else reads as planned.
+
 ### Journey legibility
 In Plan, a selected journey is the foreground: keep its white casing, quiet the
 network routes, and hide network station marks while retaining active mode,

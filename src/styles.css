@@ -1233,6 +1233,41 @@ h2 {
   line-height: 16px;
   color: var(--muted);
 }
+/* Live: the station board's red for a delay, struck through for a cancellation.
+   Planned times stay put; the expected one is added under them. */
+.tt-time .tt-late,
+.tt-live {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 13px;
+  color: #e30513;
+}
+.tt-time[aria-pressed='true'] .tt-late {
+  color: inherit;
+}
+.tt-time.cancelled {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.tt-run h3 .tt-status {
+  font-weight: 600;
+  color: var(--ink);
+}
+.tt-run h3 .tt-status.late {
+  color: #e30513;
+}
+.tt-stops tbody tr.cancelled > * {
+  color: var(--muted);
+}
+.tt-stops tbody tr.cancelled .tt-clock,
+.tt-stops tbody tr.cancelled .tt-name {
+  text-decoration: line-through;
+}
+.tt-wait.tt-cancelled {
+  font-weight: 600;
+  color: #e30513;
+}
 /* The line in its own colour with the map's white stop marks laid over it. The
    rail is drawn per row, from mark to mark, so the first has nothing above it
    and the last nothing below. */
