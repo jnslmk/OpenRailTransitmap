@@ -302,7 +302,7 @@ const when = (iso: string | undefined): number | null => {
 const samePlace = (a: RawCall | undefined, b: RawCall | undefined) =>
   !!a &&
   !!b &&
-  (a.stopId === b.stopId ||
+  ((!!a.stopId && a.stopId === b.stopId) ||
     (a.lat !== undefined &&
       b.lat !== undefined &&
       metres([a.lon!, a.lat], [b.lon!, b.lat]) < SAME_STOP_M));
@@ -654,6 +654,11 @@ export async function fetchTimetable(
 
 const CACHE_SIZE = 24;
 const cache = new Map<string, DayTimetable>();
+
+/** Let a day be asked for again: an empty answer may have been a feed's bad moment. */
+export function forgetTimetable(line: TimetableLine, day: string) {
+  cache.delete(`${line.id}@${day}`);
+}
 
 /** `fetchTimetable`, remembering the days already looked at. Failures are not remembered. */
 export async function loadTimetable(
