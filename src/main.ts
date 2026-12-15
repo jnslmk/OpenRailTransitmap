@@ -593,6 +593,9 @@ async function main() {
     );
   }
 
+  // A zoom can carry the view across the overlay's zoom while a line is hovered.
+  map.on('zoomend', scheduleHoverDim);
+
   function applyHoverDim() {
     const want = dimWanted();
     if (want === dimApplied) return;
