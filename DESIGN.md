@@ -145,6 +145,19 @@ The rail gives search, filter access, browse results, and planning a stable plac
 ### Evidence inspector
 Keep selected identity before evidence. Pin the header while evidence scrolls, and keep dates, coverage, snapshot qualifications, and unavailable/error/empty states close to the claims they qualify. Native disclosures hold secondary metadata and explanatory legends without displacing the primary evidence.
 
+A line's punctuality and its timetable take turns behind the same segmented tabs
+as Explore and Plan, below the line's identity. The choice carries over to the
+next line selected, so lines can be compared one after another.
+
+### Line timetable
+Controls run in the order of the questions: day, direction, departure, then the
+stops of that one run. The stop list always describes a real run with clock
+times. Its rail wears the line's colour with the map's white stop marks over it,
+and a longer leg is drawn taller, up to a limit. Minutes are counted between the
+times shown, so they can be checked. Sparse days list full times; dense ones are
+set by the hour and start folded, as the list does on phones. Changing the day,
+direction or stop keeps the nearest departure to the one being read.
+
 ### Journey legibility
 In Plan, a selected journey is the foreground: keep its white casing, quiet the
 network routes, and hide network station marks while retaining active mode,
