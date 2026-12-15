@@ -133,7 +133,10 @@ export interface Strings {
   timetableLegHint: string;
   timetableTotalHint: string;
   timetableWait: (arrival: string, mins: number) => string;
-  timetableSource: (stops: string) => string;
+  timetableSource: (stops: string, live: boolean) => string;
+  timetableLate: (mins: number) => string;
+  timetableOnTime: string;
+  timetableExpected: string;
   closures: string;
   showClosures: string;
   closureCount: (n: number) => string;
@@ -441,8 +444,13 @@ const STRINGS: Strings = {
   timetableLegHint: 'Minutes since leaving the stop before',
   timetableTotalHint: 'Minutes since the first stop',
   timetableWait: (arrival, mins) => `arrives ${arrival}, waits ${mins} min`,
-  timetableSource: (stops) =>
-    `Scheduled times, without live delays, for services calling at ${stops}. Timetable via Transitous.`,
+  timetableSource: (stops, live) =>
+    live
+      ? `Scheduled times for services calling at ${stops}, with live delays for trains running now or within three hours. Timetable via Transitous.`
+      : `Scheduled times, without live delays, for services calling at ${stops}. Timetable via Transitous.`,
+  timetableLate: (mins) => `${mins} min late`,
+  timetableOnTime: 'On time',
+  timetableExpected: 'expected',
   closures: 'Construction',
   showClosures: 'Closures and works',
   closureCount: (n) => `${n} in view`,

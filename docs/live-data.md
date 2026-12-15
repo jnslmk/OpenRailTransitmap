@@ -135,6 +135,23 @@ another number (`IC 30` at the time of writing) comes back empty, and the panel
 says that this is one of the possible reasons; and `fetchStops` is marked
 experimental upstream, so this is the first place to look if timetables vanish.
 
+**Today's delays are a separate, smaller question** (`src/timetable-live.ts`).
+The day stays the plan (`realtimeMode=OFF`), so it can be cached and its rows
+do not move about. Over it, near now only (90 minutes back, three hours ahead):
+
+- one `/v6/stoptimes` at the stop the departures are listed from, without
+  `fetchStops`, with `realtimeMode=REALTIME_ANNOTATION_ONLY`: windowed and
+  ordered by planned time, as the list is, but carrying `departure` and
+  `cancelled` beside the plan;
+- one `/v6/trip?tripId=…&detailedLegs=false` for the run on screen, about 8 KB,
+  with expected times and cancellations at every stop.
+
+Both are matched to the timetable on planned time, not on ids: the timetable
+keeps one feed's copy of a train, and the live one is often the other feed's
+(RE50: VBN's copy plans, DELFI's carries the delays). The trip asked about is
+the one the stop answer named. Both are asked again after a minute while the
+tab is on screen; a failure leaves the plan showing and is retried later.
+
 ## 2. Trains moving along the lines — `/api/v1/map/trips`
 
 Also works, and better than expected. Required parameters are `min`, `max`

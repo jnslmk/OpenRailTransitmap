@@ -10,6 +10,14 @@
 import { LiveDataError } from './live.ts';
 import { t } from './strings.ts';
 import {
+  fetchBoardLive,
+  fetchRunLive,
+  isNearNow,
+  lateBy,
+  type LiveDeparture,
+  type LiveRun,
+} from './timetable-live.ts';
+import {
   addDays,
   dayStart,
   departuresFrom,
@@ -63,12 +71,21 @@ const longDay = dayFormat({ weekday: 'short', day: 'numeric', month: 'short', ye
 const DENSE = 30;
 const MINUTE = 60000;
 
+/** How old live data may get before it is asked for again. */
+const REFRESH = 60000;
+
 let current: AbortController | null = null;
+let live: AbortController | null = null;
+let ticker = 0;
 
 /** Drop whatever is loading: the panel has moved on and nobody will read it. */
 export function stopTimetable() {
   current?.abort();
   current = null;
+  live?.abort();
+  live = null;
+  window.clearInterval(ticker);
+  ticker = 0;
 }
 
 export function renderTimetable(root: HTMLElement, host: TimetableHost) {
@@ -83,6 +100,11 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
   let clock: number | null = null;
   let runId: string | null = null;
   let listOpen: boolean | null = null;
+  // Today's delays, kept apart from the plan and asked for again once stale.
+  let boardLive: { key: string; at: number; runs: Map<string, LiveDeparture> } | null = null;
+  const runLive = new Map<string, { at: number; live: LiveRun | null }>();
+  let pending: string | null = null;
+  let shown: { origin: string; board: { run: Run; at: number }[]; chosen: number } | null = null;
 
   const picker = el('div', 'tt-days');
   const body = el('div', 'tt-body');
@@ -163,8 +185,19 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
 
   function load() {
     stopTimetable();
+    boardLive = null;
+    runLive.clear();
+    pending = null;
+    shown = null;
     const controller = new AbortController();
     current = controller;
+    if (day === today()) {
+      ticker = window.setInterval(() => {
+        if (!root.isConnected) stopTimetable();
+        // Not while another tab of the panel, or another browser tab, is in front.
+        else if (!document.hidden && root.getClientRects().length) ensureLive();
+      }, REFRESH / 2);
+    }
     const timer = window.setTimeout(() => controller.abort(), 20000);
     // The last day stays readable, dimmed, until the next one replaces it.
     body.setAttribute('aria-busy', 'true');
@@ -235,9 +268,101 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     parts.push(originRow(direction, origin));
     parts.push(dayList(board, chosen, direction, origin));
     parts.push(...runTable(board, chosen, direction, origin));
-    parts.push(el('p', 'tt-source muted', s.timetableSource(data!.anchors.join(', '))));
+    parts.push(
+      el('p', 'tt-source muted', s.timetableSource(data!.anchors.join(', '), day === today())),
+    );
     body.replaceChildren(...parts);
     if (refocus) document.getElementById(focusedId)?.focus({ preventScroll: true });
+    shown = { origin, board, chosen };
+    ensureLive();
+  }
+
+  // --- live -------------------------------------------------------------------
+
+  const boardKey = (origin: string) => `${day}|${origin}`;
+
+  /**
+   * Ask for what is stale near now: first the board, whose answer also names
+   * the trip to ask about, then the run on screen. One request at a time.
+   */
+  function ensureLive() {
+    if (!data || !shown || day !== today() || pending) return;
+    const { origin, board, chosen } = shown;
+    const now = Date.now();
+    const stale = (at: number) => now - at >= REFRESH;
+    const key = boardKey(origin);
+    if (!boardLive || boardLive.key !== key || stale(boardLive.at)) {
+      if (!board.some((d) => isNearNow(d.run, now))) return;
+      const stop = data.stops.get(origin)!;
+      const station = host.stations.find((st) => st.id === origin);
+      ask(
+        key,
+        (signal) =>
+          fetchBoardLive(host.line, { at: stop.at, stopId: station?.stopId }, board, now, signal),
+        (runs) => {
+          const same =
+            boardLive?.key === key &&
+            JSON.stringify([...boardLive.runs]) === JSON.stringify([...runs]);
+          boardLive = { key, at: now, runs };
+          return !same;
+        },
+        () => (boardLive = { key, at: now, runs: new Map() }),
+      );
+      return;
+    }
+    const { run } = board[chosen];
+    const seen = runLive.get(run.id);
+    if (!isNearNow(run, now) || (seen && !stale(seen.at))) return;
+    const tripId = boardLive.runs.get(run.id)?.tripId ?? run.id;
+    ask(
+      run.id,
+      (signal) => fetchRunLive(run, tripId, signal),
+      (result) => {
+        const same = !!seen && JSON.stringify(seen.live) === JSON.stringify(result);
+        runLive.set(run.id, { at: now, live: result });
+        return !same;
+      },
+      () => runLive.set(run.id, { at: now, live: null }),
+    );
+  }
+
+  /** Live data is a bonus: on failure the plan stands, and it is tried again later. */
+  function ask<T>(
+    what: string,
+    request: (signal: AbortSignal) => Promise<T>,
+    keep: (result: T) => boolean,
+    failed: () => void,
+  ) {
+    const controller = new AbortController();
+    live = controller;
+    pending = what;
+    const timer = window.setTimeout(() => controller.abort(), 15000);
+    request(controller.signal)
+      .then(
+        (result) => {
+          if (live !== controller) return;
+          pending = null;
+          if (keep(result)) renderBody();
+          else ensureLive();
+        },
+        (err: unknown) => {
+          if (live !== controller) return;
+          pending = null;
+          const expected =
+            err instanceof LiveDataError ||
+            (err instanceof DOMException && err.name === 'AbortError');
+          if (!expected) console.error('[timetable] live data failed unexpectedly:', err);
+          failed();
+          ensureLive();
+        },
+      )
+      .finally(() => window.clearTimeout(timer));
+  }
+
+  /** The run's live state, if the feed knows anything about it. */
+  function liveOf(run: Run): LiveRun | null {
+    const seen = runLive.get(run.id)?.live;
+    return seen && (seen.realTime || seen.cancelled) ? seen : null;
   }
 
   /**
@@ -359,6 +484,7 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     grid.setAttribute('role', 'group');
     grid.setAttribute('aria-label', s.timetableDayList(board.length));
     const past = day === today() ? Date.now() : 0;
+    const liveHere = boardLive?.key === boardKey(origin) ? boardLive.runs : null;
     let hour = '';
     let row: HTMLElement = grid;
     board.forEach(({ run, at }, i) => {
@@ -374,10 +500,19 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       b.type = 'button';
       b.id = `tt-time-${i}`;
       b.setAttribute('aria-pressed', String(i === chosen));
-      b.setAttribute('aria-label', `${time} ${s.timetableEnds(nameOf(endOf(run)))}`);
+      const label = [`${time} ${s.timetableEnds(nameOf(endOf(run)))}`];
       if (at < past) b.classList.add('past');
       const mark = letter(run);
       if (mark) b.append(el('sup', '', mark));
+      const state = liveHere?.get(run.id);
+      if (state?.cancelled) {
+        b.classList.add('cancelled');
+        label.push(s.cancelled);
+      } else if (state?.realTime && state.delay >= 1) {
+        b.append(el('span', 'tt-late', `+${state.delay}`));
+        label.push(s.timetableLate(state.delay));
+      }
+      b.setAttribute('aria-label', label.join(', '));
       // One tab stop for the whole day; the arrows move along it.
       b.tabIndex = i === chosen ? 0 : -1;
       b.onclick = () => choose(at);
@@ -440,7 +575,21 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     const title = el('h3', '', `${formatClock(start)} – ${formatClock(end)}`);
     const facts = [s.timetableDuration(minutes(end - start))];
     if (run.train) facts.unshift(run.train);
-    title.append(el('span', '', facts.join(' · ')));
+    const sub = el('span', '', facts.join(' · '));
+    const running = liveOf(run);
+    if (running) {
+      const late = running.cancelled ? 0 : runningLate(run, running);
+      const status = running.cancelled
+        ? s.cancelled
+        : late >= 1
+          ? s.timetableLate(late)
+          : s.timetableOnTime;
+      sub.append(
+        ' · ',
+        el('b', `tt-status${running.cancelled || late >= 1 ? ' late' : ''}`, status),
+      );
+    }
+    title.append(sub);
     title.setAttribute('aria-live', 'polite');
     head.append(
       step(chosen - 1, 'tt-previous', s.timetablePrevious, '‹'),
@@ -474,6 +623,11 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       const row = rows.insertRow();
       if (call.stop === origin) row.className = 'origin';
       const depart = call.depart ?? call.arrive ?? start;
+      const seen = running?.calls[i];
+      const gone = !!running && (running.cancelled || !!seen?.cancelled);
+      const expected = seen ? (call.depart !== null ? seen.depart : seen.arrive) : null;
+      const late = running?.realTime && !gone ? lateBy(expected, depart) : 0;
+      if (gone) row.classList.add('cancelled');
       const wait = i ? minutes(depart - (call.arrive ?? depart)) : 0;
       const arrive = wait >= 3 ? call.arrive! : depart;
       const leg = minutes(arrive - left);
@@ -481,13 +635,22 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       // A long leg is a tall one, up to a point: the eye finds the gap before
       // it reads the number.
       row.style.setProperty('--gap', `${Math.min(28, Math.max(0, leg - 3) * 1.6)}px`);
-      const name = el('th', '', nameOf(call.stop));
+      const name = el('th');
+      name.append(el('span', 'tt-name', nameOf(call.stop)));
       name.scope = 'row';
+      if (gone) name.append(el('span', 'tt-wait tt-cancelled', s.cancelled));
       if (wait >= 3) {
         name.append(el('span', 'tt-wait', s.timetableWait(formatClock(arrive), wait)));
       }
+      const time = el('td', 'tt-clock', formatClock(depart));
+      if (late >= 1 && expected !== null) {
+        time.append(
+          el('span', 'sr-only', `, ${s.timetableExpected} `),
+          el('span', 'tt-live', formatClock(expected)),
+        );
+      }
       row.append(
-        el('td', 'tt-clock', formatClock(depart)),
+        time,
         el('td', 'tt-rail'),
         name,
         el('td', '', i ? `+${leg}` : ''),
@@ -495,5 +658,28 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       );
     });
     return [head, table];
+  }
+
+  /**
+   * How late the run is where it is: at the next stop it has not left, or,
+   * once it is in, at the end.
+   */
+  function runningLate(run: Run, running: LiveRun): number {
+    const at = Date.now();
+    const last = run.calls.length - 1;
+    const expectedAt = (i: number) => {
+      const seen = running.calls[i];
+      return seen && !seen.cancelled
+        ? i < last
+          ? (seen.depart ?? seen.arrive)
+          : seen.arrive
+        : null;
+    };
+    const plannedAt = (i: number) =>
+      i < last ? (run.calls[i].depart ?? run.calls[i].arrive) : run.calls[i].arrive;
+    const known = run.calls.map((_, i) => i).filter((i) => expectedAt(i) !== null);
+    if (!known.length) return 0;
+    const next = known.find((i) => expectedAt(i)! >= at) ?? known[known.length - 1];
+    return lateBy(expectedAt(next), plannedAt(next));
   }
 }

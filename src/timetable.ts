@@ -205,7 +205,7 @@ export function pickAnchor<T extends TimetableStation>(
 // --- the request ------------------------------------------------------------
 
 /** Wider than the line's own mode, because feeds file the same train differently. */
-const REQUEST_MODES: Record<Mode, string> = {
+export const REQUEST_MODES: Record<Mode, string> = {
   longdistance: 'HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL',
   regional: 'REGIONAL_RAIL,SUBURBAN',
   suburban: 'SUBURBAN,REGIONAL_RAIL,TRAM',
