@@ -315,6 +315,11 @@ async function main() {
 
   // --- selection & filtering ------------------------------------------------
 
+  let hoveredLine: string | null = null;
+  /** Opacity of the rest of the network while one line is hovered. */
+  const HOVER_DIM = 0.45;
+  const longDistanceIds = registry.lines.filter((l) => l.mode === 'longdistance').map((l) => l.id);
+
   /**
    * How loudly the network paints.
    *
@@ -324,68 +329,105 @@ async function main() {
    * with the journey still drawn over it, because the map is one map and the
    * tab is only which half of the sidebar is showing.
    */
-  let hoveredLine: string | null = null;
+  const quietFactor = () => (shownItinerary && state.tab === 'plan' ? 0.14 : 1);
 
   function routeOpacity(): number | ExpressionSpecification {
-    const quiet = shownItinerary && state.tab === 'plan' ? 0.14 : 1;
-    if (state.selected || hoveredLine) {
-      return ['*', selectionOpacity(state.selected, 1, 0.1, hoveredLine), quiet];
-    }
+    const quiet = quietFactor();
+    if (state.selected) return ['*', selectionOpacity(state.selected, 1, 0.1), quiet];
     return quiet;
+  }
+
+  /** Opacity that follows a feature's `dim` state without its expression ever changing. */
+  const byDimState = (base: number): ExpressionSpecification => [
+    'case',
+    ['boolean', ['feature-state', 'dim'], false],
+    base * HOVER_DIM,
+    base,
+  ];
+
+  /**
+   * Band, taper and casing opacity: the paint a hover dims when nothing is
+   * selected.
+   *
+   * A hover may only switch between constants, or go through feature-state:
+   * MapLibre repaints those at once, whereas swapping a per-feature expression
+   * re-parses every rail tile. Long-distance bands need their stack count to
+   * dim correctly, so they keep one expression and follow the `dim` state that
+   * `setHoveredLine` puts on every long-distance line but the hovered one.
+   */
+  function applyBandOpacity() {
+    const quiet = quietFactor();
+    const dimmed = hoveredLine !== null && !state.selected && quiet === 1;
+    const stroke = dimmed ? HOVER_DIM : routeOpacity();
+    const casing: number | ExpressionSpecification = state.selected
+      ? ['*', selectionOpacity(state.selected, 0.85, 0.08), quiet]
+      : 0.85 * quiet;
+    const filteredOperators = !drawsEveryOperator(state.operators);
+    for (const mode of MODES) {
+      const collapsed = mode === 'longdistance' && !filteredOperators;
+      let strokeValue = stroke;
+      let casingValue: number | ExpressionSpecification = casing;
+      if (collapsed) {
+        const resting = !state.selected && quiet === 1;
+        strokeValue = collapsedOpacity(resting ? byDimState(1) : routeOpacity());
+        casingValue = collapsedOpacity(resting ? byDimState(0.85) : casing);
+      } else if (dimmed) {
+        casingValue = 0.85 * HOVER_DIM;
+      }
+      for (const prefix of ['route', 'taper']) {
+        const id = `${prefix}-${mode}`;
+        if (map.getLayer(id)) map.setPaintProperty(id, 'line-opacity', strokeValue);
+        if (map.getLayer(`${id}-casing`)) {
+          map.setPaintProperty(`${id}-casing`, 'line-opacity', casingValue);
+        }
+      }
+    }
   }
 
   /** Repaint route line/casing/highlight/badge opacity without touching sidebar panels. */
   function applyRouteEmphasis() {
     const op = routeOpacity();
-    const quiet = shownItinerary && state.tab === 'plan' ? 0.14 : 1;
-    const casingOp: number | ExpressionSpecification =
-      state.selected || hoveredLine
-        ? ['*', selectionOpacity(state.selected, 0.85, 0.08, hoveredLine), quiet]
-        : 0.85 * quiet;
+    const quiet = quietFactor();
     const hl =
       shownItinerary && state.tab === 'plan'
-        ? ['*', highlightOpacity(state.selected, hoveredLine), 0.14]
-        : highlightOpacity(state.selected, hoveredLine);
-    const filteredOperators = !drawsEveryOperator(state.operators);
-    const opacityFor = (value: number | ExpressionSpecification, mode: Mode) =>
-      mode === 'longdistance' && !filteredOperators ? collapsedOpacity(value) : value;
+        ? ['*', highlightOpacity(state.selected), 0.14]
+        : highlightOpacity(state.selected);
     for (const mode of MODES) {
       for (const prefix of ['route', 'taper']) {
-        const cap = state.selected || hoveredLine || quiet < 1 ? 'butt' : 'round';
+        const cap = state.selected || quiet < 1 ? 'butt' : 'round';
         for (const suffix of ['', '-casing', '-highlight']) {
           const id = `${prefix}-${mode}${suffix}`;
           if (map.getLayer(id)) map.setLayoutProperty(id, 'line-cap', cap);
-        }
-        if (map.getLayer(`${prefix}-${mode}`)) {
-          map.setPaintProperty(`${prefix}-${mode}`, 'line-opacity', opacityFor(op, mode));
-        }
-        if (map.getLayer(`${prefix}-${mode}-casing`)) {
-          map.setPaintProperty(
-            `${prefix}-${mode}-casing`,
-            'line-opacity',
-            opacityFor(casingOp, mode),
-          );
         }
         if (map.getLayer(`${prefix}-${mode}-highlight`)) {
           map.setPaintProperty(`${prefix}-${mode}-highlight`, 'line-opacity', hl);
         }
       }
     }
-    if (map.getLayer('route-badges')) map.setPaintProperty('route-badges', 'text-opacity', op);
+    applyBandOpacity();
+    // A hovered line's badge stays readable through a selection's dimming.
+    // With nothing selected every badge stays: dimming them too would mean
+    // touching the state of every line each time a hover starts or ends.
+    const badgeOp: number | ExpressionSpecification = state.selected
+      ? ['case', ['boolean', ['feature-state', 'hover'], false], quiet, op]
+      : op;
+    if (map.getLayer('route-badges')) {
+      map.setPaintProperty('route-badges', 'text-opacity', badgeOp);
+    }
     if (map.getLayer('ld-count-badges')) {
-      map.setPaintProperty('ld-count-badges', 'text-opacity', op);
+      map.setPaintProperty('ld-count-badges', 'text-opacity', badgeOp);
     }
     applyFocusLayers(op, hl, quiet >= 1);
   }
 
   /**
-   * The selected or hovered line, redrawn with round caps over the butt-capped
+   * The selected line, redrawn with round caps over the butt-capped
    * network. Dimming switches the main layers to butt caps so translucent caps
    * cannot stack into knots; the focused line stays opaque, and without round
    * caps every seam along it would show as a white notch.
    */
   function applyFocusLayers(op: unknown, hl: unknown, enabled = true) {
-    const ids = [...new Set([state.selected, hoveredLine].filter((id): id is string => !!id))];
+    const ids = state.selected ? [state.selected] : [];
     const focused: ExpressionSpecification = ['in', ['get', 'line'], ['literal', ids]];
     const notTaper: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
     for (const mode of MODES) {
@@ -411,10 +453,38 @@ async function main() {
     }
   }
 
+  function setLineState(id: string, patch: { hover?: boolean; dim?: boolean }) {
+    map.setFeatureState({ source: 'rail', sourceLayer: 'routes', id }, patch);
+    map.setFeatureState({ source: 'smooth-tapers', id }, patch);
+  }
+
   function setHoveredLine(id: string | null) {
+    // The bundle picker can outlive the filter that hid one of its lines.
+    const line = id ? byId.get(id) : undefined;
+    if (line && !(state.modes.has(line.mode) && operatorShown(state.operators, line.operator))) {
+      id = null;
+    }
     if (hoveredLine === id) return;
+    const previous = hoveredLine;
     hoveredLine = id;
-    applyRouteEmphasis();
+    if (previous) setLineState(previous, { hover: false, dim: id !== null });
+    if (id) setLineState(id, { hover: true, dim: false });
+    if ((previous === null) === (id === null)) return;
+    // Entering or leaving: the other long-distance lines start or stop dimming.
+    for (const other of longDistanceIds) {
+      if (other !== id && other !== previous) setLineState(other, { dim: id !== null });
+    }
+    for (const mode of MODES) {
+      for (const prefix of ['route', 'taper']) {
+        for (const suffix of ['-highlight', '']) {
+          const hover = `${prefix}-${mode}-hover${suffix}`;
+          if (!map.getLayer(hover)) continue;
+          const width = map.getPaintProperty(`${prefix}-${mode}-focus${suffix}`, 'line-width');
+          map.setPaintProperty(hover, 'line-width', id ? width : 0);
+        }
+      }
+    }
+    applyBandOpacity();
   }
 
   function applySelection(stationName?: string) {
@@ -625,6 +695,10 @@ async function main() {
         `taper-${mode}`,
         `taper-${mode}-casing`,
         `taper-${mode}-highlight`,
+        `route-${mode}-hover`,
+        `route-${mode}-hover-highlight`,
+        `taper-${mode}-hover`,
+        `taper-${mode}-hover-highlight`,
       ]) {
         if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
       }
@@ -1540,14 +1614,20 @@ async function main() {
     bundleOpener = null;
   }
 
+  let tipLine: LineRecord | null = null;
+
   function showHoverTip(line: LineRecord, point: { x: number; y: number }) {
-    const bg = line.colour;
-    const fg = textOn(bg);
-    hoverTip.innerHTML =
-      `<span class="badge" style="background:${bg};color:${fg}">${esc(line.ref || line.name)}</span>` +
-      (line.name && line.name !== line.ref
-        ? `<span class="map-hover-tip-name">${esc(line.name)}</span>`
-        : '');
+    // The tip follows every pointer move but its content only changes with the line.
+    if (line !== tipLine) {
+      tipLine = line;
+      const bg = line.colour;
+      const fg = textOn(bg);
+      hoverTip.innerHTML =
+        `<span class="badge" style="background:${bg};color:${fg}">${esc(line.ref || line.name)}</span>` +
+        (line.name && line.name !== line.ref
+          ? `<span class="map-hover-tip-name">${esc(line.name)}</span>`
+          : '');
+    }
     hoverTip.hidden = false;
     const box = map.getContainer().getBoundingClientRect();
     const tipW = hoverTip.offsetWidth || 160;
@@ -1656,6 +1736,7 @@ async function main() {
   ];
 
   map.on('click', (e) => {
+    cancelHover();
     if (!bundlePicker.hidden) {
       closeBundlePicker();
       return;
@@ -1780,15 +1861,52 @@ async function main() {
     openBundlePicker(routeLines, e.point);
   });
 
+  /**
+   * The route actually pointed at. Lanes of a bundle sit a few pixels apart, so
+   * the search widens in steps: taking the topmost hit of one generous box
+   * would light a neighbour. Only called once that box is known to hold a route.
+   */
+  function nearestRoute(point: { x: number; y: number }) {
+    const layers = routeLayers.filter((id) => map.getLayer(id));
+    for (const r of [0.5, 3]) {
+      const [hit] = map.queryRenderedFeatures(
+        [
+          [point.x - r, point.y - r],
+          [point.x + r, point.y + r],
+        ],
+        { layers },
+      );
+      if (hit) return hit;
+    }
+  }
+
+  // Hit-testing is the costly part of a hover, so it runs at most once a frame,
+  // against the latest pointer position.
+  let hoverPoint: { x: number; y: number } | null = null;
+  let hoverFrame = 0;
+
+  function cancelHover() {
+    window.cancelAnimationFrame(hoverFrame);
+    hoverFrame = 0;
+  }
+
   map.on('mousemove', (e) => {
     if (window.matchMedia('(hover: none)').matches) return;
+    hoverPoint = e.point;
+    hoverFrame ||= window.requestAnimationFrame(() => {
+      hoverFrame = 0;
+      if (hoverPoint) updateHover(hoverPoint);
+    });
+  });
+
+  function updateHover(point: { x: number; y: number }) {
     const layers = clickable();
     if (!layers.length) {
       map.getCanvas().style.cursor = '';
       hideHoverTip();
       return;
     }
-    const hits = map.queryRenderedFeatures(hitBox(e.point, false), { layers });
+    const hits = map.queryRenderedFeatures(hitBox(point, false), { layers });
     map.getCanvas().style.cursor = hits.length ? 'pointer' : '';
 
     if (!bundlePicker.hidden) return;
@@ -1803,24 +1921,27 @@ async function main() {
       hideHoverTip();
       return;
     }
-    const routeHit = hits.find((f) => routeLayers.includes(f.layer.id));
-    if (!routeHit) {
+    const inReach = hits.find((f) => routeLayers.includes(f.layer.id));
+    if (!inReach) {
       hideHoverTip();
       return;
     }
+    const routeHit = nearestRoute(point) ?? inReach;
     const rec = byId.get(String(routeHit.properties.line));
     if (!rec) {
       hideHoverTip();
       return;
     }
     setHoveredLine(rec.id);
-    showHoverTip(rec, e.point);
-  });
+    showHoverTip(rec, point);
+  }
 
   map.getCanvas().addEventListener('mouseleave', () => {
+    cancelHover();
     if (bundlePicker.hidden) hideHoverTip();
   });
   map.on('movestart', () => {
+    cancelHover();
     hideHoverTip();
     closeBundlePicker();
   });
