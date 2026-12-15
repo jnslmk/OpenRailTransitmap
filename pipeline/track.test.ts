@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import {
   canonicalCorridorWays,
   chainWays,
+  dropStitchedOver,
   collapseParallelTracks,
   splitParallelWaySpans,
   type Coord,
@@ -285,6 +286,22 @@ test('stitches across the step where the kept track changes side', () => {
   });
   assert.equal(chainWays(['north', 'south'], geom).length, 2);
   assert.equal(chainWays(['north', 'south'], geom, 15).length, 1);
+});
+
+test('drops a short bundle that a wider one has stitched straight over', () => {
+  // S3 has no track of its own across this gap, so the stitch has to stay and
+  // the stub carrying the other line is the copy.
+  const north = eastward(10.52, 52.26, 400);
+  const stub = eastward(north.at(-1)![0], 52.26, 11);
+  const south = eastward(stub.at(-1)![0], 52.26, 400);
+  const geom = geomOf({ north, south });
+  const trunk = { lineIds: ['ice', 's3'], chains: chainWays(['north', 'south'], geom, 15) };
+  const short = { lineIds: ['ice'], chains: [stub] };
+  assert.equal(trunk.chains.length, 1);
+  assert.deepEqual(dropStitchedOver([trunk, short]), [trunk]);
+  // A line the wider bundle does not carry keeps its own track.
+  const other = { lineIds: ['re'], chains: [stub] };
+  assert.deepEqual(dropStitchedOver([trunk, other]), [trunk, other]);
 });
 
 test('leaves ends that meet at an angle alone', () => {

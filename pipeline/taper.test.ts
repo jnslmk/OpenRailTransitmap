@@ -1060,3 +1060,36 @@ test('dampTransientBumps damps multi-hop A -> B1 -> B2 -> A bumps and asymmetric
   assert.ok(icSlot >= -2.5 && icSlot <= 0, `expected damped slot in [-2.5, 0], got ${icSlot}`);
   assert.equal(dampedMid.slots.get('other')! - icSlot, 1, 'bundle spacing preserved');
 });
+
+test('dampTransientBumps bridges a short parallel way that shares no node with its trunk', () => {
+  // Clausewitzstraße: S3/S6 cross tram 11 on their own bridge 6 m north of the
+  // trunk, so neither end of that stretch touches a trunk node.
+  const west = eastward(10.52, 52.26, 400);
+  const bridge = eastward(west.at(-1)![0] + 5 * M_LON, 52.26 + 6 * M_LAT, 30);
+  const east = eastward(bridge.at(-1)![0] + 5 * M_LON, 52.26, 400);
+  const trunk: TaperSegment = {
+    lineIds: ['ice', 'ic', 's3', 's6'],
+    chains: [west, east],
+    slots: new Map([
+      ['ice', -1.5],
+      ['ic', -0.5],
+      ['s3', 0.5],
+      ['s6', 1.5],
+    ]),
+  };
+  const own = segment(['s3', 's6'], bridge, [
+    ['s3', -0.5],
+    ['s6', 0.5],
+  ]);
+  const modes = new Map<string, Mode>([
+    ['ice', 'longdistance'],
+    ['ic', 'longdistance'],
+    ['s3', 'suburban'],
+    ['s6', 'suburban'],
+  ]);
+  const { segments, damped } = dampTransientBumps([trunk, own], modes);
+  assert.equal(damped, 1);
+  const dampedOwn = segments.find((s) => s.lineIds.length === 2)!;
+  assert.equal(dampedOwn.slots.get('s3'), 0.5);
+  assert.equal(dampedOwn.slots.get('s6'), 1.5);
+});
