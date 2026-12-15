@@ -23,6 +23,7 @@ import {
   departuresFrom,
   formatClock,
   isDay,
+  forgetTimetable,
   loadTimetable,
   mainOrigin,
   sense,
@@ -88,9 +89,40 @@ export function stopTimetable() {
   ticker = 0;
 }
 
+type Departure = { run: Run; at: number };
+
+/**
+ * Which departure to show. The same train if it is on this board, seen from
+ * another stop. Otherwise the departure nearest the time of day last chosen;
+ * before any choice, the next one to leave. Times of day are measured from
+ * the start of each one's own service day.
+ */
+export function pickDeparture(
+  board: Departure[],
+  kept: { runId: string | null; clock: number | null },
+  dayStartAt: number,
+  nowOfDay: number,
+): number {
+  const same = board.findIndex((d) => d.run.id === kept.runId);
+  if (same >= 0) return same;
+  const ofDay = (d: Departure) => d.at - dayStartAt;
+  if (kept.clock === null) {
+    const next = board.findIndex((d) => ofDay(d) >= nowOfDay);
+    return next < 0 ? board.length - 1 : next;
+  }
+  const want = kept.clock;
+  return board.reduce(
+    (best, d, i) => (Math.abs(ofDay(d) - want) < Math.abs(ofDay(board[best]) - want) ? i : best),
+    0,
+  );
+}
+
 export function renderTimetable(root: HTMLElement, host: TimetableHost) {
   const s = t();
   const today = () => berlinDate(Date.now());
+  /** Whether the day shown has trains running now: today, or before 3 am still yesterday. */
+  const liveDay = () =>
+    day === today() || (day === addDays(today(), -1) && Date.now() < dayStart(today()));
   let day = host.day ?? today();
   let data: DayTimetable | null = null;
   // What the reader chose, carried from one day or direction to the next: the
@@ -108,10 +140,11 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
 
   const picker = el('div', 'tt-days');
   const body = el('div', 'tt-body');
-  root.replaceChildren(picker, body);
+  // One region that lasts, so a newly picked run is read out, and a refresh is not.
+  const said = el('p', 'sr-only');
+  said.setAttribute('aria-live', 'polite');
+  root.replaceChildren(picker, body, said);
   root.classList.add('tt');
-  renderDays();
-  load();
 
   // --- day --------------------------------------------------------------------
 
@@ -123,23 +156,39 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     load();
   }
 
+  // The date field is made once: rebuilt while someone types in it, it would
+  // lose their place, and every keystroke that makes a date would load one.
+  const head = el('div', 'tt-days-head');
+  const date = el('input', 'tt-date');
+  date.type = 'date';
+  date.required = true;
+  date.dataset.focus = 'date';
+  date.setAttribute('aria-label', s.timetableDate);
+  let typing = 0;
+  const commit = () => {
+    window.clearTimeout(typing);
+    const year = Number(date.value.slice(0, 4));
+    if (isDay(date.value) && year >= 2000 && year < 2100) setDay(date.value);
+    else if (document.activeElement !== date) date.value = day;
+  };
+  date.onchange = () => {
+    window.clearTimeout(typing);
+    typing = window.setTimeout(commit, 800);
+  };
+  date.onblur = commit;
+  head.append(date);
+
+  renderDays();
+  load();
+
   function renderDays() {
     // A rebuilt strip must not drop the focus of whoever is stepping through it.
     const focused = (document.activeElement as HTMLElement | null)?.dataset.focus;
     const refocus = !!focused && picker.contains(document.activeElement);
+    picker.dataset.today = today();
 
-    const head = el('div', 'tt-days-head');
-    const date = el('input', 'tt-date');
-    date.type = 'date';
-    date.value = day;
-    date.required = true;
-    date.dataset.focus = 'date';
-    date.setAttribute('aria-label', s.timetableDate);
-    date.onchange = () => {
-      if (isDay(date.value)) setDay(date.value);
-      else date.value = day;
-    };
-    head.append(date);
+    if (document.activeElement !== date) date.value = day;
+    head.querySelector('.text-action')?.remove();
     if (day !== today()) {
       const back = el('button', 'text-action', s.timetableToday);
       back.type = 'button';
@@ -177,7 +226,8 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       strip.append(b);
     }
     strip.append(step(7, s.timetableLaterWeek, '›'));
-    picker.replaceChildren(head, strip);
+    if (head.parentNode !== picker) picker.replaceChildren(head, strip);
+    else picker.querySelector('.tt-week')!.replaceWith(strip);
     if (refocus) picker.querySelector<HTMLElement>(`[data-focus="${focused}"]`)?.focus();
   }
 
@@ -191,16 +241,19 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     shown = null;
     const controller = new AbortController();
     current = controller;
-    if (day === today()) {
+    if (liveDay()) {
       ticker = window.setInterval(() => {
-        if (!root.isConnected) stopTimetable();
+        if (!root.isConnected) return stopTimetable();
+        // Past midnight "today" is a new date, and the way back to it changes.
+        if (picker.dataset.today !== today()) renderDays();
         // Not while another tab of the panel, or another browser tab, is in front.
-        else if (!document.hidden && root.getClientRects().length) ensureLive();
+        if (!document.hidden && root.getClientRects().length) ensureLive();
       }, REFRESH / 2);
     }
     const timer = window.setTimeout(() => controller.abort(), 20000);
     // The last day stays readable, dimmed, until the next one replaces it.
     body.setAttribute('aria-busy', 'true');
+    body.inert = true;
     if (!data) body.replaceChildren(el('p', 'muted', s.timetableLoading));
     loadTimetable(host.line, host.stations, host.everywhere, day, controller.signal)
       .then((result) => {
@@ -216,15 +269,25 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
           (err instanceof DOMException && err.name === 'AbortError');
         if (!expected) console.error('[timetable] failed unexpectedly:', err);
         data = null;
-        const retry = el('button', 'text-action', s.retry);
-        retry.type = 'button';
-        retry.onclick = load;
-        body.replaceChildren(el('p', 'muted', s.timetableUnavailable), retry);
+        body.replaceChildren(el('p', 'muted', s.timetableUnavailable), retryButton());
       })
       .finally(() => {
         window.clearTimeout(timer);
-        if (current === controller) body.removeAttribute('aria-busy');
+        if (current !== controller) return;
+        body.removeAttribute('aria-busy');
+        body.inert = false;
       });
+  }
+
+  function retryButton(before?: () => void): HTMLElement {
+    const retry = el('button', 'text-action', s.retry);
+    retry.type = 'button';
+    retry.onclick = () => {
+      before?.();
+      data = null;
+      load();
+    };
+    return retry;
   }
 
   // --- the day's service ------------------------------------------------------
@@ -237,6 +300,7 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       body.replaceChildren(
         el('p', '', s.timetableEmpty(host.line.ref, longDay(day))),
         el('p', 'muted', s.timetableEmptyHint),
+        retryButton(() => forgetTimetable(host.line, day)),
       );
       return;
     }
@@ -268,9 +332,7 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     parts.push(originRow(direction, origin));
     parts.push(dayList(board, chosen, direction, origin));
     parts.push(...runTable(board, chosen, direction, origin));
-    parts.push(
-      el('p', 'tt-source muted', s.timetableSource(data!.anchors.join(', '), day === today())),
-    );
+    parts.push(el('p', 'tt-source muted', s.timetableSource(data!.anchors.join(', '), liveDay())));
     body.replaceChildren(...parts);
     if (refocus) document.getElementById(focusedId)?.focus({ preventScroll: true });
     shown = { origin, board, chosen };
@@ -286,7 +348,7 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
    * the trip to ask about, then the run on screen. One request at a time.
    */
   function ensureLive() {
-    if (!data || !shown || day !== today() || pending) return;
+    if (!data || !shown || !liveDay() || pending) return;
     const { origin, board, chosen } = shown;
     const now = Date.now();
     const stale = (at: number) => now - at >= REFRESH;
@@ -342,7 +404,7 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
         (result) => {
           if (live !== controller) return;
           pending = null;
-          if (keep(result)) renderBody();
+          if (keep(result)) refresh();
           else ensureLive();
         },
         (err: unknown) => {
@@ -359,38 +421,38 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       .finally(() => window.clearTimeout(timer));
   }
 
+  /** Redraw with new live data, unless a menu is open: closing it would lose the reader's place. */
+  function refresh() {
+    const open = document.activeElement;
+    if (open instanceof HTMLSelectElement && body.contains(open)) {
+      if (!open.dataset.waiting) {
+        open.dataset.waiting = 'true';
+        open.addEventListener('blur', () => open.isConnected && renderBody(), { once: true });
+      }
+      ensureLive();
+      return;
+    }
+    renderBody();
+  }
+
   /** The run's live state, if the feed knows anything about it. */
   function liveOf(run: Run): LiveRun | null {
     const seen = runLive.get(run.id)?.live;
     return seen && (seen.realTime || seen.cancelled) ? seen : null;
   }
 
-  /**
-   * The same train if it is on this board, seen from another stop. Otherwise
-   * the departure nearest the time last chosen; before any choice, the next
-   * one to leave.
-   */
-  function pick(board: { run: Run; at: number }[]): number {
-    const same = board.findIndex((d) => d.run.id === runId);
-    if (same >= 0) return same;
-    if (clock === null) {
-      const now = Date.now() - dayStart(today());
-      const next = board.findIndex((d) => timeOfDay(d.at) >= now);
-      return next < 0 ? board.length - 1 : next;
-    }
-    const want = clock;
-    return board.reduce(
-      (best, d, i) =>
-        Math.abs(timeOfDay(d.at) - want) < Math.abs(timeOfDay(board[best].at) - want) ? i : best,
-      0,
-    );
-  }
+  const pick = (board: Departure[]) =>
+    pickDeparture(board, { runId, clock }, data!.dayStart, Date.now() - dayStart(today()));
 
-  function choose(at: number) {
-    clock = timeOfDay(at);
-    // A departure picked by hand replaces the run that was kept.
-    runId = null;
+  /** A departure picked by hand: that very run, even beside a coupled twin. */
+  function choose(d: Departure) {
+    clock = timeOfDay(d.at);
+    runId = d.run.id;
     renderBody();
+    const title = body.querySelector('.tt-run h3');
+    said.textContent = [title?.firstChild?.textContent, title?.querySelector('span')?.textContent]
+      .filter(Boolean)
+      .join(', ');
   }
 
   function directionSwitch(directions: Direction[], active: Direction): HTMLElement {
@@ -460,12 +522,13 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     const dense = board.length > DENSE;
     const details = el('details', 'tt-list');
     details.open = listOpen ?? !(dense || window.matchMedia('(max-width: 820px)').matches);
-    details.ontoggle = () => {
-      if (details.isConnected) listOpen = details.open;
-    };
     const span = `${formatClock(board[0].at)} – ${formatClock(board[board.length - 1].at)}`;
     const summary = el('summary', '', s.timetableDayList(board.length));
     summary.id = 'tt-list';
+    // Not on `toggle`: setting `open` above fires that too.
+    summary.onclick = () => {
+      listOpen = !details.open;
+    };
     summary.append(el('span', 'tt-span', span));
 
     const endOf = (run: Run) => run.calls[run.calls.length - 1].stop;
@@ -483,7 +546,7 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     const grid = el('div', dense ? 'tt-hours' : 'tt-times');
     grid.setAttribute('role', 'group');
     grid.setAttribute('aria-label', s.timetableDayList(board.length));
-    const past = day === today() ? Date.now() : 0;
+    const past = liveDay() ? Date.now() : 0;
     const liveHere = boardLive?.key === boardKey(origin) ? boardLive.runs : null;
     let hour = '';
     let row: HTMLElement = grid;
@@ -515,14 +578,14 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       b.setAttribute('aria-label', label.join(', '));
       // One tab stop for the whole day; the arrows move along it.
       b.tabIndex = i === chosen ? 0 : -1;
-      b.onclick = () => choose(at);
+      b.onclick = () => choose({ run, at });
       b.onkeydown = (event) => {
         const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: board.length - 1 }[
           event.key
         ];
         if (to === undefined || !board[to]) return;
         event.preventDefault();
-        choose(board[to].at);
+        choose(board[to]);
         document.getElementById(`tt-time-${to}`)?.focus();
       };
       row.append(b);
@@ -569,7 +632,7 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       b.title = label;
       b.setAttribute('aria-label', label);
       b.disabled = !board[to];
-      b.onclick = () => choose(board[to].at);
+      b.onclick = () => choose(board[to]);
       return b;
     };
     const title = el('h3', '', `${formatClock(start)} – ${formatClock(end)}`);
@@ -590,7 +653,6 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       );
     }
     title.append(sub);
-    title.setAttribute('aria-live', 'polite');
     head.append(
       step(chosen - 1, 'tt-previous', s.timetablePrevious, '‹'),
       title,

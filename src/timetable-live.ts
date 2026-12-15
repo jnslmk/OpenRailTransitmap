@@ -142,7 +142,7 @@ export function matchTrip(run: Run, trip: RawTrip): LiveRun | null {
       if (!p) continue;
       // Legs joined at a stop name it twice: as one's end and the next's start.
       const last = places[places.length - 1];
-      if (last && last.stopId === p.stopId) {
+      if (last && p.stopId && last.stopId === p.stopId) {
         const given = Object.entries(p).filter(([, v]) => v !== undefined);
         places[places.length - 1] = { ...last, ...Object.fromEntries(given) };
       } else places.push(p);

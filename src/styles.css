@@ -1329,6 +1329,11 @@ tr:last-child > .tt-rail::before {
   .tt-run {
     grid-template-columns: 44px 1fr 44px;
   }
+  /* Seven days and two steps cannot all be 44px wide in the panel; the steps,
+     the smallest and outermost, get the full width. */
+  .tt-week {
+    grid-template-columns: 44px repeat(7, minmax(0, 1fr)) 44px;
+  }
 }
 
 /* --- closure panel -------------------------------------------------------- */
