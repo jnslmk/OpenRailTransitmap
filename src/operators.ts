@@ -15,8 +15,26 @@
 
 import type { ExpressionSpecification } from 'maplibre-gl';
 
-/** Canonical display/filter name, retaining regional subsidiaries. */
+const normalized = new Map<string, string>();
+
+/**
+ * Canonical display/filter name, retaining regional subsidiaries.
+ *
+ * Memoised: the same few hundred spellings are normalised for every tile
+ * feature in view and every station in the index each time a filter is read,
+ * and the regular expressions below were most of what a filter toggle cost.
+ */
 export function normalizeOperatorName(raw: string): string {
+  const known = normalized.get(raw);
+  if (known !== undefined) return known;
+  const name = normalizeUncached(raw);
+  // Spellings are data, so the set is finite; the bound is only a backstop.
+  if (normalized.size > 5000) normalized.clear();
+  normalized.set(raw, name);
+  return name;
+}
+
+function normalizeUncached(raw: string): string {
   let name = raw.trim().replace(/\s+/g, ' ');
   // Joint operators are not a single company; preserve their identity.
   if (/[;/]/.test(name)) return name;
