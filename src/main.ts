@@ -27,6 +27,7 @@ import {
   routeBadgeFilter,
   collapsedBadgeFilter,
   STATION_FILTERS,
+  HOVER_OVERLAY_MINZOOM,
   STOP_MARK_LAYERS,
   CLOSURE_LAYER_IDS,
   CLOSURE_HIT_LAYER_IDS,
@@ -162,26 +163,19 @@ async function main() {
   const byId = new Map(registry.lines.map((l) => [l.id, l]));
   if (normalizeSelection(state, byId)) writeState(state);
 
-  const map = new MLMap({
-    container: 'map',
-    style: buildStyle({ base: BASE, hover: !window.matchMedia('(hover: none)').matches }),
-    center: state.center,
-    zoom: state.zoom,
-    // Far enough in that a platform is a platform: from z16 the map stops
-    // pretending the stop mark is the station and draws where the station
-    // actually is, beside the mark that stands for its lines.
-    maxZoom: 18,
-    minZoom: 4,
-    attributionControl: false,
-  });
-
-  // The station index serves search and the operator filter, neither of which
-  // the first paint needs, and it is 3 MB of JSON: it is fetched once the map
-  // has drawn, and until it lands both fall back to what the tiles carry.
+  // The station index serves search, the timetable and the operator filter,
+  // none of which the first paint needs, and it is 3 MB of JSON: it is fetched
+  // once the map has drawn, and until it lands search and the operator filter
+  // fall back to what the tiles carry. A link that names an operator filter
+  // waits for it instead, because the fallback filter is a clause per line on
+  // every station layer and would be parsed twice.
   let stationData: StationIndexEntry[] = [];
   let stationIndex = new Map<string, StationRecord>();
-  function loadStationIndex() {
-    void fetch(`${BASE}stations.json`)
+  let mapCreated = false;
+  let stationsLoad: Promise<void> | null = null;
+  /** Resolves once the index is in (or has failed to arrive); safe to call again. */
+  function loadStationIndex(): Promise<void> {
+    stationsLoad ??= fetch(`${BASE}stations.json`)
       .then((r) => (r.ok ? (r.json() as Promise<StationIndexEntry[]>) : []))
       .catch(() => [] as StationIndexEntry[])
       .then((data) => {
@@ -199,9 +193,25 @@ async function main() {
           ]),
         );
         // A filter built before the index arrived used the slower fallback.
-        if (!drawsEveryOperator(state.operators)) applyStationFilters();
+        if (mapCreated && !drawsEveryOperator(state.operators)) applyStationFilters();
       });
+    return stationsLoad;
   }
+  if (!drawsEveryOperator(state.operators)) await loadStationIndex();
+
+  const map = new MLMap({
+    container: 'map',
+    style: buildStyle({ base: BASE, hover: !window.matchMedia('(hover: none)').matches }),
+    center: state.center,
+    zoom: state.zoom,
+    // Far enough in that a platform is a platform: from z16 the map stops
+    // pretending the stop mark is the station and draws where the station
+    // actually is, beside the mark that stands for its lines.
+    maxZoom: 18,
+    minZoom: 4,
+    attributionControl: false,
+  });
+  mapCreated = true;
 
   // Paint and layout changes skip the validator for the reason `NO_VALIDATE`
   // gives; a line selection alone makes a hundred of them.
@@ -513,7 +523,7 @@ async function main() {
     if (hoveredLine === id) return;
     const previous = hoveredLine;
     hoveredLine = id;
-    if (previous) setLineState(previous, { hover: false, dim: dimApplied && id !== null });
+    if (previous) setLineState(previous, { hover: false, dim: dimApplied });
     if (id) setLineState(id, { hover: true, dim: false });
     // The hovered line itself answers at once; only the dimming waits.
     if (previous === null && id !== null) setHoverWidths(true);
@@ -554,8 +564,18 @@ async function main() {
   const DIM_IN_MS = 70;
   const DIM_OUT_MS = 140;
 
+  /**
+   * Dimming the network is only done where the hovered line can be drawn back
+   * over it: below the overlay's zoom, or without hover layers (a touch
+   * screen), it would fade every line, the hovered one included.
+   */
+  const dimWanted = () =>
+    hoveredLine !== null &&
+    map.getZoom() >= HOVER_OVERLAY_MINZOOM &&
+    !!map.getLayer('route-longdistance-hover');
+
   function scheduleHoverDim() {
-    const want = hoveredLine !== null;
+    const want = dimWanted();
     if (want === dimApplied) {
       window.clearTimeout(dimTimer);
       dimTimer = 0;
@@ -574,7 +594,7 @@ async function main() {
   }
 
   function applyHoverDim() {
-    const want = hoveredLine !== null;
+    const want = dimWanted();
     if (want === dimApplied) return;
     dimApplied = want;
     for (const other of longDistanceIds) {
@@ -604,21 +624,27 @@ async function main() {
         state.evidence = evidence;
         persist();
       },
-      loadTimetable: (container, shown) =>
-        renderTimetable(container, {
-          line: shown,
-          stations: stationData
-            .filter((st) => st.lines.includes(shown.id))
-            .map((st) => ({ ...st, lineCount: st.lines.length })),
-          everywhere: stationData,
-          stationName,
-          day: state.day,
-          onDay: (day) => {
-            state.day = day;
-            persist();
-          },
-          onUsed: markLiveDataUsed,
-        }),
+      loadTimetable: (container, shown) => {
+        // The anchor stop is picked from the station index, and a timetable
+        // built from an index that has not arrived is cached as empty.
+        void loadStationIndex().then(() => {
+          if (!container.isConnected) return;
+          renderTimetable(container, {
+            line: shown,
+            stations: stationData
+              .filter((st) => st.lines.includes(shown.id))
+              .map((st) => ({ ...st, lineCount: st.lines.length })),
+            everywhere: stationData,
+            stationName,
+            day: state.day,
+            onDay: (day) => {
+              state.day = day;
+              persist();
+            },
+            onUsed: markLiveDataUsed,
+          });
+        });
+      },
     });
   }
 
@@ -1040,10 +1066,19 @@ async function main() {
    */
   let legendTimer = 0;
   let legendIdle = 0;
+  // Safari has no requestIdleCallback; a timeout stands in for it there.
+  const whenIdle = (cb: () => void, timeout: number): number =>
+    typeof window.requestIdleCallback === 'function'
+      ? window.requestIdleCallback(cb, { timeout })
+      : window.setTimeout(cb, 1);
+  const cancelIdle = (handle: number) => {
+    if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(handle);
+    else window.clearTimeout(handle);
+  };
   function cancelLegend() {
     legendRun++;
     window.clearTimeout(legendTimer);
-    if (legendIdle) window.cancelIdleCallback(legendIdle);
+    if (legendIdle) cancelIdle(legendIdle);
     legendTimer = legendIdle = 0;
   }
   let legendCounted = false;
@@ -1054,14 +1089,11 @@ async function main() {
     legendTimer = window.setTimeout(
       () => {
         legendTimer = 0;
-        legendIdle = window.requestIdleCallback(
-          () => {
-            legendIdle = 0;
-            legendCounted = true;
-            void refreshLegend();
-          },
-          { timeout: 1500 },
-        );
+        legendIdle = whenIdle(() => {
+          legendIdle = 0;
+          legendCounted = true;
+          void refreshLegend();
+        }, 1500);
       },
       legendCounted ? 250 : 0,
     );
@@ -1691,28 +1723,6 @@ async function main() {
    * is thin and a long drag fills the strip it uncovers once it stops.
    */
   const taperPad = (zoom: number) => (zoom < 10.5 ? 0.1 : 0.25);
-  /** The area and zoom the curves on the map were last built for. */
-  let taperCover: {
-    west: number;
-    east: number;
-    south: number;
-    north: number;
-    zoom: number;
-  } | null = null;
-
-  /** Whether the view has left what the curves on the map were built for. */
-  function taperCoverStale() {
-    if (!taperCover) return true;
-    if (Math.abs(map.getZoom() - taperCover.zoom) > 0.02) return true;
-    const b = map.getBounds();
-    return (
-      b.getWest() < taperCover.west ||
-      b.getEast() > taperCover.east ||
-      b.getSouth() < taperCover.south ||
-      b.getNorth() > taperCover.north
-    );
-  }
-
   function scheduleSmoothTapers() {
     if (taperTimer) window.clearTimeout(taperTimer);
     taperTimer = window.setTimeout(() => {
@@ -1757,7 +1767,6 @@ async function main() {
     const maxLon = bounds.getEast() + padLon;
     const minLat = bounds.getSouth() - padLat;
     const maxLat = bounds.getNorth() + padLat;
-    taperCover = { west: minLon, east: maxLon, south: minLat, north: maxLat, zoom };
 
     const raw = map.querySourceFeatures('rail', {
       sourceLayer: 'routes',
@@ -1887,7 +1896,10 @@ async function main() {
   }
 
   map.on('moveend', () => {
-    if (taperCoverStale()) taperDirty = true;
+    // Always: a tile restored from MapLibre's cache announces nothing, so the
+    // view alone says whether curves may be missing. The fingerprint keeps an
+    // unchanged result from being sent to the source again.
+    taperDirty = true;
     scheduleSmoothTapers();
   });
   map.on('sourcedata', (e) => {
@@ -2545,7 +2557,7 @@ async function main() {
   });
 
   map.on('load', () => {
-    loadStationIndex();
+    void loadStationIndex();
     scheduleSmoothTapers();
     readClosureDay();
     refreshCoverage();
