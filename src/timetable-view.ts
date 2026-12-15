@@ -132,6 +132,8 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
   let clock: number | null = null;
   let runId: string | null = null;
   let listOpen: boolean | null = null;
+  // Retry lies in the body, which is inert while loading: focus comes back after.
+  let regainFocus = false;
   // Today's delays, kept apart from the plan and asked for again once stale.
   let boardLive: { key: string; at: number; runs: Map<string, LiveDeparture> } | null = null;
   const runLive = new Map<string, { at: number; live: LiveRun | null }>();
@@ -167,6 +169,8 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
   let typing = 0;
   const commit = () => {
     window.clearTimeout(typing);
+    // Typed, then closed before it settled: nobody is waiting for that day.
+    if (!root.isConnected) return;
     const year = Number(date.value.slice(0, 4));
     if (isDay(date.value) && year >= 2000 && year < 2100) setDay(date.value);
     else if (document.activeElement !== date) date.value = day;
@@ -276,6 +280,8 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
         if (current !== controller) return;
         body.removeAttribute('aria-busy');
         body.inert = false;
+        if (regainFocus) body.querySelector<HTMLElement>('button, select, summary')?.focus();
+        regainFocus = false;
       });
   }
 
@@ -285,6 +291,7 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     retry.onclick = () => {
       before?.();
       data = null;
+      regainFocus = true;
       load();
     };
     return retry;
@@ -441,8 +448,15 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     return seen && (seen.realTime || seen.cancelled) ? seen : null;
   }
 
+  // On a day running now, "now" is measured from its own start: past midnight
+  // that is yesterday's. On any other day, at the same time of day as now.
   const pick = (board: Departure[]) =>
-    pickDeparture(board, { runId, clock }, data!.dayStart, Date.now() - dayStart(today()));
+    pickDeparture(
+      board,
+      { runId, clock },
+      data!.dayStart,
+      Date.now() - (liveDay() ? data!.dayStart : dayStart(today())),
+    );
 
   /** A departure picked by hand: that very run, even beside a coupled twin. */
   function choose(d: Departure) {
