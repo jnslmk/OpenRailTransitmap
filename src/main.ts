@@ -982,7 +982,7 @@ async function main() {
     // together cover what a single whole-screen query would.
     const w = clientWidth;
     const h = clientHeight;
-    const grid = zoom < 11 ? 3 : 1;
+    const grid = zoom < 11 ? 5 : 1;
     for (let row = 0; row < grid; row++) {
       for (let col = 0; col < grid; col++) {
         if (run !== legendRun || map.isMoving()) return;
@@ -1724,13 +1724,30 @@ async function main() {
       if (!map.isSourceLoaded('rail')) return;
       if (!taperDirty) return;
       taperDirty = false;
-      refreshSmoothTapers();
+      void refreshSmoothTapers();
     }, TAPER_SETTLE_MS);
   }
 
-  function refreshSmoothTapers() {
+  /** Bumped to abandon a rebuild in progress: the view moved, or a newer one began. */
+  let taperRun = 0;
+  const SLICE_MS = 8;
+  const yieldToMain = () => new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+
+  async function refreshSmoothTapers() {
     const src = map.getSource<GeoJSONSource>('smooth-tapers');
     if (!src) return;
+    const run = ++taperRun;
+    /** Give the main thread back when a slice has run long; false if abandoned. */
+    let sliceStart = performance.now();
+    const stillWanted = async () => {
+      if (performance.now() - sliceStart < SLICE_MS) return true;
+      await yieldToMain();
+      sliceStart = performance.now();
+      if (run === taperRun && !map.isMoving()) return true;
+      // Whatever replaced this run, or moved the view, will want curves again.
+      taperDirty = true;
+      return false;
+    };
     const zoom = map.getZoom();
 
     const bounds = map.getBounds();
@@ -1749,8 +1766,12 @@ async function main() {
 
     const piecesByTaperId = new Map<string, { pieces: LngLat[][]; p: Record<string, unknown> }>();
 
+    let seen = 0;
     for (const f of raw) {
-      if (f.geometry.type !== 'LineString' && f.geometry.type !== 'MultiLineString') continue;
+      if (++seen % 256 === 0 && !(await stillWanted())) return;
+      // Everything that can discard a feature is read off its properties
+      // first: `geometry` is decoded and projected from tile coordinates on
+      // first touch, and most features read back are outside the margin.
       const p = f.properties as Record<string, unknown>;
       const mode = p.mode as Mode;
       if (MODE_SPECS[mode] && zoom < MODE_SPECS[mode].minzoom) continue;
@@ -1768,6 +1789,7 @@ async function main() {
         continue;
       }
 
+      if (f.geometry.type !== 'LineString' && f.geometry.type !== 'MultiLineString') continue;
       const parts: LngLat[][] =
         f.geometry.type === 'LineString'
           ? [f.geometry.coordinates as LngLat[]]
@@ -1786,7 +1808,9 @@ async function main() {
     }
 
     const features: GeoJSON.Feature[] = [];
+    let built = 0;
     for (const [taperId, { pieces, p }] of piecesByTaperId) {
+      if (++built % 64 === 0 && !(await stillWanted())) return;
       const ax = Number(p.ax),
         ay = Number(p.ay),
         bx = Number(p.bx),
