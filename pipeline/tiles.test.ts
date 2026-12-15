@@ -15,6 +15,7 @@ import {
   bandReachPx,
   tileBufferUnits,
 } from '../shared/lnvg.ts';
+import { buildStyle } from '../src/style.ts';
 
 const tilesSh = readFileSync('pipeline/tiles.sh', 'utf8');
 
@@ -98,4 +99,37 @@ test('route and tiered station passes retain all features', () => {
   assert.match(tilesSh, /stations-z\*\.geojsonl/);
   assert.match(tilesSh, /-L stations:"\$stations"/);
   assert.match(tilesSh, /tile-join -f -pk/);
+});
+
+test('the merged zooms drop nothing a layer drawn from them reads', () => {
+  const coarse = /COARSE_MAXZOOM="\$\{TILE_COARSE_MAXZOOM:-(\d+)\}"/.exec(tilesSh);
+  assert.ok(coarse, 'tiles.sh has no default coarse maxzoom');
+  const dropped = /(--exclude=\S+ ?)+(?=\\\n\s+--coalesce)/.exec(tilesSh);
+  assert.ok(dropped, 'tiles.sh no longer excludes attributes in the merged pass');
+  const names = [...dropped[0].matchAll(/--exclude=(\w+)/g)].map((m) => m[1]);
+  assert.ok(names.length > 0);
+  // A tile at the last merged zoom serves every map zoom short of the next one.
+  const served = Number(coarse[1]) + 1;
+  for (const layer of buildStyle({ base: '/' }).layers) {
+    if (!('source-layer' in layer) || layer['source-layer'] !== 'routes') continue;
+    if ((layer.minzoom ?? 0) >= served) continue;
+    const text = JSON.stringify(layer);
+    for (const name of names) {
+      assert.ok(!text.includes(`"${name}"`), `${layer.id} reads ${name}, gone below z${served}`);
+    }
+  }
+});
+
+test('the tapers are split out as build.ts writes them, into the layer the app reads', () => {
+  const pattern = /grep -E '([^']+)' "\$BUILD\/routes\.geojsonl" > "\$TAPERS"/.exec(tilesSh);
+  assert.ok(pattern, 'tiles.sh no longer splits the tapers out');
+  const split = new RegExp(pattern[1]);
+  assert.match(JSON.stringify({ taper: 1, taperId: 0 }), split);
+  assert.match(JSON.stringify({ bundle: 2, taper: 1 }), split);
+  assert.doesNotMatch(JSON.stringify({ taperFallback: 1, taper: 0 }), split);
+  assert.match(tilesSh, /tapers:"\$TAPERS"/);
+  assert.match(readFileSync('src/main.ts', 'utf8'), /sourceLayer: 'tapers'/);
+  for (const layer of buildStyle({ base: '/' }).layers) {
+    assert.notEqual('source-layer' in layer && layer['source-layer'], 'tapers', layer.id);
+  }
 });
