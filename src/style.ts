@@ -137,7 +137,35 @@ const INSTANT_OPACITY = { 'line-opacity-transition': { duration: 0 } };
 
 const NOT_TAPER: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
 
-function routeLayers(): LayerSpecification[] {
+/**
+ * Below this zoom a hover draws no copy of the line of its own. The hovered
+ * line still stands out - the rest of the network dims around it - but the
+ * halo and round caps need a second set of geometry in every tile, and a
+ * national tile is the most expensive one there is to parse: not worth it for
+ * lines a pixel or two wide.
+ */
+export const HOVER_OVERLAY_MINZOOM = 9;
+
+/**
+ * One invisible layer that exists to be queried: every route in view, once,
+ * whatever the filters say. The legend counts lines and operators off it, which
+ * has to keep working for a mode or operator the reader has switched off, or
+ * the switch could not be undone from the list. It used to be six highlight
+ * layers, each a full copy of its mode's geometry with a per-feature offset.
+ */
+function countLayer(): LayerSpecification {
+  return {
+    id: 'route-count',
+    type: 'line',
+    source: 'rail',
+    'source-layer': 'routes',
+    filter: NOT_TAPER,
+    layout: { 'line-join': 'bevel' },
+    paint: { 'line-width': 1, 'line-opacity': 0 },
+  };
+}
+
+function routeLayers(hoverCapable: boolean): LayerSpecification[] {
   // Reverse so higher-order modes are appended last and paint on top.
   const ordered = [...MODES].sort((a, b) => MODE_SPECS[a].order - MODE_SPECS[b].order);
 
@@ -186,16 +214,6 @@ function routeLayers(): LayerSpecification[] {
 
   const bands: LayerSpecification[] = ordered.flatMap((mode: Mode): LayerSpecification[] => {
     const spec = MODE_SPECS[mode];
-    const highlightPaint = {
-      'line-color': [
-        'case',
-        ['==', ['get', 'textColour'], '#000000'],
-        '#555555',
-        LNVG.white,
-      ] as ExpressionSpecification,
-      'line-width': scaled(spec.weightPt, HIGHLIGHT_FACTOR),
-      'line-opacity': highlightOpacity(null),
-    };
     const strokePaint = {
       'line-color': ['get', 'colour'] as ExpressionSpecification,
       'line-width': scaled(spec.weightPt),
@@ -205,26 +223,6 @@ function routeLayers(): LayerSpecification[] {
       ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
     };
     return [
-      // A white casing under the selected line, to lift it off the bundle.
-      {
-        id: `route-${mode}-highlight`,
-        type: 'line',
-        source: 'rail',
-        'source-layer': 'routes',
-        minzoom: spec.minzoom,
-        filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        layout: { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 },
-        paint: { ...highlightPaint, 'line-offset': bandOffset },
-      },
-      {
-        id: `taper-${mode}-highlight`,
-        type: 'line',
-        source: 'smooth-tapers',
-        minzoom: spec.minzoom,
-        filter: ['==', ['get', 'mode'], mode],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: highlightPaint,
-      },
       {
         id: `route-${mode}`,
         type: 'line',
@@ -301,7 +299,7 @@ function routeLayers(): LayerSpecification[] {
         type: 'line',
         source: 'rail',
         'source-layer': 'routes',
-        minzoom: spec.minzoom,
+        minzoom: hover ? Math.max(spec.minzoom, HOVER_OVERLAY_MINZOOM) : spec.minzoom,
         filter: routeFilter,
         layout: offsetLayout,
         paint: { ...highlightPaint, 'line-offset': bandOffset },
@@ -310,7 +308,7 @@ function routeLayers(): LayerSpecification[] {
         id: `taper-${mode}-${kind}-highlight`,
         type: 'line',
         source: 'smooth-tapers',
-        minzoom: spec.minzoom,
+        minzoom: hover ? Math.max(spec.minzoom, HOVER_OVERLAY_MINZOOM) : spec.minzoom,
         filter: taperFilter,
         layout,
         paint: highlightPaint,
@@ -320,7 +318,7 @@ function routeLayers(): LayerSpecification[] {
         type: 'line',
         source: 'rail',
         'source-layer': 'routes',
-        minzoom: spec.minzoom,
+        minzoom: hover ? Math.max(spec.minzoom, HOVER_OVERLAY_MINZOOM) : spec.minzoom,
         filter: routeFilter,
         layout: offsetLayout,
         paint: { ...strokePaint, 'line-offset': bandOffset },
@@ -329,7 +327,7 @@ function routeLayers(): LayerSpecification[] {
         id: `taper-${mode}-${kind}`,
         type: 'line',
         source: 'smooth-tapers',
-        minzoom: spec.minzoom,
+        minzoom: hover ? Math.max(spec.minzoom, HOVER_OVERLAY_MINZOOM) : spec.minzoom,
         filter: taperFilter,
         layout,
         paint: strokePaint,
@@ -340,10 +338,11 @@ function routeLayers(): LayerSpecification[] {
   return [
     ...ordered.flatMap((_, i) => [
       ...casings.slice(i * 2, i * 2 + 2),
-      ...bands.slice(i * 4, i * 4 + 4),
+      ...bands.slice(i * 2, i * 2 + 2),
     ]),
+    countLayer(),
     ...ordered.flatMap((mode) => overlay(mode, 'focus')),
-    ...ordered.flatMap((mode) => overlay(mode, 'hover')),
+    ...(hoverCapable ? ordered.flatMap((mode) => overlay(mode, 'hover')) : []),
   ];
 }
 
@@ -1505,9 +1504,14 @@ function cityLayer(): SymbolLayerSpecification {
 export interface StyleOptions {
   /** Base path the site is served from, e.g. "/OpenRailTransitmap/". */
   base: string;
+  /**
+   * Whether the pointer can hover. A touch screen cannot, and the hover layers
+   * are a set of geometry in every tile that it would never see drawn.
+   */
+  hover?: boolean;
 }
 
-export function buildStyle({ base }: StyleOptions): StyleSpecification {
+export function buildStyle({ base, hover = true }: StyleOptions): StyleSpecification {
   const style: StyleSpecification = {
     version: 8,
     name: 'OpenRailTransitmap',
@@ -1537,7 +1541,7 @@ export function buildStyle({ base }: StyleOptions): StyleSpecification {
   // Placement runs from the top down: cities anchor regional views, and station
   // names outrank repeated line badges. Station marks always allow overlap.
   style.layers.push(
-    ...routeLayers(),
+    ...routeLayers(hover),
     badgeLayer(),
     collapsedBadgeLayer(),
     ...closureLayers(),

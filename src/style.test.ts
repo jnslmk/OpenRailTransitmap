@@ -17,6 +17,7 @@ import {
   STATION_FILTERS,
   STOP_MARK_LAYERS,
   ROUTE_LAYER_IDS,
+  HOVER_OVERLAY_MINZOOM,
 } from './style.ts';
 import { PILL_PITCH, PILL_THICKNESS, pillLength } from './stopmarks.ts';
 
@@ -58,6 +59,30 @@ test('selectionOpacity and highlightOpacity lift the selected line', () => {
   assert.equal(hl(10, { line: 'regional|vbb|re1' }), 1);
   assert.equal(hl(10, { line: 'regional|vbb|re2' }), 0);
   assert.equal(highlightOpacity(null), 0);
+});
+
+test('the legend counts off one invisible layer, not a copy of every mode', () => {
+  const count = layer('route-count');
+  assert.equal(
+    (style.layers.find((l) => l.id === 'route-count') as { source?: string }).source,
+    'rail',
+  );
+  assert.equal((count.paint as Record<string, unknown>)['line-opacity'], 0);
+  assert.equal(
+    style.layers.some((l) => /-highlight$/.test(l.id) && !/-(focus|hover)-highlight$/.test(l.id)),
+    false,
+  );
+});
+
+test('hover layers start above the zoom where tiles are expensive, and only if the pointer hovers', () => {
+  for (const l of style.layers.filter((l) => /-hover(-highlight)?$/.test(l.id))) {
+    assert.ok((l.minzoom ?? 0) >= HOVER_OVERLAY_MINZOOM, l.id);
+  }
+  const touch = buildStyle({ base: '/', hover: false });
+  assert.equal(
+    touch.layers.some((l) => /-hover(-highlight)?$/.test(l.id)),
+    false,
+  );
 });
 
 // A hover must not touch a filter or a layout property, either of which
@@ -537,7 +562,7 @@ test('route badge displacement follows the band slot and route seams use round c
   const negative = offset(13, { offset: -2 }) as number[];
   assert.ok(positive[1] > 0);
   assert.equal(positive[1], -negative[1]);
-  for (const id of ['route-regional', 'route-regional-casing', 'route-regional-highlight']) {
+  for (const id of ['route-regional', 'route-regional-casing']) {
     assert.equal(layer(id).layout!['line-cap'], 'round');
   }
   // The focus copies redraw the selected line with round caps while
