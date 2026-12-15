@@ -88,7 +88,7 @@ Seven independent reviewer personas grounded in [`PRODUCT.md`](../../../PRODUCT.
 - **User stories & checks**:
   1. **Search → Station → Departures**: Search in-view hubs (e.g., `"Hannover Hbf"` from default z7 and z12) and out-of-view hubs (`"München Hbf"`), open a station, verify full line list, live departures layout/width (`.pop-live`), graceful error/retry when offline/degraded, and punctuality matching on split-node hubs (e.g., Berlin Ostkreuz).
   2. **Station-to-Line cross-navigation**: Tap a serving line badge inside a station panel → inspect line highlight + scrolled punctuality row → tap `< Back` and check navigation continuity.
-  3. **Sheet state machine & gestures**: Exercise `full`, `peek` (tap & drag down), `expanded` (Expand button & drag up), and `hidden` (`Hide panel` / `?ui=map`), plus `"Show on map"` from `expanded` reading mode.
+  3. **Sheet state machine & gestures**: Exercise `full`, `peek` (tap & drag down), `expanded` (Expand button & drag up), and `hidden` (drag down from `peek`, ArrowDown on the handle, or `?ui=map`), plus `"Show on map"` from `expanded` reading mode.
   4. **Mobile chrome & orientation stress**: Open `Credits` across `full`, `peek`, `expanded`, and landscape modes (check control collisions & clipping); inspect `375×667` short portrait and `667×375` / `844×390` landscape layouts for crushed filters, off-screen lists, or obstructive control bars.
 - **Primary source scope**: `src/ui.ts`, `src/main.ts`, `src/styles.css`, `src/controls.ts`, `DESIGN.md`.
 
