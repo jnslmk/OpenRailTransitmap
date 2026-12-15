@@ -138,9 +138,11 @@ const INSTANT_OPACITY = { 'line-opacity-transition': { duration: 0 } };
 const NOT_TAPER: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
 
 /**
- * Below this zoom a hover draws no copy of the line of its own. The hovered
- * line still stands out - the rest of the network dims around it - but the
- * halo and round caps need a second set of geometry in every tile, and the
+ * Below this zoom a hover draws no copy of the line of its own, and the app
+ * does not dim the network around it either (the dim only makes sense when
+ * the hovered line is redrawn over it): the tooltip and the pointer are the
+ * feedback. The halo and round caps need a second set of geometry in every
+ * tile, and the
  * tiles of a metropolitan region at z9 or z10 are the most expensive there are
  * to parse: not worth it for lines a few pixels wide.
  */
@@ -1555,10 +1557,8 @@ export function buildStyle({ base, hover = true }: StyleOptions): StyleSpecifica
 export const ROUTE_LAYER_IDS = [
   ...MODES.map((m) => `route-${m}`),
   ...MODES.map((m) => `route-${m}-casing`),
-  ...MODES.map((m) => `route-${m}-highlight`),
   ...MODES.map((m) => `taper-${m}`),
   ...MODES.map((m) => `taper-${m}-casing`),
-  ...MODES.map((m) => `taper-${m}-highlight`),
   'route-badges',
   'ld-count-badges',
 ];
