@@ -243,6 +243,12 @@ function sheetHandle(): HTMLElement {
   const btn = el('button', 'sheet-handle');
   btn.type = 'button';
 
+  // Dragging must not be the only way to any size: the arrows step the same way.
+  const step = (by: number) => {
+    const modes: ChromeMode[] = ['hidden', 'peek', 'full', 'expanded'];
+    const index = modes.indexOf(opts.state.chrome);
+    opts.onSheetMode(modes[Math.max(0, Math.min(3, index + by))]);
+  };
   // A drag on the handle is the gesture people try before they try a tap, so
   // both work; `dragged` keeps the pointerup from also firing the click.
   let startY = 0;
@@ -260,12 +266,18 @@ function sheetHandle(): HTMLElement {
     dragged = true;
     // Up asks for more room, down for less: the gesture names the direction,
     // so the sheet takes the nearest state that way.
-    const modes: ChromeMode[] = ['hidden', 'peek', 'full', 'expanded'];
-    const index = modes.indexOf(opts.state.chrome);
-    opts.onSheetMode(modes[Math.max(0, Math.min(3, index + (dy < 0 ? 1 : -1)))]);
+    step(dy < 0 ? 1 : -1);
   });
-  btn.onclick = () => {
-    if (dragged) return;
+  btn.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'ArrowUp') step(1);
+    else if (e.key === 'ArrowDown') step(-1);
+    else return;
+    e.preventDefault();
+  });
+  btn.onclick = (e) => {
+    // A keyboard click has no pointer travel to discount.
+    if (dragged && e.detail !== 0) return;
     if (opts.state.chrome === 'hidden') opts.onRestore();
     else opts.onSheetMode(opts.state.chrome === 'full' ? 'peek' : 'full');
   };
