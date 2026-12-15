@@ -142,7 +142,7 @@ async function main() {
   // single-threaded parsing with the other cores idle. Leave the main thread
   // and the compositor a couple of cores, and cap it where more workers stop
   // helping and start costing memory.
-  maplibregl.setWorkerCount(Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) - 2)));
+  maplibregl.setWorkerCount(Math.min(3, Math.max(2, (navigator.hardwareConcurrency || 4) - 2)));
 
   // Asked for before anything else so the request is already in flight while
   // the bundle finishes evaluating; see where it is awaited.
@@ -976,14 +976,22 @@ async function main() {
   async function* countableFeatures(run: number) {
     if (!map.getLayer('route-count')) return;
     const zoom = map.getZoom();
-    const { clientWidth: w, clientHeight: h } = map.getCanvas();
+    const { clientWidth, clientHeight } = map.getCanvas();
+    // Cells overlap by a pixel at the seams: a route lying exactly on one is
+    // otherwise in neither. The outer edges are the canvas's own, so the cells
+    // together cover what a single whole-screen query would.
+    const w = clientWidth;
+    const h = clientHeight;
     const grid = zoom < 11 ? 3 : 1;
     for (let row = 0; row < grid; row++) {
       for (let col = 0; col < grid; col++) {
         if (run !== legendRun || map.isMoving()) return;
         const box: [[number, number], [number, number]] = [
-          [(col * w) / grid, (row * h) / grid],
-          [((col + 1) * w) / grid, ((row + 1) * h) / grid],
+          [col === 0 ? 0 : (col * w) / grid - 1, row === 0 ? 0 : (row * h) / grid - 1],
+          [
+            col === grid - 1 ? w : ((col + 1) * w) / grid + 1,
+            row === grid - 1 ? h : ((row + 1) * h) / grid + 1,
+          ],
         ];
         const cell = grid === 1 ? undefined : box;
         for (const f of map.queryRenderedFeatures(cell, { layers: ['route-count'] })) {
