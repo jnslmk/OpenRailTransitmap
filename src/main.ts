@@ -214,6 +214,10 @@ async function main() {
   const rail = mountRail(document.querySelector<HTMLElement>('.rail-resizer')!, {
     isHidden: () => state.chrome === 'hidden',
     setHidden,
+    // A resize voids a pending Back restore, as any other size change does.
+    onResize: () => {
+      chromeBeforeSelection = null;
+    },
   });
 
   /**

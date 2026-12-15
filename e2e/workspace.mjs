@@ -1298,6 +1298,12 @@ async function run(page) {
     check((await chrome(page)).hidden, 'a second hides the sheet');
     await dragHandle(-80);
     check((await chrome(page)).peek, 'and a drag up brings it back');
+
+    await page.focus('.sheet-controls .sheet-handle');
+    await page.keyboard.press('ArrowDown');
+    check((await chrome(page)).hidden, 'the arrows hide the sheet too');
+    await page.keyboard.press('Enter');
+    check(!(await chrome(page)).hidden, 'and Enter brings it back');
   });
 
   await testCase('the rail edge resizes, collapses and remembers its width', async () => {

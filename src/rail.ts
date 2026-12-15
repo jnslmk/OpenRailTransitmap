@@ -29,6 +29,14 @@ export function railWidthAt(x: number, max: number): number | null {
   return Math.round(Math.min(max, Math.max(RAIL_MIN, x)));
 }
 
+/**
+ * The choice to keep after resizing to `width`. Pushing against a narrow
+ * window's ceiling is no reason to forget a wider width chosen on a larger one.
+ */
+export function keptWidth(width: number, max: number, was: number | null): number {
+  return was !== null && width === max && was > max ? was : width;
+}
+
 function readWidth(): number | null {
   try {
     const width = Number(localStorage.getItem(STORAGE_KEY));
@@ -49,6 +57,8 @@ function saveWidth(width: number) {
 export interface RailOptions {
   isHidden: () => boolean;
   setHidden: (hidden: boolean) => void;
+  /** The reader chose a size themselves. */
+  onResize: () => void;
 }
 
 export interface Rail {
@@ -56,7 +66,10 @@ export interface Rail {
   sync(): void;
 }
 
-export function mountRail(handle: HTMLElement, { isHidden, setHidden }: RailOptions): Rail {
+export function mountRail(
+  handle: HTMLElement,
+  { isHidden, setHidden, onResize }: RailOptions,
+): Rail {
   const app = handle.parentElement!;
   const panels = [...app.querySelectorAll<HTMLElement>('#sidebar, #detail')];
   const root = document.documentElement.style;
@@ -97,16 +110,6 @@ export function mountRail(handle: HTMLElement, { isHidden, setHidden }: RailOpti
     handle.setAttribute('aria-valuenow', String(width));
   }
 
-  function resize(width: number | null) {
-    if (width === null) {
-      setHidden(true);
-    } else {
-      apply(width);
-      setHidden(false);
-    }
-    sync();
-  }
-
   let drag: { pointer: number; startX: number; offset: number; width: number | null } | null = null;
   let moved = false;
 
@@ -126,11 +129,14 @@ export function mountRail(handle: HTMLElement, { isHidden, setHidden }: RailOpti
     if (!moved && Math.abs(e.clientX - drag.startX) < DRAG_SLOP) return;
     moved = true;
     const x = e.clientX - drag.offset - app.getBoundingClientRect().left;
-    const width = railWidthAt(x, maxWidth());
+    const max = maxWidth();
+    const width = railWidthAt(x, max);
     // Collapsing passes through the minimum on the way; reopening should give
     // back the width the drag started from, not that floor.
-    if (width === null) apply(drag.width);
-    resize(width);
+    apply(width === null ? drag.width : keptWidth(width, max, drag.width));
+    setHidden(width === null);
+    onResize();
+    sync();
   });
   const endDrag = (e: PointerEvent) => {
     if (!drag || e.pointerId !== drag.pointer) return;
@@ -146,6 +152,8 @@ export function mountRail(handle: HTMLElement, { isHidden, setHidden }: RailOpti
   if (preferred !== null) apply(preferred);
 
   handle.addEventListener('keydown', (e) => {
+    // Alt+Left and friends belong to the browser.
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const hidden = isHidden();
     const width = currentWidth();
     const max = maxWidth();
@@ -157,13 +165,14 @@ export function mountRail(handle: HTMLElement, { isHidden, setHidden }: RailOpti
       else apply(Math.max(RAIL_MIN, width - KEY_STEP));
     } else if (e.key === 'ArrowRight') {
       if (hidden) setHidden(false);
-      else apply(Math.min(max, width + KEY_STEP));
+      else apply(keptWidth(Math.min(max, width + KEY_STEP), max, preferred));
     } else if (e.key === 'End') {
-      apply(max);
+      apply(keptWidth(max, max, preferred));
       setHidden(false);
     } else return;
     e.preventDefault();
     if (preferred !== null) saveWidth(preferred);
+    onResize();
     sync();
   });
 
