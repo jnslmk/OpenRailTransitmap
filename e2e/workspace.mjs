@@ -623,14 +623,20 @@ async function run(page) {
       'the other direction calls in the opposite order',
     );
 
-    const origin = await page.locator('.tt-run h3').textContent();
+    // The times alone: a live status beside them may change while the test runs.
+    const times = () => page.$eval('.tt-run h3', (h) => h.firstChild?.textContent ?? '');
+    const first = await times();
+    if (!(await page.locator('#tt-next').isDisabled())) {
+      await page.click('#tt-next');
+      check((await times()) !== first, 'a later departure shows another run', first);
+      await page.click('#tt-previous');
+      eq(await times(), first, 'and the earlier one comes back');
+    }
+
+    const origin = await times();
     const second = (await run())[1][2];
     await page.selectOption('#tt-origin', { label: second });
-    eq(
-      await page.locator('.tt-run h3').textContent(),
-      origin,
-      'a later stop of the same run keeps that run',
-    );
+    eq(await times(), origin, 'a later stop of the same run keeps that run');
 
     await page.click('[aria-label="Next week"]');
     await page.waitForFunction(() => !document.querySelector('.tt-body[aria-busy]'));
