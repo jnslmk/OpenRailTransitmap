@@ -1685,8 +1685,12 @@ async function main() {
    */
   let taperDirty = true;
   const tilesSeen = new Set<string>();
-  /** How far beyond the screen curves are built, as a fraction of its size. */
-  const TAPER_PAD = 0.25;
+  /**
+   * How far beyond the screen curves are built, as a fraction of its size. A
+   * metropolitan view at z9 has tens of thousands of them, so there the margin
+   * is thin and a long drag fills the strip it uncovers once it stops.
+   */
+  const taperPad = (zoom: number) => (zoom < 10.5 ? 0.1 : 0.25);
   /** The area and zoom the curves on the map were last built for. */
   let taperCover: {
     west: number;
@@ -1730,8 +1734,8 @@ async function main() {
     const zoom = map.getZoom();
 
     const bounds = map.getBounds();
-    const padLon = (bounds.getEast() - bounds.getWest()) * TAPER_PAD;
-    const padLat = (bounds.getNorth() - bounds.getSouth()) * TAPER_PAD;
+    const padLon = (bounds.getEast() - bounds.getWest()) * taperPad(zoom);
+    const padLat = (bounds.getNorth() - bounds.getSouth()) * taperPad(zoom);
     const minLon = bounds.getWest() - padLon;
     const maxLon = bounds.getEast() + padLon;
     const minLat = bounds.getSouth() - padLat;
