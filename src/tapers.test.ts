@@ -267,3 +267,20 @@ test('buildSmoothTaperCurve avoids folding on a short curved span with large off
     assert.ok(sdx * cdx + sdy * cdy >= -1e-6, `step ${i} looped backwards against endpoint chord`);
   }
 });
+
+test('buildSmoothTaperCurve keeps following a long bend that has a sharp vertex', () => {
+  const zoom = 14.6;
+  const base = toMercatorPx([10, 53.5], zoom);
+  const point = (x: number, y: number) => fromMercatorPx([base[0] + x, base[1] + y], zoom);
+  // Well over 8 m off its chord: a curve between the two ends would cut the corner.
+  const coords = [point(0, 0), point(100, 0), point(200, 60)];
+  const curve = buildSmoothTaperCurve(coords, 0, 1, zoom);
+  const corner = toMercatorPx(coords[1], zoom);
+  const nearest = Math.min(
+    ...curve.map((c) => {
+      const p = toMercatorPx(c, zoom);
+      return Math.hypot(p[0] - corner[0], p[1] - corner[1]);
+    }),
+  );
+  assert.ok(nearest < 12, `curve passes ${nearest}px from the corner`);
+});
