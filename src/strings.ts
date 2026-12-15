@@ -50,8 +50,9 @@ export interface Strings {
   stopOne: string;
   stopShared: string;
   stopSkipped: string;
-  hideChrome: string;
-  showChrome: string;
+  resizePanel: string;
+  resizeHint: string;
+  resizeHintHidden: string;
   collapsePanel: string;
   expandPanel: string;
   panelPeek: string;
@@ -337,8 +338,9 @@ const STRINGS: Strings = {
   stopOne: 'Stop, one line',
   stopShared: 'Stop shared by several lines',
   stopSkipped: 'A line running through without stopping',
-  hideChrome: 'Hide panel',
-  showChrome: 'Show panel',
+  resizePanel: 'Resize panel',
+  resizeHint: 'Drag to resize, or all the way left to hide',
+  resizeHintHidden: 'Drag right to show the panel',
   collapsePanel: 'Collapse panel',
   expandPanel: 'Expand panel',
   panelPeek: 'Search, filters and lines',

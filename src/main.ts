@@ -87,7 +87,8 @@ import {
   BIKE_LEG_COLOUR,
   type JourneyFocus,
 } from './itinerary.ts';
-import { ChromeToggleControl, labelControls, ZoomReadoutControl, DEBUG } from './controls.ts';
+import { labelControls, ZoomReadoutControl, DEBUG } from './controls.ts';
+import { mountRail } from './rail.ts';
 import { fetchDepartures, LiveDataError, type Departure } from './live.ts';
 import { loadPunctuality } from './punctuality.ts';
 import { loadLogos } from './logos.ts';
@@ -175,13 +176,6 @@ async function main() {
 
   // --- map chrome -----------------------------------------------------------
 
-  const chromeToggle = new ChromeToggleControl(
-    () => state.chrome === 'hidden',
-    // Hiding and showing returns to whatever fold the sheet was left at.
-    () => setChrome(state.chrome === 'hidden' ? lastVisible : 'hidden'),
-  );
-  map.addControl(chromeToggle, 'top-left');
-
   let lastVisible: ChromeMode = state.chrome === 'hidden' ? 'full' : state.chrome;
   /**
    * The sheet size a selection interrupted. Map-only, and the folded peek, are
@@ -205,12 +199,22 @@ async function main() {
     state.chrome = mode;
     if (mode !== 'hidden') lastVisible = mode;
     applyChromeClasses();
-    chromeToggle.sync();
+    rail.sync();
     syncSheetHandle(mode);
     // The sheet and the inspector both change the canvas box.
     map.resize();
     persist();
   }
+
+  /** Collapse to map-only, or come back to whatever fold the sheet was left at. */
+  function setHidden(hidden: boolean) {
+    if (hidden !== (state.chrome === 'hidden')) setChrome(hidden ? 'hidden' : lastVisible);
+  }
+
+  const rail = mountRail(document.querySelector<HTMLElement>('.rail-resizer')!, {
+    isHidden: () => state.chrome === 'hidden',
+    setHidden,
+  });
 
   /**
    * Re-measure the canvas whenever its box moves, not only when the window
@@ -2214,6 +2218,7 @@ async function main() {
       applyClosures();
     },
     onSheetMode: (mode) => setChrome(mode),
+    onRestore: () => setHidden(false),
     onSelect: (id, stationName) => {
       const line = byId.get(id);
       if (!line) return;

@@ -156,7 +156,9 @@ GitHub Pages and rebuilt nightly.
   sits above one sheet: its handle peeks the workspace, Expand opens it for
   reading, and selected evidence takes the same sheet slot. Back restores
   search, filters, disclosures, planner input, scroll and visible focus.
-  Hiding and reopening the chrome keeps the selection and its map highlight.
+  The rail's right edge drags to resize it, and all the way left to hide it; on
+  phones, dragging the sheet down past its peek hides it. Hiding and reopening
+  the chrome keeps the selection and its map highlight.
   Panel visibility and phone sheet size are URL state (`?ui=map`, `?ui=peek`,
   `?ui=expanded`).
 - **Own location**, with an accuracy circle and continuous tracking, and a

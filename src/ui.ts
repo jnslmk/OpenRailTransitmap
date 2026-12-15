@@ -47,6 +47,8 @@ export interface ChromeOptions {
   onToggleClosures: (on: boolean) => void;
   /** Ask for a different sheet size: peek, working, reading or map-only. */
   onSheetMode: (mode: ChromeMode) => void;
+  /** Back from map-only to the size the sheet had before. */
+  onRestore: () => void;
   onSelect: (lineId: string, stationName?: string) => void;
   onLocateLine: (line: LineRecord) => Promise<boolean>;
   onRetryScores: () => void;
@@ -221,7 +223,8 @@ function syncChrome() {
 //
 // On a phone the workspace and the inspector share one content slot under the
 // map, and these controls are the only part of it that stays put: a handle that
-// folds the slot to a summary and a button that takes it to reading size.
+// folds the slot to a summary and a button that takes it to reading size. A
+// drag down from the fold leaves just the grabber, to drag the sheet back by.
 // Mounted once, outside the sidebar, so a fold never redraws what it folds.
 // ---------------------------------------------------------------------------
 
@@ -257,13 +260,14 @@ function sheetHandle(): HTMLElement {
     dragged = true;
     // Up asks for more room, down for less: the gesture names the direction,
     // so the sheet takes the nearest state that way.
-    const modes: ChromeMode[] = ['peek', 'full', 'expanded'];
-    const index = Math.max(0, modes.indexOf(opts.state.chrome));
-    opts.onSheetMode(modes[Math.max(0, Math.min(2, index + (dy < 0 ? 1 : -1)))]);
+    const modes: ChromeMode[] = ['hidden', 'peek', 'full', 'expanded'];
+    const index = modes.indexOf(opts.state.chrome);
+    opts.onSheetMode(modes[Math.max(0, Math.min(3, index + (dy < 0 ? 1 : -1)))]);
   });
   btn.onclick = () => {
     if (dragged) return;
-    opts.onSheetMode(opts.state.chrome === 'full' ? 'peek' : 'full');
+    if (opts.state.chrome === 'hidden') opts.onRestore();
+    else opts.onSheetMode(opts.state.chrome === 'full' ? 'peek' : 'full');
   };
 
   btn.append(el('span', 'grabber'), el('span', 'sheet-label'));
@@ -307,7 +311,8 @@ function syncSheetSummary() {
   if (!handleEl) return;
   const s = t();
   const summary = inspectorTitle ?? (opts.state.tab === 'plan' ? s.sheetPlan : s.panelPeek);
-  const action = opts.state.chrome === 'peek' ? s.expandPanel : s.collapsePanel;
+  const folded = opts.state.chrome === 'peek' || opts.state.chrome === 'hidden';
+  const action = folded ? s.expandPanel : s.collapsePanel;
   const text = handleEl.querySelector('.sheet-label');
   if (text) {
     text.replaceChildren();
@@ -321,7 +326,7 @@ function syncSheetSummary() {
   }
   handleEl.title = action;
   handleEl.setAttribute('aria-label', `${summary} \u2014 ${action}`);
-  handleEl.setAttribute('aria-expanded', String(opts.state.chrome !== 'peek'));
+  handleEl.setAttribute('aria-expanded', String(!folded));
 }
 
 // ---------------------------------------------------------------------------
@@ -1442,7 +1447,8 @@ function syncWorkspaceLayout() {
   const sheet = app.querySelector<HTMLElement>('.sheet-controls')!;
   const phone = window.matchMedia('(max-width: 820px) and (min-height: 501px)').matches;
   if (phone && app.firstElementChild !== map) app.prepend(map, sheet);
-  else if (!phone && app.firstElementChild !== sidebar) app.prepend(sidebar, map, sheet);
+  else if (!phone && app.firstElementChild !== sidebar)
+    app.prepend(sidebar, app.querySelector('.rail-resizer')!, map, sheet);
   const visible = sidebar.getClientRects().length > 0;
   if (visible && !workspaceVisible) {
     const head = sidebar.querySelector<HTMLElement>('.workspace-head');
