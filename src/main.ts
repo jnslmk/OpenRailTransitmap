@@ -337,19 +337,27 @@ async function main() {
     return quiet;
   }
 
+  /** Opacity that follows a feature's `dim` state without its expression ever changing. */
+  const byDimState = (base: number): ExpressionSpecification => [
+    'case',
+    ['boolean', ['feature-state', 'dim'], false],
+    base * HOVER_DIM,
+    base,
+  ];
+
   /**
    * Band, taper and casing opacity: the paint a hover dims when nothing is
    * selected.
    *
    * A hover may only switch between constants, or go through feature-state:
    * MapLibre repaints those at once, whereas swapping a per-feature expression
-   * re-parses every rail tile. Long-distance strokes need their stack count to
-   * dim correctly, so theirs stays one expression and `setHoveredLine` flips
-   * their `dim` state instead. Their casing is plain white and is left alone.
+   * re-parses every rail tile. Long-distance bands need their stack count to
+   * dim correctly, so they keep one expression and follow the `dim` state that
+   * `setHoveredLine` puts on every long-distance line but the hovered one.
    */
   function applyBandOpacity() {
-    const dimmed = hoveredLine !== null && !state.selected;
     const quiet = quietFactor();
+    const dimmed = hoveredLine !== null && !state.selected && quiet === 1;
     const stroke = dimmed ? HOVER_DIM : routeOpacity();
     const casing: number | ExpressionSpecification = state.selected
       ? ['*', selectionOpacity(state.selected, 0.85, 0.08), quiet]
@@ -358,16 +366,14 @@ async function main() {
     for (const mode of MODES) {
       const collapsed = mode === 'longdistance' && !filteredOperators;
       let strokeValue = stroke;
-      if (collapsed) {
-        strokeValue = collapsedOpacity(
-          state.selected || quiet < 1
-            ? routeOpacity()
-            : ['case', ['boolean', ['feature-state', 'dim'], false], HOVER_DIM, 1],
-        );
-      }
       let casingValue: number | ExpressionSpecification = casing;
-      if (collapsed) casingValue = collapsedOpacity(casing);
-      else if (dimmed && mode !== 'longdistance') casingValue = 0.85 * HOVER_DIM;
+      if (collapsed) {
+        const resting = !state.selected && quiet === 1;
+        strokeValue = collapsedOpacity(resting ? byDimState(1) : routeOpacity());
+        casingValue = collapsedOpacity(resting ? byDimState(0.85) : casing);
+      } else if (dimmed) {
+        casingValue = 0.85 * HOVER_DIM;
+      }
       for (const prefix of ['route', 'taper']) {
         const id = `${prefix}-${mode}`;
         if (map.getLayer(id)) map.setPaintProperty(id, 'line-opacity', strokeValue);
@@ -400,6 +406,8 @@ async function main() {
     }
     applyBandOpacity();
     // A hovered line's badge stays readable through a selection's dimming.
+    // With nothing selected every badge stays: dimming them too would mean
+    // touching the state of every line each time a hover starts or ends.
     const badgeOp: number | ExpressionSpecification = state.selected
       ? ['case', ['boolean', ['feature-state', 'hover'], false], quiet, op]
       : op;
@@ -445,24 +453,26 @@ async function main() {
     }
   }
 
-  function setHoverState(id: string, hover: boolean) {
-    map.setFeatureState({ source: 'rail', sourceLayer: 'routes', id }, { hover });
-    map.setFeatureState({ source: 'smooth-tapers', id }, { hover });
+  function setLineState(id: string, patch: { hover?: boolean; dim?: boolean }) {
+    map.setFeatureState({ source: 'rail', sourceLayer: 'routes', id }, patch);
+    map.setFeatureState({ source: 'smooth-tapers', id }, patch);
   }
 
   function setHoveredLine(id: string | null) {
+    // The bundle picker can outlive the filter that hid one of its lines.
+    const line = id ? byId.get(id) : undefined;
+    if (line && !(state.modes.has(line.mode) && operatorShown(state.operators, line.operator))) {
+      id = null;
+    }
     if (hoveredLine === id) return;
-    const toggled = (hoveredLine === null) !== (id === null);
-    if (hoveredLine) setHoverState(hoveredLine, false);
+    const previous = hoveredLine;
     hoveredLine = id;
-    if (id) setHoverState(id, true);
-    if (!toggled) return;
-    for (const line of longDistanceIds) {
-      map.setFeatureState(
-        { source: 'rail', sourceLayer: 'routes', id: line },
-        { dim: id !== null },
-      );
-      map.setFeatureState({ source: 'smooth-tapers', id: line }, { dim: id !== null });
+    if (previous) setLineState(previous, { hover: false, dim: id !== null });
+    if (id) setLineState(id, { hover: true, dim: false });
+    if ((previous === null) === (id === null)) return;
+    // Entering or leaving: the other long-distance lines start or stop dimming.
+    for (const other of longDistanceIds) {
+      if (other !== id && other !== previous) setLineState(other, { dim: id !== null });
     }
     for (const mode of MODES) {
       for (const prefix of ['route', 'taper']) {
@@ -685,6 +695,10 @@ async function main() {
         `taper-${mode}`,
         `taper-${mode}-casing`,
         `taper-${mode}-highlight`,
+        `route-${mode}-hover`,
+        `route-${mode}-hover-highlight`,
+        `taper-${mode}-hover`,
+        `taper-${mode}-hover-highlight`,
       ]) {
         if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
       }
