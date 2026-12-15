@@ -108,6 +108,13 @@ import './styles.css';
 /** Vite injects the Pages sub-path here; ensures tile/glyph URLs resolve. */
 const BASE = import.meta.env.BASE_URL;
 
+/**
+ * Every expression this app hands to the style is its own build output, so the
+ * validator has nothing to catch; it only costs time, and on a filter that
+ * names a thousand stations or operators it is the larger part of a toggle.
+ */
+const NO_VALIDATE = { validate: false } as const;
+
 export interface LineRecord {
   id: string;
   ref: string;
@@ -131,29 +138,13 @@ export interface Registry {
 async function main() {
   maplibregl.addProtocol('pmtiles', new Protocol().tile);
 
-  const [registry, stationData] = await Promise.all([
-    fetch(`${BASE}lines.json`).then((r) => r.json() as Promise<Registry>),
-    fetch(`${BASE}stations.json`)
-      .then((r) => (r.ok ? (r.json() as Promise<StationIndexEntry[]>) : []))
-      .catch(() => [] as StationIndexEntry[]),
-  ]);
-  const byId = new Map(registry.lines.map((l) => [l.id, l]));
-  const stationIndex = new Map(
-    stationData.map((st) => [
-      st.id,
-      {
-        ...st,
-        lines: st.lines
-          .map((id) => byId.get(id))
-          .filter((l): l is LineRecord => !!l)
-          .sort(compareLines),
-      },
-    ]),
-  );
+  // Asked for first and awaited last: the map only needs the view state to
+  // start fetching its style and tiles, so those requests overlap with the
+  // registry instead of queueing behind it.
+  const registryRequest = fetch(`${BASE}lines.json`).then((r) => r.json() as Promise<Registry>);
 
   const initial = { center: [9.73, 52.63] as [number, number], zoom: 7 };
   const state: ViewState = readState(initial);
-  if (normalizeSelection(state, byId)) writeState(state);
   // Before the map is constructed, so it measures the final container size.
   applyChromeClasses();
 
@@ -169,6 +160,38 @@ async function main() {
     minZoom: 4,
     attributionControl: false,
   });
+
+  const registry = await registryRequest;
+  const byId = new Map(registry.lines.map((l) => [l.id, l]));
+  if (normalizeSelection(state, byId)) writeState(state);
+
+  // The station index serves search and the operator filter, neither of which
+  // the first paint needs, and it is 3 MB of JSON: it is fetched once the map
+  // has drawn, and until it lands both fall back to what the tiles carry.
+  let stationData: StationIndexEntry[] = [];
+  let stationIndex = new Map<string, StationRecord>();
+  function loadStationIndex() {
+    void fetch(`${BASE}stations.json`)
+      .then((r) => (r.ok ? (r.json() as Promise<StationIndexEntry[]>) : []))
+      .catch(() => [] as StationIndexEntry[])
+      .then((data) => {
+        stationData = data;
+        stationIndex = new Map(
+          data.map((st) => [
+            st.id,
+            {
+              ...st,
+              lines: st.lines
+                .map((id) => byId.get(id))
+                .filter((l): l is LineRecord => !!l)
+                .sort(compareLines),
+            },
+          ]),
+        );
+        // A filter built before the index arrived used the slower fallback.
+        if (!drawsEveryOperator(state.operators)) applyStationFilters();
+      });
+  }
 
   // The station marks are bars of arbitrary length, so they are images rather
   // than a primitive, drawn on demand. Registered before anything renders.
@@ -455,7 +478,7 @@ async function main() {
           if (!map.getLayer(id)) continue;
           map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
           if (!visible) continue;
-          map.setFilter(id, filter);
+          map.setFilter(id, filter, NO_VALIDATE);
           map.setPaintProperty(id, 'line-opacity', opacity);
         }
       }
@@ -662,52 +685,76 @@ async function main() {
     persist();
   }
 
+  /**
+   * Which stations the operator filter leaves standing. Built from the whole
+   * station index, so it is kept for as long as the filter and the index are
+   * the ones it was built from: a selection or a mode toggle asks for the
+   * station filters again without having changed the operators.
+   */
+  let stationOperatorMemo: { key: string; size: number; filter: unknown } | null = null;
+  function stationOperatorFilter(): unknown {
+    if (drawsEveryOperator(state.operators)) return true;
+    const key = operatorKey(state.operators);
+    if (
+      stationOperatorMemo &&
+      stationOperatorMemo.key === key &&
+      stationOperatorMemo.size === stationData.length
+    ) {
+      return stationOperatorMemo.filter;
+    }
+    const visibleLines = registry.lines.filter((line) =>
+      operatorShown(state.operators, line.operator),
+    );
+    const filter: unknown = !visibleLines.length
+      ? false
+      : stationData.length
+        ? [
+            'in',
+            ['to-string', ['coalesce', ['get', 'station'], ['get', 'id']]],
+            [
+              'literal',
+              stationData
+                .filter((st) =>
+                  st.lines.some((id) => {
+                    const line = byId.get(id);
+                    return line && operatorShown(state.operators, line.operator);
+                  }),
+                )
+                .map((st) => st.id),
+            ],
+          ]
+        : [
+            'any',
+            ...visibleLines.map((line) => [
+              'in',
+              `,${line.id},`,
+              ['concat', ',', ['to-string', ['get', 'lines']], ','],
+            ]),
+          ];
+    stationOperatorMemo = { key, size: stationData.length, filter };
+    return filter;
+  }
+
   function applyStationFilters() {
     const served = servedByModes([...state.modes]);
     // Match complete comma-delimited ids, so RB4 cannot also match RB47.
     const selected = state.selected
       ? ['in', `,${state.selected},`, ['concat', ',', ['get', 'lines'], ',']]
       : true;
-    const visibleLines = registry.lines.filter((line) =>
-      operatorShown(state.operators, line.operator),
-    );
-    const operatorFilter: unknown = drawsEveryOperator(state.operators)
-      ? true
-      : !visibleLines.length
-        ? false
-        : stationData.length
-          ? [
-              'in',
-              ['to-string', ['coalesce', ['get', 'station'], ['get', 'id']]],
-              [
-                'literal',
-                stationData
-                  .filter((st) =>
-                    st.lines.some((id) => {
-                      const line = byId.get(id);
-                      return line && operatorShown(state.operators, line.operator);
-                    }),
-                  )
-                  .map((st) => st.id),
-              ],
-            ]
-          : [
-              'any',
-              ...visibleLines.map((line) => [
-                'in',
-                `,${line.id},`,
-                ['concat', ',', ['to-string', ['get', 'lines']], ','],
-              ]),
-            ];
+    const operatorFilter = stationOperatorFilter();
     for (const [id, base] of Object.entries(STATION_FILTERS)) {
-      map.setFilter(id, [
-        'all',
-        base,
-        served,
-        selected,
-        operatorFilter,
-        !(shownItinerary && state.tab === 'plan'),
-      ] as never);
+      map.setFilter(
+        id,
+        [
+          'all',
+          base,
+          served,
+          selected,
+          operatorFilter,
+          !(shownItinerary && state.tab === 'plan'),
+        ] as never,
+        NO_VALIDATE,
+      );
     }
   }
 
@@ -747,10 +794,12 @@ async function main() {
     map.setFilter(
       'ld-count-badges',
       (byOperator ? ['all', countFilter, byOperator] : countFilter) as never,
+      NO_VALIDATE,
     );
     map.setFilter(
       'route-badges',
       (byOperator ? ['all', modeFilter, byOperator] : modeFilter) as never,
+      NO_VALIDATE,
     );
 
     const notTaper: unknown[] = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
@@ -763,10 +812,14 @@ async function main() {
       // The highlight layer under it is deliberately left on the mode alone:
       // it is what the operator panel counts, and a list of operators that
       // dropped the ones it had filtered out could not switch them back on.
-      map.setFilter(`route-${mode}`, routeFilter);
-      if (map.getLayer(`route-${mode}-casing`)) map.setFilter(`route-${mode}-casing`, routeFilter);
-      if (map.getLayer(`taper-${mode}`)) map.setFilter(`taper-${mode}`, taperFilter);
-      if (map.getLayer(`taper-${mode}-casing`)) map.setFilter(`taper-${mode}-casing`, taperFilter);
+      map.setFilter(`route-${mode}`, routeFilter, NO_VALIDATE);
+      if (map.getLayer(`route-${mode}-casing`)) {
+        map.setFilter(`route-${mode}-casing`, routeFilter, NO_VALIDATE);
+      }
+      if (map.getLayer(`taper-${mode}`)) map.setFilter(`taper-${mode}`, taperFilter, NO_VALIDATE);
+      if (map.getLayer(`taper-${mode}-casing`)) {
+        map.setFilter(`taper-${mode}-casing`, taperFilter, NO_VALIDATE);
+      }
     }
 
     applyStationFilters();
@@ -1460,16 +1513,29 @@ async function main() {
   const STATION_LAYERS = [...STOP_MARK_LAYERS, 'station-positions'];
 
   // --- smooth screen-space S-curve tapers -----------------------------------
-  let taperRaf = 0;
   let cachedTapers: GeoJSON.Feature[] = [];
   let taperDataKey = '';
 
+  /**
+   * Curves are rebuilt once the view has settled, never while it moves.
+   *
+   * Rebuilding reads every loaded rail tile back (`querySourceFeatures`), runs
+   * the curve fitting, and hands the result to a GeoJSON source, which re-tiles
+   * it on a worker: tens to hundreds of milliseconds, which is a dropped frame
+   * every frame when it runs under a drag or a zoom. The stale curves that stay
+   * on screen meanwhile are anchored geographically, so they remain where they
+   * were; only their screen-space shape lags the zoom by one settle.
+   */
+  let taperTimer = 0;
+  const TAPER_SETTLE_MS = 60;
+
   function scheduleSmoothTapers() {
-    if (taperRaf) return;
-    taperRaf = window.requestAnimationFrame(() => {
-      taperRaf = 0;
+    if (taperTimer) window.clearTimeout(taperTimer);
+    taperTimer = window.setTimeout(() => {
+      taperTimer = 0;
+      if (map.isMoving()) return; // `moveend` schedules the next attempt.
       refreshSmoothTapers();
-    });
+    }, TAPER_SETTLE_MS);
   }
 
   function refreshSmoothTapers() {
@@ -1478,8 +1544,8 @@ async function main() {
     const zoom = map.getZoom();
 
     const bounds = map.getBounds();
-    const padLon = (bounds.getEast() - bounds.getWest()) * 0.25;
-    const padLat = (bounds.getNorth() - bounds.getSouth()) * 0.25;
+    const padLon = (bounds.getEast() - bounds.getWest()) * 0.5;
+    const padLat = (bounds.getNorth() - bounds.getSouth()) * 0.5;
     const minLon = bounds.getWest() - padLon;
     const maxLon = bounds.getEast() + padLon;
     const minLat = bounds.getSouth() - padLat;
@@ -1604,12 +1670,9 @@ async function main() {
     }
   }
 
-  map.on('idle', scheduleSmoothTapers);
-  map.on('move', scheduleSmoothTapers);
-  map.on('zoom', scheduleSmoothTapers);
   map.on('moveend', scheduleSmoothTapers);
   map.on('sourcedata', (e) => {
-    if (e.sourceId === 'rail' && e.isSourceLoaded) scheduleSmoothTapers();
+    if (e.sourceId === 'rail' && e.isSourceLoaded && !map.isMoving()) scheduleSmoothTapers();
   });
 
   // Floating hover tooltip & multi-line bundle disambiguation picker, attached
@@ -2059,7 +2122,9 @@ async function main() {
     map.flyTo({
       center: station.at,
       zoom: Math.max(map.getZoom(), 12),
-      duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : undefined,
+      // An explicit `duration: undefined` would overwrite flyTo's default and
+      // turn the zoom into NaN, so the key is only present when it is wanted.
+      ...(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? { duration: 0 } : {}),
     });
     renderStationPanel(station, {
       onClose: closeStation,
@@ -2246,6 +2311,7 @@ async function main() {
   void loadLogos(BASE).then(setOperatorLogos);
 
   map.on('load', () => {
+    loadStationIndex();
     applyFilters();
     applyClosures();
     ensureItineraryLayers();
