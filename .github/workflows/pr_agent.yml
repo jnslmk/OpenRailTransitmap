@@ -38,11 +38,13 @@ jobs:
         uses: the-pr-agent/pr-agent@e34269a5faca6de7c5ef29b0a8eee417ee3019d0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CONFIG.MODEL: openai/OpenCode-Go/deepseek-v4.1-flash
-          # DeepSeek V4.1 Flash is the preferred review model. MiMo Flash is
-          # the lighter OpenCode Go fallback; Luna is the non-Go last resort.
-          # Avoid default-text: it aliases the same DeepSeek route as primary.
-          CONFIG.FALLBACK_MODELS: '["openai/OpenCode-Go/mimo-v2.6-flash", "openai/ChatGPT/gpt-6-luna"]'
+          # `pr-review` is a LiteLLM gateway alias: DeepSeek V4.1 Flash with
+          # thinking off, then DeepSeek V4 Pro, then GPT-6.1 Sol, each hop capped
+          # at 75 s by the gateway. The chain lives in nas-ansible
+          # (docs/services/vps/litellm.md), so a model change needs no edit here.
+          # The previous flash -> MiMo -> Luna list timed out at 240 s on every
+          # review (thinking left on) and Luna was out of ChatGPT quota.
+          CONFIG.MODEL: openai/pr-review
           # CUSTOM_MODEL_MAX_TOKENS supplies the gateway model ceiling;
           # MAX_MODEL_TOKENS clamps the effective budget to the smaller 64k.
           # 128k-token prompts timed out at 240 s; 64k finishes comfortably.
