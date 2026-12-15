@@ -140,11 +140,11 @@ const NOT_TAPER: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'],
 /**
  * Below this zoom a hover draws no copy of the line of its own. The hovered
  * line still stands out - the rest of the network dims around it - but the
- * halo and round caps need a second set of geometry in every tile, and a
- * national tile is the most expensive one there is to parse: not worth it for
- * lines a pixel or two wide.
+ * halo and round caps need a second set of geometry in every tile, and the
+ * tiles of a metropolitan region at z9 or z10 are the most expensive there are
+ * to parse: not worth it for lines a few pixels wide.
  */
-export const HOVER_OVERLAY_MINZOOM = 9;
+export const HOVER_OVERLAY_MINZOOM = 11;
 
 /**
  * One invisible layer that exists to be queried: every route in view, once,

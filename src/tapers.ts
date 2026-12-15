@@ -15,6 +15,11 @@ export type LngLat = [number, number];
 
 const WORLD_PX_Z0 = 512;
 const SAMPLES = 14;
+/** Fewest segments a curve is cut into, and the longest one worth keeping. */
+const MIN_SAMPLES = 4;
+/** From here in, curves are large enough on screen to keep every segment. */
+const FULL_SAMPLES_ZOOM = 12;
+const SAMPLE_SPACING_PX = 4;
 
 /** Convert [lon, lat] to MapLibre 512px Web Mercator pixel space at `zoom`. */
 export function toMercatorPx([lon, lat]: LngLat, zoom: number): [number, number] {
@@ -291,6 +296,13 @@ export function buildSmoothTaperCurve(
   }
   if (pieceLength <= 1e-9) return [];
   const total = startDistance + pieceLength + endDistance;
+  // A curve a dozen pixels long does not need fourteen segments; below the
+  // zoom where bundles have fanned out most of them are exactly that, and every
+  // point is paid for in serialising, tiling and drawing the whole set.
+  const samples =
+    zoom >= FULL_SAMPLES_ZOOM
+      ? SAMPLES
+      : Math.max(MIN_SAMPLES, Math.min(SAMPLES, Math.ceil(pieceLength / SAMPLE_SPACING_PX)));
   const startT = total > 0 ? startDistance / total : 0;
   const endT = total > 0 ? (startDistance + pieceLength) / total : 1;
 
@@ -327,7 +339,7 @@ export function buildSmoothTaperCurve(
       t0,
       [last[0] - t1[1] * disp1, last[1] + t1[0] * disp1],
       t1,
-      SAMPLES,
+      samples,
     ).map((p) => fromMercatorPx(p, zoom));
   if (
     !reverses &&
@@ -338,7 +350,7 @@ export function buildSmoothTaperCurve(
     return hermite();
   }
 
-  const sampled = resamplePx(pxPts, SAMPLES);
+  const sampled = resamplePx(pxPts, samples);
   const displaced: [number, number][] = [];
   let previousNormal: [number, number] | undefined;
   for (let i = 0; i < sampled.length; i++) {
