@@ -66,75 +66,6 @@ export function cosineEase(t: number): number {
   return 0.5 - 0.5 * Math.cos(Math.PI * u);
 }
 
-/** Evaluate a Cubic Hermite spline between P0 (tangent M0) and P1 (tangent M1). */
-function evalHermite(
-  p0: [number, number],
-  m0: [number, number],
-  p1: [number, number],
-  m1: [number, number],
-  samples: number,
-): [number, number][] {
-  const out: [number, number][] = [];
-  for (let i = 0; i <= samples; i++) {
-    const u = i / samples;
-    const u2 = u * u;
-    const u3 = u2 * u;
-    const h00 = 2 * u3 - 3 * u2 + 1;
-    const h10 = u3 - 2 * u2 + u;
-    const h01 = -2 * u3 + 3 * u2;
-    const h11 = u3 - u2;
-    out.push([
-      h00 * p0[0] + h10 * m0[0] + h01 * p1[0] + h11 * m1[0],
-      h00 * p0[1] + h10 * m0[1] + h01 * p1[1] + h11 * m1[1],
-    ]);
-  }
-  return out;
-}
-
-/** Cosine of the sharpest interior turn (20 deg) allowed before switching to Hermite. */
-const SHARP_TURN_COS = Math.cos((20 * Math.PI) / 180);
-
-/** Furthest a track may run from its own chord and still be replaced by a curve between its ends. */
-const HERMITE_MAX_STRAY_M = 8;
-
-/** Furthest any vertex of `coords` lies from the straight line between its ends, in metres. */
-function strayFromChordM(coords: readonly LngLat[]): number {
-  const [lon0, lat0] = coords[0];
-  const k = Math.cos((lat0 * Math.PI) / 180);
-  const local = (c: LngLat) => [(c[0] - lon0) * 111320 * k, (c[1] - lat0) * 111320];
-  const [bx, by] = local(coords[coords.length - 1]);
-  const len2 = bx * bx + by * by;
-  return coords.reduce((max, c) => {
-    const [x, y] = local(c);
-    const t = len2 ? Math.max(0, Math.min(1, (x * bx + y * by) / len2)) : 0;
-    return Math.max(max, Math.hypot(x - t * bx, y - t * by));
-  }, 0);
-}
-
-/** Build a C1-tangential Hermite curve between two displaced endpoints. */
-function hermiteBetween(
-  p0: [number, number],
-  t0: [number, number],
-  p1: [number, number],
-  t1: [number, number],
-  samples: number,
-): [number, number][] {
-  const dx = p1[0] - p0[0];
-  const dy = p1[1] - p0[1];
-  const chord = Math.hypot(dx, dy);
-  if (chord <= 1e-6) return [p0, p1];
-
-  const midTx = t0[0] + t1[0];
-  const midTy = t0[1] + t1[1];
-  const midLen = Math.hypot(midTx, midTy);
-  const along = midLen > 1e-6 ? (dx * midTx + dy * midTy) / midLen : 0;
-  // Projecting onto the average tangent keeps straight S-curves strictly
-  // monotonic along the track (zero overshoot even when lateral shift >> span)
-  // while matching circular arcs closely when T0 and T1 diverge.
-  const s = along <= 0 ? 0 : Math.min(chord, along);
-  return evalHermite(p0, [t0[0] * s, t0[1] * s], p1, [t1[0] * s, t1[1] * s], samples);
-}
-
 /**
  * Merge tile-clipped pieces of one taper into one polyline. Projection onto
  * the anchor chord is used only to orient and order pieces; each piece's own
@@ -266,30 +197,20 @@ export function buildSmoothTaperCurve(
 ): LngLat[] {
   if (coords.length < 2) return [];
   const pxPts = coords.map((c) => toMercatorPx(c, zoom));
+  const sampled = resamplePx(pxPts, SAMPLES);
   const spread = BUNDLE_PITCH_PX * spreadAt(zoom);
 
-  const aPx = anchorA ? toMercatorPx(anchorA, zoom) : pxPts[0];
-  const bPx = anchorB ? toMercatorPx(anchorB, zoom) : pxPts[pxPts.length - 1];
+  const aPx = anchorA ? toMercatorPx(anchorA, zoom) : sampled[0];
+  const bPx = anchorB ? toMercatorPx(anchorB, zoom) : sampled[sampled.length - 1];
   // The missing pieces are only known by their endpoints. Approximate their
   // lengths by straight distances, retaining the visible piece's arc length.
   const startDistance = Math.hypot(pxPts[0][0] - aPx[0], pxPts[0][1] - aPx[1]);
   const last = pxPts[pxPts.length - 1];
   const endDistance = Math.hypot(last[0] - bPx[0], last[1] - bPx[1]);
-  // Piece length and sharpest interior bend, in pixels.
   let pieceLength = 0;
-  let minDot = 1;
-  let prevDir: [number, number] | undefined;
   for (let i = 1; i < pxPts.length; i++) {
-    const dx = pxPts[i][0] - pxPts[i - 1][0];
-    const dy = pxPts[i][1] - pxPts[i - 1][1];
-    const len = Math.hypot(dx, dy);
-    pieceLength += len;
-    if (len <= 1e-9) continue;
-    const dir: [number, number] = [dx / len, dy / len];
-    if (prevDir) minDot = Math.min(minDot, dir[0] * prevDir[0] + dir[1] * prevDir[1]);
-    prevDir = dir;
+    pieceLength += Math.hypot(pxPts[i][0] - pxPts[i - 1][0], pxPts[i][1] - pxPts[i - 1][1]);
   }
-  if (pieceLength <= 1e-9) return [];
   const total = startDistance + pieceLength + endDistance;
   const startT = total > 0 ? startDistance / total : 0;
   const endT = total > 0 ? (startDistance + pieceLength) / total : 1;
@@ -301,45 +222,7 @@ export function buildSmoothTaperCurve(
   const rawEndDx = pxPts[pxPts.length - 1][0] - pxPts[pxPts.length - 2][0];
   const rawEndDy = pxPts[pxPts.length - 1][1] - pxPts[pxPts.length - 2][1];
 
-  const chordDx = last[0] - pxPts[0][0];
-  const chordDy = last[1] - pxPts[0][1];
-  const chordLen = Math.hypot(chordDx, chordDy) || 1;
-  const unit = (dx: number, dy: number): [number, number] => {
-    const len = Math.hypot(dx, dy);
-    return len > 1e-9 ? [dx / len, dy / len] : [chordDx / chordLen, chordDy / chordLen];
-  };
-  const t0 = unit(rawStartDx, rawStartDy);
-  const t1 = unit(rawEndDx, rawEndDy);
-  const dispAt = (t: number) => (offsetUp + (offsetDown - offsetUp) * cosineEase(t)) * spread;
-  const disp0 = dispAt(startT);
-  const disp1 = dispAt(endT);
-
-  // Displacing along local normals loops or hooks across a Z-jog (sharp
-  // interior turn), on a span shorter than twice the shift, or on a fold. A
-  // Hermite spline between the two displaced endpoints cannot, but it ignores
-  // every vertex between them, so a longer bend keeps following its track. A
-  // path that doubles back keeps the normals: its end normals point opposite ways.
-  const reverses = minDot < -0.5;
-  const nearChord = strayFromChordM(coords) <= HERMITE_MAX_STRAY_M;
-  const hermite = () =>
-    hermiteBetween(
-      [pxPts[0][0] - t0[1] * disp0, pxPts[0][1] + t0[0] * disp0],
-      t0,
-      [last[0] - t1[1] * disp1, last[1] + t1[0] * disp1],
-      t1,
-      SAMPLES,
-    ).map((p) => fromMercatorPx(p, zoom));
-  if (
-    !reverses &&
-    (pxPts.length <= 2 ||
-      (nearChord && minDot < SHARP_TURN_COS) ||
-      Math.max(Math.abs(disp0), Math.abs(disp1)) > total * 0.5)
-  ) {
-    return hermite();
-  }
-
-  const sampled = resamplePx(pxPts, SAMPLES);
-  const displaced: [number, number][] = [];
+  const out: LngLat[] = [];
   let previousNormal: [number, number] | undefined;
   for (let i = 0; i < sampled.length; i++) {
     const p = sampled[i];
@@ -373,17 +256,7 @@ export function buildSmoothTaperCurve(
     }
     previousNormal = [nx, ny];
 
-    displaced.push([p[0] + nx * disp, p[1] + ny * disp]);
+    out.push(fromMercatorPx([p[0] + nx * disp, p[1] + ny * disp], zoom));
   }
-
-  // A curve tighter than the shift folds the displaced path back on itself.
-  for (let i = 1; i < displaced.length; i++) {
-    const cdx = sampled[i][0] - sampled[i - 1][0];
-    const cdy = sampled[i][1] - sampled[i - 1][1];
-    const ddx = displaced[i][0] - displaced[i - 1][0];
-    const ddy = displaced[i][1] - displaced[i - 1][1];
-    if (!reverses && nearChord && cdx * ddx + cdy * ddy < 0) return hermite();
-  }
-
-  return displaced.map((p) => fromMercatorPx(p, zoom));
+  return out;
 }

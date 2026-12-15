@@ -48,45 +48,24 @@ test('the style validates', () => {
   );
 });
 
-test('selectionOpacity and highlightOpacity lift the selected line', () => {
-  const op = evaluate(selectionOpacity('regional|vbb|re1', 1, 0.1));
-  assert.equal(op(10, { line: 'regional|vbb|re1' }), 1);
-  assert.equal(op(10, { line: 'regional|vbb|re2' }), 0.1);
-  assert.equal(selectionOpacity(null), 1);
+test('selectionOpacity and highlightOpacity lift hovered lines cleanly', () => {
+  const opHoverOnly = evaluate(selectionOpacity(null, 1, 0.1, 'regional|vbb|re1'));
+  assert.equal(opHoverOnly(10, { line: 'regional|vbb|re1' }), 1);
+  assert.equal(opHoverOnly(10, { line: 'regional|vbb|re2' }), 0.45);
 
-  const hl = evaluate(highlightOpacity('regional|vbb|re1'));
-  assert.equal(hl(10, { line: 'regional|vbb|re1' }), 1);
-  assert.equal(hl(10, { line: 'regional|vbb|re2' }), 0);
-  assert.equal(highlightOpacity(null), 0);
-});
+  const opBoth = evaluate(selectionOpacity('regional|vbb|re1', 1, 0.1, 'regional|vbb|re2'));
+  assert.equal(opBoth(10, { line: 'regional|vbb|re1' }), 1);
+  assert.equal(opBoth(10, { line: 'regional|vbb|re2' }), 0.85);
+  assert.equal(opBoth(10, { line: 'regional|vbb|re3' }), 0.1);
 
-// A hover must not touch a filter or a layout property, either of which
-// re-parses every rail tile; it works through feature-state on these layers.
-test('hover layers are static, feature-state driven and undrawn until hovered', () => {
-  const sources = style.sources as unknown as Record<string, { promoteId?: unknown }>;
-  assert.deepEqual(sources.rail.promoteId, { routes: 'line' });
-  assert.equal(sources['smooth-tapers'].promoteId, 'line');
-  for (const mode of MODES) {
-    for (const prefix of ['route', 'taper']) {
-      // The dim around a hovered line must not fade in behind the pointer.
-      for (const id of [`${prefix}-${mode}`, `${prefix}-${mode}-casing`]) {
-        const paint = layer(id).paint as Record<string, unknown>;
-        assert.deepEqual(paint['line-opacity-transition'], { duration: 0 });
-      }
-      for (const suffix of ['', '-highlight']) {
-        const hover = layer(`${prefix}-${mode}-hover${suffix}`);
-        assert.equal(hover.layout!['visibility'], 'visible');
-        assert.equal(hover.paint!['line-width'], 0);
-        assert.deepEqual(hover.filter, layer(`${prefix}-${mode}`).filter);
-        assert.deepEqual(hover.paint!['line-opacity'], [
-          'case',
-          ['boolean', ['feature-state', 'hover'], false],
-          1,
-          0,
-        ]);
-      }
-    }
-  }
+  const hlHoverOnly = evaluate(highlightOpacity(null, 'regional|vbb|re1'));
+  assert.equal(hlHoverOnly(10, { line: 'regional|vbb|re1' }), 1);
+  assert.equal(hlHoverOnly(10, { line: 'regional|vbb|re2' }), 0);
+
+  const hlBoth = evaluate(highlightOpacity('regional|vbb|re1', 'regional|vbb|re2'));
+  assert.equal(hlBoth(10, { line: 'regional|vbb|re1' }), 1);
+  assert.equal(hlBoth(10, { line: 'regional|vbb|re2' }), 0.9);
+  assert.equal(hlBoth(10, { line: 'regional|vbb|re3' }), 0);
 });
 
 test('and still validates once the mode filter is folded into it', () => {
@@ -540,7 +519,7 @@ test('route badge displacement follows the band slot and route seams use round c
   for (const id of ['route-regional', 'route-regional-casing', 'route-regional-highlight']) {
     assert.equal(layer(id).layout!['line-cap'], 'round');
   }
-  // The focus copies redraw the selected line with round caps while
+  // The focus copies redraw the selected/hovered line with round caps while
   // the main layers switch to butt caps; they stay hidden until the app sets them.
   for (const mode of MODES) {
     for (const id of [
@@ -595,16 +574,4 @@ test('coincident dimmed corridor strokes composite to the target opacity', () =>
   assert.ok(Math.abs(1 - (1 - alpha) ** 31 - 0.1) < 1e-10);
   assert.equal(opacity(14, { ldCount: 31 }), 0.1);
   assert.equal(opacity(12, {}), 0.1);
-});
-
-test('offset route layers use miter joins to avoid round-join extrusion blobs', () => {
-  for (const l of style.layers) {
-    if (l.type !== 'line' || !l.paint?.['line-offset'] || !l.id.startsWith('route-')) continue;
-    assert.equal(
-      l.layout?.['line-join'],
-      'miter',
-      `${l.id} uses line-offset and must use miter joins`,
-    );
-    assert.equal(l.layout?.['line-miter-limit'], 2, `${l.id} sets line-miter-limit`);
-  }
 });

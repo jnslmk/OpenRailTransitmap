@@ -39,7 +39,6 @@ import {
   canonicalCorridorWays,
   chainWays,
   collapseParallelTracks,
-  dropStitchedOver,
   splitParallelWaySpans,
   type Coord,
 } from './lib/track.ts';
@@ -767,7 +766,6 @@ async function main() {
     maxBundle = Math.max(maxBundle, lineIds.length);
     segInfos.push({ lineIds, chains });
   }
-  segInfos.splice(0, segInfos.length, ...dropStitchedOver(segInfos));
 
   // --- one slot, one side -----------------------------------------------------
   // A slot is only a physical band once the chain carrying it has an agreed

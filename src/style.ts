@@ -91,17 +91,32 @@ const bandOffset: ExpressionSpecification = [
 ] as ExpressionSpecification;
 
 /**
- * Selection emphasis expressed as paint expressions rather than feature-state:
- * there are thousands of route features, and swapping one expression per layer
- * is far cheaper than setting state on each of them. Hover is the opposite case
- * and does use feature-state; see the hover layers below.
+ * Selection and hover emphasis expressed as paint expressions rather than
+ * feature-state: there are thousands of route features, and swapping one
+ * expression per layer is far cheaper than setting state on each of them.
+ * `selected === null && hovered === null` means everything paints normally.
  */
 export function selectionOpacity(
   selected: string | null,
   base = 1,
   dimmed = 0.1,
+  hovered: string | null = null,
 ): number | ExpressionSpecification {
-  return selected ? ['case', ['==', ['get', 'line'], selected], base, dimmed] : base;
+  if (!selected && !hovered) return base;
+  if (selected && hovered && hovered !== selected) {
+    return [
+      'case',
+      ['==', ['get', 'line'], selected],
+      base,
+      ['==', ['get', 'line'], hovered],
+      Math.max(dimmed, base * 0.85),
+      dimmed,
+    ];
+  }
+  if (selected) {
+    return ['case', ['==', ['get', 'line'], selected], base, dimmed];
+  }
+  return ['case', ['==', ['get', 'line'], hovered], base, base * 0.45];
 }
 
 /** Correct compositing of coincident strokes using the tile's corridor count.
@@ -127,13 +142,18 @@ export function collapsedOpacity(
   ];
 }
 
-/** Visible for the selected line - used for the white lift-off casing. */
-export function highlightOpacity(selected: string | null): number | ExpressionSpecification {
-  return selected ? ['case', ['==', ['get', 'line'], selected], 1, 0] : 0;
+/** Visible for the selected or hovered line - used for the white lift-off casing. */
+export function highlightOpacity(
+  selected: string | null,
+  hovered: string | null = null,
+): number | ExpressionSpecification {
+  if (!selected && !hovered) return 0;
+  if (selected && hovered && hovered !== selected) {
+    return ['case', ['==', ['get', 'line'], selected], 1, ['==', ['get', 'line'], hovered], 0.9, 0];
+  }
+  const target = selected ?? hovered;
+  return ['case', ['==', ['get', 'line'], target], 1, 0];
 }
-
-/** A hover dims bands by swapping constants, which MapLibre would otherwise fade. */
-const INSTANT_OPACITY = { 'line-opacity-transition': { duration: 0 } };
 
 const NOT_TAPER: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
 
@@ -157,7 +177,6 @@ function routeLayers(): LayerSpecification[] {
           : LNVG.white,
       'line-width': scaled(spec.weightPt, casingFactor),
       'line-opacity': selectionOpacity(null, 0.85, 0.08),
-      ...INSTANT_OPACITY,
     };
     return [
       {
@@ -167,9 +186,7 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2),
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        // Miter joins avoid MapLibre's round/bevel line-offset extrusion blobs
-        // at tight switch kinks and cut vertex triangulation work on wide bundles.
-        layout: { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { ...basePaint, 'line-offset': bandOffset },
       },
       {
@@ -200,12 +217,11 @@ function routeLayers(): LayerSpecification[] {
       'line-color': ['get', 'colour'] as ExpressionSpecification,
       'line-width': scaled(spec.weightPt),
       'line-opacity': selectionOpacity(null),
-      ...INSTANT_OPACITY,
       // Only a mode that does not run on rails carries one; see MODE_SPECS.
       ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
     };
     return [
-      // A white casing under the selected line, to lift it off the bundle.
+      // A white casing under the selected or hovered line, to lift it off the bundle.
       {
         id: `route-${mode}-highlight`,
         type: 'line',
@@ -213,7 +229,7 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: spec.minzoom,
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        layout: { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { ...highlightPaint, 'line-offset': bandOffset },
       },
       {
@@ -232,7 +248,7 @@ function routeLayers(): LayerSpecification[] {
         'source-layer': 'routes',
         minzoom: spec.minzoom,
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        layout: { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { ...strokePaint, 'line-offset': bandOffset },
       },
       {
@@ -248,37 +264,14 @@ function routeLayers(): LayerSpecification[] {
   });
 
   // Round-capped copies of the highlight and stroke, shown only for the selected
-  // line. While a selection dims the network the main layers switch to butt caps
-  // so translucent caps cannot stack into knots, but the focused line stays
-  // opaque and needs round caps to keep its seams closed. The app sets the
-  // filter and visibility; nothing matches until it does.
-  //
-  // The hover copies look the same but are driven by feature-state: changing a
-  // filter or a layout property re-parses every rail tile, far too slow to do
-  // under a moving pointer. Their filter and layout never change, and the app
-  // only sets their width, which is zero (and so not drawn) until a hover.
-  const overlay = (mode: Mode, kind: 'focus' | 'hover'): LayerSpecification[] => {
+  // or hovered line. While a selection dims the network the main layers switch
+  // to butt caps so translucent caps cannot stack into knots, but the focused
+  // line stays opaque and needs round caps to keep its seams closed. The app
+  // sets the filter and visibility; nothing matches until it does.
+  const focus: LayerSpecification[] = ordered.flatMap((mode: Mode): LayerSpecification[] => {
     const spec = MODE_SPECS[mode];
-    const hover = kind === 'hover';
-    const layout = {
-      'line-cap': 'round',
-      'line-join': 'round',
-      visibility: hover ? 'visible' : 'none',
-    } as const;
-    // The offset copies need the same miter joins as the layers they redraw.
-    const offsetLayout = { ...layout, 'line-join': 'miter', 'line-miter-limit': 2 } as const;
+    const layout = { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' } as const;
     const none: ExpressionSpecification = ['==', ['get', 'line'], ''];
-    const routeFilter: ExpressionSpecification = hover
-      ? ['all', ['==', ['get', 'mode'], mode], NOT_TAPER]
-      : none;
-    const taperFilter: ExpressionSpecification = hover ? ['==', ['get', 'mode'], mode] : none;
-    const opacity: number | ExpressionSpecification = hover
-      ? ['case', ['boolean', ['feature-state', 'hover'], false], 1, 0]
-      : 0;
-    const width = (factor?: number) =>
-      hover
-        ? { 'line-width': 0, 'line-width-transition': { duration: 0 } }
-        : { 'line-width': scaled(spec.weightPt, factor) };
     const highlightPaint = {
       'line-color': [
         'case',
@@ -286,64 +279,63 @@ function routeLayers(): LayerSpecification[] {
         '#555555',
         LNVG.white,
       ] as ExpressionSpecification,
-      ...width(HIGHLIGHT_FACTOR),
-      'line-opacity': opacity,
+      'line-width': scaled(spec.weightPt, HIGHLIGHT_FACTOR),
+      'line-opacity': 0,
     };
     const strokePaint = {
       'line-color': ['get', 'colour'] as ExpressionSpecification,
-      ...width(),
-      'line-opacity': opacity,
+      'line-width': scaled(spec.weightPt),
+      'line-opacity': 0,
       ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
     };
     return [
       {
-        id: `route-${mode}-${kind}-highlight`,
+        id: `route-${mode}-focus-highlight`,
         type: 'line',
         source: 'rail',
         'source-layer': 'routes',
         minzoom: spec.minzoom,
-        filter: routeFilter,
-        layout: offsetLayout,
+        filter: none,
+        layout,
         paint: { ...highlightPaint, 'line-offset': bandOffset },
       },
       {
-        id: `taper-${mode}-${kind}-highlight`,
+        id: `taper-${mode}-focus-highlight`,
         type: 'line',
         source: 'smooth-tapers',
         minzoom: spec.minzoom,
-        filter: taperFilter,
+        filter: none,
         layout,
         paint: highlightPaint,
       },
       {
-        id: `route-${mode}-${kind}`,
+        id: `route-${mode}-focus`,
         type: 'line',
         source: 'rail',
         'source-layer': 'routes',
         minzoom: spec.minzoom,
-        filter: routeFilter,
-        layout: offsetLayout,
+        filter: none,
+        layout,
         paint: { ...strokePaint, 'line-offset': bandOffset },
       },
       {
-        id: `taper-${mode}-${kind}`,
+        id: `taper-${mode}-focus`,
         type: 'line',
         source: 'smooth-tapers',
         minzoom: spec.minzoom,
-        filter: taperFilter,
+        filter: none,
         layout,
         paint: strokePaint,
       },
     ];
-  };
+  });
 
   return [
     ...ordered.flatMap((_, i) => [
       ...casings.slice(i * 2, i * 2 + 2),
       ...bands.slice(i * 4, i * 4 + 4),
     ]),
-    ...ordered.flatMap((mode) => overlay(mode, 'focus')),
-    ...ordered.flatMap((mode) => overlay(mode, 'hover')),
+    ...focus,
   ];
 }
 
@@ -1223,11 +1215,7 @@ function closureLayers(): LayerSpecification[] {
         'source-layer': 'closures',
         minzoom,
         filter: lines,
-        layout: {
-          'line-cap': 'butt',
-          'line-join': half ? 'miter' : 'round',
-          ...(half ? { 'line-miter-limit': 2 } : {}),
-        },
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
         paint: {
           'line-color': LNVG.yellow,
           'line-width': hazardWidth,
@@ -1513,16 +1501,9 @@ export function buildStyle({ base }: StyleOptions): StyleSpecification {
     name: 'OpenRailTransitmap',
     glyphs: `${base}fonts/{fontstack}/{range}.pbf`,
     sources: {
-      // Features are identified by their line, so hovering can light a line
-      // through feature-state instead of rebuilding tiles.
-      rail: {
-        type: 'vector',
-        url: `pmtiles://${base}tiles/rail.pmtiles`,
-        promoteId: { routes: 'line' },
-      },
+      rail: { type: 'vector', url: `pmtiles://${base}tiles/rail.pmtiles` },
       'smooth-tapers': {
         type: 'geojson',
-        promoteId: 'line',
         data: { type: 'FeatureCollection', features: [] },
       },
       basemap: { type: 'vector', url: BASEMAP_TILEJSON },
