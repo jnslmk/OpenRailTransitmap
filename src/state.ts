@@ -7,6 +7,8 @@
  *   ?op=DB Regio~erixx      only these operators (empty: none of them)
  *   ?opoff=DB Regio         every operator except these
  *   ?closures=0             construction overlay off
+ *   ?show=timetable         the selected line's timetable rather than its punctuality
+ *   ?day=2026-12-19         which day of it; absent meaning today
  *   ?ui=map|peek|expanded   sidebar hidden / folded / reading size
  *   ?tab=plan               the journey planner rather than the line index
  *   ?from= / ?to=           the planner's two ends (see `encodePlace`)
@@ -20,6 +22,7 @@
 import { MODES, type Mode } from '../shared/lnvg.ts';
 import { operatorShown, readOperators, writeOperators, type OperatorFilter } from './operators.ts';
 import { MODE_GROUPS, type Place } from './routing.ts';
+import { isDay } from './timetable.ts';
 import { BIKE_STEPS, defaultPlannerState, type PlannerState } from './planner.ts';
 
 /**
@@ -36,10 +39,17 @@ export type ChromeMode = 'full' | 'peek' | 'expanded' | 'hidden';
 /** Which half of the sidebar is showing. The map underneath is the same either way. */
 export type Tab = 'explore' | 'plan';
 
+/** Which evidence about a line the inspector is showing. */
+export type Evidence = 'punctuality' | 'timetable';
+
 export interface ViewState {
   center: [number, number];
   zoom: number;
   selected: string | null;
+  /** Kept across selections, so lines can be compared one after another. */
+  evidence: Evidence;
+  /** The timetable's day as `YYYY-MM-DD`, or null for today, whenever that is read. */
+  day: string | null;
   modes: Set<Mode>;
   operators: OperatorFilter;
   closures: boolean;
@@ -167,6 +177,8 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
     center,
     zoom,
     selected: q.get('line'),
+    evidence: q.get('show') === 'timetable' ? 'timetable' : 'punctuality',
+    day: isDay(q.get('day')) ? q.get('day') : null,
     modes: modes.size ? modes : new Set<Mode>(MODES),
     operators: readOperators(q),
     closures: q.get('closures') !== '0',
@@ -186,7 +198,13 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
 /** Replace (never push) so panning does not fill the browser history. */
 export function writeState(s: ViewState) {
   const q = new URLSearchParams();
-  if (s.selected) q.set('line', s.selected);
+  if (s.selected) {
+    q.set('line', s.selected);
+    if (s.evidence === 'timetable') {
+      q.set('show', 'timetable');
+      if (s.day) q.set('day', s.day);
+    }
+  }
   if (s.modes.size !== MODES.length) q.set('modes', [...s.modes].join(','));
   writeOperators(q, s.operators);
   if (!s.closures) q.set('closures', '0');

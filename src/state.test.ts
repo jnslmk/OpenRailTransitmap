@@ -53,3 +53,13 @@ test('bike URL values snap to the nearest supported slider step', () => {
   assert.equal(restored('?bike=-2').plan.bikeMinutes, 0);
   assert.equal(restored('?bike=garbage').plan.bikeMinutes, restored('').plan.bikeMinutes);
 });
+
+test('a link restores the timetable and its day, and ignores a day that is not one', () => {
+  const state = restored('?line=tram%7Ctest%7C1&show=timetable&day=2026-12-19');
+  assert.equal(state.evidence, 'timetable');
+  assert.equal(state.day, '2026-12-19');
+
+  const plain = restored('?line=tram%7Ctest%7C1&day=2026-02-31');
+  assert.equal(plain.evidence, 'punctuality');
+  assert.equal(plain.day, null);
+});

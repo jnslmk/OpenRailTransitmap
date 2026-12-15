@@ -101,6 +101,7 @@ import {
   drawsEveryOperator,
 } from './operators.ts';
 import { buildSmoothTaperCurve, mergeTaperPieces, type LngLat } from './tapers.ts';
+import { renderTimetable } from './timetable-view.ts';
 import './styles.css';
 
 /** Vite injects the Pages sub-path here; ensures tile/glyph URLs resolve. */
@@ -503,6 +504,25 @@ async function main() {
         else select(null);
       },
       stationName,
+      onEvidence: (evidence) => {
+        state.evidence = evidence;
+        persist();
+      },
+      loadTimetable: (container, shown) =>
+        renderTimetable(container, {
+          line: shown,
+          stations: stationData
+            .filter((st) => st.lines.includes(shown.id))
+            .map((st) => ({ ...st, lineCount: st.lines.length })),
+          everywhere: stationData,
+          stationName,
+          day: state.day,
+          onDay: (day) => {
+            state.day = day;
+            persist();
+          },
+          onUsed: markLiveDataUsed,
+        }),
     });
   }
 
