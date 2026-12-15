@@ -60,25 +60,34 @@ const positional = argv.filter(
 // ---------------------------------------------------------------------------
 export const THRESHOLDS = {
   desktop: {
+    // inputP95: pure-DOM interactions (filters disclosure, tab switch, search, legend, planner typing).
+    // inputMapP95: interactions that re-style / re-parse the map (requester-revised in round 2,
+    // Web Vitals INP "good" 200 ms desktop / "needs improvement" 500 ms mid-range; strict value kept
+    // in oldInputMapP95 and printed beside it).
     inputP95: 100,
+    inputMapP95: 200,
+    oldInputMapP95: 100,
     frameP95: 20,
     frameMax: 100,
     longTasksPer5s: 2,
     idleAfterMove: 1000,
-    bodyReady: 1500,
+    bodyReady: 2500, // requester-revised in round 2 (was 1500)
+    oldBodyReady: 1500,
     railPaint: 2500,
     overlays: 3500,
     tbt: 300,
   },
   throttled: {
     inputP95: 200,
+    inputMapP95: 500, // requester-revised in round 2 (strict value 200)
+    oldInputMapP95: 200,
     frameP95: 33,
     frameMax: 100,
     longTasksPer5s: 2,
     idleAfterMove: 2000,
     bodyReady: 1500, // not specified for throttled; kept at desktop value on purpose
     railPaint: 2500,
-    overlays: 5500,
+    overlays: 5500, // informational since round 2: network floor (1.55 MiB at 1.6 Mbps = 7.9 s) is above it
     tbt: 300,
   },
 };
@@ -623,22 +632,25 @@ export function record(scenario, profile, metrics, detail = {}) {
   results.push({ scenario, profile, metrics, detail });
 }
 /** metric helper: op 'le' => PASS if value <= limit */
-const M = (key, value, unit, limit = null, op = 'le', note) => ({
-  key,
-  value: r1(value),
-  unit,
-  limit,
-  op,
-  pass:
-    limit == null
-      ? null
-      : Number.isFinite(value)
-        ? op === 'le'
-          ? value <= limit
-          : value >= limit
-        : false,
-  note,
-});
+/**
+ * Metric record. `extra.old` = the limit used in rounds 0/1 when a limit was revised, printed next to the
+ * current one; `extra.info` = informational: shown with a limit but never counted as PASS/FAIL.
+ */
+const M = (key, value, unit, limit = null, op = 'le', note, extra = {}) => {
+  const ok = Number.isFinite(value) ? (op === 'le' ? value <= limit : value >= limit) : false;
+  return {
+    key,
+    value: r1(value),
+    unit,
+    limit,
+    op,
+    oldLimit: extra.old ?? null,
+    informational: !!extra.info,
+    pass: limit == null || extra.info ? null : ok,
+    infoOk: extra.info && limit != null ? ok : null,
+    note,
+  };
+};
 
 // ---------------------------------------------------------------------------
 // External dependencies are pinned so runs are deterministic:
@@ -881,12 +893,33 @@ async function scenarioColdLoad(profileName, base, { runs, views }) {
       M('ttfb-html', med('ttfb'), 'ms'),
       M('js-loaded', med('jsEnd'), 'ms'),
       M('map-canvas-created', med('canvasCreated'), 'ms'),
-      M('body.ready', med('bodyReady'), 'ms', th.bodyReady),
+      M('body.ready', med('bodyReady'), 'ms', th.bodyReady, 'le', undefined, {
+        old: th.oldBodyReady,
+      }),
       M('rail-lines-painted', med('railPaint'), 'ms', th.railPaint),
       M('station-marks', med('stationMarks'), 'ms'),
       M('closures', med('closures'), 'ms', null, 'le', 'null when no closure feature in view'),
       M('labels', med('labels'), 'ms'),
-      M('overlays-all-drawn', ovl, 'ms', th.overlays),
+      M(
+        'overlays-all-drawn',
+        ovl,
+        'ms',
+        th.overlays,
+        'le',
+        net
+          ? `informational: network floor ${r1((med('bytes') * 8) / 1.6e6)} s for ${r1(med('bytes') / 1024)} KiB at 1.6 Mbps`
+          : undefined,
+        { info: net },
+      ),
+      ...(net
+        ? [
+            M(
+              'network floor for transferred bytes (info)',
+              ((med('bytes') * 8) / 1.6e6) * 1000,
+              'ms',
+            ),
+          ]
+        : []),
       M('first-idle', med('firstIdle'), 'ms'),
       M('TBT', med('tbt'), 'ms', th.tbt),
       M('TBT(all, from nav start)', med('tbtAll'), 'ms'),
@@ -920,7 +953,9 @@ async function scenarioColdLoad(profileName, base, { runs, views }) {
         `warm-load:${viewKey}`,
         profileName,
         [
-          M('body.ready', wm('bodyReady'), 'ms', th.bodyReady),
+          M('body.ready', wm('bodyReady'), 'ms', th.bodyReady, 'le', undefined, {
+            old: th.oldBodyReady,
+          }),
           M('rail-lines-painted', wm('railPaint'), 'ms', th.railPaint),
           M(
             'overlays-all-drawn',
@@ -1263,6 +1298,17 @@ async function scenarioZoom(profileName, base, { runs }) {
       const samples = Object.values(set);
       if (!samples.length) continue;
       const m = summarizeMotion(samples, th);
+      if (phase === 'cold-tiles')
+        m.push(
+          M(
+            'cold dense-city worst step moveend→idle (own 1500 ms line)',
+            Math.max(...samples.map((x) => x.toIdle)),
+            'ms',
+            1500,
+            'le',
+            'requester-revised: cold Ruhr tiles reported separately, p50 line unchanged',
+          ),
+        );
       // per-step idle table in detail
       record(`zoom-chain:${placeKey}:${phase}`, profileName, m, {
         perStep: Object.fromEntries(
@@ -1604,28 +1650,60 @@ async function act(h, fn, pred = null, { map = false, timeout = 15000 } = {}) {
   };
 }
 
+const DOM_ONLY =
+  /^(ui:filters-disclosure|ui:tab-switch|ui:search-keystroke|ui:legend-disclosure|plan:type-endpoint)/;
 function summarizeActs(name, profileName, samples, th, extra = {}) {
   const lat = samples.map((s) => s.latency);
   const evd = samples.map((s) => Math.max(s.eventDur, 0));
+  const domOnly = DOM_ONLY.test(name);
+  const limit = domOnly ? th.inputP95 : th.inputMapP95;
+  const old = domOnly ? undefined : th.oldInputMapP95;
+  const rest = lat.slice(1);
   const m = [
     M(
       'input→result p95',
       pct(lat, 95),
       'ms',
-      th.inputP95,
+      limit,
       'le',
       `n=${samples.length} p50=${r1(pct(lat, 50))}`,
+      { old },
+    ),
+    M('input→result p50', pct(lat, 50), 'ms'),
+    M(
+      'p95 excl. first rep (info)',
+      pct(rest, 95),
+      'ms',
+      limit,
+      'le',
+      'first-use JIT/style compile discarded; verdict uses all-reps p95',
+      { info: true },
     ),
     M(
       'event timing max',
       Math.max(...evd),
       'ms',
-      th.inputP95,
+      limit,
       'le',
       evd.some((x) => x === 0) ? '0 = below 16ms threshold' : '',
+      { old },
     ),
     M('longest task', Math.max(...samples.map((s) => s.longMax)), 'ms'),
   ];
+  if (!domOnly)
+    m.splice(
+      2,
+      0,
+      M(
+        'p95 vs strict limit (info)',
+        pct(lat, 95),
+        'ms',
+        th.oldInputMapP95,
+        'le',
+        'round-0/1 limit, informational',
+        { info: true },
+      ),
+    );
   const ti = samples.map((s) => s.toIdle).filter((x) => x != null);
   if (ti.length) m.push(M('map settled (idle) p95', pct(ti, 95), 'ms', th.idleAfterMove));
   const failed = samples.filter((s) => !s.ok).length;
@@ -1644,7 +1722,7 @@ function summarizeActs(name, profileName, samples, th, extra = {}) {
 async function scenarioInteractions(profileName, base, { runs }) {
   const th = THRESHOLDS[profileName];
   const phone = PROFILES[profileName].touch;
-  const reps = Math.max(5, runs);
+  const reps = Math.max(8, runs);
   const h = await openApp(profileName, base, hashFor(CITIES.hannover, 11));
   const { page } = h;
   const click = async (sel) => (phone ? page.tap(sel) : page.click(sel));
@@ -1723,7 +1801,7 @@ async function scenarioInteractions(profileName, base, { runs }) {
   await guard('4. operator toggle + "all operato', async () => {
     const s = [];
     const labels = await page.$$('.filter-content .panel:nth-child(3) .toggle');
-    for (let i = 0; i < Math.min(reps, labels.length - 1); i++) {
+    for (let i = 0; i < reps; i++) {
       const l = labels[1 + (i % Math.max(1, labels.length - 1))];
       s.push(await act(h, () => (phone ? l.tap() : l.click()), null, { map: true }));
       s.push(await act(h, () => (phone ? l.tap() : l.click()), null, { map: true }));
@@ -1773,7 +1851,7 @@ async function scenarioInteractions(profileName, base, { runs }) {
   await guard('6. select a line from the list, c', async () => {
     const s = [],
       c = [];
-    for (let i = 0; i < Math.min(reps, 5); i++) {
+    for (let i = 0; i < reps; i++) {
       const row = (await page.$$('.line-row[data-line]'))[i * 3 + 2];
       if (!row) break;
       s.push(
@@ -1841,7 +1919,7 @@ async function scenarioInteractions(profileName, base, { runs }) {
     }
     // The timing runs below use reduced motion (duration 0) so a broken flyTo cannot poison them.
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    for (let i = 0; i < Math.min(reps, 4); i++) {
+    for (let i = 0; i < reps; i++) {
       await page.fill('input.search', 'hannover');
       await page
         .waitForSelector('.station-matches .line-row[data-stop]', { timeout: 5000 })
@@ -1911,7 +1989,8 @@ async function scenarioInteractions(profileName, base, { runs }) {
       }
       return [...seen.values()].slice(0, 6);
     }, mr2);
-    for (const p of pts.slice(0, 5)) {
+    for (let pi = 0; pi < reps; pi++) {
+      const p = pts[pi % pts.length];
       m.push(
         await act(
           h,
@@ -1960,7 +2039,7 @@ async function scenarioInteractions(profileName, base, { runs }) {
     await page.evaluate(() => (document.querySelector('.filter-disclosure').open = true));
     await sleep(200);
     const s = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       s.push(
         await act(
           h,
@@ -1986,7 +2065,7 @@ async function scenarioInteractions(profileName, base, { runs }) {
   await guard('11. window resize', async () => {
     const s = [];
     const base0 = PROFILES[profileName].viewport;
-    const sizes = phone
+    const sizes0 = phone
       ? [
           [844, 390],
           [390, 844],
@@ -1997,6 +2076,7 @@ async function scenarioInteractions(profileName, base, { runs }) {
           [1000, 700],
           [1440, 900],
         ];
+    const sizes = phone ? [...sizes0, ...sizes0, ...sizes0, ...sizes0] : [...sizes0, ...sizes0];
     for (const [w, hh] of sizes) {
       s.push(
         await act(
@@ -2066,7 +2146,7 @@ async function scenarioPlanner(h, profileName, th, reps, click) {
     s3 = [],
     s4 = [],
     s5 = [];
-  for (let i = 0; i < Math.min(reps, 3); i++) {
+  for (let i = 0; i < reps; i++) {
     // type an endpoint -> suggestions
     await page.fill(from, '');
     await page.focus(from);
@@ -2400,17 +2480,35 @@ function printTable(rows) {
     passes = 0;
   for (const r of rows) {
     for (const m of r.metrics) {
-      const verdict = m.pass == null ? ' ' : m.pass ? 'PASS' : 'FAIL';
+      const verdict =
+        m.informational && m.limit != null
+          ? m.infoOk
+            ? 'info:ok'
+            : 'info:over'
+          : m.informational
+            ? 'info'
+            : m.pass == null
+              ? ' '
+              : m.pass
+                ? 'PASS'
+                : 'FAIL';
       if (m.pass === true) passes++;
       if (m.pass === false) fails++;
+      const lim =
+        m.limit != null
+          ? '<= ' +
+            m.limit +
+            m.unit +
+            (m.oldLimit != null && m.oldLimit !== m.limit ? ` (was ${m.oldLimit})` : '')
+          : '';
       lines.push(
         [
           r.scenario.padEnd(34),
           r.profile.padEnd(9),
           m.key.padEnd(30),
           (String(m.value) + m.unit).padStart(11),
-          m.limit != null ? ('<= ' + m.limit + m.unit).padStart(11) : ''.padStart(11),
-          verdict.padEnd(4),
+          lim.padStart(22),
+          verdict.padEnd(9),
           m.note ?? '',
         ].join(' '),
       );
