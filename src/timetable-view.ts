@@ -263,6 +263,8 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
 
   function choose(at: number) {
     clock = timeOfDay(at);
+    // A departure picked by hand replaces the run that was kept.
+    runId = null;
     renderBody();
   }
 
