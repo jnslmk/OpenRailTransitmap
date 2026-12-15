@@ -27,6 +27,7 @@ import {
   routeBadgeFilter,
   collapsedBadgeFilter,
   STATION_FILTERS,
+  HOVER_OVERLAY_MINZOOM,
   STOP_MARK_LAYERS,
   CLOSURE_LAYER_IDS,
   CLOSURE_HIT_LAYER_IDS,
@@ -108,6 +109,13 @@ import './styles.css';
 /** Vite injects the Pages sub-path here; ensures tile/glyph URLs resolve. */
 const BASE = import.meta.env.BASE_URL;
 
+/**
+ * Every expression this app hands to the style is its own build output, so the
+ * validator has nothing to catch; it only costs time, and on a filter that
+ * names a thousand stations or operators it is the larger part of a toggle.
+ */
+const NO_VALIDATE = { validate: false } as const;
+
 export interface LineRecord {
   id: string;
   ref: string;
@@ -130,36 +138,70 @@ export interface Registry {
 
 async function main() {
   maplibregl.addProtocol('pmtiles', new Protocol().tile);
+  // MapLibre parses every tile on one worker unless told otherwise, and this
+  // style asks a lot of each tile: a national view is a few seconds of
+  // single-threaded parsing with the other cores idle. Leave the main thread
+  // and the compositor a couple of cores, and cap it where more workers stop
+  // helping and start costing memory.
+  maplibregl.setWorkerCount(Math.min(3, Math.max(2, (navigator.hardwareConcurrency || 4) - 2)));
 
-  const [registry, stationData] = await Promise.all([
-    fetch(`${BASE}lines.json`).then((r) => r.json() as Promise<Registry>),
-    fetch(`${BASE}stations.json`)
-      .then((r) => (r.ok ? (r.json() as Promise<StationIndexEntry[]>) : []))
-      .catch(() => [] as StationIndexEntry[]),
-  ]);
-  const byId = new Map(registry.lines.map((l) => [l.id, l]));
-  const stationIndex = new Map(
-    stationData.map((st) => [
-      st.id,
-      {
-        ...st,
-        lines: st.lines
-          .map((id) => byId.get(id))
-          .filter((l): l is LineRecord => !!l)
-          .sort(compareLines),
-      },
-    ]),
-  );
+  // Asked for before anything else so the request is already in flight while
+  // the bundle finishes evaluating; see where it is awaited.
+  const registryRequest = fetch(`${BASE}lines.json`).then((r) => r.json() as Promise<Registry>);
 
   const initial = { center: [9.73, 52.63] as [number, number], zoom: 7 };
   const state: ViewState = readState(initial);
-  if (normalizeSelection(state, byId)) writeState(state);
   // Before the map is constructed, so it measures the final container size.
   applyChromeClasses();
 
+  // Awaited before the map exists, not after: the filters, visibility and
+  // selection the URL asks for are applied to the style as soon as it loads,
+  // which only works if they are known by then. Applied later - on `load`, as
+  // this once did - they change layers the tiles are already parsed for, and
+  // every rail tile is parsed a second time.
+  const registry = await registryRequest;
+  const byId = new Map(registry.lines.map((l) => [l.id, l]));
+  if (normalizeSelection(state, byId)) writeState(state);
+
+  // The station index serves search, the timetable and the operator filter,
+  // none of which the first paint needs, and it is 3 MB of JSON: it is fetched
+  // once the map has drawn, and until it lands search and the operator filter
+  // fall back to what the tiles carry. A link that names an operator filter
+  // waits for it instead, because the fallback filter is a clause per line on
+  // every station layer and would be parsed twice.
+  let stationData: StationIndexEntry[] = [];
+  let stationIndex = new Map<string, StationRecord>();
+  let mapCreated = false;
+  let stationsLoad: Promise<void> | null = null;
+  /** Resolves once the index is in (or has failed to arrive); safe to call again. */
+  function loadStationIndex(): Promise<void> {
+    stationsLoad ??= fetch(`${BASE}stations.json`)
+      .then((r) => (r.ok ? (r.json() as Promise<StationIndexEntry[]>) : []))
+      .catch(() => [] as StationIndexEntry[])
+      .then((data) => {
+        stationData = data;
+        stationIndex = new Map(
+          data.map((st) => [
+            st.id,
+            {
+              ...st,
+              lines: st.lines
+                .map((id) => byId.get(id))
+                .filter((l): l is LineRecord => !!l)
+                .sort(compareLines),
+            },
+          ]),
+        );
+        // A filter built before the index arrived used the slower fallback.
+        if (mapCreated && !drawsEveryOperator(state.operators)) applyStationFilters();
+      });
+    return stationsLoad;
+  }
+  if (!drawsEveryOperator(state.operators)) await loadStationIndex();
+
   const map = new MLMap({
     container: 'map',
-    style: buildStyle({ base: BASE }),
+    style: buildStyle({ base: BASE, hover: !window.matchMedia('(hover: none)').matches }),
     center: state.center,
     zoom: state.zoom,
     // Far enough in that a platform is a platform: from z16 the map stops
@@ -169,6 +211,14 @@ async function main() {
     minZoom: 4,
     attributionControl: false,
   });
+  mapCreated = true;
+
+  // Paint and layout changes skip the validator for the reason `NO_VALIDATE`
+  // gives; a line selection alone makes a hundred of them.
+  const setPaint = (id: string, name: string, value: unknown) =>
+    map.setPaintProperty(id, name, value, NO_VALIDATE);
+  const setLayout = (id: string, name: string, value: unknown) =>
+    map.setLayoutProperty(id, name, value, NO_VALIDATE);
 
   // The station marks are bars of arbitrary length, so they are images rather
   // than a primitive, drawn on demand. Registered before anything renders.
@@ -366,7 +416,7 @@ async function main() {
    */
   function applyBandOpacity() {
     const quiet = quietFactor();
-    const dimmed = hoveredLine !== null && !state.selected && quiet === 1;
+    const dimmed = dimApplied && !state.selected && quiet === 1;
     const stroke = dimmed ? HOVER_DIM : routeOpacity();
     const casing: number | ExpressionSpecification = state.selected
       ? ['*', selectionOpacity(state.selected, 0.85, 0.08), quiet]
@@ -385,9 +435,9 @@ async function main() {
       }
       for (const prefix of ['route', 'taper']) {
         const id = `${prefix}-${mode}`;
-        if (map.getLayer(id)) map.setPaintProperty(id, 'line-opacity', strokeValue);
+        if (map.getLayer(id)) setPaint(id, 'line-opacity', strokeValue);
         if (map.getLayer(`${id}-casing`)) {
-          map.setPaintProperty(`${id}-casing`, 'line-opacity', casingValue);
+          setPaint(`${id}-casing`, 'line-opacity', casingValue);
         }
       }
     }
@@ -404,12 +454,9 @@ async function main() {
     for (const mode of MODES) {
       for (const prefix of ['route', 'taper']) {
         const cap = state.selected || quiet < 1 ? 'butt' : 'round';
-        for (const suffix of ['', '-casing', '-highlight']) {
+        for (const suffix of ['', '-casing']) {
           const id = `${prefix}-${mode}${suffix}`;
-          if (map.getLayer(id)) map.setLayoutProperty(id, 'line-cap', cap);
-        }
-        if (map.getLayer(`${prefix}-${mode}-highlight`)) {
-          map.setPaintProperty(`${prefix}-${mode}-highlight`, 'line-opacity', hl);
+          if (map.getLayer(id)) setLayout(id, 'line-cap', cap);
         }
       }
     }
@@ -421,10 +468,10 @@ async function main() {
       ? ['case', ['boolean', ['feature-state', 'hover'], false], quiet, op]
       : op;
     if (map.getLayer('route-badges')) {
-      map.setPaintProperty('route-badges', 'text-opacity', badgeOp);
+      setPaint('route-badges', 'text-opacity', badgeOp);
     }
     if (map.getLayer('ld-count-badges')) {
-      map.setPaintProperty('ld-count-badges', 'text-opacity', badgeOp);
+      setPaint('ld-count-badges', 'text-opacity', badgeOp);
     }
     applyFocusLayers(op, hl, quiet >= 1);
   }
@@ -453,10 +500,10 @@ async function main() {
         ] as const) {
           const id = `${base}${suffix}`;
           if (!map.getLayer(id)) continue;
-          map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+          setLayout(id, 'visibility', visible ? 'visible' : 'none');
           if (!visible) continue;
-          map.setFilter(id, filter);
-          map.setPaintProperty(id, 'line-opacity', opacity);
+          map.setFilter(id, filter, NO_VALIDATE);
+          setPaint(id, 'line-opacity', opacity);
         }
       }
     }
@@ -476,23 +523,87 @@ async function main() {
     if (hoveredLine === id) return;
     const previous = hoveredLine;
     hoveredLine = id;
-    if (previous) setLineState(previous, { hover: false, dim: id !== null });
+    if (previous) setLineState(previous, { hover: false, dim: dimApplied });
     if (id) setLineState(id, { hover: true, dim: false });
-    if ((previous === null) === (id === null)) return;
-    // Entering or leaving: the other long-distance lines start or stop dimming.
-    for (const other of longDistanceIds) {
-      if (other !== id && other !== previous) setLineState(other, { dim: id !== null });
-    }
+    // The hovered line itself answers at once; only the dimming waits.
+    if (previous === null && id !== null) setHoverWidths(true);
+    scheduleHoverDim();
+  }
+
+  /** The hover layers draw nothing at width 0, so they are switched on by giving them one. */
+  let hoverWidthsOn = false;
+  function setHoverWidths(on: boolean) {
+    if (on === hoverWidthsOn) return;
+    hoverWidthsOn = on;
     for (const mode of MODES) {
       for (const prefix of ['route', 'taper']) {
         for (const suffix of ['-highlight', '']) {
           const hover = `${prefix}-${mode}-hover${suffix}`;
           if (!map.getLayer(hover)) continue;
           const width = map.getPaintProperty(`${prefix}-${mode}-focus${suffix}`, 'line-width');
-          map.setPaintProperty(hover, 'line-width', id ? width : 0);
+          setPaint(hover, 'line-width', on ? width : 0);
         }
       }
     }
+  }
+
+  /**
+   * Whether the rest of the network is dimmed around the hovered line.
+   *
+   * The line under the pointer lights at once; dimming everything else is the
+   * expensive half of a hover - a feature-state change on every long-distance
+   * line and a paint swap on a dozen layers, each of which uploads tile
+   * buffers. Swept across a bundle the pointer enters and leaves lines many
+   * times a second, and paying that every time is what made hovering lag the
+   * map. So the dim follows the pointer with a short delay in each direction:
+   * it comes in once the pointer has settled on a line, and holds through the
+   * gaps between lines instead of flickering.
+   */
+  let dimApplied = false;
+  let dimTimer = 0;
+  const DIM_IN_MS = 70;
+  const DIM_OUT_MS = 140;
+
+  /**
+   * Dimming the network is only done where the hovered line can be drawn back
+   * over it: below the overlay's zoom, or without hover layers (a touch
+   * screen), it would fade every line, the hovered one included.
+   */
+  const dimWanted = () =>
+    hoveredLine !== null &&
+    map.getZoom() >= HOVER_OVERLAY_MINZOOM &&
+    !!map.getLayer('route-longdistance-hover');
+
+  function scheduleHoverDim() {
+    const want = dimWanted();
+    if (want === dimApplied) {
+      window.clearTimeout(dimTimer);
+      dimTimer = 0;
+      // A hover that came and went inside the delay never dimmed anything.
+      if (!want) setHoverWidths(false);
+      return;
+    }
+    if (dimTimer) return;
+    dimTimer = window.setTimeout(
+      () => {
+        dimTimer = 0;
+        applyHoverDim();
+      },
+      want ? DIM_IN_MS : DIM_OUT_MS,
+    );
+  }
+
+  // A zoom can carry the view across the overlay's zoom while a line is hovered.
+  map.on('zoomend', scheduleHoverDim);
+
+  function applyHoverDim() {
+    const want = dimWanted();
+    if (want === dimApplied) return;
+    dimApplied = want;
+    for (const other of longDistanceIds) {
+      if (other !== hoveredLine) setLineState(other, { dim: want });
+    }
+    setHoverWidths(want);
     applyBandOpacity();
   }
 
@@ -516,21 +627,27 @@ async function main() {
         state.evidence = evidence;
         persist();
       },
-      loadTimetable: (container, shown) =>
-        renderTimetable(container, {
-          line: shown,
-          stations: stationData
-            .filter((st) => st.lines.includes(shown.id))
-            .map((st) => ({ ...st, lineCount: st.lines.length })),
-          everywhere: stationData,
-          stationName,
-          day: state.day,
-          onDay: (day) => {
-            state.day = day;
-            persist();
-          },
-          onUsed: markLiveDataUsed,
-        }),
+      loadTimetable: (container, shown) => {
+        // The anchor stop is picked from the station index, and a timetable
+        // built from an index that has not arrived is cached as empty.
+        void loadStationIndex().then(() => {
+          if (!container.isConnected) return;
+          renderTimetable(container, {
+            line: shown,
+            stations: stationData
+              .filter((st) => st.lines.includes(shown.id))
+              .map((st) => ({ ...st, lineCount: st.lines.length })),
+            everywhere: stationData,
+            stationName,
+            day: state.day,
+            onDay: (day) => {
+              state.day = day;
+              persist();
+            },
+            onUsed: markLiveDataUsed,
+          });
+        });
+      },
     });
   }
 
@@ -654,12 +771,63 @@ async function main() {
   function applyClosures() {
     for (const id of CLOSURE_LAYER_IDS) {
       if (map.getLayer(id)) {
-        map.setLayoutProperty(id, 'visibility', state.closures ? 'visible' : 'none');
+        setLayout(id, 'visibility', state.closures ? 'visible' : 'none');
       }
     }
     if (!state.closures && shownClosure) closeClosure();
     legendKey = '';
     persist();
+  }
+
+  /**
+   * Which stations the operator filter leaves standing. Built from the whole
+   * station index, so it is kept for as long as the filter and the index are
+   * the ones it was built from: a selection or a mode toggle asks for the
+   * station filters again without having changed the operators.
+   */
+  let stationOperatorMemo: { key: string; size: number; filter: unknown } | null = null;
+  function stationOperatorFilter(): unknown {
+    if (drawsEveryOperator(state.operators)) return true;
+    const key = operatorKey(state.operators);
+    if (
+      stationOperatorMemo &&
+      stationOperatorMemo.key === key &&
+      stationOperatorMemo.size === stationData.length
+    ) {
+      return stationOperatorMemo.filter;
+    }
+    const visibleLines = registry.lines.filter((line) =>
+      operatorShown(state.operators, line.operator),
+    );
+    const shownLines = new Set(visibleLines.map((line) => line.id));
+    let filter: unknown;
+    if (!visibleLines.length) filter = false;
+    else if (stationData.length) {
+      // List whichever side is shorter. The filter is copied to every station
+      // layer and then to every worker, and a literal naming ten thousand
+      // stations is most of what an operator toggle used to cost.
+      const shown: string[] = [];
+      const hidden: string[] = [];
+      for (const st of stationData) {
+        (st.lines.some((id) => shownLines.has(id)) ? shown : hidden).push(st.id);
+      }
+      const id: unknown = ['to-string', ['coalesce', ['get', 'station'], ['get', 'id']]];
+      filter =
+        shown.length <= hidden.length
+          ? ['in', id, ['literal', shown]]
+          : ['!', ['in', id, ['literal', hidden]]];
+    } else {
+      filter = [
+        'any',
+        ...visibleLines.map((line) => [
+          'in',
+          `,${line.id},`,
+          ['concat', ',', ['to-string', ['get', 'lines']], ','],
+        ]),
+      ];
+    }
+    stationOperatorMemo = { key, size: stationData.length, filter };
+    return filter;
   }
 
   function applyStationFilters() {
@@ -668,46 +836,20 @@ async function main() {
     const selected = state.selected
       ? ['in', `,${state.selected},`, ['concat', ',', ['get', 'lines'], ',']]
       : true;
-    const visibleLines = registry.lines.filter((line) =>
-      operatorShown(state.operators, line.operator),
-    );
-    const operatorFilter: unknown = drawsEveryOperator(state.operators)
-      ? true
-      : !visibleLines.length
-        ? false
-        : stationData.length
-          ? [
-              'in',
-              ['to-string', ['coalesce', ['get', 'station'], ['get', 'id']]],
-              [
-                'literal',
-                stationData
-                  .filter((st) =>
-                    st.lines.some((id) => {
-                      const line = byId.get(id);
-                      return line && operatorShown(state.operators, line.operator);
-                    }),
-                  )
-                  .map((st) => st.id),
-              ],
-            ]
-          : [
-              'any',
-              ...visibleLines.map((line) => [
-                'in',
-                `,${line.id},`,
-                ['concat', ',', ['to-string', ['get', 'lines']], ','],
-              ]),
-            ];
+    const operatorFilter = stationOperatorFilter();
     for (const [id, base] of Object.entries(STATION_FILTERS)) {
-      map.setFilter(id, [
-        'all',
-        base,
-        served,
-        selected,
-        operatorFilter,
-        !(shownItinerary && state.tab === 'plan'),
-      ] as never);
+      map.setFilter(
+        id,
+        [
+          'all',
+          base,
+          served,
+          selected,
+          operatorFilter,
+          !(shownItinerary && state.tab === 'plan'),
+        ] as never,
+        NO_VALIDATE,
+      );
     }
   }
 
@@ -719,16 +861,14 @@ async function main() {
       for (const id of [
         `route-${mode}`,
         `route-${mode}-casing`,
-        `route-${mode}-highlight`,
         `taper-${mode}`,
         `taper-${mode}-casing`,
-        `taper-${mode}-highlight`,
         `route-${mode}-hover`,
         `route-${mode}-hover-highlight`,
         `taper-${mode}-hover`,
         `taper-${mode}-hover-highlight`,
       ]) {
-        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+        if (map.getLayer(id)) setLayout(id, 'visibility', on ? 'visible' : 'none');
       }
     }
     applyRouteEmphasis();
@@ -738,7 +878,7 @@ async function main() {
       registry.lines.map((line) => line.operator),
     );
     const modeFilter = routeBadgeFilter([...state.modes]);
-    map.setLayoutProperty(
+    setLayout(
       'ld-count-badges',
       'visibility',
       state.modes.has('longdistance') && drawsEveryOperator(state.operators) ? 'visible' : 'none',
@@ -747,10 +887,12 @@ async function main() {
     map.setFilter(
       'ld-count-badges',
       (byOperator ? ['all', countFilter, byOperator] : countFilter) as never,
+      NO_VALIDATE,
     );
     map.setFilter(
       'route-badges',
       (byOperator ? ['all', modeFilter, byOperator] : modeFilter) as never,
+      NO_VALIDATE,
     );
 
     const notTaper: unknown[] = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
@@ -763,10 +905,14 @@ async function main() {
       // The highlight layer under it is deliberately left on the mode alone:
       // it is what the operator panel counts, and a list of operators that
       // dropped the ones it had filtered out could not switch them back on.
-      map.setFilter(`route-${mode}`, routeFilter);
-      if (map.getLayer(`route-${mode}-casing`)) map.setFilter(`route-${mode}-casing`, routeFilter);
-      if (map.getLayer(`taper-${mode}`)) map.setFilter(`taper-${mode}`, taperFilter);
-      if (map.getLayer(`taper-${mode}-casing`)) map.setFilter(`taper-${mode}-casing`, taperFilter);
+      map.setFilter(`route-${mode}`, routeFilter, NO_VALIDATE);
+      if (map.getLayer(`route-${mode}-casing`)) {
+        map.setFilter(`route-${mode}-casing`, routeFilter, NO_VALIDATE);
+      }
+      if (map.getLayer(`taper-${mode}`)) map.setFilter(`taper-${mode}`, taperFilter, NO_VALIDATE);
+      if (map.getLayer(`taper-${mode}-casing`)) {
+        map.setFilter(`taper-${mode}-casing`, taperFilter, NO_VALIDATE);
+      }
     }
 
     applyStationFilters();
@@ -785,9 +931,11 @@ async function main() {
    */
   let legendKey = '';
 
-  function refreshLegend() {
-    const layers = MODES.map((m) => `route-${m}`).filter((id) => map.getLayer(id));
-    if (!layers.length || !map.isSourceLoaded('rail') || map.isMoving()) return;
+  /** Bumped to abandon a count in progress: the view moved, or a newer one began. */
+  let legendRun = 0;
+
+  async function refreshLegend() {
+    if (!map.getLayer('route-count') || !map.isSourceLoaded('rail') || map.isMoving()) return;
 
     const c = map.getCenter();
     const key =
@@ -795,66 +943,93 @@ async function main() {
       `${map.getCanvas().width}x${map.getCanvas().height}/` +
       `${[...state.modes].sort().join(',')}/${operatorKey(state.operators)}/${state.closures}`;
     if (key === legendKey) return;
-    legendKey = key;
+    const run = ++legendRun;
 
     countClosures();
 
+    // One read of the tiles for both counts: at a national zoom that is tens
+    // of thousands of features, and reading them twice was most of the cost.
     // Count distinct lines, not features: one line is many tile segments.
     const lines = new Map<Mode, Set<string>>();
     const ids = new Set<string>();
-    for (const f of map.queryRenderedFeatures({ layers })) {
+    const everyone = new Map<Mode, Set<string>>();
+    const ops = new Map<string, Set<string>>();
+    for await (const f of countableFeatures(run)) {
       const mode = f.properties.mode as Mode;
       const id = String(f.properties.line);
+      const rawOperator = String(f.properties.operator ?? '');
+      // Operators are counted before the operator filter, so that one the
+      // reader has switched off keeps its row and its honest count - the click
+      // can then be undone. A line whose operator the data does not name has
+      // nothing to list it under; it is drawn under whatever the filter allows.
+      const operator = normalizeOperatorName(rawOperator);
+      if (operator) {
+        const set = ops.get(operator) ?? new Set<string>();
+        set.add(id);
+        ops.set(operator, set);
+      }
+      const every = everyone.get(mode) ?? new Set<string>();
+      every.add(id);
+      everyone.set(mode, every);
+      if (!operatorShown(state.operators, rawOperator)) continue;
       const set = lines.get(mode) ?? new Set<string>();
       set.add(id);
       lines.set(mode, set);
       ids.add(id);
     }
-    if (!ids.size && state.operators.only && !state.operators.names.size) {
-      for (const f of map.queryRenderedFeatures({
-        layers: MODES.map((m) => `route-${m}-highlight`).filter((id) => map.getLayer(id)),
-      })) {
-        const mode = f.properties.mode as Mode;
-        const set = lines.get(mode) ?? new Set<string>();
-        set.add(String(f.properties.line));
-        lines.set(mode, set);
-      }
-    }
-    setVisibleModes(new Map([...lines].map(([mode, set]) => [mode, set.size])));
+    // Abandoned part-way: the view moved on, and a newer count owns the panel.
+    if (run !== legendRun) return;
+    legendKey = key;
+    // Everything filtered out by "only nothing" still lists its modes.
+    const counted =
+      !ids.size && state.operators.only && !state.operators.names.size ? everyone : lines;
+    setVisibleModes(new Map([...counted].map(([mode, set]) => [mode, set.size])));
     setVisibleLines(ids);
-    if (lines.get('coach')?.size) markCoachUsed();
+    if (counted.get('coach')?.size) markCoachUsed();
 
-    countOperators();
+    setVisibleOperators(new Map([...ops].map(([operator, set]) => [operator, set.size])));
   }
 
   /**
-   * Operators in view, counted the same way and for the same reason as the
-   * modes: the panel answers "who runs what I am looking at", and a national
-   * list of three hundred companies cannot.
+   * Routes in view that the modes allow, whatever the operator filter says -
+   * read off `route-count`, which carries neither filter, and held to the
+   * zoom each mode starts at the way its own layer is. The layer paints at
+   * zero opacity; that hides it from the eye, not from a query.
    *
-   * Counted off the highlight layers rather than the route layers, because
-   * those carry the mode filter but not the operator one. An operator the
-   * reader has switched off therefore keeps its row and its honest count, so
-   * the click can be undone - the route layers would have nothing left of it
-   * to find, which is exactly the state a reader needs a way out of. The
-   * highlight layers paint at zero opacity unless a line is selected; that
-   * hides them from the eye, not from a query.
+   * Read a cell of the screen at a time, yielding in between. A national view
+   * is forty thousand features, which is a tenth of a second of unbroken work
+   * in one query and a dropped frame or six for anyone who touches the page
+   * meanwhile; in nine slices none of them is long enough to be felt. A line
+   * that crosses cells is read more than once, which the callers' sets absorb.
    */
-  function countOperators() {
-    const layers = MODES.map((m) => `route-${m}-highlight`).filter((id) => map.getLayer(id));
-    if (!layers.length) return;
-
-    const ops = new Map<string, Set<string>>();
-    for (const f of map.queryRenderedFeatures({ layers })) {
-      const operator = normalizeOperatorName(String(f.properties.operator ?? ''));
-      // A line whose operator the data does not name has nothing to list it
-      // under; it is drawn, and stays drawn, under whatever the filter allows.
-      if (!operator) continue;
-      const set = ops.get(operator) ?? new Set<string>();
-      set.add(String(f.properties.line));
-      ops.set(operator, set);
+  async function* countableFeatures(run: number) {
+    if (!map.getLayer('route-count')) return;
+    const zoom = map.getZoom();
+    const { clientWidth, clientHeight } = map.getCanvas();
+    // Cells overlap by a pixel at the seams: a route lying exactly on one is
+    // otherwise in neither. The outer edges are the canvas's own, so the cells
+    // together cover what a single whole-screen query would.
+    const w = clientWidth;
+    const h = clientHeight;
+    const grid = zoom < 11 ? 5 : 1;
+    for (let row = 0; row < grid; row++) {
+      for (let col = 0; col < grid; col++) {
+        if (run !== legendRun || map.isMoving()) return;
+        const box: [[number, number], [number, number]] = [
+          [col === 0 ? 0 : (col * w) / grid - 1, row === 0 ? 0 : (row * h) / grid - 1],
+          [
+            col === grid - 1 ? w : ((col + 1) * w) / grid + 1,
+            row === grid - 1 ? h : ((row + 1) * h) / grid + 1,
+          ],
+        ];
+        const cell = grid === 1 ? undefined : box;
+        for (const f of map.queryRenderedFeatures(cell, { layers: ['route-count'] })) {
+          const mode = f.properties.mode as Mode;
+          if (state.modes.has(mode) && zoom >= (MODE_SPECS[mode]?.minzoom ?? 0)) yield f;
+        }
+        if (grid > 1) await new Promise((resolve) => window.setTimeout(resolve, 0));
+      }
     }
-    setVisibleOperators(new Map([...ops].map(([operator, set]) => [operator, set.size])));
   }
 
   /**
@@ -886,7 +1061,48 @@ async function main() {
     if (records.size) markClosuresUsed();
   }
 
-  map.on('idle', refreshLegend);
+  /**
+   * The legend is not what the reader is waiting for: it is recounted once the
+   * view has been still for a moment, in idle time, and abandoned if the
+   * reader moves on. Counting reads every feature in view, and doing that in
+   * the frame right after each zoom step is a long task nobody asked for.
+   */
+  let legendTimer = 0;
+  let legendIdle = 0;
+  // Safari has no requestIdleCallback; a timeout stands in for it there.
+  const whenIdle = (cb: () => void, timeout: number): number =>
+    typeof window.requestIdleCallback === 'function'
+      ? window.requestIdleCallback(cb, { timeout })
+      : window.setTimeout(cb, 1);
+  const cancelIdle = (handle: number) => {
+    if (typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(handle);
+    else window.clearTimeout(handle);
+  };
+  function cancelLegend() {
+    legendRun++;
+    window.clearTimeout(legendTimer);
+    if (legendIdle) cancelIdle(legendIdle);
+    legendTimer = legendIdle = 0;
+  }
+  let legendCounted = false;
+  function scheduleLegend() {
+    cancelLegend();
+    // Until the first count the list below it is every line in the country, so
+    // the first one does not wait.
+    legendTimer = window.setTimeout(
+      () => {
+        legendTimer = 0;
+        legendIdle = whenIdle(() => {
+          legendIdle = 0;
+          legendCounted = true;
+          void refreshLegend();
+        }, 1500);
+      },
+      legendCounted ? 250 : 0,
+    );
+  }
+  map.on('idle', scheduleLegend);
+  map.on('movestart', cancelLegend);
 
   function select(id: string | null, stationName?: string) {
     hideHoverTip();
@@ -1400,31 +1616,30 @@ async function main() {
       ? ['case', ['in', ['get', 'leg'], ['literal', indices]], 1, 0.25]
       : 1;
     for (const layer of ['itinerary-transit', 'itinerary-walk', 'itinerary-bike']) {
-      if (map.getLayer(layer)) map.setPaintProperty(layer, 'line-opacity', opacity);
+      if (map.getLayer(layer)) setPaint(layer, 'line-opacity', opacity);
     }
     if (map.getLayer('itinerary-casing'))
-      map.setPaintProperty(
+      setPaint(
         'itinerary-casing',
         'line-opacity',
         focusedJourneyPart ? ['*', opacity, 0.94] : 0.94,
       );
     if (map.getLayer('itinerary-joints')) {
-      map.setPaintProperty('itinerary-joints', 'circle-opacity', opacity);
-      map.setPaintProperty('itinerary-joints', 'circle-stroke-opacity', opacity);
+      setPaint('itinerary-joints', 'circle-opacity', opacity);
+      setPaint('itinerary-joints', 'circle-stroke-opacity', opacity);
     }
     for (const [layer, prop, normal] of [
       ['itinerary-alt-casing', 'line-opacity', 0.78],
       ['itinerary-alt-line', 'line-opacity', 0.45],
       ['itinerary-alt-labels', 'text-opacity', 1],
     ] as const) {
-      if (map.getLayer(layer))
-        map.setPaintProperty(layer, prop, focusedJourneyPart ? normal * 0.25 : normal);
+      if (map.getLayer(layer)) setPaint(layer, prop, focusedJourneyPart ? normal * 0.25 : normal);
     }
     if (map.getLayer('itinerary-leg-badges')) {
-      map.setPaintProperty('itinerary-leg-badges', 'text-opacity', opacity);
+      setPaint('itinerary-leg-badges', 'text-opacity', opacity);
     }
     if (map.getLayer('itinerary-changes')) {
-      map.setPaintProperty(
+      setPaint(
         'itinerary-changes',
         'circle-stroke-width',
         change ? ['case', ['==', ['get', 'number'], change.number], 4, 2.2] : 2.2,
@@ -1460,26 +1675,97 @@ async function main() {
   const STATION_LAYERS = [...STOP_MARK_LAYERS, 'station-positions'];
 
   // --- smooth screen-space S-curve tapers -----------------------------------
-  let taperRaf = 0;
   let cachedTapers: GeoJSON.Feature[] = [];
   let taperDataKey = '';
 
-  function scheduleSmoothTapers() {
-    if (taperRaf) return;
-    taperRaf = window.requestAnimationFrame(() => {
-      taperRaf = 0;
-      refreshSmoothTapers();
-    });
+  /**
+   * A fingerprint of the curves, to tell whether they changed: the ids,
+   * how many points each has, and the points themselves to a metre or so.
+   * Cheaper than serialising them to JSON, which this used to do on every
+   * rebuild just to compare the result with the last one.
+   */
+  function taperFingerprint(features: GeoJSON.Feature[]): string {
+    let a = 2166136261;
+    let b = features.length;
+    for (const f of features) {
+      const id = String(f.properties?.taperId);
+      for (let i = 0; i < id.length; i++) a = Math.imul(a ^ id.charCodeAt(i), 16777619);
+      if (f.geometry.type !== 'LineString') continue;
+      for (const [x, y] of f.geometry.coordinates) {
+        a = Math.imul(a ^ Math.round(x * 1e5), 16777619);
+        a = Math.imul(a ^ Math.round(y * 1e5), 16777619);
+        b = (b + Math.round(x * 1e5) * 31 + Math.round(y * 1e5)) | 0;
+      }
+    }
+    return `${features.length}:${a >>> 0}:${b}`;
   }
 
-  function refreshSmoothTapers() {
+  /**
+   * Curves are rebuilt once the view has settled, never while it moves.
+   *
+   * Rebuilding reads every loaded rail tile back (`querySourceFeatures`), runs
+   * the curve fitting, and hands the result to a GeoJSON source, which re-tiles
+   * it on a worker: tens to hundreds of milliseconds, which is a dropped frame
+   * every frame when it runs under a drag or a zoom. The stale curves that stay
+   * on screen meanwhile are anchored geographically, so they remain where they
+   * were; only their screen-space shape lags the zoom by one settle.
+   */
+  let taperTimer = 0;
+  const TAPER_SETTLE_MS = 60;
+  /**
+   * The curves depend on the view and on which tiles are loaded - not on how
+   * the tiles are styled. A filter, a selection or a layout change re-parses
+   * the same tiles, announces each one again, and would otherwise cost a full
+   * read-back of the network to arrive at the same curves.
+   */
+  let taperDirty = true;
+  const tilesSeen = new Set<string>();
+  /**
+   * How far beyond the screen curves are built, as a fraction of its size. A
+   * metropolitan view at z9 has tens of thousands of them, so there the margin
+   * is thin and a long drag fills the strip it uncovers once it stops.
+   */
+  const taperPad = (zoom: number) => (zoom < 10.5 ? 0.1 : 0.25);
+  function scheduleSmoothTapers() {
+    if (taperTimer) window.clearTimeout(taperTimer);
+    taperTimer = window.setTimeout(() => {
+      taperTimer = 0;
+      if (map.isMoving()) return; // `moveend` schedules the next attempt.
+      // Tiles still arriving would each ask for another rebuild, and every
+      // rebuild is a tile-sized job for the same workers that are parsing them.
+      // The last tile to land announces the source as loaded and schedules this.
+      if (!map.isSourceLoaded('rail')) return;
+      if (!taperDirty) return;
+      taperDirty = false;
+      void refreshSmoothTapers();
+    }, TAPER_SETTLE_MS);
+  }
+
+  /** Bumped to abandon a rebuild in progress: the view moved, or a newer one began. */
+  let taperRun = 0;
+  const SLICE_MS = 8;
+  const yieldToMain = () => new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+
+  async function refreshSmoothTapers() {
     const src = map.getSource<GeoJSONSource>('smooth-tapers');
     if (!src) return;
+    const run = ++taperRun;
+    /** Give the main thread back when a slice has run long; false if abandoned. */
+    let sliceStart = performance.now();
+    const stillWanted = async () => {
+      if (performance.now() - sliceStart < SLICE_MS) return true;
+      await yieldToMain();
+      sliceStart = performance.now();
+      if (run === taperRun && !map.isMoving()) return true;
+      // Whatever replaced this run, or moved the view, will want curves again.
+      taperDirty = true;
+      return false;
+    };
     const zoom = map.getZoom();
 
     const bounds = map.getBounds();
-    const padLon = (bounds.getEast() - bounds.getWest()) * 0.25;
-    const padLat = (bounds.getNorth() - bounds.getSouth()) * 0.25;
+    const padLon = (bounds.getEast() - bounds.getWest()) * taperPad(zoom);
+    const padLat = (bounds.getNorth() - bounds.getSouth()) * taperPad(zoom);
     const minLon = bounds.getWest() - padLon;
     const maxLon = bounds.getEast() + padLon;
     const minLat = bounds.getSouth() - padLat;
@@ -1492,8 +1778,12 @@ async function main() {
 
     const piecesByTaperId = new Map<string, { pieces: LngLat[][]; p: Record<string, unknown> }>();
 
+    let seen = 0;
     for (const f of raw) {
-      if (f.geometry.type !== 'LineString' && f.geometry.type !== 'MultiLineString') continue;
+      if (++seen % 256 === 0 && !(await stillWanted())) return;
+      // Everything that can discard a feature is read off its properties
+      // first: `geometry` is decoded and projected from tile coordinates on
+      // first touch, and most features read back are outside the margin.
       const p = f.properties as Record<string, unknown>;
       const mode = p.mode as Mode;
       if (MODE_SPECS[mode] && zoom < MODE_SPECS[mode].minzoom) continue;
@@ -1511,6 +1801,7 @@ async function main() {
         continue;
       }
 
+      if (f.geometry.type !== 'LineString' && f.geometry.type !== 'MultiLineString') continue;
       const parts: LngLat[][] =
         f.geometry.type === 'LineString'
           ? [f.geometry.coordinates as LngLat[]]
@@ -1529,7 +1820,9 @@ async function main() {
     }
 
     const features: GeoJSON.Feature[] = [];
+    let built = 0;
     for (const [taperId, { pieces, p }] of piecesByTaperId) {
+      if (++built % 64 === 0 && !(await stillWanted())) return;
       const ax = Number(p.ax),
         ay = Number(p.ay),
         bx = Number(p.bx),
@@ -1593,23 +1886,33 @@ async function main() {
           features.push(old);
       }
     }
-    features.sort((a, b) =>
-      String(a.properties?.taperId).localeCompare(String(b.properties?.taperId)),
-    );
+    // Code-point order: this only has to be the same every time, and a locale
+    // collation of thousands of ids is not free.
+    const idOf = (f: GeoJSON.Feature) => String(f.properties?.taperId);
+    features.sort((a, b) => (idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0));
     cachedTapers = features;
-    const dataKey = JSON.stringify(cachedTapers);
+    const dataKey = taperFingerprint(cachedTapers);
     if (dataKey !== taperDataKey) {
       taperDataKey = dataKey;
       src.setData({ type: 'FeatureCollection', features: cachedTapers });
     }
   }
 
-  map.on('idle', scheduleSmoothTapers);
-  map.on('move', scheduleSmoothTapers);
-  map.on('zoom', scheduleSmoothTapers);
-  map.on('moveend', scheduleSmoothTapers);
+  map.on('moveend', () => {
+    // Always: a tile restored from MapLibre's cache announces nothing, so the
+    // view alone says whether curves may be missing. The fingerprint keeps an
+    // unchanged result from being sent to the source again.
+    taperDirty = true;
+    scheduleSmoothTapers();
+  });
   map.on('sourcedata', (e) => {
-    if (e.sourceId === 'rail' && e.isSourceLoaded) scheduleSmoothTapers();
+    if (e.sourceId !== 'rail') return;
+    const id = (e as { tile?: { tileID: { key: number | bigint } } }).tile?.tileID.key;
+    if (id !== undefined && !tilesSeen.has(String(id))) {
+      tilesSeen.add(String(id));
+      taperDirty = true;
+    }
+    if (e.isSourceLoaded && !map.isMoving()) scheduleSmoothTapers();
   });
 
   // Floating hover tooltip & multi-line bundle disambiguation picker, attached
@@ -2059,7 +2362,9 @@ async function main() {
     map.flyTo({
       center: station.at,
       zoom: Math.max(map.getZoom(), 12),
-      duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : undefined,
+      // An explicit `duration: undefined` would overwrite flyTo's default and
+      // turn the zoom into NaN, so the key is only present when it is wanted.
+      ...(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? { duration: 0 } : {}),
     });
     renderStationPanel(station, {
       onClose: closeStation,
@@ -2245,11 +2550,17 @@ async function main() {
   // manifest of logos.
   void loadLogos(BASE).then(setOperatorLogos);
 
-  map.on('load', () => {
+  // Before the first tile is requested, so the layers are final by the time
+  // anything is parsed for them.
+  void map.once('style.load', () => {
     applyFilters();
     applyClosures();
     ensureItineraryLayers();
     applySelection();
+  });
+
+  map.on('load', () => {
+    void loadStationIndex();
     scheduleSmoothTapers();
     readClosureDay();
     refreshCoverage();
