@@ -10,6 +10,7 @@
  * easy to lose without noticing: phones and compact desktops show one content
  * slot; Back restores the query, filters, disclosure, scroll and visible focus;
  * compact drawers leave an interactive map and survive collapse and resizing;
+ * the rail's edge and the sheet's handle drag to resize and collapse;
  * the phone fold survives shared links; and filter summaries name restrictions.
  */
 
@@ -91,6 +92,23 @@ async function goto(page, hash, query = '', viewport = DESKTOP) {
   await page.waitForSelector('body.ready', { timeout: 30000 });
   await settle(page, 0);
 }
+
+/** Drag the rail's edge to `x`, the only way to resize or collapse it. */
+async function dragRail(page, x) {
+  const grip = await page.locator('.rail-resizer').boundingBox();
+  // The handle keeps the offset it was grabbed at, so travel is measured from
+  // the edge itself (the map's left side) rather than from the handle.
+  const edge = (await page.locator('#map').boundingBox()).x;
+  const from = grip.x + grip.width / 2;
+  await page.mouse.move(from, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + from - edge, grip.y + grip.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+}
+
+const railWidth = (page) =>
+  page.evaluate(() => Math.round(document.querySelector('#sidebar').getBoundingClientRect().width));
 
 /** An element the app is actually painting, not merely holding. */
 const shown = (page, sel) =>
@@ -315,7 +333,9 @@ async function run(page) {
         await page.focus('.map-credits summary');
         await page.keyboard.press('Enter');
         check(await shown(page, source), 'keyboard activation reveals linked source credits');
-        await page.click('.maplibregl-ctrl-chrome');
+        await goto(page, BERLIN, '?ui=map', viewport);
+        await page.focus('.map-credits summary');
+        await page.keyboard.press('Enter');
         check(await shown(page, source), 'open credits survive map-only viewing');
         check(!(await shown(page, '#sidebar')), 'the sidebar is closed');
         const withinMap = await page.evaluate(() => {
@@ -952,8 +972,7 @@ async function run(page) {
         'the undimmed map can be dragged beside evidence',
       );
 
-      await page.click('.maplibregl-ctrl-chrome');
-      await page.waitForTimeout(250);
+      await dragRail(page, 20);
       check(
         !(await shown(page, '#detail')) && !(await shown(page, '#sidebar')),
         'collapse hides the drawer rather than clearing the selection',
@@ -968,8 +987,9 @@ async function run(page) {
         JSON.stringify(selectedHighlights),
         'collapse preserves the highlighted route',
       );
-      await page.click('.maplibregl-ctrl-chrome');
-      await page.waitForTimeout(250);
+      await dragRail(page, 320);
+      // Later cases expect the default width.
+      await page.evaluate(() => localStorage.clear());
       check(await shown(page, '#detail'), 'reopen returns evidence, not browse');
       eq(
         await page.locator('#detail .inspector-body').textContent(),
@@ -1245,21 +1265,77 @@ async function run(page) {
     check(!c.peek, 'and not peeked');
   });
 
-  await testCase('map-only hides the whole chrome and the toggle brings it back', async () => {
+  await testCase('map-only leaves only the grabber, and a tap brings the sheet back', async () => {
     await goto(page, BERLIN, '?ui=map', PHONE);
     const c = await chrome(page);
     check(c.hidden, 'the map is alone');
-    check(
-      !c.controls && !c.sidebar && !c.detail,
-      'with no controls, rail or inspector',
-      JSON.stringify(c),
-    );
+    check(!c.sidebar && !c.detail, 'with no rail or inspector', JSON.stringify(c));
+    check(!(await shown(page, '.sheet-controls .sheet-expand')), 'and no Expand button');
+    check(!(await shown(page, '.rail-resizer')), 'phones have no side edge to drag');
 
-    await page.click('.maplibregl-ctrl-chrome');
-    await page.waitForTimeout(200);
+    await page.click('.sheet-controls .sheet-handle');
+    await page.waitForTimeout(250);
     const back = await chrome(page);
-    check(!back.hidden && back.controls && back.sidebar, 'the toggle restores the sheet');
+    check(!back.hidden && back.controls && back.sidebar, 'the grabber restores the sheet');
     eq(await uiParam(page), null, 'and the URL drops the flag');
+  });
+
+  await testCase('the phone sheet drags down to map-only and back up', async () => {
+    await goto(page, BERLIN, '', PHONE);
+    const dragHandle = async (dy) => {
+      const box = await page.locator('.sheet-controls .sheet-handle').boundingBox();
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + dy, { steps: 8 });
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+    };
+    await dragHandle(80);
+    check((await chrome(page)).peek, 'one drag down peeks');
+    await dragHandle(80);
+    check((await chrome(page)).hidden, 'a second hides the sheet');
+    await dragHandle(-80);
+    check((await chrome(page)).peek, 'and a drag up brings it back');
+  });
+
+  await testCase('the rail edge resizes, collapses and remembers its width', async () => {
+    await goto(page, BERLIN, '', DESKTOP);
+    eq(await railWidth(page), 320, 'the rail starts at its default width');
+    await dragRail(page, 440);
+    eq(await railWidth(page), 440, 'a drag sets the width');
+    await dragRail(page, 1000);
+    eq(await railWidth(page), 560, 'and stops at the ceiling');
+    await dragRail(page, 150);
+    eq(await railWidth(page), 260, 'or at the floor');
+
+    await dragRail(page, 440);
+    await dragRail(page, 10);
+    check((await chrome(page)).hidden, 'a drag shut collapses');
+    eq(await uiParam(page), 'map', 'and the URL says so');
+    await page.dblclick('.rail-resizer');
+    await page.waitForTimeout(250);
+    eq(await railWidth(page), 440, 'reopening returns the width from before the drag');
+
+    await page.focus('.rail-resizer');
+    await page.keyboard.press('ArrowLeft');
+    eq(await railWidth(page), 424, 'the arrow keys resize');
+    await page.keyboard.press('Enter');
+    check((await chrome(page)).hidden, 'Enter collapses');
+    await page.keyboard.press('Enter');
+    check(!(await chrome(page)).hidden, 'and Enter reopens');
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('body.ready', { timeout: 30000 });
+    eq(await railWidth(page), 424, 'the width survives a reload');
+
+    await page.setViewportSize({ width: 821, height: 900 });
+    await page.waitForTimeout(300);
+    eq(await railWidth(page), 424, 'it fits a compact desktop');
+    await dragRail(page, 700);
+    eq(await railWidth(page), 461, 'where the map keeps 360px');
+    await page.evaluate(() => localStorage.clear());
   });
 
   await testCase('a selection from map-only brings the sheet back within reach', async () => {
