@@ -575,3 +575,15 @@ test('coincident dimmed corridor strokes composite to the target opacity', () =>
   assert.equal(opacity(14, { ldCount: 31 }), 0.1);
   assert.equal(opacity(12, {}), 0.1);
 });
+
+test('offset route layers use miter joins to avoid round-join extrusion blobs', () => {
+  for (const l of style.layers) {
+    if (l.type !== 'line' || !l.paint?.['line-offset'] || !l.id.startsWith('route-')) continue;
+    assert.equal(
+      l.layout?.['line-join'],
+      'miter',
+      `${l.id} uses line-offset and must use miter joins`,
+    );
+    assert.equal(l.layout?.['line-miter-limit'], 2, `${l.id} sets line-miter-limit`);
+  }
+});

@@ -88,6 +88,50 @@ export function chainWays(wayIds: string[], geom: Map<string, Coord[]>, snapM = 
   return snapM > 0 ? stitchChains(chains, snapM) : chains;
 }
 
+/**
+ * Drop a short bundle's chain where a wider bundle has stitched straight over
+ * it: the wider one already draws every one of its lines on that stretch, and
+ * the second copy sits in different slots, reading as a bar across the corridor.
+ * The stitch stays, since it is the only way across for the lines not on the
+ * short piece.
+ */
+export function dropStitchedOver<S extends { lineIds: string[]; chains: Coord[][] }>(
+  segments: readonly S[],
+): S[] {
+  const pairKey = (a: Coord, b: Coord) => [endpointKey(a), endpointKey(b)].sort().join('|');
+  const ends = (chain: Coord[]) => pairKey(chain[0], chain[chain.length - 1]);
+  // Only edges that could cover a whole chain are indexed: all of them is
+  // millions of entries.
+  const owners = new Map<string, S[]>();
+  for (const segment of segments) {
+    for (const chain of segment.chains) owners.set(ends(chain), []);
+  }
+  for (const segment of segments) {
+    for (const chain of segment.chains) {
+      for (let i = 1; i < chain.length; i++) {
+        owners.get(pairKey(chain[i - 1], chain[i]))?.push(segment);
+      }
+    }
+  }
+
+  return segments.flatMap((segment) => {
+    const chains = segment.chains.filter(
+      (chain) =>
+        // Two points only: a longer chain bends away from the straight stitch.
+        chain.length > 2 ||
+        !owners
+          .get(ends(chain))!
+          .some(
+            (other) =>
+              other.lineIds.length > segment.lineIds.length &&
+              segment.lineIds.every((id) => other.lineIds.includes(id)),
+          ),
+    );
+    if (chains.length === segment.chains.length) return [segment];
+    return chains.length ? [{ ...segment, chains }] : [];
+  });
+}
+
 /** Widest angle between two chain ends that still counts as carrying straight on. */
 const STITCH_TURN = (25 * Math.PI) / 180;
 

@@ -666,6 +666,10 @@ export function dampTransientBumps(
   modes: ReadonlyMap<string, Mode>,
 ): DampResult {
   const byEnd = new Map<string, EndRef[]>();
+  // One cell must exceed the widest `nearJunctionM` east-west too, where a degree
+  // shrinks to 64 km at 55 N: 0.0018 deg is at least 115 m.
+  const NEAR_CELL_DEG = 0.0018;
+  const endGrid = new Map<string, { ref: EndRef; coord: Coord }[]>();
   const chainLens: number[][] = segments.map((segment) =>
     segment.chains.map((chain) => (chain.length >= 2 ? chainLengthM(chain) : 0)),
   );
@@ -673,11 +677,19 @@ export function dampTransientBumps(
     segment.chains.forEach((chain, chainIdx) => {
       if (chain.length < 2) return;
       for (const atStart of [true, false]) {
-        const key = endpointKey(atStart ? chain[0] : chain[chain.length - 1]);
+        const coord = atStart ? chain[0] : chain[chain.length - 1];
+        const key = endpointKey(coord);
         const list = byEnd.get(key);
         const ref: EndRef = { segIdx, chainIdx, atStart };
         if (list) list.push(ref);
         else byEnd.set(key, [ref]);
+
+        const cx = Math.floor(coord[0] / NEAR_CELL_DEG);
+        const cy = Math.floor(coord[1] / NEAR_CELL_DEG);
+        const cellKey = `${cx}:${cy}`;
+        const cell = endGrid.get(cellKey);
+        if (cell) cell.push({ ref, coord });
+        else endGrid.set(cellKey, [{ ref, coord }]);
       }
     });
   });
@@ -715,6 +727,10 @@ export function dampTransientBumps(
     let relSign: 1 | -1 = 1;
     let walkedM = 0;
     const visited = new Set<string>([`${seedSeg}:${seedChain}`]);
+    const nearMaxM = segments[seedSeg].lineIds.reduce(
+      (min, id) => Math.min(min, nearJunctionM(modes.get(id) ?? 'regional')),
+      110,
+    );
 
     for (let hop = 0; hop < MAX_BUMP_HOPS; hop++) {
       const chain = segments[curSeg].chains[curChain];
@@ -741,6 +757,51 @@ export function dampTransientBumps(
         if (score > bestScore) {
           bestScore = score;
           bestRef = ref;
+        }
+      }
+
+      // Near-junction fallback: when a short parallel bridge way (e.g. a 33 m
+      // S-Bahn bridge 6 m north of a 13-line trunk) shares no exact OSM node
+      // with its flanking trunk, bridge across the collapsed-track split using
+      // the same geometry criteria as `resolveTapers`.
+      if (!bestRef) {
+        const cx = Math.floor(pt[0] / NEAR_CELL_DEG);
+        const cy = Math.floor(pt[1] / NEAR_CELL_DEG);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            for (const entry of endGrid.get(`${cx + dx}:${cy + dy}`) ?? []) {
+              const { ref, coord } = entry;
+              if (ref.segIdx === curSeg && ref.chainIdx === curChain) continue;
+              if (visited.has(`${ref.segIdx}:${ref.chainIdx}`)) continue;
+              const dist = metres(pt, coord);
+              if (dist <= 0.5 || dist > nearMaxM) continue;
+              const cand = segments[ref.segIdx].chains[ref.chainIdx];
+              if (cand.length < 2) continue;
+              const dCand = inwardDir(cand, ref.atStart);
+              const throughScore = -(dCur[0] * dCand[0] + dCur[1] * dCand[1]);
+              if (throughScore < TRANSIENT_BUMP_ALIGN) continue;
+
+              const cosLat = Math.cos((((pt[1] + coord[1]) / 2) * Math.PI) / 180);
+              const gx = (coord[0] - pt[0]) * 111320 * cosLat;
+              const gy = (coord[1] - pt[1]) * 111320;
+              const gLen = Math.hypot(gx, gy) || 1;
+              const ux = gx / gLen;
+              const uy = gy / gLen;
+              const exitTowardCand = -(dCur[0] * ux + dCur[1] * uy);
+              const exitTowardCur = dCand[0] * ux + dCand[1] * uy;
+              if (dist > 25 && (exitTowardCand < -0.25 || exitTowardCur < -0.25)) continue;
+
+              const shared = segments[ref.segIdx].lineIds.filter((id) =>
+                segments[seedSeg].slots.has(id),
+              ).length;
+              if (shared === 0) continue;
+              const score = throughScore + shared * 0.05 - dist * 0.005;
+              if (score > bestScore) {
+                bestScore = score;
+                bestRef = ref;
+              }
+            }
+          }
         }
       }
 
