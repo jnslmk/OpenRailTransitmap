@@ -753,6 +753,11 @@ h2 {
   flex-direction: column;
   gap: 2px;
 }
+/* A national view lists hundreds of lines; only the rows on screen are laid out. */
+.line-list > .line-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 28px;
+}
 
 .line-row {
   display: flex;

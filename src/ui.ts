@@ -1160,9 +1160,26 @@ export function setRoutingAttributionUsed() {
  */
 let lineList: HTMLElement | null = null;
 
+/** The list as last built: what was listed, and what the rows were built from. */
+let filledKey = '';
+
 function fillLines() {
   if (!lineList) return;
   const { registry, state } = opts;
+  const visible = registry.lines
+    .filter((l) => state.modes.has(l.mode))
+    .filter((l) => operatorShown(state.operators, l.operator))
+    // A selected line keeps its row after being panned off screen: that row
+    // carries the selection, and dropping it drops the way to clear it.
+    .filter((l) => !inViewLines || inViewLines.has(l.id) || state.selected === l.id)
+    .sort(compareLines);
+  // A settled view usually lists what the last one did, and rebuilding a few
+  // hundred rows to arrive at the same list costs a layout pass for nothing.
+  // Rows that depend on anything else (coverage, filters, selection) are
+  // updated in place by their own sync functions.
+  const key = `${t().lines}|${visible.map((l) => l.id).join(',')}`;
+  if (key === filledKey && lineList.childElementCount) return;
+  filledKey = key;
   // The refill replaces every row button, which would drop the row holding
   // keyboard focus and the row Back returns to once the inspector closes.
   // Carry both across by line id: the list is rebuilt, the reader's place in
@@ -1175,13 +1192,6 @@ function fillLines() {
   const returnId =
     returnFocus && lineList.contains(returnFocus) ? (returnFocus.dataset.line ?? null) : null;
   lineList.innerHTML = '';
-  const visible = registry.lines
-    .filter((l) => state.modes.has(l.mode))
-    .filter((l) => operatorShown(state.operators, l.operator))
-    // A selected line keeps its row after being panned off screen: that row
-    // carries the selection, and dropping it drops the way to clear it.
-    .filter((l) => !inViewLines || inViewLines.has(l.id) || state.selected === l.id)
-    .sort(compareLines);
   for (const l of visible) lineList.appendChild(lineRow(l));
   if (!visible.length) lineList.appendChild(el('p', 'muted', t().noLinesInView));
   const freshRow = (id: string | null): HTMLElement | null => {
