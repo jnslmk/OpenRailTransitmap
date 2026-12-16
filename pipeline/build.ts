@@ -671,6 +671,19 @@ async function main() {
   }
   console.log(`==> ${lines.size} lines (${skipped} non-rail relations skipped)`);
 
+  // Before the ways are swapped for corridor pieces: which of two duplicates
+  // survives is decided by how many OSM ways each has, and a line's id is in
+  // shared URLs and the punctuality data.
+  const scored = existsSync(`${DATA}/punctuality.json`)
+    ? Object.keys(
+        (JSON.parse(readFileSync(`${DATA}/punctuality.json`, 'utf8')) as { lines: object }).lines,
+      )
+    : [];
+  const mergedLines = mergeOverlappingLines(lines, new Set(scored));
+  if (mergedLines > 0) {
+    console.log(`==> ${mergedLines} duplicate network-split lines merged`);
+  }
+
   // Merge the tracks of each corridor into one shared alignment and map every
   // line onto it, so that lines travelling together bundle whichever track each
   // was mapped on. Must run after geometry is loaded and before bundling, which
@@ -684,11 +697,6 @@ async function main() {
   for (const line of lines.values()) line.wayIds = corridors.lineWays.get(line.id) ?? [];
   for (const [id, coords] of corridors.geom) geom.set(id, coords);
   console.log(`==> ${corridors.geom.size} corridor pieces`);
-
-  const mergedLines = mergeOverlappingLines(lines);
-  if (mergedLines > 0) {
-    console.log(`==> ${mergedLines} duplicate network-split lines merged`);
-  }
 
   // --- bundling -------------------------------------------------------------
   // Ways carrying an identical set of lines become one segment; each line in

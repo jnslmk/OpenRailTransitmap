@@ -37,15 +37,17 @@ export interface CorridorRule {
   spurM: number;
   /** Furthest apart two paths of one line may run and still be drawn as one. */
   twinM: number;
+  /** Stretches shorter than this between two changes are part of one junction. */
+  junctionM: number;
 }
 
 export const CORRIDOR_RULES: Record<CorridorClass, CorridorRule> = {
   // A station throat fans out to well over 50 m, and at z15 that is still no
   // wider than a bundle of four bands.
-  rail: { toleranceM: 100, spurM: 200, twinM: 250 },
+  rail: { toleranceM: 100, spurM: 200, twinM: 250, junctionM: 150 },
   // Held tight on purpose, so that a pair of one-way streets a block apart
   // stays two streets.
-  street: { toleranceM: 18, spurM: 60, twinM: 35 },
+  street: { toleranceM: 18, spurM: 60, twinM: 35, junctionM: 30 },
 };
 
 /** Longest stretch of track assigned to the spine as one piece. */
@@ -83,7 +85,7 @@ class Graph {
   private readonly ids = new Map<string, number>();
   readonly from: number[] = [];
   readonly to: number[] = [];
-  private readonly edgeIds = new Map<string, number>();
+  private readonly edgeIds = new Map<number, number>();
   readonly incident: number[][] = [];
 
   node(c: Coord): number {
@@ -101,15 +103,25 @@ class Graph {
     return id;
   }
 
+  /** The node at a coordinate, if the spine has one there. */
+  lookup(c: Coord): number | undefined {
+    return this.ids.get(endpointKey(c));
+  }
+
+  /** One number per unordered pair, exact while there are under 2^26 nodes. */
+  private static pair(a: number, b: number): number {
+    return a < b ? a * 0x4000000 + b : b * 0x4000000 + a;
+  }
+
   find(a: number, b: number): number | undefined {
-    return this.edgeIds.get(a < b ? `${a}:${b}` : `${b}:${a}`);
+    return this.edgeIds.get(Graph.pair(a, b));
   }
 
   add(a: number, b: number): number {
     let e = this.find(a, b);
     if (e === undefined) {
       e = this.from.length;
-      this.edgeIds.set(a < b ? `${a}:${b}` : `${b}:${a}`, e);
+      this.edgeIds.set(Graph.pair(a, b), e);
       this.from.push(a);
       this.to.push(b);
       this.incident[a].push(e);
@@ -241,9 +253,13 @@ class Spine {
   }
 }
 
-/** A way's vertices plus enough intermediate points that no step exceeds `SAMPLE_M`. */
-function densify(graph: Graph, coords: readonly Coord[]): number[] {
-  const out = [graph.node(coords[0])];
+/**
+ * A way's vertices plus enough intermediate points that no step exceeds
+ * `SAMPLE_M`. Made on demand and thrown away: only the spine gets nodes, or
+ * the whole country's track would be held at once.
+ */
+function densify(coords: readonly Coord[]): Coord[] {
+  const out = [coords[0]];
   for (let i = 1; i < coords.length; i++) {
     const a = coords[i - 1],
       b = coords[i];
@@ -251,11 +267,17 @@ function densify(graph: Graph, coords: readonly Coord[]): number[] {
     const parts = Math.ceil(len / SAMPLE_M);
     for (let k = 1; k <= parts; k++) {
       const t = k / parts;
-      const id = graph.node(k === parts ? b : [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-      if (id !== out[out.length - 1]) out.push(id);
+      out.push(k === parts ? b : [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
     }
   }
   return out;
+}
+
+/** Metres east and north from one coordinate to another, and their length. */
+function step(a: Coord, b: Coord): [number, number, number] {
+  const dx = (b[0] - a[0]) * X_SCALE,
+    dy = (b[1] - a[1]) * M_PER_DEG;
+  return [dx, dy, Math.hypot(dx, dy)];
 }
 
 /**
@@ -263,19 +285,21 @@ function densify(graph: Graph, coords: readonly Coord[]): number[] {
  * whichever way carries most nearly straight ahead. That keeps the spine on one
  * track along a corridor instead of hopping between them.
  */
-function walkOrder(graph: Graph, paths: readonly number[][], weight: readonly number[]): number[] {
-  const lengths = paths.map((p) => p.slice(1).reduce((s, n, i) => s + graph.dist(p[i], n), 0));
-  const atEnd = new Map<number, number[]>();
-  paths.forEach((p, i) => {
-    for (const n of [p[0], p[p.length - 1]]) {
+function walkOrder(paths: readonly Coord[][], weight: readonly number[]): number[] {
+  const lengths = paths.map((p) => p.slice(1).reduce((sum, c, i) => sum + step(p[i], c)[2], 0));
+  const starts = paths.map((p) => endpointKey(p[0]));
+  const ends = paths.map((p) => endpointKey(p[p.length - 1]));
+  const atEnd = new Map<string, number[]>();
+  paths.forEach((_, i) => {
+    for (const n of [starts[i], ends[i]]) {
       const list = atEnd.get(n);
       if (list) list.push(i);
       else atEnd.set(n, [i]);
     }
   });
-  const unit = (a: number, b: number): [number, number] => {
-    const d = graph.dist(a, b) || 1;
-    return [(graph.x[b] - graph.x[a]) / d, (graph.y[b] - graph.y[a]) / d];
+  const unit = (a: Coord, b: Coord): [number, number] => {
+    const [dx, dy, d] = step(a, b);
+    return [dx / (d || 1), dy / (d || 1)];
   };
   const seeds = paths
     .map((_, i) => i)
@@ -290,23 +314,24 @@ function walkOrder(graph: Graph, paths: readonly number[][], weight: readonly nu
       done[i] = 1;
       order.push(i);
       const p = paths[i];
-      for (const [node, prev] of [
-        [p[p.length - 1], p[p.length - 2]],
-        [p[0], p[1]],
-      ]) {
-        const [ux, uy] = unit(prev, node);
-        const next = atEnd
-          .get(node)!
-          .filter((j) => !done[j])
-          .map((j) => {
-            const q = paths[j];
-            const [vx, vy] = q[0] === node ? unit(node, q[1]) : unit(node, q[q.length - 2]);
-            return { j, straight: ux * vx + uy * vy };
-          })
-          // Straightest last, so it is popped first.
-          .sort((a, b) => a.straight - b.straight);
-        for (const n of next) stack.push(n.j);
+      // Both ends' neighbours in one list: queued end by end, a branch off the
+      // back would be walked before the track carries on ahead.
+      const next: { j: number; straight: number }[] = [];
+      for (const [node, at, prev] of [
+        [ends[i], p[p.length - 1], p[p.length - 2]],
+        [starts[i], p[0], p[1]],
+      ] as const) {
+        const [ux, uy] = unit(prev, at);
+        for (const j of atEnd.get(node)!) {
+          if (done[j]) continue;
+          const q = paths[j];
+          const [vx, vy] =
+            starts[j] === node ? unit(q[0], q[1]) : unit(q[q.length - 1], q[q.length - 2]);
+          next.push({ j, straight: ux * vx + uy * vy });
+        }
       }
+      // Straightest last, so it is popped first.
+      for (const n of next.sort((a, b) => a.straight - b.straight)) stack.push(n.j);
     }
   }
   return order;
@@ -334,17 +359,17 @@ export function conflateCorridors(
     for (const id of new Set(ids)) useCount.set(id, (useCount.get(id) ?? 0) + 1);
   }
   const wayIds = [...useCount.keys()].filter((id) => (geom.get(id)?.length ?? 0) >= 2).sort();
-  const paths = wayIds.map((id) => densify(graph, geom.get(id)!));
+  const coordsOf = wayIds.map((id) => geom.get(id)!);
   const wayIndex = new Map(wayIds.map((id, i) => [id, i]));
   const classes = wayIds.map(classOf);
 
-  const probe = (spine: Spine, a: number, b: number, tol: number, aligned?: number) => {
-    const d = graph.dist(a, b) || 1;
+  const probe = (spine: Spine, a: Coord, b: Coord, tol: number, aligned?: number) => {
+    const [dx, dy, d] = step(a, b);
     return spine.nearest(
-      (graph.x[a] + graph.x[b]) / 2,
-      (graph.y[a] + graph.y[b]) / 2,
-      (graph.x[b] - graph.x[a]) / d,
-      (graph.y[b] - graph.y[a]) / d,
+      ((a[0] + b[0]) / 2) * X_SCALE,
+      ((a[1] + b[1]) / 2) * M_PER_DEG,
+      dx / (d || 1),
+      dy / (d || 1),
       tol,
       aligned,
     );
@@ -368,15 +393,14 @@ export function conflateCorridors(
 
   // --- 1. grow the spine ------------------------------------------------------
   const order = walkOrder(
-    graph,
-    paths,
+    coordsOf,
     wayIds.map((id) => useCount.get(id)!),
   );
   for (const i of order) {
-    const path = paths[i];
+    const path = densify(coordsOf[i]);
     const spine = spines[classes[i]];
     const { toleranceM } = CORRIDOR_RULES[classes[i]];
-    let run: [number, number][] = [];
+    let run: [Coord, Coord][] = [];
     let runM = 0;
     let coveredBefore = false;
     let adding = false;
@@ -384,16 +408,25 @@ export function conflateCorridors(
       // A short excursion that comes straight back is the same corridor.
       if (!(coveredBefore && coveredAfter && runM < MIN_NEW_M)) {
         const own = new Set<number>();
-        for (const [a, b] of run) own.add(graph.add(a, b));
+        const nodes: [number, number][] = [];
+        for (const [from, to] of run) {
+          const a = graph.node(from),
+            b = graph.node(to);
+          if (a === b) continue;
+          own.add(graph.add(a, b));
+          nodes.push([a, b]);
+        }
         for (const e of own) spine.add(e);
         const unit = (a: number, b: number): [number, number] => {
           const d = graph.dist(a, b) || 1;
           return [(graph.x[b] - graph.x[a]) / d, (graph.y[b] - graph.y[a]) / d];
         };
-        const [head, second] = run[0];
-        const [before, tail] = run[run.length - 1];
-        closeGap(spine, head, unit(second, head), own);
-        closeGap(spine, tail, unit(before, tail), own);
+        if (nodes.length) {
+          const [head, second] = nodes[0];
+          const [before, tail] = nodes[nodes.length - 1];
+          closeGap(spine, head, unit(second, head), own);
+          closeGap(spine, tail, unit(before, tail), own);
+        }
       }
       run = [];
       runM = 0;
@@ -410,7 +443,7 @@ export function conflateCorridors(
         adding = false;
       } else {
         run.push([a, b]);
-        runM += graph.dist(a, b);
+        runM += step(a, b)[2];
         adding = true;
       }
     }
@@ -528,7 +561,7 @@ export function conflateCorridors(
   };
 
   const assigned = wayIds.map((_, i) => {
-    const path = paths[i];
+    const path = densify(coordsOf[i]);
     const spine = spines[classes[i]];
     const { toleranceM } = CORRIDOR_RULES[classes[i]];
     const edges = new Set<number>();
@@ -537,8 +570,10 @@ export function conflateCorridors(
     for (let k = 1; k < path.length; k++) {
       const a = path[k - 1],
         b = path[k];
+      const from = graph.lookup(a),
+        to = graph.lookup(b);
       const e =
-        graph.find(a, b) ??
+        (from !== undefined && to !== undefined ? graph.find(from, to) : undefined) ??
         probe(spine, a, b, 1.25 * toleranceM)?.edge ??
         probe(spine, a, b, 1.5 * toleranceM, 0)?.edge;
       if (e === undefined) continue;
@@ -547,7 +582,8 @@ export function conflateCorridors(
       edges.add(e);
       last = e;
     }
-    return { edges, first, last };
+    // An array, not the set: there are well over 100k of these.
+    return { edges: [...edges], first, last };
   });
 
   const coverage = new Map<string, Set<number>>();
@@ -555,7 +591,7 @@ export function conflateCorridors(
   for (const [lineId, ids] of lineWays) {
     const covered = new Set<number>();
     /** OSM node -> the spine edge each of the line's ways arrives there on. */
-    const ends = new Map<number, { edge: number; tol: number }[]>();
+    const ends = new Map<string, { edge: number; tol: number }[]>();
     for (const id of new Set(ids)) {
       const i = wayIndex.get(id);
       if (i === undefined) continue;
@@ -563,11 +599,11 @@ export function conflateCorridors(
       if (first < 0) continue;
       for (const e of edges) covered.add(e);
       const tol = CORRIDOR_RULES[classes[i]].toleranceM;
-      const path = paths[i];
+      const way = coordsOf[i];
       for (const [node, edge] of [
-        [path[0], first],
-        [path[path.length - 1], last],
-      ]) {
+        [endpointKey(way[0]), first],
+        [endpointKey(way[way.length - 1]), last],
+      ] as const) {
         const list = ends.get(node);
         if (list) list.push({ edge, tol });
         else ends.set(node, [{ edge, tol }]);
@@ -597,6 +633,7 @@ export function conflateCorridors(
 
   // --- 3. contract back into polylines ----------------------------------------
   unshortcut(graph, coverage);
+  consolidate(graph, coverage, rules);
   smooth(graph, coverage);
   return contract(graph, coverage);
 }
@@ -806,6 +843,98 @@ function unshortcut(graph: Graph, coverage: ReadonlyMap<string, Set<number>>): v
   }
 }
 
+/** The spine's edges grouped by the set of lines that take them. */
+function byLineSet(coverage: ReadonlyMap<string, ReadonlySet<number>>) {
+  const onEdge = new Map<number, string[]>();
+  for (const [lineId, edges] of coverage) {
+    for (const e of edges) {
+      const list = onEdge.get(e);
+      if (list) list.push(lineId);
+      else onEdge.set(e, [lineId]);
+    }
+  }
+  const groups = new Map<string, { lines: string[]; edges: Set<number> }>();
+  for (const [e, lines] of onEdge) {
+    const key = lines.sort().join('\u0000');
+    const group = groups.get(key);
+    if (group) group.edges.add(e);
+    else groups.set(key, { lines, edges: new Set([e]) });
+  }
+  return groups;
+}
+
+/**
+ * Make one junction out of several that follow on each other. Lines join and
+ * leave a corridor a switch at a time, and every stretch in between is a
+ * bundle of its own: the whole band steps over, and over again a few metres
+ * on, faster than any curve can follow. A stretch too short to read as one is
+ * collapsed to a point, which moves all those changes to the same place.
+ */
+function consolidate(
+  graph: Graph,
+  coverage: ReadonlyMap<string, Set<number>>,
+  rules: ReadonlyMap<string, CorridorRule>,
+): void {
+  const short: { nodes: number[]; edges: number[]; length: number; reach: number }[] = [];
+  for (const { lines, edges } of byLineSet(coverage).values()) {
+    const reach = Math.max(...lines.map((id) => rules.get(id)!.junctionM));
+    for (const run of runsOf(graph, edges).runs) {
+      const length = run.edges.reduce((sum, e) => sum + graph.length(e), 0);
+      if (length < reach) short.push({ ...run, length, reach });
+    }
+  }
+  short.sort((a, b) => a.length - b.length || a.edges[0] - b.edges[0]);
+
+  const parent = new Map<number, number>();
+  const find = (n: number): number => {
+    let root = n;
+    while (parent.has(root)) root = parent.get(root)!;
+    while (n !== root) {
+      const next = parent.get(n)!;
+      parent.set(n, root);
+      n = next;
+    }
+    return root;
+  };
+  /** Cluster root -> [west, south, east, north] of the nodes in it. */
+  const boxes = new Map<number, [number, number, number, number]>();
+  const box = (root: number): [number, number, number, number] =>
+    boxes.get(root) ?? [graph.x[root], graph.y[root], graph.x[root], graph.y[root]];
+  const gone = new Set<number>();
+  for (const run of short) {
+    const roots = [...new Set(run.nodes.map(find))];
+    const [w, s, e, n] = roots
+      .map(box)
+      .reduce((a, b) => [
+        Math.min(a[0], b[0]),
+        Math.min(a[1], b[1]),
+        Math.max(a[2], b[2]),
+        Math.max(a[3], b[3]),
+      ]);
+    // Not so that a whole station's worth of switches runs together into one.
+    if (Math.hypot(e - w, n - s) > 2 * run.reach) continue;
+    for (const root of roots.slice(1)) parent.set(root, roots[0]);
+    boxes.set(roots[0], [w, s, e, n]);
+    for (const edge of run.edges) gone.add(edge);
+  }
+
+  for (const edges of coverage.values()) {
+    const old = [...edges];
+    edges.clear();
+    for (const e of old) {
+      if (gone.has(e)) continue;
+      const a = find(graph.from[e]),
+        b = find(graph.to[e]);
+      if (a !== b) edges.add(a === graph.from[e] && b === graph.to[e] ? e : graph.add(a, b));
+    }
+  }
+  for (const [root, [w, s, e, n]] of boxes) {
+    if (find(root) !== root) continue;
+    graph.x[root] = (w + e) / 2;
+    graph.y[root] = (s + n) / 2;
+  }
+}
+
 /**
  * Take the jitter out of the spine: the steps where it was joined up, and the
  * kinks a station throat leaves in whichever tracks it followed. A band is
@@ -879,25 +1008,9 @@ function smooth(graph: Graph, coverage: ReadonlyMap<string, ReadonlySet<number>>
 
 /** Merge runs of edges carrying the same lines into single polylines. */
 function contract(graph: Graph, coverage: ReadonlyMap<string, ReadonlySet<number>>): Corridors {
-  const onEdge = new Map<number, string[]>();
-  for (const [lineId, edges] of coverage) {
-    for (const e of edges) {
-      const list = onEdge.get(e);
-      if (list) list.push(lineId);
-      else onEdge.set(e, [lineId]);
-    }
-  }
-  const groups = new Map<string, { lines: string[]; edges: Set<number> }>();
-  for (const [e, lines] of onEdge) {
-    const key = lines.sort().join('\u0000');
-    const group = groups.get(key);
-    if (group) group.edges.add(e);
-    else groups.set(key, { lines, edges: new Set([e]) });
-  }
-
   const geom = new Map<string, Coord[]>();
   const lineWays = new Map<string, string[]>([...coverage.keys()].map((id) => [id, []]));
-  for (const { lines, edges } of groups.values()) {
+  for (const { lines, edges } of byLineSet(coverage).values()) {
     for (const { nodes } of runsOf(graph, edges).runs) {
       const id = `c${geom.size}`;
       geom.set(id, thin(graph, nodes));
