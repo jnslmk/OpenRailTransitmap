@@ -495,7 +495,7 @@ export function conflateCorridors(
    * spine does not: branch off behind the first at a shallow angle rather than
    * square across.
    */
-  const connect = (e1: number, e2: number): number => {
+  const connect = (e1: number, e2: number): number[] => {
     const ends1 = [graph.from[e1], graph.to[e1]];
     const ends2 = [graph.from[e2], graph.to[e2]];
     let near = ends1[0],
@@ -512,16 +512,19 @@ export function conflateCorridors(
       (Math.hypot(ux0, uy0) || 1);
     // A join that runs on along the same alignment is simply made: walking back
     // first would lay it on top of the track it continues.
-    if (sideways < GAP_M) return graph.add(near, join);
+    if (sideways < GAP_M) return [graph.add(near, join)];
     const want = 2 * sideways;
     let prev = near;
     let at = graph.other(e1, near);
     let walked = graph.length(e1);
+    // Returned with the join: the walk back need not be the way the line came.
+    const behind = [e1];
     while (walked < want) {
       const ux = graph.x[at] - graph.x[prev],
         uy = graph.y[at] - graph.y[prev];
       let ahead = -1;
       let straight = ALIGNED_COS;
+      let along = -1;
       for (const e of graph.incident[at]) {
         const m = graph.other(e, at);
         if (m === prev) continue;
@@ -530,14 +533,16 @@ export function conflateCorridors(
         if (cos > straight) {
           straight = cos;
           ahead = m;
+          along = e;
         }
       }
       if (ahead < 0) break;
+      behind.push(along);
       walked += graph.dist(at, ahead);
       prev = at;
       at = ahead;
     }
-    return graph.add(at, join);
+    return [...behind, graph.add(at, join)];
   };
 
   const joins = new Map<string, number[]>();
@@ -554,7 +559,7 @@ export function conflateCorridors(
     let edges = joins.get(key);
     if (!edges) {
       const gap = graph.dist(graph.from[e1], graph.from[e2]);
-      edges = route(e1, e2, 2 * gap + 4 * tol) ?? [connect(e1, e2)];
+      edges = route(e1, e2, 2 * gap + 4 * tol) ?? connect(e1, e2);
       joins.set(key, edges);
     }
     return edges;
@@ -632,6 +637,7 @@ export function conflateCorridors(
   }
 
   // --- 3. contract back into polylines ----------------------------------------
+  mergeTwins(graph, coverage, rules);
   unshortcut(graph, coverage);
   consolidate(graph, coverage, rules);
   smooth(graph, coverage);
@@ -861,6 +867,98 @@ function byLineSet(coverage: ReadonlyMap<string, ReadonlySet<number>>) {
     else groups.set(key, { lines, edges: new Set([e]) });
   }
   return groups;
+}
+
+/**
+ * Fold a quieter path into a busier one that runs between the same two points
+ * close by. `pruneTwins` does this within one line; here it is the spine that
+ * has two sides, each with its own lines - a few on a track just beyond the
+ * corridor's tolerance, the rest beside them. Drawn apart, the few leave the
+ * bundle and cross the whole width of it to come back.
+ */
+function mergeTwins(
+  graph: Graph,
+  coverage: ReadonlyMap<string, Set<number>>,
+  rules: ReadonlyMap<string, CorridorRule>,
+): void {
+  const onEdge = new Map<number, Set<string>>();
+  for (const [lineId, edges] of coverage) {
+    for (const e of edges) {
+      const set = onEdge.get(e);
+      if (set) set.add(lineId);
+      else onEdge.set(e, new Set([lineId]));
+    }
+  }
+  const at = new Map<number, number[]>();
+  for (const e of onEdge.keys()) {
+    for (const n of [graph.from[e], graph.to[e]]) {
+      const list = at.get(n);
+      if (list) list.push(e);
+      else at.set(n, [e]);
+    }
+  }
+
+  const runs = [...byLineSet(coverage).values()].flatMap(({ lines, edges }) =>
+    runsOf(graph, edges).runs.map((run) => ({
+      ...run,
+      lines,
+      length: run.edges.reduce((sum, e) => sum + graph.length(e), 0),
+    })),
+  );
+  runs.sort(
+    (a, b) => a.lines.length - b.lines.length || b.length - a.length || a.edges[0] - b.edges[0],
+  );
+  for (const run of runs) {
+    const u = run.nodes[0],
+      v = run.nodes[run.nodes.length - 1];
+    if (u === v || run.length > TWIN_MAX_M) continue;
+    const load = run.lines.length;
+    // Changed by an earlier merge: it is no longer the run that was measured.
+    if (run.edges.some((e) => onEdge.get(e)?.size !== load)) continue;
+    const twinM = Math.min(...run.lines.map((id) => rules.get(id)!.twinM));
+    const own = new Set(run.edges);
+    const best = new Map<number, number>([[u, 0]]);
+    const via = new Map<number, number>();
+    const open: [number, number][] = [[0, u]];
+    const limit = 1.3 * run.length + twinM;
+    while (open.length) {
+      let i = 0;
+      for (let k = 1; k < open.length; k++) if (open[k][0] < open[i][0]) i = k;
+      const [d, n] = open[i];
+      open[i] = open[open.length - 1];
+      open.pop();
+      if (n === v) break;
+      if (d > best.get(n)!) continue;
+      for (const e of at.get(n)!) {
+        if (own.has(e) || (onEdge.get(e)?.size ?? 0) < load) continue;
+        const m = graph.other(e, n);
+        const next = d + graph.length(e);
+        if (next > limit || next >= (best.get(m) ?? Infinity)) continue;
+        best.set(m, next);
+        via.set(m, e);
+        open.push([next, m]);
+      }
+    }
+    if (!via.has(v)) continue;
+    const path: number[] = [];
+    for (let n = v; n !== u;) {
+      const e = via.get(n)!;
+      path.push(e);
+      n = graph.other(e, n);
+    }
+    if (!run.nodes.every((n) => path.some((e) => distanceToEdge(graph, n, e) <= twinM))) continue;
+    for (const id of run.lines) {
+      const edges = coverage.get(id)!;
+      for (const e of run.edges) {
+        edges.delete(e);
+        onEdge.get(e)!.delete(id);
+      }
+      for (const e of path) {
+        edges.add(e);
+        onEdge.get(e)!.add(id);
+      }
+    }
+  }
 }
 
 /**
