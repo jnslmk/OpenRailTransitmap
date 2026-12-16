@@ -1722,14 +1722,11 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
     announce(`${inspectorTitle}. ${s.punctualityUnavailable}`);
     return;
   }
+  const window = score?.sampled ?? meta.window;
   const head = el('div', 'punct-head');
   head.append(
     el('h3', '', s.punctuality),
-    el(
-      'span',
-      'punct-window',
-      s.punctualityWindow(meta.window.months, formatMonth(meta.window.to)),
-    ),
+    el('span', 'punct-window', s.punctualityWindow(window.months, formatMonth(window.to))),
   );
   host.appendChild(head);
 
@@ -1753,7 +1750,10 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
     el('dt', '', s.oneInTen),
     el('dd', '', s.atLeast(mins(aggregate.p90))),
   );
-  host.append(headline, facts, el('h4', 'punct-sub', s.scheduled(aggregate.n)));
+  host.append(headline, facts);
+  if (score.sampled) host.append(el('p', 'muted punct-sampled', s.sampledNote));
+  const count = score.sampled ? s.sampledDepartures : s.scheduled;
+  host.append(el('h4', 'punct-sub', count(aggregate.n)));
   const bar = el('div', 'punct-bands');
   bar.setAttribute('aria-hidden', 'true');
   const legend = el('div', 'punct-legend');
@@ -1788,7 +1788,8 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
     const row = body.insertRow();
     const title = el('th', 'punct-station', name);
     title.scope = 'row';
-    title.appendChild(el('span', 'sample-size', s.departureCount(st.n)));
+    const stationCount = score.sampled ? s.sampledCount : s.departureCount;
+    title.appendChild(el('span', 'sample-size', stationCount(st.n)));
     const share = el('td', 'punct-value', `${Math.round(st.onTime * 100)}%`);
     const mark = el('span', 'punct-swatch');
     mark.style.backgroundColor = punctualityColour(st.onTime);

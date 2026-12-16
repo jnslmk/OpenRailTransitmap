@@ -105,6 +105,9 @@ export interface Strings {
   punctualityWindow: (months: number, to: string) => string;
   onTimeExplainer: (threshold: number) => string;
   departureCount: (n: number) => string;
+  sampledNote: string;
+  sampledDepartures: (n: number) => string;
+  sampledCount: (n: number) => string;
   minutesLate: (n: string) => string;
   evidence: string;
   timetable: string;
@@ -402,12 +405,16 @@ const STRINGS: Strings = {
   byStation: 'Stations with the lowest punctuality first',
   noPunctuality: 'No punctuality record for this line',
   punctualityAttribution:
-    'Punctuality: <a href="https://huggingface.co/datasets/piebro/deutsche-bahn-data">Deutsche Bahn open data</a> (CC BY 4.0), long-distance lines: <a href="https://gtfs.de/">DELFI e.V. via gtfs.de</a> (CC BY 4.0)',
+    'Punctuality: <a href="https://huggingface.co/datasets/piebro/deutsche-bahn-data">Deutsche Bahn open data</a> (CC BY 4.0), long-distance lines: <a href="https://gtfs.de/">DELFI e.V. via gtfs.de</a> (CC BY 4.0), estimates: <a href="https://gtfs.de/de/realtime/">gtfs.de live data</a> (CC BY-SA 4.0) via <a href="https://mirror.traines.eu/">mirror.traines.eu</a>',
   punctualityWindow: (months, to) => `${months} month${months === 1 ? '' : 's'} to ${to}`,
   onTimeExplainer: (threshold) => `of departures that ran were under ${threshold} minutes late`,
   // The interface is English, so its numbers are grouped and pointed the
   // English way even though every name in them is German.
   departureCount: (n) => `${n.toLocaleString('en')} scheduled`,
+  sampledNote:
+    'Estimated from live delay predictions on every fifth day, not from recorded departure times.',
+  sampledDepartures: (n) => `${n.toLocaleString('en')} sampled departures`,
+  sampledCount: (n) => `${n.toLocaleString('en')} sampled`,
   minutesLate: (n) => `${n} min late`,
   evidence: 'Line information',
   timetable: 'Timetable',
