@@ -296,6 +296,13 @@ two ends of that arithmetic together. It is the one real cost of drawing the
 bundle at render time rather than baking it in: on a Braunschweig-area extract
 the archive grew by a fifth.
 
+`tiles.sh` also shapes what the browser has to parse. Junction tapers go into a
+`tapers` source layer that no style layer draws — the app reads them back and
+curves them itself — and up to z8 the attributes only the line badges read are
+left out so that matching features merge (`TILE_COARSE_MAXZOOM=3` turns that
+off). The app expects the `tapers` layer, so tiles built before it need
+rebuilding with `npm run build:tiles`.
+
 ### Station matching
 
 PTv2 relations reference `public_transport=stop_position` nodes rather than the

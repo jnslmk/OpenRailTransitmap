@@ -18,10 +18,17 @@ It prints each scenario against its threshold and writes JSON next to the run. I
 - **The style is final before the first tile is parsed.** Filters, visibility and selection are applied on `style.load`, and `lines.json` is awaited before the map exists. Applied on `load`, every rail tile was parsed twice. `stations.json` (3 MB) is fetched after `load`.
 - **Any filter or layout change re-parses all tiles of the source.** Filters are built to be small (the station operator filter lists the shorter side), validation is skipped, and hover and selection use feature-state or constant paint where they can.
 - **Tile-parse cost scales with layers x features.** The six highlight layers became one invisible `route-count` layer for the legend, and the hover overlay exists only from z11 and only on devices that can hover.
+- **Tapers have a source layer of their own** (`tapers`, cut in `pipeline/tiles.sh`). They were about half the route features of a city view, and every line layer's filter ran over them although none draws them. The app reads only that layer, with no filter.
+- **Matching features are merged below z9.** `lenM` and `taperFallback` are read only by the badges, which start at z9, and kept every stretch a feature of its own. Without them the z7 national view went from 112k route features and 1036 KB (gzip) to 23.5k and 733 KB. z9 and above are unchanged.
+- **The cold load gets one early taper pass**, over the tiles that have arrived. The first curves follow the first lines by about 0.2 s on a desktop and 0.25-0.4 s on the phone profile (before: 0.5-1.0 s and 1.3-4 s). They can be as few as a fifth of the view's curves; the rest come with the settled pass, when they did before.
 - **MapLibre runs three tile workers** (its default is one).
 - **The legend recount** runs in idle time, one screen cell at a time.
 - **The sidebar** lays out only visible rows and does not rebuild an unchanged line list.
 
 ## What is left
 
-Tile weight. A national view is about 1 MB of tiles and a dense city step about 3 MB, so a cold zoom into the Ruhr area takes 3-4 s to finish and a mid-range phone loads in 7-8 s. Thinner z7-z10 tiles from `pipeline/tiles.sh` would help most; that change needs the full data pipeline to validate. Junction tapers also draw 0.5-1.2 s after the first idle on a cold load.
+A reader who zooms within the first second or so of a cold load pays for the early pass: in a zoom to z10 fired as the first lines appeared, the last rail tile arrived 0.6-0.8 s later than without it (desktop). The pass is already spent by then; its curves are dropped so they are not re-tiled on the way.
+
+Tile weight, still. At z9 and z10 the taper features are about three quarters of a dense tile's bytes, mostly their four unclipped endpoints (`ax`, `ay`, `bx`, `by`), which are unique doubles and do not compress. Sending those as integers would save about a tenth of the taper layer. Coarser tile detail below z9 (`-D 11`) would take another fifth off a national view but quantises every line, so it was not taken.
+
+Handing the curves to their source (`setData`) is one main-thread task of 0.2-0.3 s at a city view on the phone profile, because MapLibre copies the whole object graph to its worker.
