@@ -267,3 +267,25 @@ test('a leg between two junctions that move apart is bent without a step', () =>
     }
   }
 });
+
+test('a line ending just beyond a collapsed junction is not folded back', () => {
+  // A branch leaves at each of two switches 200 m apart, and one line ends a few
+  // metres past the western one. The switches collapse to a point between them.
+  const c = conflate(
+    {
+      west: way([-1500, 0], [0, 0]),
+      mid: way([0, 0], [200, 0]),
+      east: way([200, 0], [2000, 0]),
+      south: way([200, 0], [500, -460], [1100, -900]),
+      tail: way([0, 0], [-10, -10]),
+    },
+    { through: ['west', 'mid', 'east'], south: ['west', 'mid', 'south'], ends: ['west', 'tail'] },
+  );
+  // Eastwards all the way: it never turns back towards where it came from.
+  for (const g of chainWays(c.lineWays.get('ends')!, c.geom)) {
+    const east = g.map(([lon]) => (lon - 7) / M_LON);
+    if (east[0] > east.at(-1)!) east.reverse();
+    for (let i = 1; i < east.length; i++)
+      assert.ok(east[i] >= east[i - 1], `turns back at ${east[i].toFixed(0)} m east`);
+  }
+});

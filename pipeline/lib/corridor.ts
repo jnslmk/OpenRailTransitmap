@@ -644,6 +644,7 @@ export function conflateCorridors(
   pruneLines(graph, coverage, rules);
   levelEnds(graph, coverage, rules);
   smooth(graph, coverage);
+  trimHooks(graph, coverage, rules);
   return contract(graph, coverage);
 }
 
@@ -1286,6 +1287,53 @@ function smooth(graph: Graph, coverage: ReadonlyMap<string, ReadonlySet<number>>
     for (let n = 0; n < count; n++) {
       graph.x[n] = nextX[n];
       graph.y[n] = nextY[n];
+    }
+  }
+}
+
+/**
+ * Cut the tail off a line that ends by turning back on itself. Collapsing a
+ * junction can carry it past where a line ends, and the hook that leaves shows
+ * as a row of ticks across a wide bundle.
+ */
+function trimHooks(
+  graph: Graph,
+  coverage: ReadonlyMap<string, Set<number>>,
+  rules: ReadonlyMap<string, CorridorRule>,
+): void {
+  for (const [lineId, covered] of coverage) {
+    const { spurM } = rules.get(lineId)!;
+    const at = new Map<number, number[]>();
+    for (const e of covered) {
+      for (const n of [graph.from[e], graph.to[e]]) {
+        const list = at.get(n);
+        if (list) list.push(e);
+        else at.set(n, [e]);
+      }
+    }
+    for (const [leaf, first] of at) {
+      if (first.length !== 1 || !covered.has(first[0])) continue;
+      const tail: number[] = [];
+      let n = leaf;
+      let e = first[0];
+      let length = 0;
+      while ((length += graph.length(e)) < spurM) {
+        tail.push(e);
+        const from = n;
+        n = graph.other(e, n);
+        const next = at.get(n)!.filter((x) => x !== e && covered.has(x));
+        if (next.length !== 1) break;
+        e = next[0];
+        const to = graph.other(e, n);
+        const dot =
+          (graph.x[from] - graph.x[n]) * (graph.x[to] - graph.x[n]) +
+          (graph.y[from] - graph.y[n]) * (graph.y[to] - graph.y[n]);
+        // Leaving the node less than 60 degrees from the way the tail does.
+        if (dot > (graph.dist(n, from) * graph.dist(n, to)) / 2) {
+          for (const x of tail) covered.delete(x);
+          break;
+        }
+      }
     }
   }
 }
