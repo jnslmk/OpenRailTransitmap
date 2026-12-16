@@ -29,6 +29,8 @@ export interface LineScore {
   byTimeOfDay?: Partial<Record<TimeOfDayBand, StationScore>>;
   /** Optional Berlin-local day-of-week breakdown (keys: '0'..'6' where 0=Mon..6=Sun). */
   byDayOfWeek?: Record<string, StationScore>;
+  /** Set on scores built from sampled live predictions, with their own window. */
+  sampled?: PunctualityFile['window'];
 }
 
 export interface PunctualityFile {
@@ -54,11 +56,40 @@ let pending: Promise<PunctualityFile | null> | null = null;
  */
 export function loadPunctuality(base: string, retry = false): Promise<PunctualityFile | null> {
   if (retry) pending = null;
-  pending ??= fetch(`${base}punctuality.json`, { signal: AbortSignal.timeout(15000) })
+  pending ??= Promise.all([
+    fetchScores(`${base}punctuality.json`),
+    fetchScores(`${base}punctuality-local.json`),
+  ]).then(([recorded, sampled]) => recorded && withSampled(recorded, sampled));
+  return pending;
+}
+
+function fetchScores(url: string): Promise<PunctualityFile | null> {
+  return fetch(url, { signal: AbortSignal.timeout(15000) })
     .then((r) => (r.ok ? (r.json() as Promise<PunctualityFile>) : null))
     .then((file) => (file?.lines && file.window && Array.isArray(file.bucketEdges) ? file : null))
     .catch(() => null);
-  return pending;
+}
+
+/**
+ * Add the lines only the sampled predictions cover. A recorded score always
+ * wins, and buckets or a threshold that differ cannot be read side by side.
+ */
+export function withSampled(
+  recorded: PunctualityFile,
+  sampled: PunctualityFile | null,
+): PunctualityFile {
+  if (
+    !sampled ||
+    sampled.onTimeThresholdMin !== recorded.onTimeThresholdMin ||
+    sampled.bucketEdges.join() !== recorded.bucketEdges.join()
+  ) {
+    return recorded;
+  }
+  const lines = { ...recorded.lines };
+  for (const [id, score] of Object.entries(sampled.lines)) {
+    if (!Object.hasOwn(lines, id)) lines[id] = { ...score, sampled: sampled.window };
+  }
+  return { ...recorded, lines };
 }
 
 /**

@@ -53,9 +53,11 @@ GitHub Pages and rebuilt nightly.
   late") and a 90th percentile ("1 train in 10 is 10+ min"), never a mean:
   measured over 1.1 M departures the distribution is zero-inflated and
   long-tailed, so its mean sits at the 70th percentile and a bell curve fitted
-  to it would put a third of departures at a negative delay. Built from
-  Deutsche Bahn's published delay record (CC BY 4.0); regional and S-Bahn only,
-  for now. See [`docs/punctuality.md`](docs/punctuality.md).
+  to it would put a third of departures at a negative delay. Rail lines use
+  Deutsche Bahn's published delay record (CC BY 4.0). Trams, U-Bahn and other
+  lines it does not cover are estimated from sampled live delay predictions
+  (gtfs.de, CC BY-SA 4.0) and labelled as estimates. See
+  [`docs/punctuality.md`](docs/punctuality.md).
 - **The line's timetable, day by day.** A second tab on the line panel: pick a
   date, a direction and a departure, and read that run stop by stop - clock
   times, minutes from the stop before, minutes since the start, and any wait of
@@ -408,8 +410,10 @@ Punctuality is refreshed separately, because its upstream files change monthly
 rather than nightly and a pass costs ~0.9 GB of range requests:
 
 ```bash
+npm run build:train-lines       # once per timetable year; commit data/train-lines.json
 npm run build:punctuality       # ~15 min; commit the data/punctuality.json it writes
 PUNCTUALITY_MONTHS=1 npm run build:punctuality   # one month, for development
+npm run build:punctuality-local # hours, ~60 GB; commit data/punctuality-local.json
 ```
 
 The operator marks are matched separately, and by hand, because matching a
@@ -476,7 +480,9 @@ It also supports `PLAYWRIGHT_CHROMIUM`.
 `data/lines.json` — a small, diffable registry of every line with its colour,
 mode, operator and stop count — plus `data/overrides.yaml`,
 `data/line-stations.json` (each line's stations, the key the punctuality join
-needs) and `data/punctuality.json` (the scores themselves). The last two are
+needs), `data/train-lines.json` (which line each long-distance train runs as),
+and `data/punctuality.json` and `data/punctuality-local.json` (the scores
+themselves). All but the registry are
 committed because the build runs with `contents: read` and cannot push, so
 anything it computed would be thrown away; a human refreshes them and commits
 the diff.
@@ -550,7 +556,15 @@ in the map's attribution control whenever a coach line is in view.
 Punctuality is derived from Deutsche Bahn's published delay record via the
 [`piebro/deutsche-bahn-data`](https://huggingface.co/datasets/piebro/deutsche-bahn-data)
 dataset, licensed **CC BY 4.0** — attributed to Deutsche Bahn in the sidebar and
-in the map's own attribution control whenever a score is on screen.
+in the map's own attribution control whenever a score is on screen. The
+long-distance join also uses [gtfs.de](https://gtfs.de/) timetables (DELFI
+e.V., CC BY 4.0).
+
+The estimates in `data/punctuality-local.json` are derived from gtfs.de's
+[GTFS-Realtime feed](https://gtfs.de/de/realtime/), archived by
+[mirror.traines.eu](https://mirror.traines.eu/). That feed is **CC BY-SA 4.0**,
+so this one data file is shared under CC BY-SA 4.0 too. It is kept separate from
+the recorded scores for that reason.
 
 Labels are set in Fira Sans (SIL Open Font License) as a free stand-in for the
 reference document's proprietary DB Sans. This project is not affiliated with

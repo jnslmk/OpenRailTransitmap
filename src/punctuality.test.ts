@@ -6,6 +6,7 @@ import {
   stationScoreName,
   type LineScore,
   type PunctualityFile,
+  withSampled,
 } from './punctuality.ts';
 
 const sample = { onTime: 0.8, median: 2, p90: 8, n: 30000 };
@@ -84,4 +85,28 @@ test('station sub-names fall back to their parent and city prefixes require uniq
     stationScoreName({ ...score, stations: { 'Berlin Neustadt': sample } }, 'Neustadt'),
     undefined,
   );
+});
+
+test('sampled estimates only fill lines the record does not score', () => {
+  const file = (lines: PunctualityFile['lines'], threshold = 6): PunctualityFile => ({
+    generated: '',
+    source: '',
+    attribution: '',
+    window: { from: '2025-12', to: '2026-11', months: 12 },
+    onTimeThresholdMin: threshold,
+    bucketEdges: [0, 1],
+    lines,
+  });
+  const score = (n: number) => ({
+    aggregate: { onTime: 1, median: 0, p90: 1, n, cancelRate: 0 },
+    hist: [n, 0],
+    stations: {},
+  });
+  const recorded = file({ a: score(1) });
+  const merged = withSampled(recorded, file({ a: score(2), b: score(3) }));
+  assert.equal(merged.lines.a, recorded.lines.a);
+  assert.equal(merged.lines.b.aggregate.n, 3);
+  assert.deepEqual(merged.lines.b.sampled, recorded.window);
+  assert.equal(withSampled(recorded, null), recorded);
+  assert.equal(withSampled(recorded, file({ b: score(3) }, 5)), recorded);
 });
