@@ -8,6 +8,10 @@ export interface StopTimeUpdate {
   stopSequence: number;
   /** Seconds, or null when the update carries no departure delay. */
   departureDelay: number | null;
+  /** Predicted departure as Unix seconds, when the feed states it. */
+  departureTime: number | null;
+  /** Empty when the update does not name its stop. */
+  stopId: string;
   skipped: boolean;
 }
 
@@ -89,16 +93,25 @@ export function readTripUpdates(buf: Buffer, onTripUpdate: (u: TripUpdate) => vo
     });
 
   const stopTimeUpdate = (end: number, u: TripUpdate) => {
-    const s: StopTimeUpdate = { stopSequence: 0, departureDelay: null, skipped: false };
+    const s: StopTimeUpdate = {
+      stopSequence: 0,
+      departureDelay: null,
+      departureTime: null,
+      stopId: '',
+      skipped: false,
+    };
     walk(end, (field, wire, stop) => {
       if (field === 1 && wire === 0) s.stopSequence = varint();
       else if (field === 3 && wire === 2) {
         walk(stop, (f, w) => {
-          if (f !== 1 || w !== 0) return false;
-          s.departureDelay = int32();
+          if (w !== 0) return false;
+          if (f === 1) s.departureDelay = int32();
+          else if (f === 2) s.departureTime = varint();
+          else return false;
           return true;
         });
-      } else if (field === 5 && wire === 0) s.skipped = varint() === STOP_SKIPPED;
+      } else if (field === 4 && wire === 2) s.stopId = buf.toString('utf8', pos, stop);
+      else if (field === 5 && wire === 0) s.skipped = varint() === STOP_SKIPPED;
       else return false;
       return true;
     });

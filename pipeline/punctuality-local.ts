@@ -14,7 +14,9 @@
  *   2. join those to the line registry and aggregate into
  *      `data/punctuality-local.json`.
  *
- * Run: npm run build:punctuality-local   (~60 GB of downloads the first time)
+ * Run: npm run build:punctuality-local
+ * The first run downloads ~60 GB over several hours. It resumes where it
+ * stopped; PUNCTUALITY_LOCAL_BATCH=n extracts at most n missing days a run.
  */
 
 import { spawn } from 'node:child_process';
@@ -28,7 +30,7 @@ import type { ReadableStream } from 'node:stream/web';
 import { createBrotliDecompress } from 'node:zlib';
 
 import { splitCsvLine } from './coach.ts';
-import { readTripUpdates, tarEntries } from './lib/gtfs-rt.ts';
+import { readTripUpdates, tarEntries, type StopTimeUpdate } from './lib/gtfs-rt.ts';
 import {
   Aggregator,
   BUCKET_EDGES,
@@ -50,16 +52,34 @@ const SAMPLE_EVERY_DAYS = 5;
 const SNAPSHOT_EVERY_MIN = 20;
 /** A prediction made longer than this before departure says nothing yet. */
 const PREDICTION_HORIZON_S = 20 * 60;
-/** Below this share of known trip ids, the timetable is the wrong one. */
-const MIN_TRIP_MATCH = 0.7;
+/**
+ * Trip ids are plain sequence numbers, so an id found in the timetable proves
+ * nothing. Each update is checked against its trip's stops and clock times,
+ * and a day is only kept when most of them agree.
+ */
+const MIN_AGREEMENT = 0.8;
+/** Predicted time minus delay must land this close to the timetabled time. */
+const CLOCK_TOLERANCE_S = 90;
 
 /** A line needs this much spread before a sample of days can speak for it. */
 export const MIN_SAMPLE_DAYS = 20;
 export const MIN_SAMPLE_MONTHS = 6;
+/**
+ * Beyond these the feed is not measuring the line: some operators flag half of
+ * all stops as skipped, others only echo the timetable.
+ */
+export const MAX_SAMPLED_CANCEL_RATE = 0.2;
+export const MAX_ZERO_DELAY_SHARE = 0.95;
 
 const MIN_STATIONS_SHARED = 3;
 const MIN_LINE_SHARE = 0.5;
 const MIN_ROUTE_SHARE = 0.4;
+
+/**
+ * Some trips are published a day out, which reads as exactly 1440 minutes
+ * late while still matching their stops and times.
+ */
+export const MAX_SAMPLED_DELAY_MIN = 12 * 60;
 
 export const FLAG_CARRIED = 1;
 export const FLAG_TRIP_ALL_ZERO = 2;
@@ -78,7 +98,7 @@ export interface DayMeta {
   day: string;
   offset: string;
   timetable: string;
-  tripMatch: number;
+  agreement: number;
   snapshots: number;
   routes: DayRoute[];
   stops: string[];
@@ -204,8 +224,41 @@ interface Timetable {
   dir: string;
   routes: { ref: string; agency: string; type: number }[];
   stops: string[];
-  trips: Map<string, { route: number; seq: number[]; stop: number[]; dep: number[] }>;
-  allTrips: Set<string>;
+  trips: Map<string, Trip>;
+}
+
+export interface Trip {
+  route: number;
+  seq: number[];
+  stop: number[];
+  stopId: string[];
+  dep: number[];
+}
+
+/**
+ * Does the update describe this trip? `midnight` is the service day's start in
+ * Unix seconds. Updates that name neither a stop nor a time cannot be checked.
+ */
+export function agrees(
+  update: readonly StopTimeUpdate[],
+  trip: Pick<Trip, 'seq' | 'stopId' | 'dep'>,
+  midnight: number,
+): boolean {
+  let checked = 0;
+  for (const u of update) {
+    const i = trip.seq.indexOf(u.stopSequence);
+    if (i < 0) return false;
+    if (u.stopId) {
+      if (u.stopId !== trip.stopId[i]) return false;
+      checked++;
+    }
+    if (u.departureTime && u.departureDelay !== null) {
+      const planned = u.departureTime - u.departureDelay - midnight;
+      if (Math.abs(planned - trip.dep[i]) > CLOCK_TOLERANCE_S) return false;
+      checked++;
+    }
+  }
+  return checked > 0;
 }
 
 async function zipRows(zip: string, member: string, row: (line: string) => void): Promise<void> {
@@ -254,12 +307,12 @@ const seconds = (clock: string) => {
   return h * 3600 + m * 60 + s;
 };
 
-async function loadTimetable(dir: string): Promise<Timetable> {
+export async function loadTimetable(dir: string): Promise<Timetable> {
   const zip = `${WORK}/timetable-${dir}.zip`;
   await download(`${ARCHIVE}/german-gtfs/${dir}/latest.zip`, zip);
   const agencies = new Map<string, string>();
   await zipTable(zip, 'agency.txt', (get) => agencies.set(get('agency_id'), get('agency_name')));
-  const table: Timetable = { dir, routes: [], stops: [], trips: new Map(), allTrips: new Set() };
+  const table: Timetable = { dir, routes: [], stops: [], trips: new Map() };
   const routeIndex = new Map<string, number>();
   await zipTable(zip, 'routes.txt', (get) => {
     const type = Number(get('route_type'));
@@ -272,10 +325,10 @@ async function loadTimetable(dir: string): Promise<Timetable> {
     });
   });
   await zipTable(zip, 'trips.txt', (get) => {
-    const id = get('trip_id');
-    table.allTrips.add(id);
     const route = routeIndex.get(get('route_id'));
-    if (route !== undefined) table.trips.set(id, { route, seq: [], stop: [], dep: [] });
+    if (route !== undefined) {
+      table.trips.set(get('trip_id'), { route, seq: [], stop: [], stopId: [], dep: [] });
+    }
   });
   const stopIndex = new Map<string, number>();
   const nameIndex = new Map<string, number>();
@@ -304,6 +357,7 @@ async function loadTimetable(dir: string): Promise<Timetable> {
     const fields = splitCsvLine(line);
     trip.seq.push(Number(fields[columns[3]]));
     trip.stop.push(stopIndex.get(fields[columns[2]]) ?? -1);
+    trip.stopId.push(fields[columns[2]]);
     trip.dep.push(seconds(fields[columns[1]]));
   });
   return table;
@@ -322,8 +376,8 @@ async function extractDay(day: string, table: Timetable): Promise<DayMeta | null
   const states = new Map<string, TripState>();
   let offset = '';
   let snapshots = 0;
-  let updates = 0;
-  let known = 0;
+  let checked = 0;
+  let agreed = 0;
   const wanted = (name: string) =>
     name.endsWith('.pbf') && Number(name.split('T')[1]?.slice(3, 5)) % SNAPSHOT_EVERY_MIN === 0;
   const stream = createReadStream(archive).pipe(createBrotliDecompress());
@@ -332,12 +386,18 @@ async function extractDay(day: string, table: Timetable): Promise<DayMeta | null
     if (!stamp.startsWith(day)) continue;
     const now = seconds(stamp.slice(11, 19));
     offset ||= stamp.slice(19, 25);
+    const midnight = Date.parse(`${day}T00:00:00${offset}`) / 1000;
+    // Give up early on a plainly wrong timetable instead of reading the day.
+    if (checked > 5000 && agreed < checked / 2) break;
     snapshots++;
     readTripUpdates(body, (u) => {
-      updates++;
-      if (table.allTrips.has(u.tripId)) known++;
       const trip = table.trips.get(u.tripId);
       if (!trip || (u.startDate && u.startDate !== compact)) return;
+      if (u.stops.length) {
+        checked++;
+        if (!agrees(u.stops, trip, midnight)) return;
+        agreed++;
+      } else if (!states.has(u.tripId)) return; // a bare cancellation nothing vouches for
       const n = trip.seq.length;
       let state = states.get(u.tripId);
       if (!state) {
@@ -363,9 +423,12 @@ async function extractDay(day: string, table: Timetable): Promise<DayMeta | null
       }
     });
   }
+  const agreement = checked ? agreed / checked : 0;
+  if (agreement < MIN_AGREEMENT) {
+    console.warn(`  ${day}: ${(agreement * 100).toFixed(0)}% of updates agree with ${table.dir}`);
+    return null;
+  }
   await rm(archive);
-
-  const tripMatch = updates ? known / updates : 0;
   const events: number[] = [];
   const routes: DayRoute[] = table.routes.map((r) => ({ ...r, stops: [] }));
   const routeStops = table.routes.map(() => new Set<number>());
@@ -391,15 +454,11 @@ async function extractDay(day: string, table: Timetable): Promise<DayMeta | null
     day,
     offset,
     timetable: table.dir,
-    tripMatch: Math.round(tripMatch * 1000) / 1000,
+    agreement: Math.round(agreement * 1000) / 1000,
     snapshots,
     routes,
     stops: table.stops,
   };
-  if (tripMatch < MIN_TRIP_MATCH) {
-    console.warn(`  ${day}: only ${(tripMatch * 100).toFixed(0)}% of trips in ${table.dir}`);
-    return null;
-  }
   await writeFile(`${WORK}/days/${day}.bin`, new Uint8Array(Int32Array.from(events).buffer));
   await writeFile(`${WORK}/days/${day}.json`, JSON.stringify(meta));
   return meta;
@@ -429,31 +488,51 @@ export async function extract(days: readonly string[]): Promise<void> {
     return table;
   };
   for (const [i, day] of days.entries()) {
-    if (existsSync(`${WORK}/days/${day}.json`)) continue;
     const at = dirs.filter((d) => d <= day).length - 1;
     let meta: DayMeta | null = null;
-    // The week's timetable first; the one before it if the feed lagged behind.
-    for (const dir of [dirs[at], dirs[at - 1]].filter(Boolean)) {
+    let failed = false;
+    // The week's timetable first. By the weekend the feed has usually moved on
+    // to the one archived the following Monday.
+    const weekend = new Date(day).getUTCDay() % 6 === 0;
+    const order = weekend ? [at + 1, at, at - 1] : [at, at - 1, at + 1];
+    for (const dir of order.map((i) => dirs[i]).filter(Boolean)) {
       try {
         meta = await extractDay(day, await use(dir));
       } catch (err) {
+        failed = true;
         console.warn(`  ${day}: ${(err as Error).message}`);
       }
       if (meta) break;
     }
     console.log(
       `${i + 1}/${days.length} ${day}: ` +
-        (meta ? `${meta.snapshots} snapshots, ${meta.tripMatch} trips matched` : 'skipped'),
+        (meta ? `${meta.snapshots} snapshots, ${meta.agreement} agree` : 'skipped'),
     );
+    await rm(`${WORK}/rt-${day}.tar.br`, { force: true });
+    if (!meta && !failed) await writeFile(`${WORK}/days/${day}.skip`, '');
   }
 }
 
 /* ------------------------------------------------------- stage 2: aggregate */
 
+export function plausible(score: Pick<LineScore, 'aggregate' | 'hist'>): boolean {
+  const ran = score.hist.reduce((sum, count) => sum + count, 0);
+  return (
+    score.aggregate.cancelRate <= MAX_SAMPLED_CANCEL_RATE &&
+    score.hist[0] <= ran * MAX_ZERO_DELAY_SHARE
+  );
+}
+
 export async function aggregate(
   days: readonly string[],
   lines: Map<string, TargetLine[]>,
-  skipFlags = 0,
+  {
+    // A trip that never leaves its timetable by a minute is mostly the feed
+    // echoing it back. Leaving those out matches DB's record best.
+    skipFlags = FLAG_TRIP_ALL_ZERO,
+    minDays = MIN_SAMPLE_DAYS,
+    minMonths = MIN_SAMPLE_MONTHS,
+  } = {},
 ): Promise<{ scores: Record<string, LineScore>; used: string[] }> {
   const agg = new Aggregator();
   const spread = new Map<string, Set<string>>();
@@ -474,7 +553,7 @@ export async function aggregate(
     const midnight = Date.parse(`${day}T00:00:00${meta.offset}`);
     for (let i = 0; i < events.length; i += EVENT_FIELDS) {
       const flags = events[i + 4];
-      if (flags & skipFlags) continue;
+      if (flags & skipFlags || Math.abs(events[i + 2]) >= MAX_SAMPLED_DELAY_MIN) continue;
       for (const line of matched[events[i]]) {
         const station = line.resolve(meta.stops[events[i + 1]] ?? '');
         if (!station) continue;
@@ -492,12 +571,10 @@ export async function aggregate(
     }
   }
   const scores = Object.fromEntries(
-    Object.entries(agg.result()).filter(([id]) => {
+    Object.entries(agg.result()).filter(([id, score]) => {
+      if (!plausible(score)) return false;
       const seen = [...(spread.get(id) ?? [])];
-      return (
-        seen.length >= MIN_SAMPLE_DAYS &&
-        new Set(seen.map((d) => d.slice(0, 7))).size >= MIN_SAMPLE_MONTHS
-      );
+      return seen.length >= minDays && new Set(seen.map((d) => d.slice(0, 7))).size >= minMonths;
     }),
   );
   return { scores, used };
@@ -508,7 +585,15 @@ async function main(): Promise<void> {
   const { from, to } = db.window;
   const days = sampleDays(from, to);
   console.log(`window ${from}..${to}: ${days.length} sample days`);
-  await extract(days);
+  const missing = days.filter(
+    (d) => !existsSync(`${WORK}/days/${d}.json`) && !existsSync(`${WORK}/days/${d}.skip`),
+  );
+  const batch = Number(process.env.PUNCTUALITY_LOCAL_BATCH) || missing.length;
+  await extract(missing.slice(0, batch));
+  if (batch < missing.length) {
+    console.log(`${missing.length - batch} days left to extract; run again`);
+    return;
+  }
   const registry = (
     JSON.parse(await readFile('data/lines.json', 'utf8')) as {
       lines: { id: string; ref: string; mode: string }[];

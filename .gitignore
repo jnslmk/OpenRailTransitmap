@@ -8,6 +8,7 @@ public/fonts/
 public/logos/
 public/lines.json
 public/punctuality.json
+public/punctuality-local.json
 public/operator-logos.json
 public/places.geojson
 public/line-bounds.json
