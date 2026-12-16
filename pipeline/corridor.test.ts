@@ -289,3 +289,18 @@ test('a line ending just beyond a collapsed junction is not folded back', () => 
       assert.ok(east[i] >= east[i - 1], `turns back at ${east[i].toFixed(0)} m east`);
   }
 });
+
+test('where a branch leaves just short of a terminus, lines end at the junction', () => {
+  // Carried on past it, the terminating lines would jog sideways as the bundle
+  // re-centres without the branch.
+  const c = conflate(
+    {
+      west: way([-2000, 0], [0, 0]),
+      end: way([0, 0], [80, 0]),
+      branch: way([0, 0], [400, 300], [1500, 700]),
+    },
+    { one: ['west', 'end'], two: ['west'], onward: ['west', 'branch'] },
+  );
+  assert.ok(Math.abs(lengthOf(c, 'one') - lengthOf(c, 'two')) < 1);
+  assert.ok(lengthOf(c, 'one') < 2030);
+});
