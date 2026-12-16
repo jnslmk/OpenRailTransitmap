@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { readTripUpdates, tarEntries, type TripUpdate } from './lib/gtfs-rt.ts';
 import {
   agrees,
+  isBlend,
   matchRoute,
   plausible,
   sampleDays,
@@ -172,4 +173,24 @@ test('plausible rejects mass cancellations and an echoed timetable', () => {
   assert.equal(plausible(score([60, 40], 0.05)), true);
   assert.equal(plausible(score([60, 40], 0.5)), false);
   assert.equal(plausible(score([99, 1], 0.05)), false);
+});
+
+test('matchRoute lets a light rail route run a suburban U line', () => {
+  const lines = targetLines([{ id: 'suburban|vvs|u1', ref: 'U1', mode: 'suburban' }], {
+    'suburban|vvs|u1': ['Markt', 'Theater', 'Zoo'],
+  });
+  assert.equal(matchRoute({ ref: 'U1', type: 1 }, ['Markt', 'Theater', 'Zoo'], lines).length, 1);
+});
+
+test('isBlend spots a second town behind one map entry', () => {
+  const own = new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+  const elsewhere = new Set(['t', 'u', 'v', 'w', 'x', 'y', 'a']);
+  assert.equal(isBlend(own, [{ stations: elsewhere, stops: 10 }]), true);
+  // A short working of the same line adds nothing new.
+  assert.equal(
+    isBlend(own, [{ stations: new Set(['a', 'b', 'c', 'd', 'e', 'f']), stops: 6 }]),
+    false,
+  );
+  // A few shared names in another city's long route are coincidence.
+  assert.equal(isBlend(own, [{ stations: elsewhere, stops: 40 }]), false);
 });
