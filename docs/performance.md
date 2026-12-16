@@ -20,12 +20,14 @@ It prints each scenario against its threshold and writes JSON next to the run. I
 - **Tile-parse cost scales with layers x features.** The six highlight layers became one invisible `route-count` layer for the legend, and the hover overlay exists only from z11 and only on devices that can hover.
 - **Tapers have a source layer of their own** (`tapers`, cut in `pipeline/tiles.sh`). They were about half the route features of a city view, and every line layer's filter ran over them although none draws them. The app reads only that layer, with no filter.
 - **Matching features are merged below z9.** `lenM` and `taperFallback` are read only by the badges, which start at z9, and kept every stretch a feature of its own. Without them the z7 national view went from 112k route features and 1036 KB (gzip) to 23.5k and 733 KB. z9 and above are unchanged.
-- **The cold load gets one early taper pass**, over the tiles that have arrived. Curves start about 0.17 s after the first lines on a desktop, not 0.5-1.0 s.
+- **The cold load gets one early taper pass**, over the tiles that have arrived. The first curves follow the first lines by about 0.2 s on a desktop and 0.25-0.4 s on the phone profile (before: 0.5-1.0 s and 1.3-4 s). They can be as few as a fifth of the view's curves; the rest come with the settled pass, when they did before.
 - **MapLibre runs three tile workers** (its default is one).
 - **The legend recount** runs in idle time, one screen cell at a time.
 - **The sidebar** lays out only visible rows and does not rebuild an unchanged line list.
 
 ## What is left
+
+A reader who zooms within the first second or so of a cold load pays for the early pass: in a zoom to z10 fired as the first lines appeared, the last rail tile arrived 0.6-0.8 s later than without it (desktop). The pass is already spent by then; its curves are dropped so they are not re-tiled on the way.
 
 Tile weight, still. At z9 and z10 the taper features are about three quarters of a dense tile's bytes, mostly their four unclipped endpoints (`ax`, `ay`, `bx`, `by`), which are unique doubles and do not compress. Sending those as integers would save about a tenth of the taper layer. Coarser tile detail below z9 (`-D 11`) would take another fifth off a national view but quantises every line, so it was not taken.
 
