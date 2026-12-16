@@ -402,7 +402,7 @@ const STRINGS: Strings = {
   byStation: 'Stations with the lowest punctuality first',
   noPunctuality: 'No punctuality record for this line',
   punctualityAttribution:
-    'Punctuality: <a href="https://huggingface.co/datasets/piebro/deutsche-bahn-data">Deutsche Bahn open data</a> (CC BY 4.0)',
+    'Punctuality: <a href="https://huggingface.co/datasets/piebro/deutsche-bahn-data">Deutsche Bahn open data</a> (CC BY 4.0), long-distance lines: <a href="https://gtfs.de/">DELFI e.V. via gtfs.de</a> (CC BY 4.0)',
   punctualityWindow: (months, to) => `${months} month${months === 1 ? '' : 's'} to ${to}`,
   onTimeExplainer: (threshold) => `of departures that ran were under ${threshold} minutes late`,
   // The interface is English, so its numbers are grouped and pointed the
