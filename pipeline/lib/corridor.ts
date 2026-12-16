@@ -51,7 +51,7 @@ export const CORRIDOR_RULES: Record<CorridorClass, CorridorRule> = {
   rail: { toleranceM: 100, spurM: 200, twinM: 250, junctionM: 350, terminusM: 100 },
   // Held tight on purpose, so that a pair of one-way streets a block apart
   // stays two streets.
-  street: { toleranceM: 18, spurM: 60, twinM: 35, junctionM: 30, terminusM: 30 },
+  street: { toleranceM: 18, spurM: 60, twinM: 35, junctionM: 50, terminusM: 30 },
 };
 
 /** Longest stretch of track assigned to the spine as one piece. */
