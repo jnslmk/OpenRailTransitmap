@@ -540,6 +540,8 @@ interface Candidate {
   aChainIdx: number;
   aFromStart: boolean;
   aHalf: number;
+  /** End `a` is a through curve's: already trimmed, so trim nothing more there. */
+  shared?: boolean;
   bIdx: number;
   bChainIdx: number;
   bFromStart: boolean;
@@ -558,6 +560,9 @@ const THROUGH_JUNCTION_ALIGN = 0.7;
  * treating symmetric forks (margin = 0) as ambiguous.
  */
 const THROUGH_JUNCTION_MARGIN = 0.002;
+
+/** Sharpest turn (cos 60 deg) a third leg may make off the trunk and still be curved onto it. */
+const BRANCH_ALIGN = 0.5;
 
 /**
  * At a `deg >= 3` junction for one line, greedily pair the best collinear
@@ -1057,6 +1062,8 @@ export function resolveTapers(
   });
 
   const candidates: Candidate[] = [];
+  /** Metres a line's curve takes off each end, for a branch that shares it. */
+  const halfAt = new Map<string, number>();
   const pairedEnds = new Set<string>();
   const connectedChainPairs = new Set<string>();
   const chainKey = (ref: EndRef) => `${ref.segIdx}:${ref.chainIdx}`;
@@ -1096,6 +1103,8 @@ export function resolveTapers(
     refB: EndRef,
     allowSameSlot: boolean,
     decision?: JunctionDecision,
+    /** `refA` is the trunk end of a through curve, which this one branches off. */
+    branch = false,
   ) => {
     if (isBundleMirrorFlip(refA, refB)) {
       if (decision) decision.outcome = 'mirror-flip';
@@ -1126,12 +1135,16 @@ export function resolveTapers(
     const upLen = chainLengthM(upChain);
     const downLen = chainLengthM(downChain);
     const symLengthM = fitTaperLength(upLen, downLen, wantM);
+    // Where the trunk now ends for this line. A branch starts there too, or it
+    // would end in mid-air at the junction, its own band's width out.
+    const stemM = branch ? (halfAt.get(endTag(lineId, refA)) ?? 0) : 0;
+    if (branch && stemM === 0 && upSlot === downSlot && upC === downC) return;
 
     // When a near-junction seam involves a very short switch stub (< MIN_TAPER_M)
     // that cannot be trimmed symmetrically, emit a zero-trim direct bridge curve
     // with tiny tangent-aligned lead-in/lead-out points so endpoint normals stay
     // perpendicular to the parent tracks instead of skewing along the gap chord.
-    if (symLengthM === 0 && allowSameSlot) {
+    if (symLengthM === 0 && allowSameSlot && !branch) {
       const upEnd = upChain[upChain.length - 1];
       const downStart = downChain[0];
       const gapM = metres(upEnd, downStart);
@@ -1177,8 +1190,12 @@ export function resolveTapers(
       }
     }
 
-    const fit =
-      symLengthM > 0
+    const legM = Math.min(wantM / 2, MAX_CHAIN_SHARE * downLen);
+    const fit = branch
+      ? stemM + legM >= MIN_ASYMMETRIC_TAPER_M
+        ? { upHalf: stemM, downHalf: legM >= MIN_SIDE_TRIM_M ? legM : 0 }
+        : null
+      : symLengthM > 0
         ? { upHalf: symLengthM / 2, downHalf: symLengthM / 2 }
         : fitAsymmetricTaper(upLen, downLen, wantM);
     if (!fit) {
@@ -1226,6 +1243,10 @@ export function resolveTapers(
       path.push(...steps[k].coords.slice(1));
     }
 
+    if (!branch) {
+      halfAt.set(endTag(lineId, refA), fit.upHalf);
+      halfAt.set(endTag(lineId, refB), fit.downHalf);
+    }
     candidates.push({
       lineId,
       decision,
@@ -1239,6 +1260,7 @@ export function resolveTapers(
       aChainIdx: refA.chainIdx,
       aFromStart: refA.atStart,
       aHalf: fit.upHalf,
+      shared: branch,
       bIdx: refB.segIdx,
       bChainIdx: refB.chainIdx,
       bFromStart: refB.atStart,
@@ -1307,6 +1329,28 @@ export function resolveTapers(
       for (const [refA, refB] of pairs) {
         connectedChainPairs.add(chainPairTag(lineId, refA, refB));
         tryAddCandidate(lineId, refA, refB, false, traced.get(traceKey(refA, refB)));
+      }
+      // A third leg of the same line - a route that runs in and out of a
+      // terminus, or has variants - branches off whichever trunk end it carries
+      // on from most nearly.
+      const outward = (ref: EndRef): [number, number] => {
+        const d = endDirection(segments[ref.segIdx].chains[ref.chainIdx], ref.atStart);
+        return ref.atStart ? d : [-d[0], -d[1]];
+      };
+      const paired = pairs.flat();
+      for (const leg of lineRefs) {
+        if (paired.includes(leg)) continue;
+        const [x, y] = outward(leg);
+        let stem: EndRef | undefined;
+        let align = BRANCH_ALIGN;
+        for (const end of paired) {
+          const [u, v] = outward(end);
+          const score = -(x * u + y * v);
+          if (score >= align) [stem, align] = [end, score];
+        }
+        if (stem) {
+          tryAddCandidate(lineId, stem, leg, true, traced.get(traceKey(stem, leg)), true);
+        }
       }
     }
   }
@@ -1401,7 +1445,9 @@ export function resolveTapers(
     trimTotal.set(key, (trimTotal.get(key) ?? 0) + metres);
   };
   for (const candidate of candidates) {
-    bump(candidate.aIdx, candidate.aChainIdx, candidate.lineId, candidate.aHalf);
+    if (!candidate.shared) {
+      bump(candidate.aIdx, candidate.aChainIdx, candidate.lineId, candidate.aHalf);
+    }
     bump(candidate.bIdx, candidate.bChainIdx, candidate.lineId, candidate.bHalf);
   }
   const collides = (segIdx: number, chainIdx: number, lineId: string) =>
@@ -1449,14 +1495,16 @@ export function resolveTapers(
     if (candidate.decision)
       candidate.decision.outcome =
         candidate.aHalf === 0 && candidate.bHalf === 0 ? 'zero-trim' : 'taper';
-    addTrim(
-      candidate.aIdx,
-      candidate.aChainIdx,
-      candidate.lineId,
-      candidate.aFromStart,
-      candidate.aHalf,
-      candidate.minzoom,
-    );
+    if (!candidate.shared) {
+      addTrim(
+        candidate.aIdx,
+        candidate.aChainIdx,
+        candidate.lineId,
+        candidate.aFromStart,
+        candidate.aHalf,
+        candidate.minzoom,
+      );
+    }
     addTrim(
       candidate.bIdx,
       candidate.bChainIdx,
