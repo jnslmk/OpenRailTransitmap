@@ -6,7 +6,8 @@
  * carrying four different `network` values along the Rheintalbahn, or `IC 62`
  * split between `DB Intercity` and `DB IntercityExpress`). Keying strictly on
  * `mode|network|ref` turns one physical service into multiple overlapping bands
- * on the same track.
+ * on the same track. `splitDistantRelations` does the opposite for entries that
+ * merge separate towns' networks under one association key.
  *
  * After parallel tracks are collapsed onto canonical way ids, overlapping
  * variants of the same `(mode, normalizedRef)` share a substantial fraction of
@@ -25,12 +26,16 @@ export interface LineRelation {
   stopIds: string[];
 }
 
-/** Partition relations only when their known geometries are far apart. */
-export function splitDistantRelations(
-  relations: readonly LineRelation[],
+/**
+ * Partition relations only when their known geometries are far apart. Relations
+ * sharing a way or stop always stay together, so branches and short workings
+ * of one network remain one line; `distanceM` is the town-separation threshold.
+ */
+export function splitDistantRelations<T extends LineRelation>(
+  relations: readonly T[],
   geom: ReadonlyMap<string, Coord[]>,
   distanceM = 30_000,
-): LineRelation[][] {
+): T[][] {
   const parent = relations.map((_, i) => i);
   const root = (i: number): number => {
     while (parent[i] !== i) i = parent[i];
@@ -71,7 +76,7 @@ export function splitDistantRelations(
       if (shared || near) parent[root(i)] = root(j);
     }
   }
-  const groups = new Map<number, LineRelation[]>();
+  const groups = new Map<number, T[]>();
   relations.forEach((rel, i) => {
     const r = root(i),
       group = groups.get(r) ?? [];
