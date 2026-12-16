@@ -633,6 +633,26 @@ export function conflateCorridors(
     rules.set(lineId, rule);
   }
 
+  pruneLines(graph, coverage, rules);
+
+  // --- 3. contract back into polylines ----------------------------------------
+  mergeTwins(graph, coverage, rules);
+  unshortcut(graph, coverage);
+  consolidate(graph, coverage, rules);
+  // Collapsing junctions brings the ends of paths together that were apart, so
+  // a line can now run down both sides of a loop and leave one as a stub.
+  pruneLines(graph, coverage, rules);
+  levelEnds(graph, coverage, rules);
+  smooth(graph, coverage);
+  return contract(graph, coverage);
+}
+
+/** Take each line off the doubled paths and short dead ends it does not need. */
+function pruneLines(
+  graph: Graph,
+  coverage: ReadonlyMap<string, Set<number>>,
+  rules: ReadonlyMap<string, CorridorRule>,
+): void {
   // How many lines take each edge, so that every line keeps the same side.
   const usage = new Uint16Array(graph.from.length);
   for (const edges of coverage.values()) for (const e of edges) usage[e]++;
@@ -641,14 +661,6 @@ export function conflateCorridors(
     pruneTwins(graph, covered, usage, rule.twinM);
     pruneSpurs(graph, covered, rule.spurM);
   }
-
-  // --- 3. contract back into polylines ----------------------------------------
-  mergeTwins(graph, coverage, rules);
-  unshortcut(graph, coverage);
-  consolidate(graph, coverage, rules);
-  levelEnds(graph, coverage, rules);
-  smooth(graph, coverage);
-  return contract(graph, coverage);
 }
 
 /** A line's edges cut into runs from one junction or dead end to the next. */

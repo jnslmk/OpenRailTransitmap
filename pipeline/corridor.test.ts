@@ -205,3 +205,31 @@ test('a line that ends well short of another keeps its own terminus', () => {
   );
   assert.ok(lengthOf(c, 'two') < 1300);
 });
+
+test('collapsing a junction leaves no line a stub in mid-air', () => {
+  // Two branches meet in the east and start at switches 310 m apart. Collapsing
+  // those switches to one point makes a loop of the two.
+  const c = conflate(
+    {
+      west: way([-1500, 0], [0, 40]),
+      lower: way([0, 40], [500, 60], [1220, 80]),
+      link: way([0, 40], [290, 140]),
+      north: way([290, 140], [190, 960]),
+      upper: way([290, 140], [610, 240], [1220, 80]),
+    },
+    { through: ['west', 'lower'], turning: ['north', 'upper'] },
+  );
+  // Every end of a line is one of the ends of the track it runs on.
+  const stubs = (line: string, ends: Coord[]) => {
+    const tips = new Map<string, Coord[]>();
+    for (const id of c.lineWays.get(line)!) {
+      const g = c.geom.get(id)!;
+      for (const p of [g[0], g.at(-1)!]) tips.set(p.join(), [...(tips.get(p.join()) ?? []), p]);
+    }
+    return [...tips.values()].filter(
+      (t) => t.length === 1 && !ends.some((end) => metres(end, t[0]) < 250),
+    );
+  };
+  assert.deepEqual(stubs('through', [at(-1500, 0), at(1220, 80)]), []);
+  assert.deepEqual(stubs('turning', [at(190, 960), at(1220, 80)]), []);
+});
