@@ -23,11 +23,13 @@ stations is needed.
 | Piece | Where |
 |---|---|
 | Per-line station lists (the join key) | `pipeline/build.ts` → `data/line-stations.json` |
-| Download, join, aggregate | `pipeline/punctuality.ts` → `data/punctuality.json` |
-| Tests | `pipeline/punctuality.test.ts` and `src/punctuality.test.ts` (`npm test`) |
-| Client seam | `src/punctuality.ts` |
+| Which timetable line each long-distance train runs as | `pipeline/train-lines.ts` → `data/train-lines.json` |
+| Recorded scores (rail) | `pipeline/punctuality.ts` → `data/punctuality.json` |
+| Sampled estimates (tram, U-Bahn, operators outside DB's record) | `pipeline/punctuality-local.ts` → `data/punctuality-local.json` |
+| Tests | `pipeline/punctuality*.test.ts`, `pipeline/train-lines.test.ts`, `src/punctuality.test.ts` |
+| Client seam | `src/punctuality.ts` (merges the two files; a recorded score wins) |
 | Rendering | `src/main.ts:refreshCoverage` supplies the list and inspector through `src/ui.ts:setCoverage` |
-| Refresh | `npm run build:punctuality`, then commit `data/punctuality.json` |
+| Refresh | see [Refreshing](#refreshing) |
 | Publish | `npm run publish:data` (CI step "Publish committed data to the site") |
 
 ## Data source
@@ -44,8 +46,8 @@ stations**).
 ## What the data turned out to be (measured, not assumed)
 
 Probed against `data-2026-07.parquet` — 14,052,153 rows, 115 row groups,
-591 MB, **SNAPPY only** (so `hyparquet` alone decodes it; no
-`hyparquet-compressors`).
+591 MB. The files were SNAPPY then; they have since been republished with
+**ZSTD**, which needs `hyparquet-compressors`.
 
 - **`delay_in_min` is the departure delay.** It matched
   `departure_change_time − departure_planned_time` exactly on every sampled
@@ -178,89 +180,60 @@ Where two lines with the same ref genuinely call at the same station, the row is
 **dropped, not guessed at** — a wrong attribution silently corrupts a published
 score in a way nothing downstream can detect.
 
-Measured over the full 12-month window (2025-08 … 2026-07): **110,787,442 of
-122,717,388 rows with a usable ref attributed (90%)**, 477 distinct
-`(ref, station)` pairs left ambiguous, **730 of 899** regional and suburban
-lines scored. Weighted mean on-time share across them is **85.0%**, which sits
-where DB's own published regional figures do.
+Measured over the full 12-month window (2025-12 … 2026-11): **145,541,224 of
+160,360,265 rows with a usable ref attributed (91%)**, 498 distinct
+`(ref, station)` pairs left ambiguous, **732 of 899** regional and suburban
+lines scored from the record.
 
-## Long-distance matching — a different join, not the same one widened
+## Long-distance matching — by train, not by route
 
-Long-distance has no ref to join on at all (see above), so it cannot go
-through `buildIndex`. What it has instead is a *ride*: every long-distance row
-carries `train_line_ride_id`, and a ride's rows, taken together, are the
-itinerary of one scheduled service — see the ICE 618 finding above.
-`buildLongDistanceIndex` attributes the **whole ride** to the one
-long-distance line in `data/line-stations.json` whose station list contains
-**every** stop the ride touched.
+Long-distance rows carry no line: `line_number` is empty for every ICE, IC,
+EC, NJ, EN and RJ row (FLX alone has one). What identifies a service is its
+type and train number, so `data/train-lines.json` says which timetable line
+each number ran as.
 
-Full containment of the ride's stops, not overlap count and not overlap of
-the line's own stops, is the rule. A candidate wins only if every station the
-ride touched is on its list, however much of the candidate's own route that
-leaves untouched — which is what makes a **partial ride** attributable (a
-train that only ran part of its route this month still has every one of its
-real stops explained by its real line) while keeping a large line from
-winning just by being large: a trunk line that happens to contain two or
-three of a ride's stops gets no credit for the ones it's missing, because it
-is disqualified the moment it's missing any of them. Plain overlap *count*
-does not have that property — scored by count, a big line that coincidentally
-contains most of a small ride's stops can outscore the true, smaller line.
+`npm run build:train-lines` builds it from dated snapshots of gtfs.de's
+long-distance GTFS (DELFI e.V., CC BY 4.0), taken from the Wayback Machine and
+the Mobility Database. GTFS carries no train numbers, so a timetable trip is
+matched to delay rows by station and planned departure minute, and a number is
+assigned a line when at least 90% of its matched trips agree.
 
-**The failure mode this rule accepts, silently, is a single bad day taking
-down a whole month.** A ride pools every calendar day of one scheduled
-service into one station set, so one anomalous day — a reroute, a
-rail-replacement bus leg, a feed glitch that logs the wrong station once —
-adds a stop the real line does not serve, and full containment then fails
-for *every* day that ride covers, not just the bad one. The ride is dropped
-as if the line were never seen that month at all, indistinguishable from a
-service genuinely missing from `data/line-stations.json` — the same shape of
-silence as the Waldshut passage above (a station with no realtime looking
-perfect rather than unmeasured). There is no cheap way to tell "one bad day"
-apart from "this line's OSM route is genuinely incomplete" from the station
-set alone, so nothing here tries to. What *is* measurable: of the 991 rides
-`data-2025-12.parquet` left unmatched, 442 (45%) missed full containment by
-exactly one station and another 369 (37%) by two or three — most "no line
-covers this ride" verdicts are near misses, not wild ones, which is
-consistent with (but does not prove) a single contaminating stop rather than
-a wrong month.
+`buildLongDistanceIndex` then joins a train to a map line:
 
-Ties are dropped rather than guessed at — the same call `buildIndex` makes for
-two lines sharing a ref at one station — and here they are common by
-construction: long-distance lines share corridors for real (IC 30/31/32 down
-the Rhine), and **16 of the 110 long-distance entries in
-`data/line-stations.json` are *exactly* the same three stations** (München
-Hbf, München Ost, Rosenheim) — a clutch of EC services whose OSM route
-relation stops at the Austrian border. Nothing in a month's ride data can tell
-those 16 apart, so rides that only ever touch that shared remainder stay
-unattributed, permanently, until the underlying route data improves.
+- FLX by its line number, WESTbahn by train type `WB`;
+- map lines named after train numbers (EC 80–89, EC 112–115, NJ, EN) directly;
+- otherwise by timetable line, if the two share at least half of the map
+  line's stations. A line filed as IC that the timetable runs as ICE is
+  accepted.
 
-Measured on two full months (`data-2025-12.parquet`, `data-2026-01.parquet`),
-of rides with 2+ distinct stations: **18–24% attribute** (346/1,910 and
-246/1,450), 30–35% tie between two or more lines and are dropped, and the rest
-touch no long-distance line's stations in `data/line-stations.json` at all
-(not necessarily wrong — the candidate pool is only the 110 lines that have a
-station list, not every long-distance service DB operates). Distinct lines
-reached: 24/110 and 18/110 in those two months. A throwaway single-month
-verification run (`PUNCTUALITY_MONTHS=1` against `data-2026-07.parquet`, not
-committed) scored **15 long-distance lines** with real on-time/median/p90
-figures that had never had any before (on-time shares 19.7–71.8%, sample
-sizes 217–9,747 departures — the low end is EC 378 at 19.7%/n=300, the high
-end ICE 49 at n=9,747/53.1% on time). The committed `data/punctuality.json`
-still needs a
-real 12-month re-run (`npm run build:punctuality`) to pick this up; the
-rolling window sees more months and more calendar variation than either
-single-month probe above, so the true reach is at least what's measured here.
+**Why the old join was dropped.** It attributed a whole month's "ride" to the
+one line whose stations contained all of its stops. Checked against the
+timetable on 2025-12 and 2026-07, of the departures that could be checked it
+got 25,069 right and 18,095 wrong: ICE 49 was built mostly from ICE 41 trains,
+and IC 50 entirely from IC 51. Some lines therefore **lost** a score in this
+change (IC 26.1, IC 30, IC 32, IC 50, ICE 39, ICE 83, RJ 27, EC 378).
+
+Still unscored, and why:
+
+- the timetable has no line of that number this year (ICE 2, 8, 39, 84; IC
+  26.1, 30, 32, 37, 50; IC 4, 5, 81);
+- the number was reused for another route (ICE 16), or the map's station list
+  does not fit the timetable line (ICE 83, EC 62);
+- RJ and RJX trains are published without a line number;
+- the line's numbers ran too rarely to reach the reporting floor (EC 378, most
+  EN and several NJ);
+- the map entry is not a DB service (IR, D and private charter lines).
+
+A new timetable year starts each December. Update `TIMETABLE` and `SNAPSHOTS`
+in `pipeline/train-lines.ts` then; the current table covers 2025-12-14 to
+2026-12-12.
 
 ## Design
 
 - **Modes:** regional + suburban join ref-first (`SCORED_MODES`, `buildIndex`).
-  Long-distance carries no `line_number` at all, so it is scored separately by
-  whole-ride itinerary instead (`LONGDISTANCE_TRAIN_TYPES`,
-  `buildLongDistanceIndex` — see Long-distance matching above). Tram and
-  subway refs are bare numbers against an operator-abbreviated `train_type`,
-  which collides far too readily to attribute safely; that one stays
-  deferred — the data model is not mode-specific, so widening scope means
-  solving its ref problem, nothing else.
+  Long-distance is scored by train instead (`LONGDISTANCE_TRAIN_TYPES`,
+  `buildLongDistanceIndex`). DB's record has no trams or U-Bahn; those come
+  from sampled live predictions, below.
 - **The headline and station rows** measure departures that ran. A departure
   counts as on time when it left less than six minutes late. The median and
   90th percentile also use departures that ran.
@@ -307,34 +280,125 @@ single-month probe above, so the true reach is at least what's measured here.
 }
 ```
 
+## Sampled estimates — trams, U-Bahn and other operators
+
+DB's record only covers its own stations, so it has no tram or U-Bahn line at
+all. `pipeline/punctuality-local.ts` estimates those, and rail lines DB does
+not score, from gtfs.de's Germany-wide GTFS-Realtime feed as archived by
+[mirror.traines.eu](https://mirror.traines.eu/), with gtfs.de's weekly static
+timetables from the same archive.
+
+| Source | Licence | History | Access |
+|---|---|---|---|
+| gtfs.de GTFS-Realtime (trip updates) | CC BY-SA 4.0 | archived daily since April 2023 | open, no key |
+| gtfs.de timetable (DELFI) | CC BY 4.0 | archived weekly since April 2023 | open, no key |
+
+What a value is, and is not:
+
+- It is the delay the feed **last predicted** for a stop, not a recorded
+  departure. The panel says so on every such line.
+- Every fifth day of the window is read (73 days, covering every weekday), one
+  snapshot every 20 minutes. A prediction made more than 20 minutes before the
+  departure is ignored.
+- A delay carries forward to later stops until the feed states another, as the
+  GTFS-Realtime specification defines.
+- Delays of 12 hours or more are dropped: some trips are published a day out.
+- A line needs departures on at least 20 sampled days spread over 6 months,
+  besides the usual sample floors.
+
+**Trip ids are plain sequence numbers**, so an id found in a timetable proves
+nothing. Every update is checked against its trip's stop ids and clock times,
+and a day is read only when at least 80% of updates agree with the timetable.
+Weekend days usually need the following Monday's timetable.
+
+These rules keep out what the feed does not really measure:
+
+- A trip that never deviates from the timetable by a full minute is left out.
+  Most are the feed echoing the timetable back.
+- No score for a line with more than 20% of departures cancelled. Nuremberg's
+  trams have about half of all stops flagged as skipped.
+- No score for a line with more than 95% of departures at exactly zero delay.
+- No score where a second route of the same number explains other stations of
+  the map entry. Some entries join two towns' lines (Halle's and Leipzig's
+  trams), and one figure would describe neither.
+- No score unless the station breakdown covers a quarter of the line.
+
+**How far to trust it** (measured, 69 days, against DB's record on the rail
+lines both cover, same window):
+
+| On-time share, estimate minus record | S-Bahn (136 lines) | Regional (519 lines) |
+|---|---|---|
+| mean | +0.8 points | +1.4 points |
+| typical (median) absolute difference | 1.3 points | 2.1 points |
+| 9 in 10 lines within | 3.6 points | 5.4 points |
+| median delay, mean difference | −0.1 min | −0.1 min |
+
+There is no such check for trams and U-Bahn, which have no recorded source;
+their accuracy is assumed to be similar, not measured.
+
+Four of the 73 days (2026-07-29, 08-08, 09-12, 10-22) were skipped because no
+archived timetable matched them.
+
+Lines are matched by ref, mode and station names: at least three shared
+stations, half of the map line's stations and 40% of the route's stops.
+
+A recorded score always wins: `src/punctuality.ts:withSampled` only fills lines
+`data/punctuality.json` does not have.
+
 ## Why it is not in the nightly build
 
 The upstream files are published monthly, so a nightly recompute would re-read
 ~1.5 GB for the same answer. CI runs with `contents: read` and cannot push, so —
 exactly like `data/stop-ids.json` — the output is committed and CI only copies
-it into `public/`. A human runs `npm run build:punctuality` when a new month
-lands. `PUNCTUALITY_MONTHS=1` shortens the window for a development run.
+it into `public/`. A human refreshes them.
+
+## Refreshing
+
+1. Once per timetable year, in December: update `TIMETABLE` and `SNAPSHOTS` in
+   `pipeline/train-lines.ts`, run `npm run build:train-lines`.
+2. When a new month of DB data lands: `npm run build:punctuality` (about 15
+   minutes). `PUNCTUALITY_MONTHS=1` shortens the window for a development run.
+3. Then `npm run build:punctuality-local`, which takes its window from step 2.
+   The first run downloads about 60 GB and takes some five hours; it resumes
+   where it stopped, and `PUNCTUALITY_LOCAL_BATCH=n` bounds one run to n days.
+4. Commit the changed files in `data/`.
+
+## Coverage
+
+Window 2025-12 … 2026-11.
+
+| Mode | Lines | Recorded | Estimated | No score |
+|---|---|---|---|---|
+| Long-distance | 124 | 73 | 0 | 51 |
+| Regional | 692 | 574 | 15 | 103 |
+| S-Bahn | 207 | 158 | 25 | 24 |
+| U-Bahn | 52 | 0 | 46 | 6 |
+| Tram | 338 | 0 | 248 | 90 |
+| **All** | **1413** | **805** | **334** | **274** |
+
+Why the other 223 non-long-distance lines have none:
+
+| Cause | Lines |
+|---|---|
+| In neither source (mostly heritage, private and foreign services) | 96 |
+| Map entry's name or stations do not match the timetable (mostly entries joining several towns) | 26 |
+| No station list on the map | 25 |
+| Live data on too few sampled days | 24 |
+| Entry merges two towns, or station breakdown too thin | 20 |
+| Feed flags most stops skipped (mainly Nuremberg) | 16 |
+| DB departures cannot be told apart from another line | 5 |
+| In the timetable, no live data | 4 |
+| Feed only echoes the timetable | 3 |
+| DB publishes no realtime | 2 |
+| Too few departures | 2 |
+
+The long-distance reasons are listed under Long-distance matching.
 
 ## Remaining
 
-- **Coverage skew.** Files before 2025-11 only cover the top 100 stations, so
-  regional lines through small stations have ~9 months of real data in a
-  12-month window, not 12. Self-correcting from 2026-11 onwards.
-- **Tram and subway** are unscored — see `SCORED_MODES`. Long-distance is now
-  scored (see Long-distance matching above), but only reaches a minority of
-  the 110 candidate lines: 16 of them are permanently indistinguishable from
-  each other on the data `data/line-stations.json` currently has (identical
-  truncated station lists), and more share enough of a corridor that most
-  months tie rather than attribute. Improving the underlying OSM route
-  relations (so a shared-corridor line's unique endpoints are actually in its
-  station list) would raise this without any change here.
-- **Time of day is not split.** "My 07:42" is a different question from "this
-  line on average", and `departure_planned_time` makes a peak/off-peak or
-  hour-of-day profile computable. Deliberately deferred.
-- **The full histogram is published but only four bands are drawn from it.** A
-  histogram or exceedance chart in the panel needs no pipeline change.
-- The 169 regional/suburban lines that score nothing are mostly below the
-  reporting floors or run entirely through stations without realtime; no one
-  has walked the list to confirm there is no matcher bug hiding in it.
-- A full pass takes ~13 min wall clock, most of it parked on rate-limit
-  windows rather than transferring.
+- **Map registry.** Many tram entries join the same number from several towns
+  under one transport association (Halle and Leipzig, Jena and Erfurt,
+  Frankfurt (Oder) and Cottbus). Splitting them in `pipeline/build.ts` would let
+  most of them be scored; it would also change line ids.
+- **Time of day is not split** beyond the bands in the data.
+- **The full histogram is published but only four bands are drawn from it.**

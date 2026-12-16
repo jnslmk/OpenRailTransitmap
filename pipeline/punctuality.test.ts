@@ -141,118 +141,120 @@ test('memoises without changing the answer', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The long-distance join: whole-ride itinerary matching
+// The long-distance join: by train
 // ---------------------------------------------------------------------------
 
-// Real corridors, trimmed to what each test needs. IC 87 and the stop
-// spellings are the Gäubahn (Stuttgart - Tuttlingen); EC 80/EC 81 are two of
-// the 16 real long-distance entries in data/line-stations.json whose OSM
-// route relation stops at the Austrian border, leaving them with the exact
-// same three-station remainder - a genuine, not a fabricated, ambiguity.
+// Real shapes: a timetable line, a pair of train numbers ("EC 88"/"EC 89")
+// beside a timetable line of the same name, a renumbered line whose stations no
+// longer agree (ICE 16), a FlixTrain line and an operator.
 const LD_STATIONS = {
-  'longdistance|db intercity|ic 87': [
-    'Böblingen',
-    'Horb',
-    'Rottweil',
-    'Singen (Hohentwiel)',
-    'Stuttgart Hauptbahnhof',
-    'Tuttlingen',
-  ],
-  'longdistance|db intercityexpress|ice 49': [
-    'Hamburg Hauptbahnhof',
+  'longdistance|x|ic 77': ['Amsterdam Centraal', 'Berlin Hauptbahnhof', 'Hannover Hauptbahnhof'],
+  'longdistance|x|ice 10': [
     'Berlin Hauptbahnhof',
-    'Leipzig Hauptbahnhof',
-    'München Hauptbahnhof',
+    'Hannover Hauptbahnhof',
+    'Bielefeld Hauptbahnhof',
   ],
-  'longdistance|db intercity;eurocity;öbb|ec 80': [
-    'München Hauptbahnhof',
-    'München Ost',
-    'Rosenheim',
+  'longdistance|x|ice 16': [
+    'Saarbrücken Hauptbahnhof',
+    'Mannheim Hauptbahnhof',
+    'Berlin Hauptbahnhof',
   ],
-  'longdistance|db intercity;eurocity;öbb|ec 81': [
-    'München Hauptbahnhof',
-    'München Ost',
-    'Rosenheim',
-  ],
-  'suburban|s-bahn nowhere|s9': ['Foo Hauptbahnhof', 'Bar Hauptbahnhof'],
+  'longdistance|x|ec 88': ['München Hauptbahnhof', 'München Ost', 'Rosenheim'],
+  'longdistance|x|ec 89': ['München Hauptbahnhof', 'München Ost', 'Rosenheim'],
+  'longdistance|x|flx 10': ['Berlin Südkreuz', 'Erfurt Hauptbahnhof'],
+  'longdistance|x|westbahn': ['München Hauptbahnhof', 'Rosenheim'],
+  'longdistance|x|nj 40491': ['Hamburg-Altona', 'München Ost'],
+  'suburban|x|s9': ['Foo Hauptbahnhof', 'Bar Hauptbahnhof'],
 };
-const LD_MODES: Record<string, string> = {
-  'longdistance|db intercity|ic 87': 'longdistance',
-  'longdistance|db intercityexpress|ice 49': 'longdistance',
-  'longdistance|db intercity;eurocity;öbb|ec 80': 'longdistance',
-  'longdistance|db intercity;eurocity;öbb|ec 81': 'longdistance',
-  'suburban|s-bahn nowhere|s9': 'suburban',
+const LD_REFS: Record<string, string> = {
+  'longdistance|x|ic 77': 'IC 77',
+  'longdistance|x|ice 10': 'ICE 10',
+  'longdistance|x|ice 16': 'ICE 16',
+  'longdistance|x|ec 88': 'EC 88',
+  'longdistance|x|ec 89': 'EC 89',
+  'longdistance|x|flx 10': 'FLX 10',
+  'longdistance|x|westbahn': 'WESTbahn',
+  'longdistance|x|nj 40491': 'NJ 40491',
+  'suburban|x|s9': 'ICE 10',
 };
-const ldIndex = () => buildLongDistanceIndex(LD_STATIONS, (id) => LD_MODES[id]);
-
-test('attributes a ride to the one line whose stations cover every stop it made', () => {
-  const ix = ldIndex();
-  assert.equal(
-    ix.match([
-      'Böblingen',
-      'Horb',
-      'Rottweil',
-      'Singen (Hohentwiel)',
-      'Stuttgart Hauptbahnhof',
-      'Tuttlingen',
-    ]),
-    'longdistance|db intercity|ic 87',
+const TRAIN_LINES = {
+  source: '',
+  attribution: '',
+  validFrom: '2025-12-14',
+  validTo: '2026-12-12',
+  lines: {
+    'ICE 10': { trains: ['ICE 645'], stations: ['Berlin Hbf', 'Hannover Hbf', 'Bielefeld Hbf'] },
+    'ICE 16': {
+      trains: ['ICE 1040'],
+      stations: ['Berlin Hbf', 'Bremen Hbf', 'Oldenburg(Oldb)Hbf'],
+    },
+    'ICE 77': {
+      trains: ['ICE 146'],
+      stations: ['Amsterdam Centraal', 'Berlin Hbf', 'Hannover Hbf'],
+    },
+    'EC 89': { trains: ['EC 81'], stations: ['München Hbf', 'München Ost', 'Rosenheim'] },
+  },
+};
+const ldIndex = () =>
+  buildLongDistanceIndex(
+    LD_STATIONS,
+    (id) => (id.startsWith('suburban') ? 'suburban' : 'longdistance'),
+    (id) => LD_REFS[id],
+    TRAIN_LINES,
   );
+const train = (name: string, stations: string[], lineNumber: string | null = null) => {
+  const [type, number] = name.split(' ');
+  return { type, number, lineNumber, inTimetable: true, stations };
+};
+
+test('attributes a train to the line the timetable puts it on, never by its stops', () => {
+  const ix = ldIndex();
+  assert.deepEqual(ix.match(train('ICE 645', ['Berlin Hbf'])), ['longdistance|x|ice 10']);
+  // The same stops under a number the timetable does not know prove nothing.
+  assert.deepEqual(ix.match(train('ICE 999', ['Berlin Hbf', 'Hannover Hbf', 'Bielefeld Hbf'])), []);
 });
 
-test("a partial ride - fewer stops than the line has - still attributes, in the feed's own spelling", () => {
-  const ix = ldIndex();
-  // A train that this month only ever ran Hamburg - Berlin - Leipzig, never
-  // reaching ICE 49's fourth stop, and named with the feed's "Hbf" rather
-  // than the OSM "Hauptbahnhof" the line list was built from.
-  assert.equal(
-    ix.match(['Hamburg Hbf', 'Berlin Hbf', 'Leipzig Hbf']),
-    'longdistance|db intercityexpress|ice 49',
-  );
+test('a line number is shared between IC and ICE', () => {
+  assert.deepEqual(ldIndex().match(train('ICE 146', [])), ['longdistance|x|ic 77']);
 });
 
-test('a stop the winning line does not serve at all sinks the whole ride', () => {
+test('a timetable line whose stations disagree with the map line is not joined', () => {
   const ix = ldIndex();
-  // Gäufelden is a real Gäubahn stop but not one on IC 87's list - the ride
-  // is dropped rather than attributed on the three stops that do match.
-  assert.equal(ix.match(['Stuttgart Hauptbahnhof', 'Böblingen', 'Horb', 'Gäufelden']), null);
-  assert.equal(ix.stats.unmatched, 1);
+  assert.equal(ix.joins.has('longdistance|x|ice 16'), false);
+  assert.deepEqual(ix.match(train('ICE 1040', ['Berlin Hbf'])), []);
 });
 
-test('drops a ride two lines could equally claim rather than guessing', () => {
+test('paired train numbers mean trains, even where a timetable line has the name', () => {
   const ix = ldIndex();
-  assert.equal(ix.match(['München Hauptbahnhof', 'München Ost', 'Rosenheim']), null);
-  assert.equal(ix.stats.ambiguous, 1);
+  const stops = ['München Hbf', 'München Ost', 'Rosenheim'];
+  assert.deepEqual(ix.match(train('EC 89', stops)), ['longdistance|x|ec 89']);
+  assert.deepEqual(ix.match(train('ECE 88', stops)), ['longdistance|x|ec 88']);
+  assert.deepEqual(ix.match(train('EC 81', stops)), []);
 });
 
-test('never attributes to a line outside the longdistance mode', () => {
+test('a train number has to be borne out by two of the stations', () => {
   const ix = ldIndex();
-  // These two stations are the S9's whole route - a real match if the S9
-  // were wrongly in the candidate pool, but it is filed under 'suburban'.
-  assert.equal(ix.match(['Foo Hauptbahnhof', 'Bar Hauptbahnhof']), null);
-  assert.equal(ix.stats.unmatched, 1);
+  assert.deepEqual(ix.match(train('NJ 40491', ['Hamburg-Altona', 'Fulda'])), []);
+  assert.deepEqual(ix.match(train('NJ 40491', ['Hamburg-Altona', 'München Ost'])), [
+    'longdistance|x|nj 40491',
+  ]);
 });
 
-test('a single-station ride cannot discriminate between lines, so it is not attributed', () => {
+test('FlixTrain joins on its line number and WESTbahn on its train type', () => {
   const ix = ldIndex();
-  assert.equal(ix.match(['Stuttgart Hauptbahnhof']), null);
-  assert.equal(ix.stats.tooSmall, 1);
+  assert.deepEqual(ix.match(train('FLX 1234', [], '10')), ['longdistance|x|flx 10']);
+  assert.deepEqual(ix.match(train('WB 912', ['München Hbf', 'Rosenheim'])), [
+    'longdistance|x|westbahn',
+  ]);
 });
 
-test("a ride touching no long-distance line's stations matches nothing", () => {
+test('train numbers are not carried outside their timetable year', () => {
   const ix = ldIndex();
-  assert.equal(ix.match(['Nowhereville', 'Somewhere Else']), null);
-  assert.equal(ix.stats.unmatched, 1);
-});
-
-test('repeated stops in a ride do not inflate or change the answer', () => {
-  const ix = ldIndex();
-  // A ride's rows accumulate the same stop across many calendar days, so the
-  // input is rarely a clean set - match() must not assume it already is one.
-  assert.equal(
-    ix.match(['Böblingen', 'Böblingen', 'Horb', 'Horb', 'Rottweil']),
-    'longdistance|db intercity|ic 87',
-  );
+  const before = { ...train('ICE 645', ['Berlin Hbf']), inTimetable: false };
+  assert.deepEqual(ix.match(before), []);
+  assert.deepEqual(ix.match({ ...train('FLX 1234', [], '10'), inTimetable: false }), [
+    'longdistance|x|flx 10',
+  ]);
 });
 
 // ---------------------------------------------------------------------------
@@ -534,8 +536,6 @@ test('geographic qualifiers cannot attribute a row to a different town', () => {
   assert.equal(ix.match('re8', 'Neustadt (Holst)'), null);
   assert.equal(ix.match('re8', 'Bergheim (Erft)'), null);
   assert.equal(ix.match('re8', 'Mühlhausen (Enz)'), null);
-  const ld = buildLongDistanceIndex(lines, () => 'longdistance');
-  assert.equal(ld.match(['Neustadt (Dosse)', 'Bergheim (Erft)']), null);
 });
 
 test('real station names retain compatible feed qualifiers and platform suffixes', () => {
@@ -567,7 +567,7 @@ test('real station names retain compatible feed qualifiers and platform suffixes
 });
 
 // Opt in with PUNCTUALITY_REPLAY=1. The committed scores contain station
-// sets, not original ride IDs; long-distance sets are therefore proxies.
+// sets, not original rows, so this replays the regional and suburban join only.
 test(
   'replay committed scores against the pre-audit join',
   { skip: !process.env.PUNCTUALITY_REPLAY },
@@ -595,8 +595,6 @@ test(
     const ref = (id: string) => byId.get(id)?.ref;
     const oldRegional = baseline.buildIndex(stations, mode, ref);
     const newRegional = buildIndex(stations, mode, ref);
-    const oldLong = baseline.buildLongDistanceIndex(stations, mode);
-    const newLong = buildLongDistanceIndex(stations, mode);
     const counts = {
       pairs: 0,
       baseline: 0,
@@ -604,42 +602,27 @@ test(
       lost: 0,
       gained: 0,
       moved: 0,
-      longSets: 0,
-      longBaseline: 0,
-      longCurrent: 0,
-      longLost: 0,
-      longGained: 0,
-      longMoved: 0,
     };
     const losses: string[] = [];
     for (const [id, score] of Object.entries(scores.lines)) {
       const line = byId.get(id);
       if (!line) continue;
-      const names = Object.keys(score.stations);
-      if (line.mode === 'longdistance') {
-        counts.longSets++;
-        const before = oldLong.match(names),
-          after = newLong.match(names);
-        if (before) counts.longBaseline++;
-        if (after) counts.longCurrent++;
-        if (before && !after) counts.longLost++;
-        if (!before && after) counts.longGained++;
-        if (before && after && before !== after) counts.longMoved++;
-      } else
-        for (const name of names) {
-          counts.pairs++;
-          const key = normaliseRef(line.ref);
-          const before = oldRegional.match(key, name),
-            after = newRegional.match(key, name);
-          if (before) counts.baseline++;
-          if (after) counts.current++;
-          if (before && !after) {
-            counts.lost++;
-            losses.push(`${id}\t${name}\t${before}`);
-          }
-          if (!before && after) counts.gained++;
-          if (before && after && before !== after) counts.moved++;
+      // Long-distance is joined by train, not by station set: nothing to replay.
+      if (line.mode === 'longdistance') continue;
+      for (const name of Object.keys(score.stations)) {
+        counts.pairs++;
+        const key = normaliseRef(line.ref);
+        const before = oldRegional.match(key, name),
+          after = newRegional.match(key, name);
+        if (before) counts.baseline++;
+        if (after) counts.current++;
+        if (before && !after) {
+          counts.lost++;
+          losses.push(`${id}\t${name}\t${before}`);
         }
+        if (!before && after) counts.gained++;
+        if (before && after && before !== after) counts.moved++;
+      }
     }
     writeFileSync(`${dir}/losses.tsv`, losses.join('\n'));
     console.log('Punctuality replay:', counts, `losses: ${dir}/losses.tsv`);
