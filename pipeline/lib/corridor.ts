@@ -64,6 +64,8 @@ const GAP_M = 25;
 /** How far smoothing may carry a node, and how many passes it takes to get there. */
 const SMOOTH_MAX_M = 25;
 const SMOOTH_PASSES = 40;
+/** A leg takes this many times its junction's move to bend over to it. */
+const BEND_REACH = 4;
 /**
  * One projection for the whole country: metres east at 51 N. Distances north
  * and south of it are off by up to 6%, which no tolerance here can tell.
@@ -1025,20 +1027,89 @@ function consolidate(
     for (const edge of run.edges) gone.add(edge);
   }
 
+  /** Where each cluster ends up: the middle of the nodes in it. */
+  const centre = new Map<number, [number, number]>();
+  for (const [root, [w, s, e, n]] of boxes) {
+    if (find(root) === root) centre.set(root, [(w + e) / 2, (s + n) / 2]);
+  }
+  /** Node at the far end of a moved leg, and how far the leg's end moves. */
+  const bends: { node: number; along: number; dx: number; dy: number }[] = [];
   for (const edges of coverage.values()) {
     const old = [...edges];
     edges.clear();
     for (const e of old) {
       if (gone.has(e)) continue;
-      const a = find(graph.from[e]),
-        b = find(graph.to[e]);
-      if (a !== b) edges.add(a === graph.from[e] && b === graph.to[e] ? e : graph.add(a, b));
+      const from = graph.from[e],
+        to = graph.to[e];
+      const a = find(from),
+        b = find(to);
+      if (a === b) continue;
+      edges.add(a === from && b === to ? e : graph.add(a, b));
+      for (const [end, root, far] of [
+        [from, a, b],
+        [to, b, a],
+      ]) {
+        const at = centre.get(root);
+        if (!at || centre.has(far)) continue;
+        const dx = at[0] - graph.x[end],
+          dy = at[1] - graph.y[end];
+        bends.push({ node: far, along: graph.length(e), dx, dy });
+      }
     }
   }
-  for (const [root, [w, s, e, n]] of boxes) {
-    if (find(root) !== root) continue;
-    graph.x[root] = (w + e) / 2;
-    graph.y[root] = (s + n) / 2;
+  bendLegs(graph, coverage, bends, centre);
+  for (const [root, [x, y]] of centre) {
+    graph.x[root] = x;
+    graph.y[root] = y;
+  }
+}
+
+/**
+ * Ease the legs of a collapsed junction over to where it now is. Moving the
+ * junction alone would turn the last few metres of each leg into one straight
+ * chord as long as the move; instead the move fades out along the leg.
+ */
+function bendLegs(
+  graph: Graph,
+  coverage: ReadonlyMap<string, ReadonlySet<number>>,
+  bends: { node: number; along: number; dx: number; dy: number }[],
+  fixed: ReadonlyMap<number, unknown>,
+): void {
+  const at = new Map<number, number[]>();
+  for (const e of new Set([...coverage.values()].flatMap((edges) => [...edges]))) {
+    for (const n of [graph.from[e], graph.to[e]]) {
+      const list = at.get(n);
+      if (list) list.push(e);
+      else at.set(n, [e]);
+    }
+  }
+  /** Node -> the share of the nearest junction's move it takes. */
+  const shift = new Map<number, [number, number]>();
+  const open = [...bends];
+  // Nearest to its junction first, so each node follows the closest one.
+  open.sort((a, b) => b.along - a.along);
+  while (open.length) {
+    const { node, along, dx, dy } = open.pop()!;
+    const reach = BEND_REACH * Math.hypot(dx, dy);
+    if (fixed.has(node) || shift.has(node) || along >= reach) continue;
+    // Ease in and out, so the leg leaves its own course without a corner.
+    const share = (1 + Math.cos((Math.PI * along) / reach)) / 2;
+    shift.set(node, [dx * share, dy * share]);
+    for (const e of at.get(node) ?? []) {
+      const next = {
+        node: graph.other(e, node),
+        along: along + graph.length(e),
+        dx,
+        dy,
+      };
+      let i = open.length;
+      while (i > 0 && open[i - 1].along < next.along) i--;
+      open.splice(i, 0, next);
+    }
+  }
+  for (const [node, [dx, dy]] of shift) {
+    graph.x[node] += dx;
+    graph.y[node] += dy;
   }
 }
 
