@@ -642,9 +642,9 @@ export function conflateCorridors(
   // Collapsing junctions brings the ends of paths together that were apart, so
   // a line can now run down both sides of a loop and leave one as a stub.
   pruneLines(graph, coverage, rules);
+  trimHooks(graph, coverage, rules);
   levelEnds(graph, coverage, rules);
   smooth(graph, coverage);
-  trimHooks(graph, coverage, rules);
   return contract(graph, coverage);
 }
 
