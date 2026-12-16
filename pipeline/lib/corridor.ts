@@ -44,7 +44,7 @@ export interface CorridorRule {
 export const CORRIDOR_RULES: Record<CorridorClass, CorridorRule> = {
   // A station throat fans out to well over 50 m, and at z15 that is still no
   // wider than a bundle of four bands.
-  rail: { toleranceM: 100, spurM: 200, twinM: 250, junctionM: 150 },
+  rail: { toleranceM: 100, spurM: 200, twinM: 250, junctionM: 350 },
   // Held tight on purpose, so that a pair of one-way streets a block apart
   // stays two streets.
   street: { toleranceM: 18, spurM: 60, twinM: 35, junctionM: 30 },
@@ -974,11 +974,20 @@ function consolidate(
   rules: ReadonlyMap<string, CorridorRule>,
 ): void {
   const short: { nodes: number[]; edges: number[]; length: number; reach: number }[] = [];
+  // How many edges meet at each node, whichever lines take them.
+  const meeting = new Map<number, number>();
+  for (const e of new Set([...coverage.values()].flatMap((edges) => [...edges]))) {
+    for (const n of [graph.from[e], graph.to[e]]) meeting.set(n, (meeting.get(n) ?? 0) + 1);
+  }
   for (const { lines, edges } of byLineSet(coverage).values()) {
     const reach = Math.max(...lines.map((id) => rules.get(id)!.junctionM));
     for (const run of runsOf(graph, edges).runs) {
       const length = run.edges.reduce((sum, e) => sum + graph.length(e), 0);
-      if (length < reach) short.push({ ...run, length, reach });
+      // Never a dead end: that is where its lines terminate.
+      const open = [run.nodes[0], run.nodes[run.nodes.length - 1]].some(
+        (n) => meeting.get(n) === 1,
+      );
+      if (length < reach && !open) short.push({ ...run, length, reach });
     }
   }
   short.sort((a, b) => a.length - b.length || a.edges[0] - b.edges[0]);
