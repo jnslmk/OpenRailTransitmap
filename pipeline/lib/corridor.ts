@@ -1197,6 +1197,18 @@ function levelEnds(
     }
     // The junction the stub hangs off, and the way into it from the stub.
     const { edge: last, inner: junction } = stub[stub.length - 1];
+    // Where other track leaves the junction too, the bundle re-centres on what
+    // is left of it, and every line would jog sideways just short of its end.
+    // End them all at the junction instead.
+    if (at.get(junction)!.length > 2) {
+      for (const [lineId, edges] of coverage) {
+        const own = stub.filter(({ edge }) => edges.has(edge));
+        if (own.length === 0 || own.length === edges.size) continue;
+        if (length >= rules.get(lineId)!.terminusM) continue;
+        for (const { edge } of own) edges.delete(edge);
+      }
+      continue;
+    }
     for (const [lineId, edges] of coverage) {
       const reach = rules.get(lineId)!.terminusM;
       /** How far from the dead end the line would be carried. */
