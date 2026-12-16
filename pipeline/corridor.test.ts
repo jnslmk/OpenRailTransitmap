@@ -165,3 +165,26 @@ test('the result does not depend on the order ways arrive in', () => {
   const shape = (c: Corridors) => [...c.geom.values()].map((g) => JSON.stringify(g)).sort();
   assert.deepEqual(shape(forward), shape(backward));
 });
+
+test('lines joining a few metres apart join at one point', () => {
+  // Two branches leave the trunk through switches 90 m apart.
+  const c = conflate(
+    {
+      trunk: way([0, 0], [1000, 0]),
+      between: way([1000, 0], [1090, 0]),
+      on: way([1090, 0], [2000, 0]),
+      north: way([1000, 0], [1300, 80], [2000, 400]),
+      south: way([1090, 0], [1400, -80], [2000, -400]),
+    },
+    {
+      one: ['trunk', 'between', 'on'],
+      two: ['trunk', 'north'],
+      three: ['trunk', 'between', 'south'],
+    },
+  );
+  const short = [...c.geom.values()].filter(
+    (g) => g.slice(1).reduce((sum, p, i) => sum + metres(g[i], p), 0) < 150,
+  );
+  assert.equal(short.length, 0);
+  for (const line of ['one', 'two', 'three']) assert.equal(strokes(c, line), 1);
+});
