@@ -188,3 +188,20 @@ test('lines joining a few metres apart join at one point', () => {
   assert.equal(short.length, 0);
   for (const line of ['one', 'two', 'three']) assert.equal(strokes(c, line), 1);
 });
+
+test('lines ending at one terminus are drawn to the same point', () => {
+  // One platform track stops 80 m short of the other.
+  const c = conflate(
+    { long: way([0, 0], [2000, 0]), short: way([0, 8], [1920, 8]) },
+    { one: ['long'], two: ['short'] },
+  );
+  assert.ok(Math.abs(lengthOf(c, 'two') - lengthOf(c, 'one')) < 1);
+});
+
+test('a line that ends well short of another keeps its own terminus', () => {
+  const c = conflate(
+    { long: way([0, 0], [2000, 0]), short: way([0, 8], [1200, 8]) },
+    { one: ['long'], two: ['short'] },
+  );
+  assert.ok(lengthOf(c, 'two') < 1300);
+});

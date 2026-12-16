@@ -41,15 +41,17 @@ export interface CorridorRule {
   twinM: number;
   /** Stretches shorter than this between two changes are part of one junction. */
   junctionM: number;
+  /** Furthest short of the end of a stub a line may stop and still be drawn to it. */
+  terminusM: number;
 }
 
 export const CORRIDOR_RULES: Record<CorridorClass, CorridorRule> = {
   // A station throat fans out to 100 m and more, which even at z14 is no wider
   // on screen than a bundle of five bands.
-  rail: { toleranceM: 100, spurM: 200, twinM: 250, junctionM: 350 },
+  rail: { toleranceM: 100, spurM: 200, twinM: 250, junctionM: 350, terminusM: 100 },
   // Held tight on purpose, so that a pair of one-way streets a block apart
   // stays two streets.
-  street: { toleranceM: 18, spurM: 60, twinM: 35, junctionM: 30 },
+  street: { toleranceM: 18, spurM: 60, twinM: 35, junctionM: 30, terminusM: 30 },
 };
 
 /** Longest stretch of track assigned to the spine as one piece. */
@@ -644,6 +646,7 @@ export function conflateCorridors(
   mergeTwins(graph, coverage, rules);
   unshortcut(graph, coverage);
   consolidate(graph, coverage, rules);
+  levelEnds(graph, coverage, rules);
   smooth(graph, coverage);
   return contract(graph, coverage);
 }
@@ -1112,6 +1115,74 @@ function bendLegs(
   for (const [node, [dx, dy]] of shift) {
     graph.x[node] += dx;
     graph.y[node] += dy;
+  }
+}
+
+/** Whether edge `f` carries on from `e` through node `n` with barely a bend. */
+function straightOn(graph: Graph, n: number, e: number, f: number): boolean {
+  const a = graph.other(e, n),
+    b = graph.other(f, n);
+  const d = graph.dist(n, a) * graph.dist(n, b) || 1;
+  const dot =
+    (graph.x[a] - graph.x[n]) * (graph.x[b] - graph.x[n]) +
+    (graph.y[a] - graph.y[n]) * (graph.y[b] - graph.y[n]);
+  return dot / d < -ALIGNED_COS;
+}
+
+/**
+ * Draw the lines that end at one terminus to the same point. Each stops where
+ * its own platform track does, a few tens of metres apart, and the wide bundle
+ * of a main station then ends in a comb.
+ */
+function levelEnds(
+  graph: Graph,
+  coverage: ReadonlyMap<string, Set<number>>,
+  rules: ReadonlyMap<string, CorridorRule>,
+): void {
+  const at = new Map<number, number[]>();
+  for (const e of new Set([...coverage.values()].flatMap((edges) => [...edges]))) {
+    for (const n of [graph.from[e], graph.to[e]]) {
+      const list = at.get(n);
+      if (list) list.push(e);
+      else at.set(n, [e]);
+    }
+  }
+  for (const [end, first] of at) {
+    if (first.length !== 1) continue;
+    // Back from the dead end, as far as there is one way to go.
+    const stub: { edge: number; inner: number }[] = [];
+    let n = end;
+    let e: number | undefined = first[0];
+    let length = 0;
+    while (e !== undefined && length < CORRIDOR_RULES.rail.terminusM) {
+      n = graph.other(e, n);
+      stub.push({ edge: e, inner: n });
+      length += graph.length(e);
+      const here: number[] = at.get(n)!;
+      e = here.length === 2 ? here.find((x) => x !== e) : undefined;
+    }
+    // The junction the stub hangs off, and the way into it from the stub.
+    const { edge: last, inner: junction } = stub[stub.length - 1];
+    for (const [lineId, edges] of coverage) {
+      const reach = rules.get(lineId)!.terminusM;
+      /** How far from the dead end the line would be carried. */
+      const gain = (count: number) =>
+        stub.slice(0, count).reduce((sum, { edge }) => sum + graph.length(edge), 0);
+      let reached = stub.findIndex(({ edge }) => edges.has(edge));
+      if (reached === 0) continue;
+      // Only where the line stops there, not where it turns off.
+      const node = reached < 0 ? junction : stub[reached - 1].inner;
+      const here = at.get(node)!.filter((x) => edges.has(x));
+      if (here.length !== 1) continue;
+      if (reached < 0) {
+        // Stopping just short of the stub, running straight at it.
+        if (!straightOn(graph, junction, here[0], last)) continue;
+        reached = stub.length;
+      }
+      // Less the last edge, which may overshoot the reach by its own length.
+      if (gain(reached - 1) >= reach) continue;
+      for (let i = 0; i < reached; i++) edges.add(stub[i].edge);
+    }
   }
 }
 
