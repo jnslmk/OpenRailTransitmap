@@ -11,7 +11,10 @@ on:
     types: [created]
 
 jobs:
-  pr_agent:
+  # Reviews run on GPT-6.1 Sol only. When it does not answer (usually the
+  # ChatGPT weekly quota is used up) `pr_agent` is skipped instead of failing
+  # or using another model.
+  sol_available:
     # Skip bots and fork PRs (no secrets there). Comment commands only from
     # owner/members/collaborators: every command spends LLM budget.
     if: >-
@@ -20,9 +23,35 @@ jobs:
           github.event.pull_request.head.repo.full_name == github.repository) || (
           github.event_name == 'issue_comment' &&
           github.event.issue.pull_request &&
+          startsWith(github.event.comment.body, '/') &&
           contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
         )
       )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      ok: ${{ steps.probe.outputs.ok }}
+    steps:
+      - name: Ask Sol for one word
+        id: probe
+        env:
+          LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}
+        run: |
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --max-time 90 https://litellm.lemke.dev/v1/chat/completions \
+            --header "Authorization: Bearer $LITELLM_API_KEY" \
+            --header 'Content-Type: application/json' \
+            --data '{"model":"pr-review","disable_fallbacks":true,"messages":[{"role":"user","content":"Reply with OK."}]}') || true
+          if [ "$status" = 200 ]; then
+            echo 'ok=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::AI review skipped: pr-review answered HTTP $status"
+          fi
+
+  pr_agent:
+    needs: sol_available
+    if: needs.sol_available.outputs.ok == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -38,28 +67,20 @@ jobs:
         uses: the-pr-agent/pr-agent@e34269a5faca6de7c5ef29b0a8eee417ee3019d0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # `pr-review` is a LiteLLM gateway alias: DeepSeek V4.1 Flash with
-          # thinking off, then DeepSeek V4 Pro, then GPT-6.1 Sol, each hop capped
-          # at 75 s by the gateway. The chain lives in nas-ansible
-          # (docs/services/vps/litellm.md), so a model change needs no edit here.
-          # The previous flash -> MiMo -> Luna list timed out at 240 s on every
-          # review (thinking left on) and Luna was out of ChatGPT quota.
+          # `pr-review` is a LiteLLM gateway alias for GPT-6.1 Sol. The model and
+          # reasoning effort are set in nas-ansible (docs/services/vps/litellm.md).
           CONFIG.MODEL: openai/pr-review
+          # Set even when empty: unset, PR-Agent falls back to its own default.
+          CONFIG.FALLBACK_MODELS: '[]'
           # CUSTOM_MODEL_MAX_TOKENS supplies the gateway model ceiling;
           # MAX_MODEL_TOKENS clamps the effective budget to the smaller 64k.
-          # 128k-token prompts timed out at 240 s; 64k finishes comfortably.
+          # Larger diffs are split into chunks below rather than sent whole.
           CONFIG.CUSTOM_MODEL_MAX_TOKENS: '128000'
           CONFIG.MAX_MODEL_TOKENS: '64000'
           CONFIG.AI_TIMEOUT: '240'
-          # Reasoning-enabled ChatGPT accepts only the default temperature.
-          CONFIG__TEMPERATURE: '1'
-          # Move to the next model after a timeout instead of waiting twice.
           CONFIG__RETRY_SAME_MODEL_ON_TIMEOUT: 'false'
-          # One same-model retry absorbs transient network/5xx blips; failover
-          # still happens quickly on quota errors instead of four retries.
+          # One same-model retry absorbs transient network/5xx blips.
           CONFIG.NUM_RETRIES: '1'
-          # `none`: avoid long reasoning stalls; mimo-v2.6-pro rejects low through the gateway.
-          CONFIG.REASONING_EFFORT: none
           # Review oversized diffs in a few parallel chunks instead of dropping
           # files silently or sending one huge prompt that can time out.
           PR_REVIEWER.ENABLE_LARGE_PR_CHUNKING: 'true'
