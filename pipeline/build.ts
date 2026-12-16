@@ -568,6 +568,7 @@ async function main() {
   // coordinate arrays with `geom`, so the second list costs a pointer each.
   const geom = new Map<string, Coord[]>();
   const railWays: RailWay[] = [];
+  const lightRailWays = new Set<string>();
   {
     const rl = createInterface({
       input: createReadStream(`${EXTRACT}/rail-ways.geojsonseq`),
@@ -582,6 +583,7 @@ async function main() {
         const id = f.id.slice(1);
         const coords = f.geometry.coordinates as Coord[];
         geom.set(id, coords);
+        if (f.properties?.railway === 'light_rail') lightRailWays.add(id);
         // Only `railway=rail`: closures are DB InfraGO's, and a tram or metro
         // way is not track its restrictions can be on.
         if (f.properties?.railway === 'rail') {
@@ -688,7 +690,13 @@ async function main() {
   // line onto it, so that lines travelling together bundle whichever track each
   // was mapped on. Must run after geometry is loaded and before bundling, which
   // keys on the corridor pieces from here on. See lib/corridor.ts.
+  // The S-Bahn is heavy rail to ride and to draw, but Berlin's and Hamburg's is
+  // tagged `light_rail`, like the Stadtbahn track that does run in streets.
   const heavyWays = new Set(railWays.map((way) => way.id));
+  for (const line of lines.values()) {
+    if (line.mode !== 'suburban' || !/^S\s?\d/i.test(line.ref)) continue;
+    for (const id of line.wayIds) if (lightRailWays.has(id)) heavyWays.add(id);
+  }
   const corridors = conflateCorridors(
     new Map([...lines.values()].map((line) => [line.id, line.wayIds])),
     geom,
