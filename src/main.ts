@@ -1739,49 +1739,41 @@ async function main() {
       // Let a first pass finish: its curves are the sooner ones on screen.
       if (firstPassRunning) return scheduleSmoothTapers();
       taperDirty = false;
+      coldLoad = false;
       void refreshSmoothTapers();
     }, TAPER_SETTLE_MS);
   }
 
   /**
-   * The exception to waiting: a map with no curves at all does not sit out its
-   * last tile. One pass runs over whatever has arrived as soon as the first
-   * tiles do, so the junctions curve about when their lines appear; the settled
-   * pass still follows and completes them. Once there are curves on screen this
-   * never runs again.
+   * The exception to waiting: the cold load does not sit out its last tile.
+   * One pass runs over whatever has arrived as soon as the first tiles do, so
+   * the junctions curve about when their lines appear; the settled pass still
+   * follows and completes them. The first settled pass ends it: from then on an
+   * extra pass would only be more work for the workers while they parse the
+   * tiles a reader who zoomed or panned is waiting for.
    */
-  const TAPER_FIRST_MS = 0;
+  let coldLoad = true;
   let firstPassTimer = 0;
   let firstPassRunning = false;
   function scheduleFirstTapers() {
-    if (firstPassTimer || firstPassRunning || cachedTapers.length) return;
+    if (!coldLoad || firstPassTimer || firstPassRunning || cachedTapers.length) return;
     firstPassTimer = window.setTimeout(() => {
       firstPassTimer = 0;
       // A loaded source is the settled pass's job, and it is already scheduled.
-      if (map.isMoving() || map.isSourceLoaded('rail') || cachedTapers.length) return;
+      if (!coldLoad || map.isMoving() || map.isSourceLoaded('rail')) return;
       firstPassRunning = true;
       void refreshSmoothTapers(true).finally(() => {
         firstPassRunning = false;
       });
-    }, TAPER_FIRST_MS);
+    }, 0);
   }
 
   /** Bumped to abandon a rebuild in progress: the view moved, or a newer one began. */
   let taperRun = 0;
   const SLICE_MS = 8;
-  /** Just under a long task, for the one pass that has a frame between slices to wait out. */
+  /** Just under a long task, for the first pass: a busy map draws a frame between any two slices. */
   const FIRST_SLICE_MS = 45;
-  // A message rather than a zero timeout: nested timers are held back 4 ms
-  // each, which between 8 ms slices was a third of every rebuild.
-  const yieldToMain = () =>
-    new Promise<void>((resolve) => {
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = () => {
-        port1.close();
-        resolve();
-      };
-      port2.postMessage(null);
-    });
+  const yieldToMain = () => new Promise<void>((resolve) => window.setTimeout(resolve, 0));
 
   /**
    * `first` is the pass that runs while tiles are still landing. It is in a
