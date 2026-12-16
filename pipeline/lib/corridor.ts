@@ -21,9 +21,11 @@
  *     alignment already runs alongside it within the class's tolerance.
  *  2. Every way is assigned to the spine edges beside it, and a line covers the
  *     union over its ways, joined up through the graph where it moves from one
- *     alignment to another.
- *  3. Spine edges carried by the same set of lines are contracted back into
- *     polylines, which stand in for the ways from here on.
+ *     alignment to another. Platform loops and second sides of a loop go.
+ *  3. The graph is tidied for drawing - paths running side by side are folded
+ *     together, junctions a few hundred metres apart become one, and the jitter
+ *     is smoothed out - and edges carried by the same set of lines are
+ *     contracted into polylines, which stand in for the ways from here on.
  */
 import { endpointKey, M_PER_DEG, type Coord } from './track.ts';
 
@@ -42,8 +44,8 @@ export interface CorridorRule {
 }
 
 export const CORRIDOR_RULES: Record<CorridorClass, CorridorRule> = {
-  // A station throat fans out to well over 50 m, and at z15 that is still no
-  // wider than a bundle of four bands.
+  // A station throat fans out to 100 m and more, which even at z14 is no wider
+  // on screen than a bundle of five bands.
   rail: { toleranceM: 100, spurM: 200, twinM: 250, junctionM: 350 },
   // Held tight on purpose, so that a pair of one-way streets a block apart
   // stays two streets.

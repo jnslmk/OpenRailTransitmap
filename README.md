@@ -235,9 +235,9 @@ platform tracks through a station. Bundling by way id would give one bundle per
 track, stacked on top of each other and changing at every switch. So
 `pipeline/lib/corridor.ts` first conflates the tracks into one shared graph per
 corridor (heavy rail within 100 m, street track within 18 m, running the same
-way), maps every line onto it, keeps one side where a line's own tracks form a
-loop, and smooths the result. It joins only what the source connects, instead of
-inventing bridges across missing geometry.
+way), maps every line onto it, folds together paths that run side by side,
+collapses junctions less than 350 m apart into one, and smooths the result. Where
+a line moves from one alignment to another, the two are joined there.
 
 Bundling then falls out of the corridor graph: stretches carrying an identical
 set of lines form one segment, and each line gets a perpendicular offset
