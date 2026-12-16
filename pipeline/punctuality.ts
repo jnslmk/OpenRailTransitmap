@@ -1227,7 +1227,9 @@ function resetIn(res: Response): number | null {
 }
 
 export async function politeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const token = process.env.HF_TOKEN;
+  // Only Hugging Face gets the token: this helper also fetches from third parties.
+  const url = new URL(input instanceof Request ? input.url : input);
+  const token = url.hostname === 'huggingface.co' ? process.env.HF_TOKEN : undefined;
   const authed: RequestInit | undefined = token
     ? {
         ...init,
