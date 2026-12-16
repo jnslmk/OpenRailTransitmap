@@ -180,11 +180,10 @@ Where two lines with the same ref genuinely call at the same station, the row is
 **dropped, not guessed at** — a wrong attribution silently corrupts a published
 score in a way nothing downstream can detect.
 
-Measured over the full 12-month window (2025-08 … 2026-07): **110,787,442 of
-122,717,388 rows with a usable ref attributed (90%)**, 477 distinct
-`(ref, station)` pairs left ambiguous, **730 of 899** regional and suburban
-lines scored. Weighted mean on-time share across them is **85.0%**, which sits
-where DB's own published regional figures do.
+Measured over the full 12-month window (2025-12 … 2026-11): **145,541,224 of
+160,360,265 rows with a usable ref attributed (91%)**, 498 distinct
+`(ref, station)` pairs left ambiguous, **732 of 899** regional and suburban
+lines scored from the record.
 
 ## Long-distance matching — by train, not by route
 
@@ -312,22 +311,26 @@ nothing. Every update is checked against its trip's stop ids and clock times,
 and a day is read only when at least 80% of updates agree with the timetable.
 Weekend days usually need the following Monday's timetable.
 
-Three rules keep what the feed does not really measure out:
+These rules keep out what the feed does not really measure:
 
 - A trip that never deviates from the timetable by a full minute is left out.
   Most are the feed echoing the timetable back.
 - No score for a line with more than 20% of departures cancelled. Nuremberg's
   trams have about half of all stops flagged as skipped.
 - No score for a line with more than 95% of departures at exactly zero delay.
+- No score where a second route of the same number explains other stations of
+  the map entry. Some entries join two towns' lines (Halle's and Leipzig's
+  trams), and one figure would describe neither.
+- No score unless the station breakdown covers a quarter of the line.
 
 **How far to trust it** (measured, 69 days, against DB's record on the rail
 lines both cover, same window):
 
-| On-time share, estimate minus record | S-Bahn (144 lines) | Regional (542 lines) |
+| On-time share, estimate minus record | S-Bahn (136 lines) | Regional (519 lines) |
 |---|---|---|
-| mean | +0.8 points | +1.3 points |
-| typical (median) absolute difference | 1.3 points | 2.2 points |
-| 9 in 10 lines within | 3.6 points | 5.5 points |
+| mean | +0.8 points | +1.4 points |
+| typical (median) absolute difference | 1.3 points | 2.1 points |
+| 9 in 10 lines within | 3.6 points | 5.4 points |
 | median delay, mean difference | −0.1 min | −0.1 min |
 
 There is no such check for trams and U-Bahn, which have no recorded source;
@@ -360,26 +363,42 @@ it into `public/`. A human refreshes them.
    where it stopped, and `PUNCTUALITY_LOCAL_BATCH=n` bounds one run to n days.
 4. Commit the changed files in `data/`.
 
+## Coverage
+
+Window 2025-12 … 2026-11.
+
+| Mode | Lines | Recorded | Estimated | No score |
+|---|---|---|---|---|
+| Long-distance | 124 | 73 | 0 | 51 |
+| Regional | 692 | 574 | 15 | 103 |
+| S-Bahn | 207 | 158 | 25 | 24 |
+| U-Bahn | 52 | 0 | 46 | 6 |
+| Tram | 338 | 0 | 248 | 90 |
+| **All** | **1413** | **805** | **334** | **274** |
+
+Why the other 223 non-long-distance lines have none:
+
+| Cause | Lines |
+|---|---|
+| In neither source (mostly heritage, private and foreign services) | 96 |
+| Map entry's name or stations do not match the timetable (mostly entries joining several towns) | 26 |
+| No station list on the map | 25 |
+| Live data on too few sampled days | 24 |
+| Entry merges two towns, or station breakdown too thin | 20 |
+| Feed flags most stops skipped (mainly Nuremberg) | 16 |
+| DB departures cannot be told apart from another line | 5 |
+| In the timetable, no live data | 4 |
+| Feed only echoes the timetable | 3 |
+| DB publishes no realtime | 2 |
+| Too few departures | 2 |
+
+The long-distance reasons are listed under Long-distance matching.
+
 ## Remaining
 
-- **Coverage skew.** Files before 2025-11 only cover the top 100 stations, so
-  regional lines through small stations have ~9 months of real data in a
-  12-month window, not 12. Self-correcting from 2026-11 onwards.
-- **Tram and subway** are unscored — see `SCORED_MODES`. Long-distance is now
-  scored (see Long-distance matching above), but only reaches a minority of
-  the 110 candidate lines: 16 of them are permanently indistinguishable from
-  each other on the data `data/line-stations.json` currently has (identical
-  truncated station lists), and more share enough of a corridor that most
-  months tie rather than attribute. Improving the underlying OSM route
-  relations (so a shared-corridor line's unique endpoints are actually in its
-  station list) would raise this without any change here.
-- **Time of day is not split.** "My 07:42" is a different question from "this
-  line on average", and `departure_planned_time` makes a peak/off-peak or
-  hour-of-day profile computable. Deliberately deferred.
-- **The full histogram is published but only four bands are drawn from it.** A
-  histogram or exceedance chart in the panel needs no pipeline change.
-- The 169 regional/suburban lines that score nothing are mostly below the
-  reporting floors or run entirely through stations without realtime; no one
-  has walked the list to confirm there is no matcher bug hiding in it.
-- A full pass takes ~13 min wall clock, most of it parked on rate-limit
-  windows rather than transferring.
+- **Map registry.** Many tram entries join the same number from several towns
+  under one transport association (Halle and Leipzig, Jena and Erfurt,
+  Frankfurt (Oder) and Cottbus). Splitting them in `pipeline/build.ts` would let
+  most of them be scored; it would also change line ids.
+- **Time of day is not split** beyond the bands in the data.
+- **The full histogram is published but only four bands are drawn from it.**

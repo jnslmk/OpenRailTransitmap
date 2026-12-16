@@ -74,6 +74,10 @@ export const MAX_ZERO_DELAY_SHARE = 0.95;
 const MIN_STATIONS_SHARED = 3;
 const MIN_LINE_SHARE = 0.5;
 const MIN_ROUTE_SHARE = 0.4;
+const BLEND_MIN_STATIONS = 6;
+const BLEND_MAX_SHARED = 0.25;
+/** A breakdown covering less of a line than this is too thin to speak for it. */
+const MIN_STATION_COVERAGE = 0.25;
 
 /**
  * Some trips are published a day out, which reads as exactly 1440 minutes
@@ -188,20 +192,46 @@ export function targetLines(
   return byRef;
 }
 
+/** Registry lines with the route's ref and a mode it could be. */
+function sameRefAndMode(
+  route: { ref: string; type: number },
+  lines: Map<string, TargetLine[]>,
+): TargetLine[] {
+  return (lines.get(normaliseRef(route.ref)) ?? []).filter((line) => {
+    // Stuttgart's U lines are light rail that the map files as suburban.
+    const tramLine =
+      line.mode === 'tram' || line.mode === 'subway' || /^u\d/i.test(normaliseRef(line.ref));
+    // Tram-trains are filed as rail in the timetable and as trams on the map.
+    return isTramType(route.type) ? tramLine : isRailType(route.type) && line.mode !== 'subway';
+  });
+}
+
+/**
+ * Some map entries join the same number from two towns (Halle's and Leipzig's
+ * tram 4). A second route that explains mostly *other* stations of the line
+ * gives that away, and one figure would then describe neither.
+ */
+export function isBlend(
+  matched: ReadonlySet<string>,
+  others: readonly { stations: ReadonlySet<string>; stops: number }[],
+): boolean {
+  return others.some(({ stations, stops }) => {
+    const foreign = [...stations].filter((s) => !matched.has(s)).length;
+    return (
+      foreign >= BLEND_MIN_STATIONS &&
+      stations.size - foreign <= stations.size * BLEND_MAX_SHARED &&
+      stations.size >= stops * MIN_ROUTE_SHARE
+    );
+  });
+}
+
 /** The registry lines one timetable route runs as. */
 export function matchRoute(
   route: { ref: string; type: number },
   stopNames: readonly string[],
   lines: Map<string, TargetLine[]>,
 ): TargetLine[] {
-  const candidates = lines.get(normaliseRef(route.ref));
-  if (!candidates) return [];
-  return candidates.filter((line) => {
-    const tramLine = line.mode === 'tram' || line.mode === 'subway';
-    // Tram-trains are filed as rail in the timetable and as trams on the map.
-    if (isTramType(route.type) ? !tramLine : !isRailType(route.type) || line.mode === 'subway') {
-      return false;
-    }
+  return sameRefAndMode(route, lines).filter((line) => {
     const hits = new Set<string>();
     let resolved = 0;
     for (const name of stopNames) {
@@ -307,7 +337,7 @@ const seconds = (clock: string) => {
   return h * 3600 + m * 60 + s;
 };
 
-export async function loadTimetable(dir: string): Promise<Timetable> {
+async function loadTimetable(dir: string): Promise<Timetable> {
   const zip = `${WORK}/timetable-${dir}.zip`;
   await download(`${ARCHIVE}/german-gtfs/${dir}/latest.zip`, zip);
   const agencies = new Map<string, string>();
@@ -535,6 +565,9 @@ export async function aggregate(
   } = {},
 ): Promise<{ scores: Record<string, LineScore>; used: string[] }> {
   const agg = new Aggregator();
+  const own = new Map<string, Set<string>>();
+  const rivals = new Map<string, { stations: Set<string>; stops: number }[]>();
+  const size = new Map([...lines.values()].flat().map((l) => [l.id, l.stations.length]));
   const spread = new Map<string, Set<string>>();
   const used: string[] = [];
   for (const day of days) {
@@ -543,13 +576,24 @@ export async function aggregate(
     const meta = JSON.parse(await readFile(`${WORK}/days/${day}.json`, 'utf8')) as DayMeta;
     const bytes = await readFile(`${WORK}/days/${day}.bin`);
     const events = new Int32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
-    const matched = meta.routes.map((r) =>
-      matchRoute(
-        r,
-        r.stops.map((s) => meta.stops[s] ?? ''),
-        lines,
-      ),
-    );
+    const matched = meta.routes.map((route) => {
+      const names = route.stops.map((s) => meta.stops[s] ?? '');
+      if (!names.length) return [];
+      const hits = matchRoute(route, names, lines);
+      for (const line of sameRefAndMode(route, lines)) {
+        const stations = new Set(names.map(line.resolve).filter((s): s is string => !!s));
+        if (hits.includes(line)) {
+          const all = own.get(line.id) ?? new Set<string>();
+          for (const s of stations) all.add(s);
+          own.set(line.id, all);
+        } else if (stations.size >= BLEND_MIN_STATIONS) {
+          const list = rivals.get(line.id) ?? [];
+          list.push({ stations, stops: names.length });
+          rivals.set(line.id, list);
+        }
+      }
+      return hits;
+    });
     const midnight = Date.parse(`${day}T00:00:00${meta.offset}`);
     for (let i = 0; i < events.length; i += EVENT_FIELDS) {
       const flags = events[i + 4];
@@ -573,6 +617,8 @@ export async function aggregate(
   const scores = Object.fromEntries(
     Object.entries(agg.result()).filter(([id, score]) => {
       if (!plausible(score)) return false;
+      if (isBlend(own.get(id) ?? new Set(), rivals.get(id) ?? [])) return false;
+      if (Object.keys(score.stations).length < size.get(id)! * MIN_STATION_COVERAGE) return false;
       const seen = [...(spread.get(id) ?? [])];
       return seen.length >= minDays && new Set(seen.map((d) => d.slice(0, 7))).size >= minMonths;
     }),
