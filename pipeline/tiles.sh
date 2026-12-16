@@ -2,9 +2,10 @@
 #
 # Stage 3: GeoJSON -> PMTiles.
 #
-# One archive - rail.pmtiles, holding the route bands, the stations and the
-# stop marks. The ground under them is the OpenFreeMap vector basemap, fetched
-# by the browser from tiles.openfreemap.org, so there is no basemap to tile here.
+# One archive - rail.pmtiles, holding the route bands, their junction tapers,
+# the closures, the stations and the stop marks. The ground under them is the
+# OpenFreeMap vector basemap, fetched by the browser from tiles.openfreemap.org,
+# so there is no basemap to tile here.
 #
 # It is not committed. CI builds it and uploads it with the Pages artifact
 # (see .github/workflows/build.yml).
@@ -15,18 +16,6 @@ WORK="${WORK_DIR:-.work}"
 BUILD="$WORK/build"
 OUT="${TILE_OUT:-public/tiles}"
 mkdir -p "$OUT"
-
-# Closures come from an upstream that can be down, so the layer is included
-# only when the build actually produced features for it. An empty -L argument
-# is a tippecanoe error, and a failed rebuild of the whole map is a far worse
-# outcome than a night without the construction overlay.
-CLOSURES=()
-if [[ -s "$BUILD/closures.geojsonl" ]]; then
-  CLOSURES=(-L closures:"$BUILD/closures.geojsonl")
-  echo "==> including $(wc -l < "$BUILD/closures.geojsonl") closure features"
-else
-  echo "==> no closure features - building without the closure layer"
-fi
 
 # Modes are zoom-gated in shared/lnvg.ts; matching the tile minzoom keeps the
 # urban layers out of low-zoom tiles entirely rather than just hiding them.
@@ -52,20 +41,88 @@ fi
 BUFFER="$(cat "$BUILD/tile-buffer" 2>/dev/null || echo 48)"
 echo "==> tile buffer: $BUFFER"
 
-echo "==> building the route layer"
-tippecanoe \
-  -o "$WORK/base.pmtiles" --force \
-  --minimum-zoom=4 --maximum-zoom=13 \
-  --buffer="$BUFFER" \
-  -P \
-  --no-feature-limit \
-  --no-tile-size-limit \
-  --simplification=2 \
-  --no-tiny-polygon-reduction \
-  --detect-shared-borders \
-  -L routes:"$BUILD/routes.geojsonl" \
-  "${CLOSURES[@]}" \
-  2>&1 | tail -3
+# The route geometry is tiled in passes, because what it carries is not all
+# used the same way. Each pass is joined back into one archive at the end.
+#
+# Junction taper pieces (`taper: 1`) are never drawn from the tiles: the app
+# reads them back and draws its own curves (`refreshSmoothTapers` in
+# src/main.ts), and every route layer filters them out. They are about half the
+# route features of a city view, so MapLibre's workers ran every line layer's
+# filter over them for nothing. They go into a source layer of their own,
+# `tapers`, which no style layer names, so the workers never open it.
+#
+# The line-number badges start at z9, and they alone read the attributes that
+# tell one stretch of a line from the next: `lenM` and `taperFallback`
+# (`bundle` is read by nothing). Carried below that, they keep every stretch a
+# feature of its own. Up to TILE_COARSE_MAXZOOM they are left out and the
+# features that then agree are merged, which takes most of the features out of a
+# national view without moving a vertex. It must stay below the badges' minzoom
+# (tiles.test.ts checks). TILE_COARSE_MAXZOOM=3 tiles every zoom the same way.
+COARSE_MAXZOOM="${TILE_COARSE_MAXZOOM:-8}"
+
+BANDS="$WORK/bands.geojsonl"
+TAPERS="$WORK/tapers.geojsonl"
+# grep exits 1 when it matches nothing, which for the tapers is a legitimate
+# build (no junction moved a slot); anything worse is still an error.
+grep -E '"taper":1[,}]' "$BUILD/routes.geojsonl" > "$TAPERS" || (( $? == 1 ))
+grep -vE '"taper":1[,}]' "$BUILD/routes.geojsonl" > "$BANDS"
+
+LINE_FLAGS=(
+  --buffer="$BUFFER"
+  -P
+  --no-feature-limit
+  --no-tile-size-limit
+  --simplification=2
+  --no-tiny-polygon-reduction
+  --detect-shared-borders
+)
+
+JOIN=()
+# line_pass NAME MINZOOM MAXZOOM INPUT [extra tippecanoe flags...]
+line_pass() {
+  local name="$1" min="$2" max="$3" input="$4"
+  shift 4
+  tippecanoe \
+    -o "$WORK/$name.pmtiles" --force \
+    --minimum-zoom="$min" --maximum-zoom="$max" \
+    "${LINE_FLAGS[@]}" \
+    "$@" \
+    -L "$input" \
+    2>&1 | tail -3
+  JOIN+=("$WORK/$name.pmtiles")
+}
+
+FINE_MINZOOM=4
+if (( COARSE_MAXZOOM >= 4 )); then
+  echo "==> building the route layer, z4-z$COARSE_MAXZOOM (merged)"
+  line_pass routes-coarse 4 "$COARSE_MAXZOOM" routes:"$BANDS" \
+    --exclude=lenM --exclude=taperFallback --exclude=bundle \
+    --coalesce --reorder
+  FINE_MINZOOM=$((COARSE_MAXZOOM + 1))
+fi
+echo "==> building the route layer, z$FINE_MINZOOM-z13"
+line_pass routes "$FINE_MINZOOM" 13 routes:"$BANDS"
+
+# Without `--reorder`: taper features are all different from each other, so
+# there is nothing to merge, and shuffling them only compresses worse. The
+# excluded attributes are ones the app does not read off a taper.
+if [[ -s "$TAPERS" ]]; then
+  echo "==> building the taper layer ($(wc -l < "$TAPERS") features)"
+  line_pass tapers 4 13 tapers:"$TAPERS" \
+    --exclude=taper --exclude=offset --exclude=offsetC --exclude=bundle
+fi
+
+# Closures come from an upstream that can be down, so the layer is included
+# only when the build actually produced features for it. Tiling an empty file is
+# a tippecanoe error, and a failed rebuild of the whole map is a far worse
+# outcome than a night without the construction overlay.
+if [[ -s "$BUILD/closures.geojsonl" ]]; then
+  echo "==> building the closure layer ($(wc -l < "$BUILD/closures.geojsonl") features)"
+  line_pass closures 4 13 closures:"$BUILD/closures.geojsonl"
+else
+  echo "==> no closure features - building without the closure layer"
+fi
+rm -f "$BANDS" "$TAPERS"
 
 # The stop marks get a pass of their own per tier, and are then joined back in.
 #
@@ -83,7 +140,6 @@ tippecanoe \
 # zoom the tier starts at, `-r1` for no dot-dropping at all. So build.ts writes
 # the marks one file per tier, each pass is gated at its own `-Z`, and tile-join
 # stacks them back into the single `stopmarks` layer the style reads.
-JOIN=("$WORK/base.pmtiles")
 for marks in "$BUILD"/stopmarks-z*.geojsonl; do
   [[ -s "$marks" ]] || continue
   z="${marks##*stopmarks-z}"
