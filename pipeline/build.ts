@@ -35,14 +35,8 @@ import {
   textOn,
   type Mode,
 } from '../shared/lnvg.ts';
-import {
-  canonicalCorridorWays,
-  chainWays,
-  collapseParallelTracks,
-  dropStitchedOver,
-  splitParallelWaySpans,
-  type Coord,
-} from './lib/track.ts';
+import { chainWays, type Coord } from './lib/track.ts';
+import { conflateCorridors } from './lib/corridor.ts';
 import {
   chainLengthM,
   dampTransientBumps,
@@ -410,25 +404,6 @@ async function writeClosures(railWays: RailWay[]): Promise<void> {
  */
 const TRAM_SPLIT_M = 10_000;
 
-/**
- * How far apart the two tracks of one corridor may sit before they stop counting
- * as the same corridor. Heavy rail spreads wider than a tram does - Berlin's S1
- * is still drawn twice at 15 m and reads as one line at 20 - while a tram is held
- * tighter on purpose, so that a pair of one-way streets a block apart stays two
- * streets rather than collapsing into one. Past 20 m the collapse starts cutting
- * through junction throats and leaving the line in pieces for little further gain.
- */
-const TRACK_PAIR_M: Record<Mode, number> = {
-  tram: 15,
-  subway: 20,
-  suburban: 20,
-  regional: 20,
-  longdistance: 20,
-  // Coach carries no way ids at all - its geometry is a GTFS shape, not a
-  // stitched set of OSM ways - so there is no second track to collapse.
-  coach: 0,
-};
-
 async function main() {
   mkdirSync(OUT, { recursive: true });
   mkdirSync(DATA, { recursive: true });
@@ -696,63 +671,19 @@ async function main() {
   }
   console.log(`==> ${lines.size} lines (${skipped} non-rail relations skipped)`);
 
-  // Collapse the second track of every double-track corridor, so each line is
-  // drawn once rather than as two strokes a lane apart. Once over the whole
-  // network settles which track of each corridor is the one to draw, so that
-  // lines sharing a street stay on the same ways and still bundle; then once
-  // per line, at its own mode's tolerance, keeping anything the network-wide
-  // choice does not cover for it. Must run after geometry is loaded and before
-  // bundling, which keys on the surviving way ids.
-  const useCount = new Map<string, number>();
-  for (const line of lines.values()) {
-    for (const w of line.wayIds) useCount.set(w, (useCount.get(w) ?? 0) + 1);
-  }
+  // Merge the tracks of each corridor into one shared alignment and map every
+  // line onto it, so that lines travelling together bundle whichever track each
+  // was mapped on. Must run after geometry is loaded and before bundling, which
+  // keys on the corridor pieces from here on. See lib/corridor.ts.
   const heavyWays = new Set(railWays.map((way) => way.id));
-  const spans = splitParallelWaySpans(
-    [...useCount.keys()].filter((id) => heavyWays.has(id)),
+  const corridors = conflateCorridors(
+    new Map([...lines.values()].map((line) => [line.id, line.wayIds])),
     geom,
+    (id) => (heavyWays.has(id) ? 'rail' : 'street'),
   );
-  for (const line of lines.values()) {
-    if (line.mode === 'tram' || line.mode === 'subway' || line.mode === 'coach') continue;
-    line.wayIds = line.wayIds.flatMap((id) => spans.get(id) ?? [id]);
-  }
-  for (const ids of spans.values()) for (const id of ids) heavyWays.add(id);
-  useCount.clear();
-  for (const line of lines.values())
-    for (const id of line.wayIds) {
-      useCount.set(id, (useCount.get(id) ?? 0) + 1);
-    }
-  const corridorWays = canonicalCorridorWays(
-    [...useCount.keys()].filter((id) => heavyWays.has(id)),
-    geom,
-    (id) => useCount.get(id) ?? 0,
-    20,
-  );
-  for (const line of lines.values()) {
-    if (line.mode === 'tram' || line.mode === 'subway' || line.mode === 'coach') continue;
-    line.wayIds = [...new Set(line.wayIds.map((id) => corridorWays.get(id) ?? id))];
-  }
-  useCount.clear();
-  for (const line of lines.values()) {
-    for (const id of line.wayIds) useCount.set(id, (useCount.get(id) ?? 0) + 1);
-  }
-  const everyWay = [...useCount.keys()];
-  const canonical = new Set(
-    collapseParallelTracks(everyWay, geom, Math.max(...Object.values(TRACK_PAIR_M)), {
-      linesOn: (w) => useCount.get(w) ?? 0,
-    }),
-  );
-  console.log(
-    `==> ${everyWay.length - canonical.size} of ${everyWay.length} ways are a second track`,
-  );
-
-  let dropped = 0;
-  for (const line of lines.values()) {
-    const before = line.wayIds.length;
-    line.wayIds = collapseParallelTracks(line.wayIds, geom, TRACK_PAIR_M[line.mode], { canonical });
-    dropped += before - line.wayIds.length;
-  }
-  console.log(`==> ${dropped} second-track ways collapsed`);
+  for (const line of lines.values()) line.wayIds = corridors.lineWays.get(line.id) ?? [];
+  for (const [id, coords] of corridors.geom) geom.set(id, coords);
+  console.log(`==> ${corridors.geom.size} corridor pieces`);
 
   const mergedLines = mergeOverlappingLines(lines);
   if (mergedLines > 0) {
@@ -811,15 +742,11 @@ async function main() {
   const segInfos: SegInfo[] = [];
   let maxBundle = 0;
   for (const { lineIds, wayIds } of segments.values()) {
-    // Snap up to the width the collapse could have left between two stretches
-    // of one corridor, so a track change does not read as a break in the line.
-    const snapM = Math.max(...lineIds.map((id) => TRACK_PAIR_M[lines.get(id)!.mode]));
-    const chains = chainWays(wayIds, geom, snapM);
+    const chains = chainWays(wayIds, geom);
     if (chains.length === 0) continue;
     maxBundle = Math.max(maxBundle, lineIds.length);
     segInfos.push({ lineIds, chains });
   }
-  segInfos.splice(0, segInfos.length, ...dropStitchedOver(segInfos));
 
   // --- one slot, one side -----------------------------------------------------
   // A slot is only a physical band once the chain carrying it has an agreed
@@ -1126,7 +1053,9 @@ async function main() {
   // rather than off a constant, because that is what varies: a regional
   // extract fans four bands where the national one fans twenty-three, and
   // there is no reason for the small build to pay the big build's margin.
-  const buffer = tileBufferUnits(maxAbsOffset);
+  // tippecanoe refuses more than 127, and a band clipped at a tile edge in the
+  // one widest throat is a far better night than a build that fails.
+  const buffer = Math.min(127, tileBufferUnits(maxAbsOffset));
   writeFileSync(`${OUT}/tile-buffer`, `${buffer}\n`);
   console.log(
     `==> widest band sits ${maxAbsOffset} pitches off its alignment ` + `-> tile buffer ${buffer}`,
