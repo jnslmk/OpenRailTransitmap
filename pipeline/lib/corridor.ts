@@ -1100,29 +1100,50 @@ function bendLegs(
       else at.set(n, [e]);
     }
   }
-  /** Node -> the share of the nearest junction's move it takes. */
-  const shift = new Map<number, [number, number]>();
-  const open = [...bends];
-  // Nearest to its junction first, so each node follows the closest one.
-  open.sort((a, b) => b.along - a.along);
-  while (open.length) {
-    const { node, along, dx, dy } = open.pop()!;
+  // One walk out along the legs for each distinct move.
+  const moves = new Map<string, typeof bends>();
+  for (const bend of bends) {
+    const key = `${bend.dx} ${bend.dy}`;
+    const list = moves.get(key);
+    if (list) list.push(bend);
+    else moves.set(key, [bend]);
+  }
+  /**
+   * Node -> the moves that reach it, blended by how near each one's junction is.
+   * Taking just the nearest would fold a leg where two junctions that move
+   * apart take over from each other.
+   */
+  const blend = new Map<number, { x: number; y: number; weight: number; most: number }>();
+  for (const open of moves.values()) {
+    const { dx, dy } = open[0];
     const reach = BEND_REACH * Math.hypot(dx, dy);
-    if (fixed.has(node) || shift.has(node) || along >= reach) continue;
-    // Ease in and out, so the leg leaves its own course without a corner.
-    const share = (1 + Math.cos((Math.PI * along) / reach)) / 2;
-    shift.set(node, [dx * share, dy * share]);
-    for (const e of at.get(node) ?? []) {
-      const next = {
-        node: graph.other(e, node),
-        along: along + graph.length(e),
-        dx,
-        dy,
-      };
-      let i = open.length;
-      while (i > 0 && open[i - 1].along < next.along) i--;
-      open.splice(i, 0, next);
+    const done = new Set<number>();
+    // Nearest to its junction first, so each node gets its shortest way there.
+    open.sort((a, b) => b.along - a.along);
+    while (open.length) {
+      const { node, along } = open.pop()!;
+      if (fixed.has(node) || done.has(node) || along >= reach) continue;
+      done.add(node);
+      // Ease in and out, so the leg leaves its own course without a corner.
+      const share = (1 + Math.cos((Math.PI * along) / reach)) / 2;
+      const weight = share / (along * along + 1);
+      const sum = blend.get(node) ?? { x: 0, y: 0, weight: 0, most: 0 };
+      sum.x += dx * weight;
+      sum.y += dy * weight;
+      sum.weight += weight;
+      sum.most = Math.max(sum.most, share);
+      blend.set(node, sum);
+      for (const e of at.get(node) ?? []) {
+        const next = { node: graph.other(e, node), along: along + graph.length(e), dx, dy };
+        let i = open.length;
+        while (i > 0 && open[i - 1].along < next.along) i--;
+        open.splice(i, 0, next);
+      }
     }
+  }
+  const shift = new Map<number, [number, number]>();
+  for (const [node, { x, y, weight, most }] of blend) {
+    if (weight > 0) shift.set(node, [(x / weight) * most, (y / weight) * most]);
   }
   for (const [node, [dx, dy]] of shift) {
     graph.x[node] += dx;

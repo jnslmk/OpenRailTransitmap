@@ -233,3 +233,37 @@ test('collapsing a junction leaves no line a stub in mid-air', () => {
   assert.deepEqual(stubs('through', [at(-1500, 0), at(1220, 80)]), []);
   assert.deepEqual(stubs('turning', [at(190, 960), at(1220, 80)]), []);
 });
+
+test('a leg between two junctions that move apart is bent without a step', () => {
+  // Two pairs of switches 300 m apart, each collapsed to its middle: one junction
+  // moves 150 m north, the other 150 m south, with 500 m of track between them.
+  const c = conflate(
+    {
+      westLow: way([-1500, 0], [0, 0]),
+      westHigh: way([-600, 1500], [0, 300]),
+      westMid: way([-1500, 300], [0, 300]),
+      linkWest: way([0, 0], [0, 300]),
+      between: way([0, 0], [500, 0]),
+      linkEast: way([500, 0], [500, -300]),
+      eastHigh: way([500, 0], [2000, 0]),
+      eastMid: way([500, -300], [2000, -300]),
+      eastLow: way([500, -300], [1100, -1500]),
+    },
+    {
+      through: ['westLow', 'between', 'eastHigh'],
+      joining: ['westHigh', 'linkWest', 'between', 'eastHigh'],
+      leaving: ['westLow', 'between', 'linkEast', 'eastLow'],
+      second: ['westMid', 'linkWest', 'between', 'eastHigh'],
+      third: ['westLow', 'between', 'linkEast', 'eastMid'],
+    },
+  );
+  // Nowhere does a line head across the way it is going, or back on itself.
+  for (const id of c.lineWays.get('through')!) {
+    const g = c.geom.get(id)!;
+    for (let i = 1; i < g.length; i++) {
+      const east = (g[i][0] - g[i - 1][0]) / M_LON,
+        north = (g[i][1] - g[i - 1][1]) / M_LAT;
+      assert.ok(Math.abs(north) < 2 * Math.abs(east), `a step of ${north.toFixed(0)} m north`);
+    }
+  }
+});
