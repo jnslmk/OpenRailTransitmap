@@ -12,14 +12,12 @@
  * the actually-announced arrival and departure time.
  *
  * ## Why this reads the files over the network, column by column
- * A rolling 12-month window is ~5.7 GB of Parquet, which is a silly thing to
+ * A rolling 12-month window is ~4.3 GB of Parquet, which is a silly thing to
  * download to compute six counters per station. But Parquet is columnar and
  * HuggingFace serves range requests, so `hyparquet` fetches only the byte
- * ranges of the columns actually named in `COLUMNS` - seven of eighteen:
- * measured across the whole file (data-2026-07.parquet, 115 row groups,
- * 591 MB - the exact Content-Length), those seven columns sum to 127.56 MB,
- * i.e. ~128 MB per monthly file rather than ~591 MB. The whole window costs
- * ~1.5 GB and no disk at all - see `COLUMNS` for what the seventh column buys.
+ * ranges of the columns actually named in `COLUMNS`, with no disk at all.
+ * `PUNCTUALITY_CACHE=<dir>` reads downloaded `data-YYYY-MM.parquet` files
+ * instead, for repeated runs while working on the join.
  *
  * ## Why it is not in the nightly pipeline
  * The upstream files are published monthly, so a nightly recompute would
@@ -37,33 +35,22 @@
  * build.ts emits data/line-stations.json - see `buildIndex` below.
  *
  * ## Long-distance is a different join, not the same one widened
- * `line_number` is 0% populated for every long-distance train_type - measured
- * across a full month (data-2025-12.parquet, 15.46M rows): ICE, IC, EC, ECE,
- * NJ, RJ, RJX, EN, TGV and IR all read empty, FLX alone is 100% populated
- * (it's a bare corridor number, "10"/"20"/"30", not a train ref). So there is
- * no ref to join on at all - `rowRef` returns '' for every one of these and
- * always has (see "gives up on a row that names no line" below).
- *
- * What the row does carry is `train_line_ride_id` and `train_line_station_num`,
- * which turn out to identify something more useful than a single physical
- * journey: sampled against ICE 618 (München Hbf -> Kiel Hbf) in
- * data-2025-01.parquet, one ride id covers 31 different calendar days of that
- * same train number, `train_line_station_num` restarting at 1 and increasing
- * monotonically each day. So a "ride" here means one scheduled long-distance
- * service's stops accumulated over the whole month, not one train's one trip -
- * which is *better* for matching: it is the fullest itinerary the month can
- * show, gaps from any single day's diversions or a partial read averaged out.
- * `train_line_station_num` itself is not read: matching below is set-based
- * (which stops does the ride touch, not in what order), and order carries no
- * information the station set doesn't already have for this purpose.
- *
- * `buildLongDistanceIndex` attributes a whole ride to the one long-distance
- * line whose station list contains every stop the ride touched - see the
- * function for the measured numbers behind that rule.
+ * `line_number` is empty for every long-distance train_type except FLX, so
+ * there is no ref to join on - `rowRef` returns '' for these rows. What they
+ * do carry is the train number. data/train-lines.json (pipeline/train-lines.ts)
+ * says which timetable line each number runs on, and some map lines are named
+ * after a train number outright - see `buildLongDistanceIndex`.
  */
 
 import { readFileSync, writeFileSync, existsSync, renameSync, unlinkSync } from 'node:fs';
-import { asyncBufferFromUrl, parquetMetadataAsync, parquetReadObjects } from 'hyparquet';
+import {
+  asyncBufferFromFile,
+  asyncBufferFromUrl,
+  parquetMetadataAsync,
+  parquetReadObjects,
+  type AsyncBuffer,
+} from 'hyparquet';
+import { compressors } from 'hyparquet-compressors';
 
 import { namesEqual, namesMatch, normaliseName } from './stop-ids.ts';
 
@@ -81,7 +68,7 @@ const LINE_STATION_ALIASES: Record<string, string[]> = {
 };
 
 // Preserve geographic qualifiers: stripping them makes distinct towns identical.
-function punctualityName(name: string): string {
+export function punctualityName(name: string): string {
   return normaliseName(name.replace(/\(([^)]+)\)/g, ' $1 '));
 }
 
@@ -248,6 +235,7 @@ const DATA = 'data';
 const OUT_PATH = `${DATA}/punctuality.json`;
 const LINE_STATIONS_PATH = `${DATA}/line-stations.json`;
 const REGISTRY_PATH = `${DATA}/lines.json`;
+const TRAIN_LINES_PATH = `${DATA}/train-lines.json`;
 
 const REPO = 'piebro/deutsche-bahn-data';
 const TREE_URL = `https://huggingface.co/api/datasets/${REPO}/tree/main/monthly_processed_data`;
@@ -265,29 +253,18 @@ const DEFAULT_MONTHS = 12;
 export const ON_TIME_THRESHOLD_MIN = 6;
 
 /**
- * The seven columns the join and the counters need, out of the eighteen in
- * the file. Every name added here costs bandwidth on every row group of
- * every month - see the header.
- *
- * `train_line_ride_id` is the expensive one: measured across the whole file
- * (data-2026-07.parquet, 115 row groups, 591 MB total), the other six
- * columns together sum to 76.45 MB but this one column alone is another
- * 51.11 MB - a high-entropy per-ride identifier compresses far worse than the
- * booleans and timestamps around it. That takes a monthly file from ~76 MB to
- * ~128 MB and the 12-month window from ~0.9 GB to ~1.5 GB. It earns its place
- * anyway: without it, long-distance has no ref and no way to group a train's
- * stops together at all - see "Long-distance is a different join" in the
- * header. `train_line_station_num` is *not* read, despite being the other
- * half of that pair - see the same section for why order is not needed here.
+ * The columns the join and the counters need, out of the twenty-three in the
+ * file. Every name added here costs bandwidth on every row group of every
+ * month. `train_number` is what long-distance is joined on.
  */
 const COLUMNS = [
   'station_name',
   'line_number',
   'train_type',
+  'train_number',
   'departure_is_canceled',
   'departure_planned_time',
   'departure_change_time',
-  'train_line_ride_id',
 ] as const;
 
 /**
@@ -296,8 +273,8 @@ const COLUMNS = [
  * `train_type`, which collides far too readily to attribute safely - that one
  * stays deferred. Long-distance used to be deferred for the same kind of
  * reason (no usable ref at all, not just a colliding one) but is scored
- * separately below, by whole-ride itinerary rather than by ref - see
- * `buildLongDistanceIndex` and `LONGDISTANCE_TRAIN_TYPES`.
+ * separately below, by train rather than by ref - see `buildLongDistanceIndex`
+ * and `LONGDISTANCE_TRAIN_TYPES`.
  */
 const SCORED_MODES = new Set(['regional', 'suburban']);
 
@@ -306,21 +283,12 @@ const LONGDISTANCE_MODE = 'longdistance';
 
 /**
  * Feed spellings of `train_type` that name a long-distance product, i.e. rows
- * worth holding for ride grouping at all - everything else takes the ref+
- * station path above (or is dropped there, for the modes this doesn't score).
+ * to group by train instead of joining on ref and station - everything else
+ * takes that path (or is dropped there, for the modes this doesn't score).
  *
- * ICE/IC/EC obviously; ECE, EN, RJ, RJX and TGV are their Austrian, night and
- * cross-border siblings; FLX is the open-access competitor (whose rows *do*
- * carry a usable `line_number` - "10", "20", "30" - but are still routed
- * through ride-matching rather than given a second code path, since itinerary
- * matching gets the right answer for FLX too and a train_type check is one
- * path, not two). IR and D are rare (0.007% and 0.0002% of rows in the
- * measured month) but real: the registry's own longdistance refs include an
- * SBB "IR75" and a legacy "D25".
- *
- * Measured on a full month (data-2025-12.parquet, 15,463,467 rows): these
- * types are 1.85% of all rows, close to the ballpark the regional/suburban
- * path already runs at.
+ * ICE/IC/EC obviously; ECE, EN, NJ, RJ, RJX and TGV are their Austrian, night
+ * and cross-border siblings; FLX and WB (WESTbahn) are open-access
+ * competitors.
  */
 const LONGDISTANCE_TRAIN_TYPES = new Set([
   'ICE',
@@ -335,6 +303,7 @@ const LONGDISTANCE_TRAIN_TYPES = new Set([
   'TGV',
   'IR',
   'D',
+  'WB',
 ]);
 
 /**
@@ -583,148 +552,160 @@ export function buildIndex(
 }
 
 // ---------------------------------------------------------------------------
-// Long-distance: whole-ride itinerary matching
+// Long-distance: join on the train
 // ---------------------------------------------------------------------------
 
-/**
- * A ride with only one distinct station name proves nothing - every
- * long-distance line calling anywhere near it "covers" it, so the row is
- * unattributable in principle, not just in practice. Two is the minimum that
- * can discriminate at all.
- */
-const MIN_RIDE_STATIONS = 2;
-
-export interface LongDistanceIndex {
-  /**
-   * The line whose station list contains every one of these stops, or `null`
-   * when no long-distance line covers all of them, when more than one does,
-   * or when there are too few stops to tell.
-   */
-  match(stationNames: Iterable<string>): string | null;
-  /** Diagnostics for the run report; not part of the output file. */
-  readonly stats: { attributed: number; ambiguous: number; unmatched: number; tooSmall: number };
+/** data/train-lines.json, written by pipeline/train-lines.ts. */
+export interface TrainLines {
+  source: string;
+  attribution: string;
+  /** The timetable year the train numbers belong to, inclusive. */
+  validFrom: string;
+  validTo: string;
+  /** Per timetable line ("ICE 10"): its trains ("ICE 645") and stations. */
+  lines: Record<string, { trains: string[]; stations: string[] }>;
 }
 
 /**
- * Build the lookup a ride goes through: is there exactly one long-distance
- * line whose stations are a superset of everywhere this ride called?
+ * Share of a map line's stations the timetable line of the same name has to
+ * serve. OSM route relations go stale: without this a renumbered line would
+ * take over the record of whatever runs under its old number now.
+ */
+const MIN_LINE_OVERLAP = 0.5;
+/** Stations a train has to share with a map line that names it by number. */
+const MIN_TRAIN_OVERLAP = 2;
+
+/**
+ * Products whose refs can number a train ("EC 112", "NJ 40491") rather than a
+ * line, and the feed `train_type`s that train can carry. Several EuroCity
+ * trains run as Railjets in the feed.
+ */
+const TRAIN_NUMBER_TYPES: Record<string, string[]> = {
+  EC: ['EC', 'ECE', 'RJ'],
+  ECE: ['ECE'],
+  EN: ['EN'],
+  NJ: ['NJ'],
+};
+/** A line number is shared across these products: IC 77 and ICE 77 are one line. */
+const LINE_NUMBER_PRODUCTS = ['ICE', 'IC', 'RJ', 'RJX'];
+/** Map lines that are a whole operator, joined on its feed `train_type`. */
+const OPERATOR_TYPES: Record<string, string> = { WESTbahn: 'WB' };
+
+export interface LongDistanceTrain {
+  type: string;
+  number: string;
+  /** The feed's `line_number`, which among long-distance only FlixTrain fills. */
+  lineNumber: string | null;
+  /** Whether these departures fall inside the train lines' timetable year. */
+  inTimetable: boolean;
+  /** Where the train called. */
+  stations: Iterable<string>;
+}
+
+export interface LongDistanceIndex {
+  /** Every map line these departures belong to; often none. */
+  match(train: LongDistanceTrain): string[];
+  /** How each map line that can be scored is joined, for the run report. */
+  readonly joins: ReadonlyMap<string, string>;
+}
+
+/**
+ * The feed names no line for a long-distance train, so the join goes through
+ * the train itself. A map line is one of four things:
  *
- * There is no ref to bucket by first (see the header), so every ride is
- * checked against all 110 long-distance lines in `data/line-stations.json` -
- * cheap enough, since the expensive part (does line L serve station S) is
- * memoised per distinct station name, and there are only a few thousand of
- * those in a month, not per ride.
+ * - a timetable line ("ICE 10"), whose trains data/train-lines.json lists;
+ * - a train number ("EC 112", "NJ 40491"), which the feed carries directly;
+ * - a FlixTrain line ("FLX 10"), which the feed carries in `line_number`;
+ * - an operator ("WESTbahn").
  *
- * The rule is full containment of the *ride's* stops, not overlap count and
- * not overlap of the *line's* stops: a candidate only wins if every station
- * the ride touched is on its list, however much of the candidate's own route
- * that leaves untouched. That is what makes a partial ride attributable (a
- * train terminating early, or a ride assembled from a partial month, still
- * has every one of its real stops explained by its real line) while keeping
- * a wrong candidate from winning just by being large - a giant trunk line
- * happening to contain two or three of a ride's stops does not get credit for
- * the ones it is missing, because it is disqualified the moment it is missing
- * any of them. Overlap *count* alone would not do this: scored by raw count a
- * large line that coincidentally contains most of a small ride's stops can
- * outscore the true, smaller line, because count has no sense of "and nothing
- * left over" the way full containment does.
- *
- * The failure mode this rule accepts, silently, is a single bad day taking
- * down a whole month. A ride pools every calendar day of one scheduled
- * service (see the header) into one station set, so one anomalous day - a
- * reroute, a rail-replacement bus leg standing in for a closed section, a
- * feed glitch that logs the wrong station once - adds a stop the real line
- * does not serve, and full containment then fails for *every* day that ride
- * covers, not just the bad one. The ride is dropped as if the line were
- * never seen at all that month, indistinguishable from a service genuinely
- * missing from `data/line-stations.json` - the same kind of silence
- * `Aggregator.hasRealtime` calls out at Waldshut, where a station with no
- * realtime looks perfect rather than unmeasured. There is no cheap way to
- * tell "one bad day" apart from "this line's OSM route is genuinely
- * incomplete" from the station set alone, so nothing here tries to. What is
- * measurable: of the rides `data-2025-12.parquet` left unmatched (991, see
- * below), 442 (45%) missed full containment by exactly one station and
- * another 369 (37%) by two or three - most "no line covers this ride"
- * verdicts are near misses, not wild ones, which is consistent with (but
- * does not prove) a single contaminating stop rather than a wrong month.
- *
- * Ties are dropped rather than guessed at, the same call `buildIndex` makes
- * for two lines sharing a ref at the same station - and here they are common:
- * long-distance lines share corridors for real (IC 30/31/32 down the Rhine),
- * and 16 of the 110 long-distance entries in `data/line-stations.json` are
- * *exactly* the same three stations (München Hbf, München Ost, Rosenheim) -
- * a clutch of EC services whose OSM route relation stops at the Austrian
- * border, so nothing this month's data can see tells them apart.
- *
- * Measured on two full months (data-2025-12.parquet, data-2026-01.parquet):
- * of the rides with 2+ distinct stations, 18-24% attribute (346/1,910 and
- * 246/1,450), 30-35% tie between two or more lines and are dropped, and the
- * rest touch no long-distance line's stations at all - not necessarily wrong,
- * since the candidate pool is only the 110 lines `data/line-stations.json`
- * carries a station list for, not every long-distance service DB operates.
- * Attribution reaches 24/110 and 18/110 distinct lines in those two months
- * respectively; the rolling 12-month window a real run reads sees more months
- * and more calendar variation, so the true reach is at least that.
+ * A line that is none of these, or whose stations do not bear the join out,
+ * gets no score. Stations alone never attribute a train: ICE lines share
+ * corridors, and a stop set that fits one line usually fits several.
  */
 export function buildLongDistanceIndex(
   lineStations: Record<string, string[]>,
   modeOf: (lineId: string) => string | undefined,
+  refOf: (lineId: string) => string | undefined,
+  trainLines: TrainLines,
 ): LongDistanceIndex {
-  const candidates: Candidate[] = [];
-  for (const [id, names] of Object.entries(lineStations)) {
-    if (modeOf(id) !== LONGDISTANCE_MODE) continue;
-    candidates.push({
-      id,
-      exact: new Set(names.map((n) => punctualityName(n)).filter(Boolean)),
-      raw: names,
-    });
-  }
+  const stationSet = (names: Iterable<string>) =>
+    new Set([...names].map(punctualityName).filter(Boolean));
 
-  const stats = { attributed: 0, ambiguous: 0, unmatched: 0, tooSmall: 0 };
+  const byTrain = new Map<string, string[]>();
+  const byNumber = new Map<string, { id: string; stations: Set<string> }[]>();
+  const byFlix = new Map<string, string[]>();
+  const byType = new Map<string, { id: string; stations: Set<string> }[]>();
+  const joins = new Map<string, string>();
+  const push = <T>(map: Map<string, T[]>, key: string, value: T) => {
+    const list = map.get(key);
+    if (list) list.push(value);
+    else map.set(key, [value]);
+  };
 
-  // Per distinct station name: which candidates serve it. Memoised because
-  // the same station name recurs across many rides within a month.
-  const servesMemo = new Map<string, boolean[]>();
-  function servesVector(stationName: string): boolean[] {
-    let hit = servesMemo.get(stationName);
-    if (hit) return hit;
-    const normalised = punctualityName(stationName);
-    hit = candidates.map(
-      (c) =>
-        (normalised !== '' && c.exact.has(normalised)) ||
-        c.raw.some((n) => punctualityNamesMatch(n, stationName)),
-    );
-    servesMemo.set(stationName, hit);
-    return hit;
+  const longDistance = Object.entries(lineStations).filter(
+    ([id]) => modeOf(id) === LONGDISTANCE_MODE,
+  );
+  const refs = new Set(longDistance.map(([id]) => refOf(id)));
+
+  for (const [id, names] of longDistance) {
+    const ref = refOf(id) ?? '';
+    const stations = stationSet(names);
+    const operator = OPERATOR_TYPES[ref];
+    if (operator) {
+      push(byType, operator, { id, stations });
+      joins.set(id, `train type ${operator}`);
+      continue;
+    }
+    const parts = /^(ICE|IC|EC|ECE|EN|NJ|RJ|RJX|FLX)\s*(\d+)$/.exec(ref);
+    if (!parts) continue;
+    const [, product, number] = parts;
+    if (product === 'FLX') {
+      push(byFlix, number, id);
+      joins.set(id, `line number ${number}`);
+      continue;
+    }
+
+    // Train numbers come in pairs, one per direction, and are mapped as such:
+    // "EC 88" beside "EC 89" means two trains, even though a timetable line is
+    // also called EC 89.
+    const paired =
+      product in TRAIN_NUMBER_TYPES &&
+      [-1, 1].some((d) => refs.has(`${product} ${Number(number) + d}`));
+    let named = paired ? [] : [`${product} ${number}`].filter((n) => trainLines.lines[n]);
+    if (!named.length && !paired && LINE_NUMBER_PRODUCTS.includes(product)) {
+      named = LINE_NUMBER_PRODUCTS.map((p) => `${p} ${number}`).filter((n) => trainLines.lines[n]);
+    }
+    if (named.length === 1) {
+      const line = trainLines.lines[named[0]];
+      const served = stationSet(line.stations);
+      const shared = [...stations].filter((s) => served.has(s)).length;
+      if (stations.size && shared >= stations.size * MIN_LINE_OVERLAP) {
+        for (const train of line.trains) push(byTrain, train, id);
+        joins.set(id, `timetable line ${named[0]}`);
+        continue;
+      }
+    }
+    for (const type of TRAIN_NUMBER_TYPES[product] ?? []) {
+      push(byNumber, `${type} ${number}`, { id, stations });
+      joins.set(id, `train number ${number}`);
+    }
   }
 
   return {
-    stats,
-    match(stationNames) {
-      const stations = [...new Set(stationNames)];
-      if (stations.length < MIN_RIDE_STATIONS) {
-        stats.tooSmall++;
-        return null;
+    joins,
+    match({ type, number, lineNumber, inTimetable, stations }) {
+      const ids = new Set<string>();
+      if (type === 'FLX') for (const id of byFlix.get(lineNumber ?? '') ?? []) ids.add(id);
+      const called = stationSet(stations);
+      const bornOut = (c: { stations: Set<string> }) =>
+        [...called].filter((s) => c.stations.has(s)).length >= MIN_TRAIN_OVERLAP;
+      for (const c of byType.get(type) ?? []) if (bornOut(c)) ids.add(c.id);
+      if (inTimetable) {
+        const train = `${type} ${number}`;
+        for (const id of byTrain.get(train) ?? []) ids.add(id);
+        for (const c of byNumber.get(train) ?? []) if (bornOut(c)) ids.add(c.id);
       }
-
-      let winner = -1;
-      let winners = 0;
-      for (let i = 0; i < candidates.length; i++) {
-        if (stations.every((s) => servesVector(s)[i])) {
-          winner = i;
-          winners++;
-        }
-      }
-      if (winners === 0) {
-        stats.unmatched++;
-        return null;
-      }
-      if (winners > 1) {
-        stats.ambiguous++;
-        return null;
-      }
-      stats.attributed++;
-      return candidates[winner].id;
+      return [...ids];
     },
   };
 }
@@ -1245,7 +1226,7 @@ function resetIn(res: Response): number | null {
   return remaining <= RATE_LIMIT_RESERVE ? reset : null;
 }
 
-async function politeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export async function politeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const token = process.env.HF_TOKEN;
   const authed: RequestInit | undefined = token
     ? {
@@ -1308,18 +1289,29 @@ interface Row {
   station_name: string | null;
   line_number: string | null;
   train_type: string | null;
+  train_number: string | null;
   departure_is_canceled: boolean | null;
   departure_planned_time: Date | null;
   departure_change_time: Date | null;
-  train_line_ride_id: string | null;
 }
 
-/** One buffered long-distance row, held until its ride's line is known. */
-interface RideRow {
+/** One buffered long-distance row, held until its train's stops are known. */
+interface TrainRow {
   station: string;
   delay: number | null;
   cancelled: boolean;
   plannedTime: Date | null;
+}
+
+/**
+ * One monthly file, from `PUNCTUALITY_CACHE` if it holds a copy, else over
+ * the network a range at a time.
+ */
+export async function openMonth(month: string): Promise<AsyncBuffer> {
+  const dir = process.env.PUNCTUALITY_CACHE;
+  const path = dir ? `${dir}/data-${month}.parquet` : '';
+  if (path && existsSync(path)) return asyncBufferFromFile(path);
+  return asyncBufferFromUrl({ url: FILE_URL(month), fetch: politeFetch });
 }
 
 /**
@@ -1331,18 +1323,16 @@ interface RideRow {
  * once so the next fetch overlaps the current decode - the aggregator itself
  * needs no locking, since `await` only yields between whole groups.
  *
- * Long-distance rows are the exception to "discarded before the next group":
- * a ride's rows are scattered across the whole file (a ride is a month of one
- * scheduled service's calendar days, not a contiguous slice of it - see the
- * header), so which line a ride belongs to cannot be known until every group
- * has been read. Those rows - ~1.85% of the file, see
- * `LONGDISTANCE_TRAIN_TYPES` - are buffered by ride id instead of being
- * dropped per group, and matched once, after the loop below.
+ * Long-distance rows are the exception to "discarded before the next group": a
+ * train's stops are scattered across the whole file, and a train number is only
+ * borne out by the stations it called at. Those rows - under 2% of the file -
+ * are buffered by train and matched once, after the loop below.
  */
 async function readMonth(
   month: string,
   index: LineIndex,
   ldIndex: LongDistanceIndex,
+  timetable: { validFrom: string; validTo: string },
   agg: Aggregator,
 ): Promise<number> {
   // Deliberately modest. The rate limit is on request *count*, not on how many
@@ -1350,7 +1340,7 @@ async function readMonth(
   // allows - all it can do is spend the allowance in a burst and arrive at the
   // wall sooner. Two is enough to keep a fetch overlapping the decode.
   const CONCURRENCY = 2;
-  const file = await asyncBufferFromUrl({ url: FILE_URL(month), fetch: politeFetch });
+  const file = await openMonth(month);
   const metadata = await parquetMetadataAsync(file);
 
   const groups: { start: number; end: number }[] = [];
@@ -1362,13 +1352,14 @@ async function readMonth(
   }
 
   let used = 0;
-  const rides = new Map<string, RideRow[]>();
+  const trains = new Map<string, { train: LongDistanceTrain; rows: TrainRow[] }>();
   let next = 0;
   const worker = async () => {
     for (let i = next++; i < groups.length; i = next++) {
       const rows = (await parquetReadObjects({
         file,
         metadata,
+        compressors,
         columns: COLUMNS as unknown as string[],
         rowStart: groups[i].start,
         rowEnd: groups[i].end,
@@ -1379,18 +1370,33 @@ async function readMonth(
         if (!station) continue;
 
         if (row.train_type && LONGDISTANCE_TRAIN_TYPES.has(row.train_type)) {
-          const rideId = row.train_line_ride_id;
-          if (!rideId) continue; // measured 100% populated for these types; defensive only
-          const delay = departureDelayMin(row.departure_planned_time, row.departure_change_time);
-          const bucket = rides.get(rideId);
-          const entry: RideRow = {
+          const planned = row.departure_planned_time;
+          if (!planned || !row.train_number) continue;
+          // Planned times are German wall-clock time stored without a zone.
+          const day = planned.toISOString().slice(0, 10);
+          const inTimetable = day >= timetable.validFrom && day <= timetable.validTo;
+          const key = `${row.train_type}|${row.train_number}|${row.line_number}|${inTimetable}`;
+          let train = trains.get(key);
+          if (!train) {
+            train = {
+              train: {
+                type: row.train_type,
+                number: row.train_number,
+                lineNumber: row.line_number,
+                inTimetable,
+                stations: new Set<string>(),
+              },
+              rows: [],
+            };
+            trains.set(key, train);
+          }
+          (train.train.stations as Set<string>).add(station);
+          train.rows.push({
             station,
-            delay,
+            delay: departureDelayMin(planned, row.departure_change_time),
             cancelled: row.departure_is_canceled === true,
-            plannedTime: row.departure_planned_time,
-          };
-          if (bucket) bucket.push(entry);
-          else rides.set(rideId, [entry]);
+            plannedTime: planned,
+          });
           continue;
         }
 
@@ -1414,15 +1420,16 @@ async function readMonth(
 
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
-  // Every group is in by now, so every ride's stops are all accounted for -
-  // attribute the whole ride at once, and only then feed its rows in.
-  for (const rows of rides.values()) {
-    const lineId = ldIndex.match(rows.map((r) => r.station));
-    if (!lineId) continue;
-    for (const r of rows) {
-      if (r.delay === null) continue;
-      agg.add(lineId, r.station, r.delay, r.cancelled, r.plannedTime ?? undefined);
-      used++;
+  // Every group is in by now, so every train's stops are all accounted for.
+  // Departures go to each line that claims the train: a map line can name a
+  // whole line ("EC 62") or one train on it ("EC 115").
+  for (const { train, rows } of trains.values()) {
+    for (const lineId of ldIndex.match(train)) {
+      for (const r of rows) {
+        if (r.delay === null) continue;
+        agg.add(lineId, r.station, r.delay, r.cancelled, r.plannedTime ?? undefined);
+        used++;
+      }
     }
   }
 
@@ -1477,7 +1484,13 @@ async function main() {
     (id) => byId.get(id)?.mode,
     (id) => byId.get(id)?.ref,
   );
-  const ldIndex = buildLongDistanceIndex(lineStations, (id) => byId.get(id)?.mode);
+  const trainLines = JSON.parse(readFileSync(TRAIN_LINES_PATH, 'utf8')) as TrainLines;
+  const ldIndex = buildLongDistanceIndex(
+    lineStations,
+    (id) => byId.get(id)?.mode,
+    (id) => byId.get(id)?.ref,
+    trainLines,
+  );
 
   const months = (await listMonths()).slice(-envMonths());
   if (!months.length) throw new Error('no monthly files found upstream');
@@ -1486,7 +1499,7 @@ async function main() {
   const agg = new Aggregator();
   for (const month of months) {
     const started = Date.now();
-    const used = await readMonth(month, index, ldIndex, agg);
+    const used = await readMonth(month, index, ldIndex, trainLines, agg);
     console.log(
       `==> ${month}: ${used} departures matched in ${((Date.now() - started) / 1000).toFixed(0)}s`,
     );
@@ -1499,18 +1512,13 @@ async function main() {
       `${s.ambiguous} distinct (ref, station) pairs left ambiguous`,
   );
 
-  const ld = ldIndex.stats;
-  const ldTotal = ld.attributed + ld.ambiguous + ld.unmatched + ld.tooSmall;
-  console.log(
-    `==> long-distance: ${ld.attributed}/${ldTotal} rides attributed, ` +
-      `${ld.ambiguous} tied between lines, ${ld.unmatched} matched no line, ${ld.tooSmall} too small to tell`,
-  );
+  console.log(`==> long-distance: ${ldIndex.joins.size} lines have a train to join on`);
 
   const lines = agg.result();
   save({
     generated: new Date().toISOString().slice(0, 10),
     source: `https://huggingface.co/datasets/${REPO}`,
-    attribution: 'Delay data: Deutsche Bahn, via piebro/deutsche-bahn-data (CC BY 4.0)',
+    attribution: `Delay data: Deutsche Bahn, via piebro/deutsche-bahn-data (CC BY 4.0). ${trainLines.attribution}`,
     window: { from: months[0], to: months[months.length - 1], months: months.length },
     onTimeThresholdMin: ON_TIME_THRESHOLD_MIN,
     bucketEdges: BUCKET_EDGES,
