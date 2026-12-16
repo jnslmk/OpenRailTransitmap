@@ -1755,6 +1755,20 @@ async function main() {
   let coldLoad = true;
   let firstPassTimer = 0;
   let firstPassRunning = false;
+  // A zoom before the load has settled takes the early curves with it. Left in
+  // the source they would be cut into tiles again at every zoom on the way, by
+  // the workers that are still parsing the tiles the reader is heading for.
+  map.on('zoomstart', () => {
+    if (!coldLoad) return;
+    coldLoad = false;
+    if (!cachedTapers.length) return;
+    cachedTapers = [];
+    taperDataKey = '';
+    map.getSource<GeoJSONSource>('smooth-tapers')?.setData({
+      type: 'FeatureCollection',
+      features: [],
+    });
+  });
   function scheduleFirstTapers() {
     if (!coldLoad || firstPassTimer || firstPassRunning || cachedTapers.length) return;
     firstPassTimer = window.setTimeout(() => {
@@ -1792,7 +1806,7 @@ async function main() {
       if (performance.now() - sliceStart < sliceMs) return true;
       await yieldToMain();
       sliceStart = performance.now();
-      if (run === taperRun && !map.isMoving()) return true;
+      if (run === taperRun && !map.isMoving() && (!first || coldLoad)) return true;
       // Whatever replaced this run, or moved the view, will want curves again.
       taperDirty = true;
       return false;
