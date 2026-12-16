@@ -33,12 +33,12 @@ mkdir -p "$OUT"
 #
 # build.ts writes the width this build's own widest band needs (see
 # `bandReachPx` and `tileBufferUnits` in shared/lnvg.ts). The fallback is for
-# a hand-run of this stage against an older .work: enough for a bundle of 24,
-# which is one wider than the busiest corridor in Germany. The stop-mark passes
+# a hand-run of this stage against an older .work: what the national build asks
+# for, whose widest corridor carries 58 lines. The stop-mark passes
 # further down keep the default - a mark is a symbol, drawn from its anchor in
 # screen space rather than clipped to the tile square, so it has nothing to
 # lose at an edge.
-BUFFER="$(cat "$BUILD/tile-buffer" 2>/dev/null || echo 48)"
+BUFFER="$(cat "$BUILD/tile-buffer" 2>/dev/null || echo 111)"
 echo "==> tile buffer: $BUFFER"
 
 # The route geometry is tiled in passes, because what it carries is not all

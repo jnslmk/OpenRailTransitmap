@@ -1,0 +1,946 @@
+/**
+ * One alignment per corridor.
+ *
+ * OSM maps every track as its own way, and a route relation names the tracks a
+ * line happens to use. Bundling by way id therefore gives one bundle per
+ * *track*: through a station with a dozen of them that is a dozen bundles, each
+ * centred on its own alignment, lying on top of one another on screen (a bundle
+ * is many times wider than the track spacing at every zoom) and changing
+ * membership every few metres at each switch. Every change is a slot jump, and
+ * the curves drawn to smooth them stick out of the corridor as spikes.
+ *
+ * So the tracks are first conflated into one shared graph - the *spine* - that
+ * holds each corridor once, and every line is mapped onto it. Lines that travel
+ * together then share the same edges whichever track they were mapped on, and a
+ * line's slot changes only where a line really joins or leaves.
+ *
+ * Three steps:
+ *
+ *  1. The spine is grown track by track, the busiest and longest first, walking
+ *     on straight ahead. A stretch of track is added only where no spine
+ *     alignment already runs alongside it within the class's tolerance.
+ *  2. Every way is assigned to the spine edges beside it, and a line covers the
+ *     union over its ways, joined up through the graph where it moves from one
+ *     alignment to another.
+ *  3. Spine edges carried by the same set of lines are contracted back into
+ *     polylines, which stand in for the ways from here on.
+ */
+import { endpointKey, M_PER_DEG, type Coord } from './track.ts';
+
+/** Heavy rail spreads far wider than street track, and is merged accordingly. */
+export type CorridorClass = 'rail' | 'street';
+
+export interface CorridorRule {
+  /** Furthest a track may run beside the spine and still be the same corridor. */
+  toleranceM: number;
+  /** Longest dead end a line may keep where it branches: platform loops, sidings. */
+  spurM: number;
+  /** Furthest apart two paths of one line may run and still be drawn as one. */
+  twinM: number;
+}
+
+export const CORRIDOR_RULES: Record<CorridorClass, CorridorRule> = {
+  // A station throat fans out to well over 50 m, and at z15 that is still no
+  // wider than a bundle of four bands.
+  rail: { toleranceM: 100, spurM: 200, twinM: 250 },
+  // Held tight on purpose, so that a pair of one-way streets a block apart
+  // stays two streets.
+  street: { toleranceM: 18, spurM: 60, twinM: 35 },
+};
+
+/** Longest stretch of track assigned to the spine as one piece. */
+const SAMPLE_M = 15;
+/** A track is beside the spine only if it also runs within 30 degrees of it. */
+const ALIGNED_COS = Math.cos((30 * Math.PI) / 180);
+/** Shortest new alignment worth adding between two covered stretches of a way. */
+const MIN_NEW_M = 45;
+/** Perpendicular feet this far past a segment's end still count as beside it. */
+const END_SLACK_M = 5;
+const CELL_M = 100;
+/** Widest gap between two pieces of one alignment that is simply closed. */
+const GAP_M = 25;
+/** How far smoothing may carry a node, and how many passes it takes to get there. */
+const SMOOTH_MAX_M = 25;
+const SMOOTH_PASSES = 40;
+/**
+ * One projection for the whole country: metres east at 51 N. Distances north
+ * and south of it are off by up to 6%, which no tolerance here can tell.
+ */
+const X_SCALE = M_PER_DEG * Math.cos((51 * Math.PI) / 180);
+
+export interface Corridors {
+  /** The spine as polylines, one per stretch carried by one set of lines. */
+  geom: Map<string, Coord[]>;
+  /** Line id -> the ids in `geom` it runs over. */
+  lineWays: Map<string, string[]>;
+}
+
+class Graph {
+  readonly lon: number[] = [];
+  readonly lat: number[] = [];
+  readonly x: number[] = [];
+  readonly y: number[] = [];
+  private readonly ids = new Map<string, number>();
+  readonly from: number[] = [];
+  readonly to: number[] = [];
+  private readonly edgeIds = new Map<string, number>();
+  readonly incident: number[][] = [];
+
+  node(c: Coord): number {
+    const key = endpointKey(c);
+    let id = this.ids.get(key);
+    if (id === undefined) {
+      id = this.lon.length;
+      this.ids.set(key, id);
+      this.lon.push(c[0]);
+      this.lat.push(c[1]);
+      this.x.push(c[0] * X_SCALE);
+      this.y.push(c[1] * M_PER_DEG);
+      this.incident.push([]);
+    }
+    return id;
+  }
+
+  find(a: number, b: number): number | undefined {
+    return this.edgeIds.get(a < b ? `${a}:${b}` : `${b}:${a}`);
+  }
+
+  add(a: number, b: number): number {
+    let e = this.find(a, b);
+    if (e === undefined) {
+      e = this.from.length;
+      this.edgeIds.set(a < b ? `${a}:${b}` : `${b}:${a}`, e);
+      this.from.push(a);
+      this.to.push(b);
+      this.incident[a].push(e);
+      this.incident[b].push(e);
+    }
+    return e;
+  }
+
+  other(e: number, n: number): number {
+    return this.from[e] === n ? this.to[e] : this.from[e];
+  }
+
+  dist(a: number, b: number): number {
+    return Math.hypot(this.x[a] - this.x[b], this.y[a] - this.y[b]);
+  }
+
+  length(e: number): number {
+    return this.dist(this.from[e], this.to[e]);
+  }
+}
+
+/** The spine edges of one class, findable by position. */
+class Spine {
+  private readonly cells = new Map<number, number[]>();
+  constructor(private readonly g: Graph) {}
+
+  private static key(cx: number, cy: number): number {
+    return cx * 1_000_003 + cy;
+  }
+
+  add(e: number): void {
+    const { g } = this;
+    const a = g.from[e],
+      b = g.to[e];
+    const x1 = Math.floor(Math.max(g.x[a], g.x[b]) / CELL_M);
+    const y1 = Math.floor(Math.max(g.y[a], g.y[b]) / CELL_M);
+    for (let cx = Math.floor(Math.min(g.x[a], g.x[b]) / CELL_M); cx <= x1; cx++) {
+      for (let cy = Math.floor(Math.min(g.y[a], g.y[b]) / CELL_M); cy <= y1; cy++) {
+        const key = Spine.key(cx, cy);
+        const cell = this.cells.get(key);
+        if (cell) cell.push(e);
+        else this.cells.set(key, [e]);
+      }
+    }
+  }
+
+  /**
+   * The nearest edge within `tol` metres of (`px`, `py`) running within 30
+   * degrees of the unit vector (`ux`, `uy`), in either direction.
+   */
+  nearest(
+    px: number,
+    py: number,
+    ux: number,
+    uy: number,
+    tol: number,
+    aligned = ALIGNED_COS,
+  ): { edge: number; dist: number } | null {
+    const { g } = this;
+    const reach = Math.ceil(tol / CELL_M);
+    const cx = Math.floor(px / CELL_M),
+      cy = Math.floor(py / CELL_M);
+    let edge = -1;
+    let best = tol;
+    for (let i = -reach; i <= reach; i++) {
+      for (let j = -reach; j <= reach; j++) {
+        for (const e of this.cells.get(Spine.key(cx + i, cy + j)) ?? []) {
+          const a = g.from[e],
+            b = g.to[e];
+          const dx = g.x[b] - g.x[a],
+            dy = g.y[b] - g.y[a];
+          const len = Math.hypot(dx, dy);
+          if (len === 0 || Math.abs(dx * ux + dy * uy) < aligned * len) continue;
+          const along = ((px - g.x[a]) * dx + (py - g.y[a]) * dy) / len;
+          if (along < -END_SLACK_M || along > len + END_SLACK_M) continue;
+          const d = Math.abs((px - g.x[a]) * dy - (py - g.y[a]) * dx) / len;
+          if (d < best || (d === best && (edge < 0 || e < edge))) {
+            best = d;
+            edge = e;
+          }
+        }
+      }
+    }
+    return edge < 0 ? null : { edge, dist: best };
+  }
+
+  /**
+   * The edge nearest to a node, ends included, running within 30 degrees of
+   * (`ux`, `uy`) and not one of `not`: what a loose end should be joined to.
+   */
+  nearestTo(
+    n: number,
+    ux: number,
+    uy: number,
+    tol: number,
+    not: ReadonlySet<number>,
+  ): number | null {
+    const { g } = this;
+    const px = g.x[n],
+      py = g.y[n];
+    const reach = Math.ceil(tol / CELL_M);
+    const cx = Math.floor(px / CELL_M),
+      cy = Math.floor(py / CELL_M);
+    let edge = -1;
+    let best = tol;
+    for (let i = -reach; i <= reach; i++) {
+      for (let j = -reach; j <= reach; j++) {
+        for (const e of this.cells.get(Spine.key(cx + i, cy + j)) ?? []) {
+          if (not.has(e)) continue;
+          const a = g.from[e],
+            b = g.to[e];
+          const dx = g.x[b] - g.x[a],
+            dy = g.y[b] - g.y[a];
+          const len = Math.hypot(dx, dy);
+          if (len === 0 || Math.abs(dx * ux + dy * uy) < ALIGNED_COS * len) continue;
+          const t = Math.max(
+            0,
+            Math.min(1, ((px - g.x[a]) * dx + (py - g.y[a]) * dy) / (len * len)),
+          );
+          const d = Math.hypot(px - g.x[a] - t * dx, py - g.y[a] - t * dy);
+          if (d < best || (d === best && (edge < 0 || e < edge))) {
+            best = d;
+            edge = e;
+          }
+        }
+      }
+    }
+    return edge < 0 ? null : edge;
+  }
+}
+
+/** A way's vertices plus enough intermediate points that no step exceeds `SAMPLE_M`. */
+function densify(graph: Graph, coords: readonly Coord[]): number[] {
+  const out = [graph.node(coords[0])];
+  for (let i = 1; i < coords.length; i++) {
+    const a = coords[i - 1],
+      b = coords[i];
+    const len = Math.hypot((b[0] - a[0]) * X_SCALE, (b[1] - a[1]) * M_PER_DEG);
+    const parts = Math.ceil(len / SAMPLE_M);
+    for (let k = 1; k <= parts; k++) {
+      const t = k / parts;
+      const id = graph.node(k === parts ? b : [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      if (id !== out[out.length - 1]) out.push(id);
+    }
+  }
+  return out;
+}
+
+/**
+ * The order the spine is grown in: from the busiest, longest way, on through
+ * whichever way carries most nearly straight ahead. That keeps the spine on one
+ * track along a corridor instead of hopping between them.
+ */
+function walkOrder(graph: Graph, paths: readonly number[][], weight: readonly number[]): number[] {
+  const lengths = paths.map((p) => p.slice(1).reduce((s, n, i) => s + graph.dist(p[i], n), 0));
+  const atEnd = new Map<number, number[]>();
+  paths.forEach((p, i) => {
+    for (const n of [p[0], p[p.length - 1]]) {
+      const list = atEnd.get(n);
+      if (list) list.push(i);
+      else atEnd.set(n, [i]);
+    }
+  });
+  const unit = (a: number, b: number): [number, number] => {
+    const d = graph.dist(a, b) || 1;
+    return [(graph.x[b] - graph.x[a]) / d, (graph.y[b] - graph.y[a]) / d];
+  };
+  const seeds = paths
+    .map((_, i) => i)
+    .sort((a, b) => weight[b] - weight[a] || lengths[b] - lengths[a] || a - b);
+  const done = new Uint8Array(paths.length);
+  const order: number[] = [];
+  for (const seed of seeds) {
+    const stack = [seed];
+    while (stack.length) {
+      const i = stack.pop()!;
+      if (done[i]) continue;
+      done[i] = 1;
+      order.push(i);
+      const p = paths[i];
+      for (const [node, prev] of [
+        [p[p.length - 1], p[p.length - 2]],
+        [p[0], p[1]],
+      ]) {
+        const [ux, uy] = unit(prev, node);
+        const next = atEnd
+          .get(node)!
+          .filter((j) => !done[j])
+          .map((j) => {
+            const q = paths[j];
+            const [vx, vy] = q[0] === node ? unit(node, q[1]) : unit(node, q[q.length - 2]);
+            return { j, straight: ux * vx + uy * vy };
+          })
+          // Straightest last, so it is popped first.
+          .sort((a, b) => a.straight - b.straight);
+        for (const n of next) stack.push(n.j);
+      }
+    }
+  }
+  return order;
+}
+
+/**
+ * Conflate the ways each line uses into shared corridors.
+ *
+ * `lineWays` maps a line to its OSM way ids, `geom` holds their coordinates and
+ * `classOf` says which tolerance a way is merged at.
+ */
+export function conflateCorridors(
+  lineWays: ReadonlyMap<string, readonly string[]>,
+  geom: ReadonlyMap<string, Coord[]>,
+  classOf: (wayId: string) => CorridorClass,
+): Corridors {
+  const graph = new Graph();
+  const spines: Record<CorridorClass, Spine> = {
+    rail: new Spine(graph),
+    street: new Spine(graph),
+  };
+
+  const useCount = new Map<string, number>();
+  for (const ids of lineWays.values()) {
+    for (const id of new Set(ids)) useCount.set(id, (useCount.get(id) ?? 0) + 1);
+  }
+  const wayIds = [...useCount.keys()].filter((id) => (geom.get(id)?.length ?? 0) >= 2).sort();
+  const paths = wayIds.map((id) => densify(graph, geom.get(id)!));
+  const wayIndex = new Map(wayIds.map((id, i) => [id, i]));
+  const classes = wayIds.map(classOf);
+
+  const probe = (spine: Spine, a: number, b: number, tol: number, aligned?: number) => {
+    const d = graph.dist(a, b) || 1;
+    return spine.nearest(
+      (graph.x[a] + graph.x[b]) / 2,
+      (graph.y[a] + graph.y[b]) / 2,
+      (graph.x[b] - graph.x[a]) / d,
+      (graph.y[b] - graph.y[a]) / d,
+      tol,
+      aligned,
+    );
+  };
+
+  /**
+   * Close the gap between a loose end of a new stretch and the alignment it
+   * carries on from: the last covered sample leaves up to a sample's length
+   * between the two, which would otherwise read as two unconnected pieces.
+   * Only a short gap; where a track leaves the alignment sideways, the lines
+   * that take it say where it has to be joined (`connect`, below).
+   */
+  const closeGap = (spine: Spine, end: number, outward: [number, number], own: Set<number>) => {
+    if (graph.incident[end].some((e) => !own.has(e))) return;
+    const found = spine.nearestTo(end, outward[0], outward[1], GAP_M, own);
+    if (found === null) return;
+    const [a, b] = [graph.from[found], graph.to[found]];
+    const near = graph.dist(end, a) <= graph.dist(end, b) ? a : b;
+    if (near !== end && graph.dist(end, near) <= GAP_M) spine.add(graph.add(end, near));
+  };
+
+  // --- 1. grow the spine ------------------------------------------------------
+  const order = walkOrder(
+    graph,
+    paths,
+    wayIds.map((id) => useCount.get(id)!),
+  );
+  for (const i of order) {
+    const path = paths[i];
+    const spine = spines[classes[i]];
+    const { toleranceM } = CORRIDOR_RULES[classes[i]];
+    let run: [number, number][] = [];
+    let runM = 0;
+    let coveredBefore = false;
+    let adding = false;
+    const flush = (coveredAfter: boolean) => {
+      // A short excursion that comes straight back is the same corridor.
+      if (!(coveredBefore && coveredAfter && runM < MIN_NEW_M)) {
+        const own = new Set<number>();
+        for (const [a, b] of run) own.add(graph.add(a, b));
+        for (const e of own) spine.add(e);
+        const unit = (a: number, b: number): [number, number] => {
+          const d = graph.dist(a, b) || 1;
+          return [(graph.x[b] - graph.x[a]) / d, (graph.y[b] - graph.y[a]) / d];
+        };
+        const [head, second] = run[0];
+        const [before, tail] = run[run.length - 1];
+        closeGap(spine, head, unit(second, head), own);
+        closeGap(spine, tail, unit(before, tail), own);
+      }
+      run = [];
+      runM = 0;
+    };
+    for (let k = 1; k < path.length; k++) {
+      const a = path[k - 1],
+        b = path[k];
+      // Once a track has left the spine it must come well back to rejoin it, so
+      // one running right at the tolerance is not cut into slivers.
+      const beside = probe(spine, a, b, adding ? toleranceM / 2 : toleranceM);
+      if (beside) {
+        if (run.length) flush(true);
+        coveredBefore = true;
+        adding = false;
+      } else {
+        run.push([a, b]);
+        runM += graph.dist(a, b);
+        adding = true;
+      }
+    }
+    if (run.length) flush(false);
+  }
+
+  // --- 2. map lines onto it ----------------------------------------------------
+
+  /** Shortest spine path between two edges, as the edges in between. */
+  const route = (e1: number, e2: number, maxM: number): number[] | null => {
+    const goal = new Set([graph.from[e2], graph.to[e2]]);
+    const best = new Map<number, number>();
+    const via = new Map<number, number>();
+    const open: [number, number][] = [];
+    for (const n of [graph.from[e1], graph.to[e1]]) {
+      best.set(n, 0);
+      open.push([0, n]);
+    }
+    while (open.length) {
+      let at = 0;
+      for (let i = 1; i < open.length; i++) if (open[i][0] < open[at][0]) at = i;
+      const [d, n] = open[at];
+      open[at] = open[open.length - 1];
+      open.pop();
+      if (d > best.get(n)!) continue;
+      if (goal.has(n)) {
+        const edges: number[] = [];
+        for (let m = n; via.has(m);) {
+          const e = via.get(m)!;
+          edges.push(e);
+          m = graph.other(e, m);
+        }
+        return edges;
+      }
+      for (const e of graph.incident[n]) {
+        const m = graph.other(e, n);
+        const next = d + graph.length(e);
+        if (next > maxM || next >= (best.get(m) ?? Infinity)) continue;
+        best.set(m, next);
+        via.set(m, e);
+        open.push([next, m]);
+      }
+    }
+    return null;
+  };
+
+  /**
+   * Join two alignments where a track crosses from one to the other and the
+   * spine does not: branch off behind the first at a shallow angle rather than
+   * square across.
+   */
+  const connect = (e1: number, e2: number): number => {
+    const ends1 = [graph.from[e1], graph.to[e1]];
+    const ends2 = [graph.from[e2], graph.to[e2]];
+    let near = ends1[0],
+      join = ends2[0];
+    for (const a of ends1) {
+      for (const b of ends2) {
+        if (graph.dist(a, b) < graph.dist(near, join)) [near, join] = [a, b];
+      }
+    }
+    const ux0 = graph.x[graph.to[e1]] - graph.x[graph.from[e1]],
+      uy0 = graph.y[graph.to[e1]] - graph.y[graph.from[e1]];
+    const sideways =
+      Math.abs((graph.x[join] - graph.x[near]) * uy0 - (graph.y[join] - graph.y[near]) * ux0) /
+      (Math.hypot(ux0, uy0) || 1);
+    // A join that runs on along the same alignment is simply made: walking back
+    // first would lay it on top of the track it continues.
+    if (sideways < GAP_M) return graph.add(near, join);
+    const want = 2 * sideways;
+    let prev = near;
+    let at = graph.other(e1, near);
+    let walked = graph.length(e1);
+    while (walked < want) {
+      const ux = graph.x[at] - graph.x[prev],
+        uy = graph.y[at] - graph.y[prev];
+      let ahead = -1;
+      let straight = ALIGNED_COS;
+      for (const e of graph.incident[at]) {
+        const m = graph.other(e, at);
+        if (m === prev) continue;
+        const d = Math.hypot(ux, uy) * graph.dist(at, m) || 1;
+        const cos = (ux * (graph.x[m] - graph.x[at]) + uy * (graph.y[m] - graph.y[at])) / d;
+        if (cos > straight) {
+          straight = cos;
+          ahead = m;
+        }
+      }
+      if (ahead < 0) break;
+      walked += graph.dist(at, ahead);
+      prev = at;
+      at = ahead;
+    }
+    return graph.add(at, join);
+  };
+
+  const joins = new Map<string, number[]>();
+  /** The edges that carry a line from `e1` on to `e2`, when they do not touch. */
+  const between = (e1: number, e2: number, tol: number): number[] => {
+    if (e1 === e2) return [];
+    const shares =
+      graph.from[e1] === graph.from[e2] ||
+      graph.from[e1] === graph.to[e2] ||
+      graph.to[e1] === graph.from[e2] ||
+      graph.to[e1] === graph.to[e2];
+    if (shares) return [];
+    const key = e1 < e2 ? `${e1}:${e2}` : `${e2}:${e1}`;
+    let edges = joins.get(key);
+    if (!edges) {
+      const gap = graph.dist(graph.from[e1], graph.from[e2]);
+      edges = route(e1, e2, 2 * gap + 4 * tol) ?? [connect(e1, e2)];
+      joins.set(key, edges);
+    }
+    return edges;
+  };
+
+  const assigned = wayIds.map((_, i) => {
+    const path = paths[i];
+    const spine = spines[classes[i]];
+    const { toleranceM } = CORRIDOR_RULES[classes[i]];
+    const edges = new Set<number>();
+    let first = -1;
+    let last = -1;
+    for (let k = 1; k < path.length; k++) {
+      const a = path[k - 1],
+        b = path[k];
+      const e =
+        graph.find(a, b) ??
+        probe(spine, a, b, 1.25 * toleranceM)?.edge ??
+        probe(spine, a, b, 1.5 * toleranceM, 0)?.edge;
+      if (e === undefined) continue;
+      if (first < 0) first = e;
+      else for (const mid of between(last, e, toleranceM)) edges.add(mid);
+      edges.add(e);
+      last = e;
+    }
+    return { edges, first, last };
+  });
+
+  const coverage = new Map<string, Set<number>>();
+  const rules = new Map<string, CorridorRule>();
+  for (const [lineId, ids] of lineWays) {
+    const covered = new Set<number>();
+    /** OSM node -> the spine edge each of the line's ways arrives there on. */
+    const ends = new Map<number, { edge: number; tol: number }[]>();
+    for (const id of new Set(ids)) {
+      const i = wayIndex.get(id);
+      if (i === undefined) continue;
+      const { edges, first, last } = assigned[i];
+      if (first < 0) continue;
+      for (const e of edges) covered.add(e);
+      const tol = CORRIDOR_RULES[classes[i]].toleranceM;
+      const path = paths[i];
+      for (const [node, edge] of [
+        [path[0], first],
+        [path[path.length - 1], last],
+      ]) {
+        const list = ends.get(node);
+        if (list) list.push({ edge, tol });
+        else ends.set(node, [{ edge, tol }]);
+      }
+    }
+    for (const [head, ...rest] of ends.values()) {
+      for (const next of rest) {
+        for (const e of between(head.edge, next.edge, Math.max(head.tol, next.tol))) covered.add(e);
+      }
+    }
+    const rule = ids.some((id) => wayIndex.has(id) && classes[wayIndex.get(id)!] === 'rail')
+      ? CORRIDOR_RULES.rail
+      : CORRIDOR_RULES.street;
+    pruneSpurs(graph, covered, rule.spurM);
+    coverage.set(lineId, covered);
+    rules.set(lineId, rule);
+  }
+
+  // How many lines take each edge, so that every line keeps the same side.
+  const usage = new Uint16Array(graph.from.length);
+  for (const edges of coverage.values()) for (const e of edges) usage[e]++;
+  for (const [lineId, covered] of coverage) {
+    const rule = rules.get(lineId)!;
+    pruneTwins(graph, covered, usage, rule.twinM);
+    pruneSpurs(graph, covered, rule.spurM);
+  }
+
+  // --- 3. contract back into polylines ----------------------------------------
+  unshortcut(graph, coverage);
+  smooth(graph, coverage);
+  return contract(graph, coverage);
+}
+
+/** A line's edges cut into runs from one junction or dead end to the next. */
+function runsOf(graph: Graph, edges: ReadonlySet<number>) {
+  const at = new Map<number, number[]>();
+  for (const e of edges) {
+    for (const n of [graph.from[e], graph.to[e]]) {
+      const list = at.get(n);
+      if (list) list.push(e);
+      else at.set(n, [e]);
+    }
+  }
+  const used = new Set<number>();
+  const runs: { edges: number[]; nodes: number[] }[] = [];
+  const walk = (start: number, first: number) => {
+    const run = { edges: [] as number[], nodes: [start] };
+    let n = start;
+    let e: number | undefined = first;
+    while (e !== undefined) {
+      used.add(e);
+      run.edges.push(e);
+      n = graph.other(e, n);
+      run.nodes.push(n);
+      const here: number[] = at.get(n)!;
+      e = here.length === 2 ? here.find((x) => !used.has(x)) : undefined;
+    }
+    runs.push(run);
+  };
+  for (const [n, list] of at) {
+    if (list.length === 2) continue;
+    for (const e of list) if (!used.has(e)) walk(n, e);
+  }
+  // What is left are closed rings.
+  for (const e of edges) if (!used.has(e)) walk(graph.from[e], e);
+  return { at, runs };
+}
+
+/** Longest run that can be the second side of a loop. */
+const TWIN_MAX_M = 5000;
+
+/**
+ * Keep one of two paths a line takes side by side: the two directions of a
+ * route often use tracks further apart than one corridor is wide, around a
+ * station above all, and drawn both they take two slots and a pair of
+ * junctions each. The quieter side goes, so lines sharing the loop agree.
+ */
+function pruneTwins(graph: Graph, covered: Set<number>, usage: Uint16Array, twinM: number): void {
+  const { at, runs } = runsOf(graph, covered);
+  const weighed = runs
+    .map((run) => {
+      let length = 0;
+      let load = 0;
+      for (const e of run.edges) {
+        length += graph.length(e);
+        load += usage[e] * graph.length(e);
+      }
+      return { ...run, length, load: length ? load / length : 0 };
+    })
+    .filter((run) => run.length < TWIN_MAX_M)
+    .sort((a, b) => a.load - b.load || b.length - a.length || a.edges[0] - b.edges[0]);
+
+  const degree = (n: number) => at.get(n)!.filter((e) => covered.has(e)).length;
+  for (const run of weighed) {
+    if (!run.edges.every((e) => covered.has(e))) continue;
+    const own = new Set(run.edges);
+    const u = run.nodes[0],
+      v = run.nodes[run.nodes.length - 1];
+    // The rest of the line's way round between the run's ends, searched no
+    // further than a second side of the same loop could go.
+    const limit = 1.5 * run.length + 2 * twinM;
+    const best = new Map<number, number>([[u, 0]]);
+    const via = new Map<number, number>();
+    const open: [number, number][] = [[0, u]];
+    const reached: number[] = [];
+    while (open.length) {
+      let i = 0;
+      for (let k = 1; k < open.length; k++) if (open[k][0] < open[i][0]) i = k;
+      const [d, n] = open[i];
+      open[i] = open[open.length - 1];
+      open.pop();
+      if (d > best.get(n)!) continue;
+      for (const e of at.get(n) ?? graph.incident[n]) {
+        if (own.has(e) || !covered.has(e)) continue;
+        reached.push(e);
+        const m = graph.other(e, n);
+        const next = d + graph.length(e);
+        if (next > limit || next >= (best.get(m) ?? Infinity)) continue;
+        best.set(m, next);
+        via.set(m, e);
+        open.push([next, m]);
+      }
+    }
+    let beside: number[];
+    if (u !== v && best.has(v)) {
+      beside = [];
+      for (let n = v; via.has(n);) {
+        const e = via.get(n)!;
+        beside.push(e);
+        n = graph.other(e, n);
+      }
+    } else if (degree(u) === 1 || (u !== v && degree(v) === 1)) {
+      // A dead end: redundant if the line's other tracks run beside all of it.
+      if (u !== v && degree(v) === 1) {
+        for (const e of at.get(v)!) if (!own.has(e)) reached.push(e);
+      }
+      beside = reached;
+    } else continue;
+    const near = run.nodes.every((n) => beside.some((e) => distanceToEdge(graph, n, e) <= twinM));
+    if (near) for (const e of run.edges) covered.delete(e);
+  }
+}
+
+function distanceToEdge(graph: Graph, n: number, e: number): number {
+  const a = graph.from[e],
+    b = graph.to[e];
+  const dx = graph.x[b] - graph.x[a],
+    dy = graph.y[b] - graph.y[a];
+  const t = Math.max(
+    0,
+    Math.min(
+      1,
+      ((graph.x[n] - graph.x[a]) * dx + (graph.y[n] - graph.y[a]) * dy) / (dx * dx + dy * dy || 1),
+    ),
+  );
+  return Math.hypot(graph.x[n] - graph.x[a] - t * dx, graph.y[n] - graph.y[a] - t * dy);
+}
+
+/** Drop dead ends shorter than `spurM` that hang off a junction of the line. */
+function pruneSpurs(graph: Graph, covered: Set<number>, spurM: number): void {
+  const degree = new Map<number, number[]>();
+  for (const e of covered) {
+    for (const n of [graph.from[e], graph.to[e]]) {
+      const list = degree.get(n);
+      if (list) list.push(e);
+      else degree.set(n, [e]);
+    }
+  }
+  const leaves = [...degree.keys()].filter((n) => degree.get(n)!.length === 1);
+  for (const leaf of leaves) {
+    const spur: number[] = [];
+    let n = leaf;
+    let e = degree.get(leaf)!.find((x) => covered.has(x));
+    let length = 0;
+    while (e !== undefined && length < spurM) {
+      spur.push(e);
+      length += graph.length(e);
+      n = graph.other(e, n);
+      const here = degree.get(n)!.filter((x) => covered.has(x));
+      if (here.length !== 2) {
+        // Only off a junction: a plain dead end is where the line terminates.
+        if (here.length > 2 && length < spurM) for (const x of spur) covered.delete(x);
+        break;
+      }
+      e = here.find((x) => x !== e);
+    }
+  }
+}
+
+/**
+ * Fold an edge that only skips a vertex or two of another path into that path.
+ * A join made across a gap can lie on top of track that was added to the spine
+ * later, and lines split between the two would be bundled twice over, one
+ * bundle on top of the other.
+ */
+function unshortcut(graph: Graph, coverage: ReadonlyMap<string, Set<number>>): void {
+  const used = new Set<number>();
+  for (const edges of coverage.values()) for (const e of edges) used.add(e);
+
+  const detour = (e: number): number[] | null => {
+    const goal = graph.to[e];
+    const max = graph.length(e) + 1;
+    const path: number[] = [];
+    const walk = (n: number, length: number): boolean => {
+      for (const next of graph.incident[n]) {
+        if (next === e || !used.has(next) || path.includes(next)) continue;
+        const m = graph.other(next, n);
+        const total = length + graph.length(next);
+        if (total > max || (m !== goal && distanceToEdge(graph, m, e) > 3)) continue;
+        path.push(next);
+        if (m === goal || walk(m, total)) return true;
+        path.pop();
+      }
+      return false;
+    };
+    return walk(graph.from[e], 0) ? path : null;
+  };
+
+  const replaced = new Map<number, number[]>();
+  // Longest first, so a shortcut over a shortcut unfolds all the way.
+  for (const e of [...used].sort((a, b) => graph.length(b) - graph.length(a) || a - b)) {
+    const path = detour(e);
+    if (!path) continue;
+    used.delete(e);
+    replaced.set(e, path);
+  }
+  const expand = (e: number, into: Set<number>) => {
+    const path = replaced.get(e);
+    if (path) for (const next of path) expand(next, into);
+    else into.add(e);
+  };
+  for (const edges of coverage.values()) {
+    const old = [...edges];
+    edges.clear();
+    for (const e of old) expand(e, edges);
+  }
+}
+
+/**
+ * Take the jitter out of the spine: the steps where it was joined up, and the
+ * kinks a station throat leaves in whichever tracks it followed. A band is
+ * drawn offset from the alignment by many times its own width, along the
+ * normal at each vertex, so a few metres of wobble that nobody could see in
+ * the track swings the outer bands of a wide bundle into hooks and spikes.
+ *
+ * Moves the nodes of the shared graph, so pieces that met still meet.
+ */
+function smooth(graph: Graph, coverage: ReadonlyMap<string, ReadonlySet<number>>): void {
+  const used = new Uint8Array(graph.from.length);
+  for (const edges of coverage.values()) for (const e of edges) used[e] = 1;
+
+  // Each node is drawn towards the midpoint of the two neighbours it carries
+  // straightest through. A dead end stays where it is. Typed arrays: there are
+  // millions of nodes, and the passes must not allocate per node.
+  const count = graph.x.length;
+  const before = new Int32Array(count).fill(-1);
+  const after = new Int32Array(count).fill(-1);
+  for (let n = 0; n < count; n++) {
+    const list: number[] = [];
+    for (const e of graph.incident[n]) if (used[e]) list.push(graph.other(e, n));
+    let opposed = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i],
+          b = list[j];
+        const d = graph.dist(n, a) * graph.dist(n, b) || 1;
+        const cos =
+          ((graph.x[a] - graph.x[n]) * (graph.x[b] - graph.x[n]) +
+            (graph.y[a] - graph.y[n]) * (graph.y[b] - graph.y[n])) /
+          d;
+        if (cos < opposed) {
+          opposed = cos;
+          before[n] = a;
+          after[n] = b;
+        }
+      }
+    }
+  }
+  const homeX = Float64Array.from(graph.x);
+  const homeY = Float64Array.from(graph.y);
+  const nextX = Float64Array.from(graph.x);
+  const nextY = Float64Array.from(graph.y);
+  for (let pass = 0; pass < SMOOTH_PASSES; pass++) {
+    for (let n = 0; n < count; n++) {
+      const a = before[n],
+        b = after[n];
+      if (a < 0) continue;
+      // Weighted by the other side's length, so uneven spacing does not slide
+      // nodes along the line.
+      const da = graph.dist(n, a),
+        db = graph.dist(n, b);
+      const w = da + db ? da / (da + db) : 0.5;
+      let x = (graph.x[n] + graph.x[a] + (graph.x[b] - graph.x[a]) * w) / 2;
+      let y = (graph.y[n] + graph.y[a] + (graph.y[b] - graph.y[a]) * w) / 2;
+      const moved = Math.hypot(x - homeX[n], y - homeY[n]);
+      if (moved > SMOOTH_MAX_M) {
+        x = homeX[n] + ((x - homeX[n]) * SMOOTH_MAX_M) / moved;
+        y = homeY[n] + ((y - homeY[n]) * SMOOTH_MAX_M) / moved;
+      }
+      nextX[n] = x;
+      nextY[n] = y;
+    }
+    for (let n = 0; n < count; n++) {
+      graph.x[n] = nextX[n];
+      graph.y[n] = nextY[n];
+    }
+  }
+}
+
+/** Merge runs of edges carrying the same lines into single polylines. */
+function contract(graph: Graph, coverage: ReadonlyMap<string, ReadonlySet<number>>): Corridors {
+  const onEdge = new Map<number, string[]>();
+  for (const [lineId, edges] of coverage) {
+    for (const e of edges) {
+      const list = onEdge.get(e);
+      if (list) list.push(lineId);
+      else onEdge.set(e, [lineId]);
+    }
+  }
+  const groups = new Map<string, { lines: string[]; edges: Set<number> }>();
+  for (const [e, lines] of onEdge) {
+    const key = lines.sort().join('\u0000');
+    const group = groups.get(key);
+    if (group) group.edges.add(e);
+    else groups.set(key, { lines, edges: new Set([e]) });
+  }
+
+  const geom = new Map<string, Coord[]>();
+  const lineWays = new Map<string, string[]>([...coverage.keys()].map((id) => [id, []]));
+  for (const { lines, edges } of groups.values()) {
+    for (const { nodes } of runsOf(graph, edges).runs) {
+      const id = `c${geom.size}`;
+      geom.set(id, thin(graph, nodes));
+      for (const line of lines) lineWays.get(line)!.push(id);
+    }
+  }
+  return { geom, lineWays };
+}
+
+/**
+ * Coordinates of a node run, thinned to the vertices that shape it: nothing
+ * further than 2 m off the line, and none further apart than 150 m, which the
+ * station marks look for them within.
+ */
+function thin(graph: Graph, nodes: readonly number[]): Coord[] {
+  const keep = new Set([0, nodes.length - 1]);
+  const stack: [number, number][] = [[0, nodes.length - 1]];
+  while (stack.length) {
+    const [from, to] = stack.pop()!;
+    if (to - from < 2) continue;
+    const a = nodes[from],
+      b = nodes[to];
+    const dx = graph.x[b] - graph.x[a],
+      dy = graph.y[b] - graph.y[a];
+    const len = Math.hypot(dx, dy);
+    let split = -1;
+    let worst = 2;
+    for (let i = from + 1; i < to; i++) {
+      const n = nodes[i];
+      const off = len
+        ? Math.abs((graph.x[n] - graph.x[a]) * dy - (graph.y[n] - graph.y[a]) * dx) / len
+        : graph.dist(a, n);
+      if (off > worst) {
+        worst = off;
+        split = i;
+      }
+    }
+    if (split < 0 && len > 150) split = (from + to) >> 1;
+    if (split < 0) continue;
+    keep.add(split);
+    stack.push([from, split], [split, to]);
+  }
+  return [...keep]
+    .sort((a, b) => a - b)
+    .map((i) => [graph.x[nodes[i]] / X_SCALE, graph.y[nodes[i]] / M_PER_DEG]);
+}

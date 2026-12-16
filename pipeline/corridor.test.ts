@@ -1,0 +1,167 @@
+/**
+ * Corridor conflation fails visibly in both directions: too timid and a station
+ * throat is bundled once per track, too eager and it swallows a branch or a
+ * one-way street pair a rider actually rides.
+ *
+ * Run with `npm test`.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { conflateCorridors, type CorridorClass, type Corridors } from './lib/corridor.ts';
+import { chainWays, metres, type Coord } from './lib/track.ts';
+
+const LAT = 51;
+const M_LAT = 1 / 111320;
+const M_LON = M_LAT / Math.cos((LAT * Math.PI) / 180);
+
+/** A point `east` and `north` metres from the fixtures' origin. */
+const at = (east: number, north = 0): Coord => [7 + east * M_LON, LAT + north * M_LAT];
+
+/** A straight way between two points, given as [east, north] metres. */
+const way = (...points: [number, number][]): Coord[] => points.map(([e, n]) => at(e, n));
+
+function conflate(
+  ways: Record<string, Coord[]>,
+  lines: Record<string, string[]>,
+  cls: CorridorClass = 'rail',
+): Corridors {
+  return conflateCorridors(
+    new Map(Object.entries(lines)),
+    new Map(Object.entries(ways)),
+    () => cls,
+  );
+}
+
+/** The lines on the piece of corridor nearest a point. */
+function linesAt(c: Corridors, east: number, north = 0): string[] {
+  const p = at(east, north);
+  let best = Infinity;
+  let found = '';
+  for (const [id, coords] of c.geom) {
+    for (let i = 1; i < coords.length; i++) {
+      for (let t = 0; t <= 1; t += 0.05) {
+        const q: Coord = [
+          coords[i - 1][0] + (coords[i][0] - coords[i - 1][0]) * t,
+          coords[i - 1][1] + (coords[i][1] - coords[i - 1][1]) * t,
+        ];
+        const d = metres(p, q);
+        if (d < best) [best, found] = [d, id];
+      }
+    }
+  }
+  return [...c.lineWays].filter(([, ids]) => ids.includes(found)).map(([id]) => id);
+}
+
+/** How many separate strokes a line is drawn as. */
+const strokes = (c: Corridors, line: string) => chainWays(c.lineWays.get(line)!, c.geom).length;
+
+const lengthOf = (c: Corridors, line: string) =>
+  c.lineWays.get(line)!.reduce(
+    (sum, id) =>
+      sum +
+      c.geom
+        .get(id)!
+        .slice(1)
+        .reduce((s, p, i) => s + metres(c.geom.get(id)![i], p), 0),
+    0,
+  );
+
+test('lines on parallel tracks of one corridor share one alignment', () => {
+  const c = conflate(
+    {
+      a: way([0, 0], [1000, 0]),
+      b: way([0, 12], [1000, 12]),
+      c: way([0, 60], [1000, 60]),
+    },
+    { one: ['a'], two: ['b'], three: ['c'] },
+  );
+  assert.deepEqual(linesAt(c, 500).sort(), ['one', 'three', 'two']);
+  assert.equal(c.geom.size, 1);
+});
+
+test('the two directions of a line are drawn once', () => {
+  const c = conflate(
+    { up: way([0, 0], [1000, 0]), down: way([1000, 6], [0, 6]) },
+    { one: ['up', 'down'] },
+  );
+  assert.equal(strokes(c, 'one'), 1);
+  assert.ok(Math.abs(lengthOf(c, 'one') - 1000) < 40);
+});
+
+test('a second direction on a track beyond the tolerance does not draw a loop twice', () => {
+  // Both directions leave a common track, run 130 m apart past a station and
+  // come back together.
+  const c = conflate(
+    {
+      west: way([0, 0], [500, 0]),
+      north: way([500, 0], [800, 65], [1200, 65], [1500, 0]),
+      south: way([500, 0], [800, -65], [1200, -65], [1500, 0]),
+      east: way([1500, 0], [2000, 0]),
+    },
+    { one: ['west', 'north', 'south', 'east'] },
+  );
+  assert.equal(strokes(c, 'one'), 1);
+  assert.ok(lengthOf(c, 'one') < 2100);
+});
+
+test('a branch stays, and leaves the trunk from a shared point', () => {
+  const c = conflate(
+    {
+      trunk: way([0, 0], [1000, 0]),
+      on: way([1000, 0], [2000, 0]),
+      branch: way([1000, 0], [1300, 60], [1600, 200], [2000, 500]),
+    },
+    { through: ['trunk', 'on'], turning: ['trunk', 'branch'] },
+  );
+  assert.deepEqual(linesAt(c, 400).sort(), ['through', 'turning']);
+  assert.deepEqual(linesAt(c, 1800), ['through']);
+  assert.deepEqual(linesAt(c, 1800, 350), ['turning']);
+  assert.equal(strokes(c, 'turning'), 1);
+});
+
+test('a line stays in one piece where it crosses to another track', () => {
+  // The crossover runs between two tracks that are both part of the corridor.
+  const c = conflate(
+    {
+      long: way([0, 0], [2000, 0]),
+      first: way([0, 8], [900, 8]),
+      crossover: way([900, 8], [960, 0]),
+      second: way([960, 0], [2000, 0]),
+    },
+    { through: ['long'], crossing: ['first', 'crossover', 'second'] },
+  );
+  assert.equal(strokes(c, 'crossing'), 1);
+});
+
+test('streets a block apart stay two streets', () => {
+  const c = conflate(
+    { up: way([0, 0], [800, 0]), down: way([800, 40], [0, 40]) },
+    { one: ['up'], two: ['down'] },
+    'street',
+  );
+  assert.deepEqual(linesAt(c, 400), ['one']);
+  assert.deepEqual(linesAt(c, 400, 40), ['two']);
+});
+
+test('a short platform loop is not drawn as a stub', () => {
+  const c = conflate(
+    {
+      main: way([0, 0], [2000, 0]),
+      loop: way([1000, 0], [1040, 120], [1100, 130]),
+    },
+    { one: ['main', 'loop'] },
+  );
+  assert.ok(lengthOf(c, 'one') < 2050);
+});
+
+test('the result does not depend on the order ways arrive in', () => {
+  const ways = {
+    a: way([0, 0], [1000, 0]),
+    b: way([0, 30], [1000, 30]),
+    c: way([1000, 0], [1500, 200]),
+  };
+  const forward = conflate(ways, { one: ['a', 'c'], two: ['b'] });
+  const backward = conflate(ways, { two: ['b'], one: ['c', 'a'] });
+  const shape = (c: Corridors) => [...c.geom.values()].map((g) => JSON.stringify(g)).sort();
+  assert.deepEqual(shape(forward), shape(backward));
+});
