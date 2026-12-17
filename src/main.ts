@@ -95,7 +95,8 @@ import { mountRail } from './rail.ts';
 import { fetchDepartures, LiveDataError, type Departure } from './live.ts';
 import { loadPunctuality } from './punctuality.ts';
 import { loadLogos } from './logos.ts';
-import { parseClosure, type ClosureRecord } from './closures.ts';
+import { drawConstruction, type Departure as ConstructionDeparture } from './construction.ts';
+import { parseClosure, formatDate, type ClosureRecord } from './closures.ts';
 import { findStationHit, resolveStationOrClosure, stopNameOf } from './hover.ts';
 import {
   operatorExpression,
@@ -391,7 +392,17 @@ async function main() {
    * with the journey still drawn over it, because the map is one map and the
    * tab is only which half of the sidebar is showing.
    */
-  const quietFactor = () => (shownItinerary && state.tab === 'plan' ? 0.14 : 1);
+  let clearTrace: (() => void) | null = null;
+  let removeExample: (() => void) | undefined;
+  function resetTrace() {
+    removeExample?.();
+    removeExample = undefined;
+    if (!clearTrace) return;
+    clearTrace();
+    clearTrace = null;
+    applyRouteEmphasis();
+  }
+  const quietFactor = () => (clearTrace ? 0.23 : shownItinerary && state.tab === 'plan' ? 0.14 : 1);
 
   function routeOpacity(): number | ExpressionSpecification {
     const quiet = quietFactor();
@@ -1135,6 +1146,7 @@ async function main() {
     state.selected = id;
     // One selection at a time: a line takes the column from a closure or a
     // station rather than stacking under it.
+    resetTrace();
     shownClosure = null;
     shownStation = null;
     supersedeDepartures();
@@ -2392,7 +2404,8 @@ async function main() {
     if (e.key === 'Escape' && !bundlePicker.hidden) closeBundlePicker();
   });
 
-  function showClosure(record: ClosureRecord) {
+  function showClosure(record: ClosureRecord, initial?: number) {
+    resetTrace();
     hideHoverTip();
     returnStation = null;
     const hadSelection = state.selected !== null;
@@ -2401,13 +2414,45 @@ async function main() {
     shownClosure = record.id;
     supersedeDepartures();
     if (hadSelection) applySelection();
-    renderClosurePanel(record, { onClose: closeClosure });
-    revealSheet();
+    const departures: ConstructionDeparture[] = record.notices.flatMap((train) => {
+      const line = byId.get(train.line);
+      return line ? [{ train, line }] : [];
+    });
+    function onTrace(chosen: ConstructionDeparture | null) {
+      const returnFocus =
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement.matches('.impact-row:focus-visible, .impact-overview:focus-visible');
+      clearTrace?.();
+      clearTrace = null;
+      renderClosurePanel(record, { onClose: closeClosure, departures, chosen, onTrace });
+      revealSheet();
+      if (returnFocus) {
+        document
+          .querySelector<HTMLElement>(
+            chosen ? '#detail .impact-row[aria-pressed="true"]' : '#detail .impact-row',
+          )
+          ?.focus({ preventScroll: true });
+      }
+      if (departures.length) {
+        clearTrace = drawConstruction(
+          map,
+          departures,
+          chosen,
+          onTrace,
+          import.meta.env.DEV && record.id === 'demo'
+            ? 'Fictional example'
+            : formatDate(record.day) || 'Undated notice',
+        );
+        applyRouteEmphasis();
+      }
+    }
+    onTrace(initial === undefined ? null : (departures[initial] ?? null));
     persist();
   }
 
   function closeClosure() {
     if (!shownClosure) return;
+    resetTrace();
     shownClosure = null;
     supersedeDepartures();
     // Re-rendering the (empty) line panel is what closes the slot, and it also
@@ -2468,6 +2513,7 @@ async function main() {
 
     const hadSelection = state.selected !== null;
     state.selected = null;
+    resetTrace();
     shownClosure = null;
     shownStation = station;
     if (hadSelection) applySelection();
@@ -2677,6 +2723,14 @@ async function main() {
     readClosureDay();
     refreshCoverage();
     document.body.classList.add('ready');
+    if (import.meta.env.DEV && location.pathname === '/construction-demo' && state.closures) {
+      void import('./construction-demo.ts').then(({ demoRecord, addDemoWorks }) => {
+        if (!shownClosure && !shownStation && !state.selected && state.closures) {
+          showClosure(demoRecord, 1);
+          removeExample = addDemoWorks(map);
+        }
+      });
+    }
     // A shared link that names both ends carries no geometry, only the query
     // that produced it, so the journey has to be asked for again to be drawn.
     if (state.tab === 'plan') restorePlannerResult();

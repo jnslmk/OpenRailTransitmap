@@ -350,7 +350,7 @@ function reconstruct(
   cameFrom: Map<number, { node: number; edge: Edge }>,
   start: number,
   goal: number,
-): RoutedPath {
+): RoutedPath & { ends: number[] } {
   const steps: Edge[] = [];
   for (let node = goal; node !== start;) {
     const step = cameFrom.get(node)!;
@@ -361,13 +361,15 @@ function reconstruct(
 
   const coords: Coord[] = [];
   const wayIds: string[] = [];
+  const ends: number[] = [];
   for (const edge of steps) {
     const piece = edge.forward ? edge.coords : [...edge.coords].reverse();
     // The shared node is already the last coordinate written.
     coords.push(...(coords.length ? piece.slice(1) : piece));
     wayIds.push(edge.wayId);
+    ends.push(coords.length - 1);
   }
-  return { coords, metres: length(coords), wayIds };
+  return { coords, metres: length(coords), wayIds, ends };
 }
 
 /**
@@ -380,7 +382,7 @@ function reconstruct(
  * Only ever a trim: if the nearest vertices come out in the wrong order the
  * path is left whole rather than reversed or emptied.
  */
-function trimTo(path: RoutedPath, from: Coord, to: Coord): RoutedPath {
+function trimTo(path: RoutedPath & { ends: number[] }, from: Coord, to: Coord): RoutedPath {
   const nearest = (target: Coord) => {
     let best = 0;
     let bestD = Infinity;
@@ -396,7 +398,10 @@ function trimTo(path: RoutedPath, from: Coord, to: Coord): RoutedPath {
 
   const a = nearest(from);
   const b = nearest(to);
-  if (a >= b) return path;
+  if (a >= b) return { coords: path.coords, wayIds: path.wayIds, metres: path.metres };
   const coords = path.coords.slice(a, b + 1);
-  return { coords, metres: length(coords), wayIds: path.wayIds };
+  // Exclude ways entirely outside the retained interval, including a way
+  // that only touches the first or last vertex.
+  const wayIds = path.wayIds.filter((_, i) => path.ends[i] > a && (path.ends[i - 1] ?? 0) < b);
+  return { coords, metres: length(coords), wayIds };
 }

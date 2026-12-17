@@ -477,7 +477,7 @@ test('a single-track hazard covers one side of its corridor and stays inside it'
   const casing = evaluate(layer('closures-single-casing').paint!['line-width']);
   const hazard = evaluate(layer('closures-single-hazard').paint!['line-width']);
   const offset = evaluate(layer('closures-single-hazard').paint!['line-offset']);
-  for (const zoom of [6, 11, 14]) {
+  for (const zoom of [6, 11, 14, 16]) {
     for (const band of ['days', 'weeks', 'months']) {
       const full = casing(zoom, { band }) as number;
       const strip = hazard(zoom, { band }) as number;
@@ -494,11 +494,14 @@ test('a single-track hazard covers one side of its corridor and stays inside it'
   }
 });
 
-test('a full closure takes the whole corridor, and takes no offset to do it', () => {
+test('a full closure fills its casing on the alignment', () => {
   const casing = evaluate(layer('closures-closed-casing').paint!['line-width']);
   const hazard = evaluate(layer('closures-closed-hazard').paint!['line-width']);
   assert.equal(hazard(11, { band: 'weeks' }), casing(11, { band: 'weeks' }));
   assert.equal(layer('closures-closed-hazard').paint!['line-offset'], undefined);
+  assert.equal(layer('closures-closed-casing').paint!['line-offset'], undefined);
+  assert.equal(layer('closures-minor-hazard').paint!['line-offset'], undefined);
+  assert.equal(layer('closures-minor-casing').paint!['line-offset'], undefined);
 });
 
 test('the two axes stay apart: no minor restriction outweighs a closure', () => {

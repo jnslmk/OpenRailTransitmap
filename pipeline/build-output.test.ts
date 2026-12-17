@@ -1,3 +1,4 @@
+import { parseClosure } from '../src/closures.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -52,6 +53,7 @@ function build(
   routes: string[],
   ways: ReturnType<typeof way>[],
   stations: ReturnType<typeof station>[] = [],
+  snapshot?: unknown,
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'build-test-'));
   try {
@@ -72,6 +74,10 @@ function build(
         `${dir}/.work/extract/${name}.geojsonseq`,
         rows.map((row) => JSON.stringify(row)).join('\n'),
       );
+    }
+    if (snapshot) {
+      mkdirSync(join(dir, '.work/build'), { recursive: true });
+      writeFileSync(join(dir, '.work/build/closures.json'), JSON.stringify(snapshot));
     }
     execFileSync(
       process.execPath,
@@ -95,6 +101,9 @@ function build(
         .map((line) => JSON.parse(line) as Feature);
     return {
       routes: features('.work/build/routes.geojsonl'),
+      restrictions: features('.work/build/closures.geojsonl').map((f) =>
+        parseClosure(f.properties, f.geometry.type === 'Point'),
+      ),
       marks: readdirSync(`${dir}/.work/build`)
         .filter((f) => /^stopmarks-z\d+\.geojsonl$/.test(f))
         .flatMap((f) => features(`.work/build/${f}`)),
@@ -413,4 +422,51 @@ test('tapers and fallback stubs carry their segment collapsed frames', () => {
       (f) => f.properties.ldCount === undefined && f.properties.offsetC === f.properties.offset,
     ),
   );
+});
+
+test('the build preserves train evidence separately from shared OSM ways', () => {
+  const day = '2026-12-17';
+  const usual: Point[] = [
+    [10, 52],
+    [10.01, 52],
+  ];
+  const result = build(
+    [relation(1, 'RE1', [1]), relation(2, 'RE2', [2])],
+    [
+      way(1, usual),
+      way(2, [
+        [10, 52.001],
+        [10.01, 52.001],
+      ]),
+    ],
+    [],
+    {
+      day,
+      closures: [
+        {
+          id: 'work',
+          effect: 'single-track',
+          begin: day,
+          end: day,
+          routes: [],
+          from: { name: 'A', lat: 52, lon: 10 },
+          to: { name: 'B', lat: 52, lon: 10.01 },
+          windows: [],
+        },
+      ],
+      notices: {
+        work: [
+          {
+            line: 'regional||re1',
+            departure: '08:30',
+            usual,
+            source: 'Fixture',
+            change: { kind: 'slower', minutes: 5 },
+          },
+        ],
+      },
+    },
+  );
+  assert.deepEqual(result.restrictions[0].serviceIds, ['regional||re1']);
+  assert.deepEqual(result.restrictions[0].notices[0].change, { kind: 'slower', minutes: 5 });
 });

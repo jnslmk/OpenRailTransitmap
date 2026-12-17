@@ -1,3 +1,4 @@
+import { sharedLines, type TrainNotice } from '../shared/construction.ts';
 import { collapsedSlots } from './lib/collapsed-slots.ts';
 /**
  * Stage 2: turn the osmium extract into renderable GeoJSON plus a line registry.
@@ -247,6 +248,7 @@ const CLOSURE_SNAP_M = 2000;
 interface ClosureSnapshot {
   day: string;
   closures: Closure[];
+  notices?: Record<string, TrainNotice[]>;
 }
 
 interface RegionsConfig {
@@ -289,7 +291,7 @@ function hoursOn(closure: Closure, day: string): string {
  * on a checkout with no log yet, which is the honest answer: we have no record,
  * not "it has never been revised".
  */
-async function writeClosures(railWays: RailWay[]): Promise<void> {
+async function writeClosures(railWays: RailWay[], lines: Map<string, Line>): Promise<void> {
   if (!existsSync(SNAPSHOT_PATH)) {
     console.log('==> no closure snapshot in .work - skipping the closure layer');
     await writeFeatures(`${OUT}/closures.geojsonl`, []);
@@ -308,6 +310,15 @@ async function writeClosures(railWays: RailWay[]): Promise<void> {
   }
 
   const graph = buildRailGraph(railWays);
+  const services = new Map<string, string[]>();
+  for (const line of lines.values()) {
+    if (!['regional', 'longdistance', 'suburban'].includes(line.mode)) continue;
+    for (const way of line.wayIds) {
+      const ids = services.get(way);
+      if (ids) ids.push(line.id);
+      else services.set(way, [line.id]);
+    }
+  }
   const out: unknown[] = [];
   let points = 0,
     routed = 0,
@@ -325,6 +336,7 @@ async function writeClosures(railWays: RailWay[]): Promise<void> {
     const isPoint = metres(from, to) < POINT_CLOSURE_M;
 
     let geometry: unknown;
+    let overlaps: string[] = [];
     if (isPoint) {
       // A point still has to be *on* the network we drew. Without that check a
       // regional build - which reads the whole country's feed against one
@@ -345,6 +357,7 @@ async function writeClosures(railWays: RailWay[]): Promise<void> {
         continue;
       }
       geometry = { type: 'LineString', coordinates: path.coords };
+      overlaps = sharedLines(path.wayIds, services);
       routed++;
     }
 
@@ -356,6 +369,12 @@ async function writeClosures(railWays: RailWay[]): Promise<void> {
       geometry,
       properties: {
         id: c.id,
+        ...(overlaps.length
+          ? { serviceIds: JSON.stringify(overlaps), serviceCount: overlaps.length }
+          : {}),
+        ...(snapshot.notices?.[c.id]?.length
+          ? { notices: JSON.stringify(snapshot.notices[c.id]) }
+          : {}),
         // The day this reading of the plan describes. Carried on every feature
         // rather than in a side file so the app can state the overlay's date
         // without a second fetch that could disagree with the tiles.
@@ -690,6 +709,9 @@ async function main() {
   if (mergedLines > 0) {
     console.log(`==> ${mergedLines} duplicate network-split lines merged`);
   }
+
+  // Match restrictions before corridor conflation replaces original OSM way IDs.
+  await writeClosures(railWays, lines);
 
   // Merge the tracks of each corridor into one shared alignment and map every
   // line onto it, so that lines travelling together bundle whichever track each
@@ -1613,7 +1635,6 @@ async function main() {
     await writeFeatures(`${OUT}/${markTileFile(z)}`, marks);
     console.log(`==> ${marks.length} station marks from z${z}`);
   }
-  await writeClosures(railWays);
 
   // The committed registry: small, diffable, and the thing a human reviews when
   // a nightly rebuild changes something.

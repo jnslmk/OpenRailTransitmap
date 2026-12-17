@@ -25,6 +25,7 @@ import {
   projectSearchUrl,
   type ClosureRecord,
 } from './closures.ts';
+import { impactText, impactDetail, type Departure } from './construction.ts';
 import { MAX_MOVES, spanDays } from '../shared/closures.ts';
 import {
   allOperators,
@@ -1829,9 +1830,17 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
  * there is nothing to report but the fact that we started watching, and a row
  * reading "Rescheduled 0 times" would dress that up as a finding.
  */
-export function renderClosurePanel(closure: ClosureRecord, handlers: { onClose: () => void }) {
+export function renderClosurePanel(
+  closure: ClosureRecord,
+  handlers: {
+    onClose: () => void;
+    departures: Departure[];
+    onTrace: (d: Departure | null) => void;
+    chosen: Departure | null;
+  },
+) {
   inspectorClose = handlers.onClose;
-  const key = `closure:${closure.id}`;
+  const key = `closure:${closure.id}:${handlers.chosen ? handlers.departures.indexOf(handlers.chosen) : -1}`;
   if (key === shownKey) return;
 
   const s = t();
@@ -1848,9 +1857,51 @@ export function renderClosurePanel(closure: ClosureRecord, handlers: { onClose: 
   shownKey = key;
   body.appendChild(el('p', 'closure-section', closure.section));
   body.appendChild(el('p', 'snapshot', day ? s.closureAsOf(formatDate(day)) : s.undatedPlan));
-  body.appendChild(closureSpan(closure, day, status === 'current'));
   if (expired) body.appendChild(el('p', 'plan-expired', s.planExpired));
 
+  const { departures, chosen, onTrace } = handlers;
+  if (departures.length) {
+    const list = el('div', 'train-impacts');
+    const overview = el('button', 'impact-overview', 'All departures');
+    overview.onclick = () => onTrace(null);
+    if (chosen) list.append(overview);
+    else list.append(el('h3', '', 'Changes by departure'));
+    for (const d of chosen ? [chosen, ...departures.filter((d) => d !== chosen)] : departures) {
+      const row = el('button', 'impact-row');
+      const badge = el('span', 'badge', d.line.ref);
+      badge.style.background = d.line.colour;
+      badge.style.color = textOn(d.line.colour);
+      row.setAttribute('aria-pressed', String(chosen === d));
+      row.append(badge, el('span', '', d.train.departure), el('strong', '', impactText(d.train)));
+      row.onclick = () => onTrace(d);
+      list.append(row);
+      if (chosen === d)
+        list.append(
+          el('p', 'impact-detail', impactDetail(d.train)),
+          el('p', 'snapshot', d.train.source),
+        );
+    }
+    body.append(list);
+  }
+  const matched = opts.registry.lines.filter(
+    (l) => closure.serviceIds.includes(l.id) && !departures.some((d) => d.line.id === l.id),
+  );
+  if (matched.length) {
+    body.append(
+      el('h3', '', 'Lines sharing track'),
+      el('p', 'snapshot', 'Train changes unknown. Select a line to check its timetable.'),
+    );
+    for (const l of matched) body.append(lineRow(l));
+  } else if (!departures.length) {
+    body.append(
+      el(
+        'p',
+        'impact-detail',
+        'No confirmed train changes in this snapshot. Check the timetable for your departure.',
+      ),
+    );
+  }
+  body.appendChild(closureSpan(closure, day, status === 'current'));
   const rows: [string, string][] = [
     [s.closureWorks, closure.works || '\u2014'],
     [s.closureLine, closure.routes || '\u2014'],

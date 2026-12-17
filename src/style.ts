@@ -42,6 +42,7 @@ import {
   PILL_STROKE,
   pillLength,
 } from './stopmarks.ts';
+import { t } from './strings.ts';
 import type { ClosureBand } from '../shared/closures.ts';
 
 export const FONT_REGULAR = ['Fira Sans Regular'];
@@ -1193,8 +1194,8 @@ function stationLayers(): LayerSpecification[] {
 // The mark is a hazard stripe - a dark line with the reference palette's yellow
 // dashed over it - rather than another coloured band. It has to read as "not a
 // service" at a glance, and every solid colour on this map already means a line
-// of some kind. Nothing is drawn on the true alignment except this, so a
-// closure sits in the middle of whatever bundle it interrupts.
+// of some kind. Keep it on the true alignment: closure features do not carry
+// the rendered bundle's extent or orientation, so an offset can cover a lane.
 // ---------------------------------------------------------------------------
 
 /**
@@ -1312,11 +1313,12 @@ export const CLOSURE_LAYER_IDS = (Object.keys(CLOSURE_TIERS) as ClosureTier[]).f
   `closures-${tier}-casing`,
   `closures-${tier}-hazard`,
   `closures-${tier}-point`,
+  `closures-${tier}-label`,
 ]);
 
 /** Layers a click should hit-test - the visible marks, not the casings. */
 export const CLOSURE_HIT_LAYER_IDS = (Object.keys(CLOSURE_TIERS) as ClosureTier[]).flatMap(
-  (tier) => [`closures-${tier}-hazard`, `closures-${tier}-point`],
+  (tier) => [`closures-${tier}-hazard`, `closures-${tier}-point`, `closures-${tier}-label`],
 );
 
 /**
@@ -1386,6 +1388,51 @@ function closureLayers(): LayerSpecification[] {
           'line-dasharray': [1.6, 1.2],
           ...(half ? { 'line-offset': closureWidth(weight * HALF_OFFSET) } : {}),
         },
+      },
+      {
+        id: `closures-${tier}-label`,
+        type: 'symbol',
+        source: 'rail',
+        'source-layer': 'closures',
+        minzoom: Math.max(8, minzoom),
+        filter: lines,
+        layout: {
+          'symbol-placement': 'line-center',
+          'text-font': FONT_BOLD,
+          'text-size': 12,
+          'text-padding': 7,
+          'text-rotation-alignment': 'viewport',
+          'text-offset': [0, -2.25],
+          'text-field': [
+            'concat',
+            ['case', ['has', 'day'], ['concat', ['get', 'day'], '  '], 'Undated plan  '],
+            [
+              'match',
+              ['get', 'effect'],
+              'closed',
+              t().closureEffect.closed,
+              'single-track',
+              t().closureEffect['single-track'],
+              'slower',
+              t().closureEffect.slower,
+              'diverted',
+              t().closureEffect.diverted,
+              t().closureEffect.other,
+            ],
+            [
+              'case',
+              ['has', 'serviceCount'],
+              [
+                'concat',
+                '  /  ',
+                ['to-string', ['get', 'serviceCount']],
+                ['case', ['==', ['get', 'serviceCount'], 1], ' shared line', ' shared lines'],
+              ],
+              '',
+            ],
+          ],
+        },
+        paint: { 'text-color': HAZARD_DARK, 'text-halo-color': '#fff4bc', 'text-halo-width': 2 },
       },
       {
         // 43% of a day's restrictions are inside one station and have no
