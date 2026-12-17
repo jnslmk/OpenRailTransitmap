@@ -335,18 +335,46 @@ test('rank 0 changes over at z8 and the other tiers still change over at z11', (
   }
 });
 
-test('every tier has a mark layer, and its name comes later than its mark', () => {
-  for (const tier of STOP_TIERS) {
-    const marks = style.layers.find((l) => l.id === `stop-marks-r${tier.rank}`);
-    const labels = style.layers.find((l) => l.id === `stop-labels-r${tier.rank}`);
-    assert.ok(marks && labels, `rank ${tier.rank} is not drawn`);
-    assert.ok(tier.label > tier.mark, `rank ${tier.rank} labels before it marks`);
-    // The bars run from the tier's mark zoom without end - a junction's second
-    // bar has no name and would otherwise stop being drawn at the label zoom.
-    assert.equal((marks as { maxzoom?: number }).maxzoom, undefined);
-    assert.equal((marks as { minzoom?: number }).minzoom, tier.mark);
-    assert.equal((labels as { minzoom?: number }).minzoom, tier.label);
+test('tram paints above suburban so wide S-Bahn bundles cannot hide tram loops', () => {
+  const index = (id: string) => style.layers.findIndex((l) => l.id === id);
+  for (const kind of ['route', 'taper']) {
+    assert.ok(index(`${kind}-tram`) > index(`${kind}-suburban`));
+    assert.ok(index(`${kind}-tram-casing`) > index(`${kind}-suburban-casing`));
+    assert.ok(index(`${kind}-tram`) < index(`${kind}-regional`));
   }
+});
+
+test('every tier has compact and expanded mark layers with matching bounds', () => {
+  for (const tier of STOP_TIERS) {
+    const marks = style.layers.find((l) => l.id === `stop-marks-r${tier.rank}`) as
+      { minzoom?: number; maxzoom?: number } | undefined;
+    const labels = style.layers.find((l) => l.id === `stop-labels-r${tier.rank}`) as
+      { minzoom?: number; maxzoom?: number } | undefined;
+    const xMarks = style.layers.find((l) => l.id === `stop-marks-r${tier.rank}-x`) as
+      { minzoom?: number; maxzoom?: number } | undefined;
+    const xLabels = style.layers.find((l) => l.id === `stop-labels-r${tier.rank}-x`) as
+      { minzoom?: number; maxzoom?: number } | undefined;
+    assert.ok(marks && labels && xMarks && xLabels, `rank ${tier.rank} is not drawn`);
+    assert.ok(tier.label > tier.mark, `rank ${tier.rank} labels before it marks`);
+    // The compact frame hands over to the expanded frame at the collapse end.
+    assert.equal(marks.minzoom, tier.mark);
+    assert.equal(marks.maxzoom, LD_COLLAPSE_END);
+    assert.equal(labels.minzoom, tier.label);
+    assert.equal(labels.maxzoom, LD_COLLAPSE_END);
+    assert.equal(xMarks.minzoom, Math.max(tier.mark, LD_COLLAPSE_END));
+    assert.equal(xMarks.maxzoom, undefined);
+    assert.equal(xLabels.minzoom, Math.max(tier.label, LD_COLLAPSE_END));
+    assert.equal(xLabels.maxzoom, undefined);
+  }
+});
+
+test('station mark filters keep compact and expanded frame features apart', () => {
+  const compact = evaluate(STATION_FILTERS['stop-marks-r0']);
+  const expanded = evaluate(STATION_FILTERS['stop-marks-r0-x']);
+  assert.equal(compact(12, { rank: 0, frame: 0 }), true);
+  assert.equal(compact(12, { rank: 0, frame: 1 }), false);
+  assert.equal(expanded(16, { rank: 0, frame: 0 }), false);
+  assert.equal(expanded(16, { rank: 0, frame: 1 }), true);
 });
 
 test('an important stop is placed before, and painted over, a lesser one', () => {

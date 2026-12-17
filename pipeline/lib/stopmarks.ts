@@ -75,8 +75,11 @@ export interface StopMark {
   mid: number;
   /** How many band slots the bar covers. 1 is a plain dot. */
   span: number;
+  /** Centre and span in the compact frame, equal to `mid`/`span` for this mark. */
   midC: number;
   spanC: number;
+  /** 0 for the compact long-distance frame, 1 for the expanded frame. */
+  frame: 0 | 1;
   /** The lines that stop here, in bundle order. */
   lines: string[];
 }
@@ -105,6 +108,11 @@ export interface MarkOptions {
    * however similar their heading, because they are drawn in two places.
    */
   mergeCrossM?: number;
+  /**
+   * Which band-order frame to build marks for. The compact frame orders lines
+   * by their collapsed slots; the expanded frame keeps the ordinary slot order.
+   */
+  frame?: 'compact' | 'expanded';
 }
 
 /** Grid cell for the station index. ~1.1 km, comfortably wider than `maxM`. */
@@ -182,8 +190,6 @@ interface Draft {
   bearing: number;
   lo: number;
   hi: number;
-  loC: number;
-  hiC: number;
   lines: string[];
   d: number;
 }
@@ -224,6 +230,24 @@ export function buildStopMarks(
   const maxM = opts.maxM ?? 300;
   const mergeDeg = opts.mergeDeg ?? 25;
   const mergeCrossM = opts.mergeCrossM ?? 12;
+  const compact = opts.frame === 'compact';
+  // Runs are contiguous in the band order of the frame being drawn. The
+  // compact frame can order lines differently from the expanded one when
+  // long-distance lines collapse into the middle of a bundle.
+  if (compact) {
+    bundles = bundles.map((bundle) => {
+      if (!bundle.slotsC) return bundle;
+      const ordered = bundle.lineIds
+        .map((id, index) => ({ id, slot: bundle.slotsC![index] }))
+        .sort((a, b) => a.slot - b.slot);
+      return {
+        ...bundle,
+        lineIds: ordered.map((row) => row.id),
+        slots: ordered.map((row) => row.slot),
+        slotsC: undefined,
+      };
+    });
+  }
   const tapersByLine = new Map<string, ResolvedSmoothTaper[]>();
   const taperBounds = new Map<ResolvedSmoothTaper, [number, number, number, number]>();
   for (const taper of opts.tapers ?? []) {
@@ -249,7 +273,6 @@ export function buildStopMarks(
     bearing: number,
     fallback: number,
     rank: number,
-    collapsed = false,
   ): number => {
     let bestDistance = 3;
     let result = fallback;
@@ -279,8 +302,8 @@ export function buildStopMarks(
         if (hit.d < bestDistance && headingDelta(crossBearing(a, b), bearing) < 30) {
           const t = (walked + metres(a, hit.foot)) / total;
           const eased = 0.5 - 0.5 * Math.cos(Math.PI * t);
-          const up = collapsed ? taper.upC : taper.up;
-          const down = collapsed ? taper.downC : taper.down;
+          const up = compact ? taper.upC : taper.up;
+          const down = compact ? taper.downC : taper.down;
           const raw = up + (down - up) * eased;
           const diff = Math.abs(((((crossBearing(a, b) - bearing) % 360) + 540) % 360) - 180);
           result = diff > 90 ? -raw : raw;
@@ -472,18 +495,6 @@ export function buildStopMarks(
           .map((id, i) =>
             effectiveSlot(id, hit.coord, hit.bearing, bundle.slots[first + i], st.rank ?? 3),
           );
-        const slotsC = bundle.lineIds
-          .slice(first, last + 1)
-          .map((id, i) =>
-            effectiveSlot(
-              id,
-              hit.coord,
-              hit.bearing,
-              (bundle.slotsC ?? bundle.slots)[first + i],
-              st.rank ?? 3,
-              true,
-            ),
-          );
         list.push({
           station: stId,
           bundle: bi,
@@ -491,8 +502,6 @@ export function buildStopMarks(
           bearing: hit.bearing,
           lo: Math.min(...slots),
           hi: Math.max(...slots),
-          loC: Math.min(...slotsC),
-          hiC: Math.max(...slotsC),
           lines: bundle.lineIds.slice(first, last + 1),
           d: hit.d,
         });
@@ -544,8 +553,6 @@ export function buildStopMarks(
         opts.onConsolidated?.(st.id, host.coord);
         host.lo = Math.min(host.lo, draft.lo);
         host.hi = Math.max(host.hi, draft.hi);
-        host.loC = Math.min(host.loC, draft.loC);
-        host.hiC = Math.max(host.hiC, draft.hiC);
         for (const id of draft.lines) if (!host.lines.includes(id)) host.lines.push(id);
       } else {
         remaining.push(draft);
@@ -632,8 +639,9 @@ export function buildStopMarks(
         bearing: g.bearing,
         mid: (g.lo + g.hi) / 2,
         span: Math.round(g.hi - g.lo) + 1,
-        midC: (g.loC + g.hiC) / 2,
-        spanC: Math.round(g.hiC - g.loC) + 1,
+        midC: (g.lo + g.hi) / 2,
+        spanC: Math.round(g.hi - g.lo) + 1,
+        frame: compact ? 0 : 1,
         lines: g.lines,
       })),
     );
