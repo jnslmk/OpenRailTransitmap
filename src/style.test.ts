@@ -7,7 +7,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createExpression, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import { LNVG, MODES, STOP_TIERS, stopRank } from '../shared/lnvg.ts';
+import {
+  LD_COLLAPSE_END,
+  LD_COLLAPSE_START,
+  LNVG,
+  MODES,
+  STOP_TIERS,
+  stopRank,
+} from '../shared/lnvg.ts';
 import {
   buildStyle,
   servedByModes,
@@ -29,6 +36,8 @@ const layer = (id: string) => {
     layout?: Record<string, unknown>;
     paint?: Record<string, unknown>;
     filter?: unknown;
+    minzoom?: number;
+    maxzoom?: number;
   };
 };
 
@@ -584,6 +593,7 @@ test('route badge displacement follows the band slot and route seams use round c
 
 test('collapsed corridor offsets and station bars use the compact frame', () => {
   const band = evaluate(layer('route-longdistance').paint!['line-offset']);
+  const bandX = evaluate(layer('route-longdistance-x').paint!['line-offset']);
   const centre = evaluate(layer('stop-marks-r0').layout!['icon-offset']);
   const image = evaluate(layer('stop-marks-r0').layout!['icon-image']);
   const badge = evaluate(layer('route-badges').layout!['text-offset']);
@@ -599,13 +609,21 @@ test('collapsed corridor offsets and station bars use the compact frame', () => 
     assert.equal(label(13, { span: 31, spanC: 3 }), label(13, { span: 3, spanC: 3 }));
   }
   for (const zoom of [16, 17]) {
-    assert.equal(band(zoom, p), band(zoom, { offset: 8 }));
+    assert.equal(bandX(zoom, p), bandX(zoom, { offset: 8 }));
     assert.deepEqual(centre(zoom, p), centre(zoom, { mid: 8 }));
     assert.equal(image(zoom, p), 'stop-pill-31');
     assert.equal(label(zoom, { span: 31, spanC: 3 }), label(zoom, { span: 31, spanC: 31 }));
   }
-  assert.ok((band(15.75, p) as number) > (band(15.75, { offset: 1 }) as number));
-  assert.ok((band(15.75, p) as number) < (band(15.75, { offset: 8 }) as number));
+  // The two frames are never slid between: the merged stripe stays compact
+  // until it ends, and the expanded copy is in its final place from the start.
+  assert.equal(band(15.75, p), band(15.75, { offset: 1 }));
+  assert.equal(bandX(15.75, p), bandX(15.75, { offset: 8 }));
+  assert.equal(layer('route-longdistance').maxzoom, LD_COLLAPSE_END);
+  assert.equal(layer('route-longdistance-x').minzoom, LD_COLLAPSE_START);
+  const fadeIn = evaluate(layer('route-longdistance-x').paint!['line-opacity']);
+  assert.equal(fadeIn(LD_COLLAPSE_START, p), 0);
+  assert.equal(fadeIn((LD_COLLAPSE_START + LD_COLLAPSE_END) / 2, p), 0.5);
+  assert.equal(fadeIn(LD_COLLAPSE_END, p), 1);
   assert.deepEqual(badge(16, p), badge(16, { offset: 8 }));
   assert.ok(ROUTE_LAYER_IDS.includes('ld-count-badges'));
   const collapsedLayout = layer('ld-count-badges').layout!;
