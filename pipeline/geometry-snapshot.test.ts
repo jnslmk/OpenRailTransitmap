@@ -39,7 +39,7 @@ test('snapshot preserves untrimmed chains, signed slots and trim metadata in JSO
   assert.equal(parsed.trims[0].chains[0].lines.a.startM, 2);
 });
 
-test('junction trace distinguishes a selected taper from rejected branch pairs', async () => {
+test('junction trace distinguishes selected tapers from unselected pairs', async () => {
   const { resolveTapers } = await import('./lib/taper.ts');
   const segments = [
     {
@@ -75,8 +75,8 @@ test('junction trace distinguishes a selected taper from rejected branch pairs',
   ];
   const decisions: import('./lib/taper.ts').JunctionDecision[] = [];
   const resolution = resolveTapers(segments, new Map([['a', 'regional']]), decisions);
-  assert.equal(decisions.filter((d) => d.outcome === 'taper').length, 1);
-  assert.equal(decisions.filter((d) => d.outcome === 'unselected').length, 2);
+  assert.equal(decisions.filter((d) => d.outcome === 'taper').length, 2);
+  assert.equal(decisions.filter((d) => d.outcome === 'unselected').length, 1);
   const snapshot = geometrySnapshot(segments, resolution, decisions);
   const parsed = JSON.parse(JSON.stringify(snapshot)) as typeof snapshot;
   assert.deepEqual(parsed.decisions, decisions);

@@ -395,6 +395,16 @@ test('the ranking sorts the stops it is meant to', () => {
 // Construction closures
 // ---------------------------------------------------------------------------
 
+test('line badges paint above construction hazards and below station names', () => {
+  const index = (id: string) => style.layers.findIndex((l) => l.id === id);
+  const lastClosure = Math.max(
+    ...style.layers.filter((l) => l.id.startsWith('closures-')).map((l) => index(l.id)),
+  );
+  assert.ok(index('route-badges') > lastClosure);
+  assert.ok(index('ld-count-badges') > lastClosure);
+  assert.ok(index('route-badges') < index('stop-labels-r0'));
+});
+
 test('every closure family has its own set of layers', () => {
   for (const tier of ['closed', 'single', 'minor']) {
     for (const part of ['casing', 'hazard', 'point']) {

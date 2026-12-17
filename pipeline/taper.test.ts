@@ -455,7 +455,8 @@ test('resolveTapers pairs the straight-through trunk at a 3-way T-junction and s
   const east = eastward(junction[0], junction[1], 200);
   const north: Coord[] = [junction, [junction[0], junction[1] + 200 * M_LAT]];
 
-  // Straight-through eastbound trunk + orthogonal north branch -> tapers the trunk.
+  // Straight-through eastbound trunk + orthogonal north branch -> the trunk
+  // tapers and the third leg joins it instead of ending in a cap.
   const through = resolveTapers(
     [
       segment(['main'], before, [['main', 0]]),
@@ -464,9 +465,17 @@ test('resolveTapers pairs the straight-through trunk at a 3-way T-junction and s
     ],
     new Map([['main', 'regional']]),
   );
-  assert.equal(through.diagnostics.tapered, 1);
+  assert.equal(through.diagnostics.tapered, 2);
   assert.equal(through.diagnostics.skippedAmbiguous, 0);
-  assert.equal(through.staircases.length, TAPER_STEPS);
+  assert.equal(through.staircases.length, 2 * TAPER_STEPS);
+  assert.equal(through.curves.length, 2);
+  assert.deepEqual(
+    through.curves.map(({ up, down }) => [up, down]),
+    [
+      [0, 1],
+      [0, -1],
+    ],
+  );
 
   // Symmetric 120-degree Y-fork has no dominant straight-through pair -> ambiguous.
   const ne: Coord[] = [junction, [junction[0] + 100 * M_LON, junction[1] + 173 * M_LAT]];
@@ -526,6 +535,27 @@ test('resolveTapers curves a third leg of one line off the trunk, from where the
   assert.deepEqual(curve.path[curve.path.length - 1][1] > junction[1], true);
   assert.equal(result.trims.get(0), undefined, 'nothing to join on a trunk that was not trimmed');
   assert.ok((result.trims.get(2)?.get(0)?.get('main')?.startM ?? 0) > 100);
+});
+
+test('resolveTapers attaches a third leg even when it turns sharper than 60 degrees', () => {
+  const junction: Coord = [10.52, 52.26];
+  const before: Coord[] = [[junction[0], junction[1] - 400 * M_LAT], junction];
+  const after: Coord[] = [junction, [junction[0], junction[1] + 400 * M_LAT]];
+  // Nearly a right-angle branch off the northbound trunk (~74 degree turn).
+  const branch: Coord[] = [junction, [junction[0] - 300 * M_LON, junction[1] + 86 * M_LAT]];
+  const result = resolveTapers(
+    [
+      segment(['main'], before, [['main', 0]]),
+      segment(['main'], after, [['main', 1]]),
+      segment(['main'], branch, [['main', 3]]),
+    ],
+    new Map([['main', 'regional']]),
+  );
+  assert.equal(result.curves.length, 2);
+  const [through, leg] = result.curves;
+  assert.deepEqual([through.up, through.down], [0, 1]);
+  assert.deepEqual([leg.up, leg.down], [0, 3]);
+  assert.deepEqual(leg.path[0], through.path[0]);
 });
 
 test('resolveTapers starts a branch where the through curve left the trunk', () => {
