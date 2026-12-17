@@ -2760,9 +2760,13 @@ body.chrome-hidden .rail-resizer {
   white-space: nowrap;
 }
 
-.map-hover-tip-name {
+.map-hover-tip-name,
+.map-hover-tip-stop {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.map-hover-tip-name {
   color: var(--muted);
 }
 
