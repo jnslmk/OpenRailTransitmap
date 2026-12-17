@@ -268,6 +268,88 @@ test('buildSmoothTaperCurve avoids folding on a short curved span with large off
   }
 });
 
+/** Number of proper crossings between non-adjacent segments of a polyline. */
+function crossings(pts: readonly [number, number][]): number {
+  let n = 0;
+  const cross = (ax: number, ay: number, bx: number, by: number) => ax * by - ay * bx;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, ay] = pts[i];
+    const [bx, by] = pts[i + 1];
+    for (let j = i + 2; j < pts.length - 1; j++) {
+      const [cx, cy] = pts[j];
+      const [dx, dy] = pts[j + 1];
+      const d1 = cross(bx - ax, by - ay, cx - ax, cy - ay);
+      const d2 = cross(bx - ax, by - ay, dx - ax, dy - ay);
+      const d3 = cross(dx - cx, dy - cy, ax - cx, ay - cy);
+      const d4 = cross(dx - cx, dy - cy, bx - cx, by - cy);
+      if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)))
+        n++;
+    }
+  }
+  return n;
+}
+
+test('buildSmoothTaperCurve cuts the loop folded into a curved bend by a wide offset', () => {
+  // Frankfurt S-Bahn throat: the centreline bends ~95 degrees at a short
+  // kink while the band moves -6.5 -> -12 slots at zoom 14. The plain normal
+  // offset crosses itself there and drew a large hook.
+  const zoom = 14;
+  const base = toMercatorPx([8.6475, 50.1025], zoom);
+  const rel: [number, number][] = [
+    [0, 0],
+    [10.9, 13.6],
+    [26.7, 28.3],
+    [47.1, 42.2],
+    [73, 50.6],
+    [85.9, 52.9],
+    [86.7, 44.5],
+    [89.8, 36.8],
+    [97.2, 26.8],
+    [104.4, 20.1],
+    [117.7, 11.5],
+    [138.6, 1.4],
+    [161.4, -11.2],
+  ];
+  const coords = rel.map(([x, y]) => fromMercatorPx([base[0] + x, base[1] + y], zoom));
+  const curve = buildSmoothTaperCurve(
+    coords,
+    -6.5,
+    -12,
+    zoom,
+    coords[0],
+    coords[coords.length - 1],
+  );
+  const px = curve.map((c) => toMercatorPx(c, zoom));
+  assert.equal(crossings(px), 0);
+});
+
+test('buildSmoothTaperCurve does not fold a small offset around an L-shaped corner', () => {
+  // Munich tram curve: a sharp corner with a 1-pitch offset still curled a
+  // small back-folding loop off the inside of the corner.
+  const zoom = 14;
+  const base = toMercatorPx([11.5615, 48.1395], zoom);
+  const rel: [number, number][] = [
+    [0, 0],
+    [0, 4],
+    [0, 8],
+    [0, 12],
+    [5, 12],
+    [9, 13],
+    [13, 13],
+  ];
+  const coords = rel.map(([x, y]) => fromMercatorPx([base[0] + x, base[1] + y], zoom));
+  const curve = buildSmoothTaperCurve(
+    coords,
+    -1.5,
+    -0.5,
+    zoom,
+    coords[0],
+    coords[coords.length - 1],
+  );
+  const px = curve.map((c) => toMercatorPx(c, zoom));
+  assert.equal(crossings(px), 0);
+});
+
 test('buildSmoothTaperCurve keeps following a long bend that has a sharp vertex', () => {
   const zoom = 14.6;
   const base = toMercatorPx([10, 53.5], zoom);

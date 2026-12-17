@@ -255,6 +255,58 @@ export function mergeTaperPieces(
   return coords;
 }
 
+/** Crossing point of two open segments, when they properly cross. */
+function segmentCross(
+  a: [number, number],
+  b: [number, number],
+  c: [number, number],
+  d: [number, number],
+): [number, number] | null {
+  const rx = b[0] - a[0],
+    ry = b[1] - a[1];
+  const sx = d[0] - c[0],
+    sy = d[1] - c[1];
+  const denom = rx * sy - ry * sx;
+  if (Math.abs(denom) < 1e-9) return null;
+  const qx = c[0] - a[0],
+    qy = c[1] - a[1];
+  const t = (qx * sy - qy * sx) / denom;
+  const u = (qx * ry - qy * rx) / denom;
+  if (t <= 1e-4 || t >= 1 - 1e-4 || u <= 1e-4 || u >= 1 - 1e-4) return null;
+  return [a[0] + rx * t, a[1] + ry * t];
+}
+
+/**
+ * Cut the loops a displaced band folds into on the inside of a sharp bend or
+ * Z-jog. Where the corridor turns tighter than the band's offset, the offset
+ * curve crosses itself; left in, the crossing draws as a hook. Splicing the
+ * path at the crossing keeps the rest of the bend and replaces the loop with
+ * the bevel the two offset legs meet at.
+ */
+function cutLoops(pts: readonly [number, number][]): [number, number][] {
+  let out = [...pts];
+  for (let guard = 0; guard < 16; guard++) {
+    let hit: { i: number; j: number; p: [number, number] } | null = null;
+    for (let i = 0; i < out.length - 1 && !hit; i++) {
+      for (let j = i + 2; j < out.length - 1; j++) {
+        const p = segmentCross(out[i], out[i + 1], out[j], out[j + 1]);
+        if (p) {
+          hit = { i, j, p };
+          break;
+        }
+      }
+    }
+    if (!hit) break;
+    const next: [number, number][] = [...out.slice(0, hit.i + 1), hit.p];
+    for (const q of out.slice(hit.j + 1)) {
+      const last = next[next.length - 1];
+      if (Math.hypot(q[0] - last[0], q[1] - last[1]) > 1e-9) next.push(q);
+    }
+    out = next;
+  }
+  return out;
+}
+
 /**
  * Build a smooth displaced [lon, lat][] curve for one taper feature at `zoom`.
  * `anchorA` and `anchorB` are the full unclipped endpoints (`ax, ay, bx, by`)
@@ -333,14 +385,16 @@ export function buildSmoothTaperCurve(
   // path that doubles back keeps the normals: its end normals point opposite ways.
   const reverses = minDot < -0.5;
   const nearChord = strayFromChordM(coords) <= HERMITE_MAX_STRAY_M;
-  const hermite = () =>
-    hermiteBetween(
+  const hermite = () => {
+    const spline = hermiteBetween(
       [pxPts[0][0] - t0[1] * disp0, pxPts[0][1] + t0[0] * disp0],
       t0,
       [last[0] - t1[1] * disp1, last[1] + t1[0] * disp1],
       t1,
       samples,
-    ).map((p) => fromMercatorPx(p, zoom));
+    );
+    return (reverses ? spline : cutLoops(spline)).map((p) => fromMercatorPx(p, zoom));
+  };
   if (
     !reverses &&
     (pxPts.length <= 2 ||
@@ -388,14 +442,8 @@ export function buildSmoothTaperCurve(
     displaced.push([p[0] + nx * disp, p[1] + ny * disp]);
   }
 
-  // A curve tighter than the shift folds the displaced path back on itself.
-  for (let i = 1; i < displaced.length; i++) {
-    const cdx = sampled[i][0] - sampled[i - 1][0];
-    const cdy = sampled[i][1] - sampled[i - 1][1];
-    const ddx = displaced[i][0] - displaced[i - 1][0];
-    const ddy = displaced[i][1] - displaced[i - 1][1];
-    if (!reverses && nearChord && cdx * ddx + cdy * ddy < 0) return hermite();
-  }
-
-  return displaced.map((p) => fromMercatorPx(p, zoom));
+  // A curve tighter than the shift folds the displaced path back on itself:
+  // cut the folded loops rather than letting them draw as hooks.
+  const cleaned = reverses ? displaced : cutLoops(displaced);
+  return cleaned.map((p) => fromMercatorPx(p, zoom));
 }
