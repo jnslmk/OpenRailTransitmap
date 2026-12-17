@@ -590,7 +590,7 @@ test('collapsed corridor offsets and station bars use the compact frame', () => 
   const countBadge = evaluate(layer('ld-count-badges').layout!['text-offset']);
   const label = evaluate(layer('stop-labels-r0').layout!['text-radial-offset']);
   const p = { offset: 8, offsetC: 1, mid: 8, midC: 1, span: 31, spanC: 3 };
-  for (const zoom of [12, 13.5]) {
+  for (const zoom of [12, 13.5, 15]) {
     assert.equal(band(zoom, p), band(zoom, { offset: 1 }));
     assert.deepEqual(centre(zoom, p), centre(zoom, { mid: 1 }));
     assert.equal(image(zoom, p), 'stop-pill-3');
@@ -598,15 +598,15 @@ test('collapsed corridor offsets and station bars use the compact frame', () => 
     assert.deepEqual(countBadge(zoom, p), countBadge(zoom, { offset: 1 }));
     assert.equal(label(13, { span: 31, spanC: 3 }), label(13, { span: 3, spanC: 3 }));
   }
-  for (const zoom of [14, 15]) {
+  for (const zoom of [16, 17]) {
     assert.equal(band(zoom, p), band(zoom, { offset: 8 }));
     assert.deepEqual(centre(zoom, p), centre(zoom, { mid: 8 }));
     assert.equal(image(zoom, p), 'stop-pill-31');
     assert.equal(label(zoom, { span: 31, spanC: 3 }), label(zoom, { span: 31, spanC: 31 }));
   }
-  assert.ok((band(13.75, p) as number) > (band(13.75, { offset: 1 }) as number));
-  assert.ok((band(13.75, p) as number) < (band(13.75, { offset: 8 }) as number));
-  assert.deepEqual(badge(14, p), badge(14, { offset: 8 }));
+  assert.ok((band(15.75, p) as number) > (band(15.75, { offset: 1 }) as number));
+  assert.ok((band(15.75, p) as number) < (band(15.75, { offset: 8 }) as number));
+  assert.deepEqual(badge(16, p), badge(16, { offset: 8 }));
   assert.ok(ROUTE_LAYER_IDS.includes('ld-count-badges'));
   const collapsedLayout = layer('ld-count-badges').layout!;
   assert.equal(collapsedLayout['text-allow-overlap'], true);
@@ -618,7 +618,7 @@ test('coincident dimmed corridor strokes composite to the target opacity', () =>
   const opacity = evaluate(collapsedOpacity(0.1));
   const alpha = opacity(12, { ldCount: 31 }) as number;
   assert.ok(Math.abs(1 - (1 - alpha) ** 31 - 0.1) < 1e-10);
-  assert.equal(opacity(14, { ldCount: 31 }), 0.1);
+  assert.equal(opacity(16, { ldCount: 31 }), 0.1);
   assert.equal(opacity(12, {}), 0.1);
 });
 
