@@ -42,6 +42,8 @@ const station = (id: number, name: string, coord: Point) => ({
 });
 const relation = (id: number, ref: string, ways: number[], stops: number[] = []) =>
   `r${id} Ttype=route,route=train,ref=${ref} M${[...ways.map((w) => `w${w}@`), ...stops.map((s) => `n${s}@stop`)].join(',')}`;
+const tramRelation = (id: number, ref: string, ways: number[], stops: number[] = [], extra = '') =>
+  `r${id} Ttype=route,route=tram,ref=${ref}${extra} M${[...ways.map((w) => `w${w}@`), ...stops.map((s) => `n${s}@stop`)].join(',')}`;
 function build(
   routes: string[],
   ways: ReturnType<typeof way>[],
@@ -101,6 +103,11 @@ function build(
         stopId: string;
         rank: number;
       }[],
+      lines: (
+        JSON.parse(read('data/lines.json')) as {
+          lines: { id: string; name: string; operator: string; colour: string }[];
+        }
+      ).lines,
       buckets: Object.fromEntries(
         readdirSync(`${dir}/.work/build`)
           .filter((f) => /^stations-z\d+\.geojsonl$/.test(f))
@@ -226,6 +233,72 @@ test('splits empty-network lines by distant components with stable numeric IDs',
     [...new Set(build(input, ways).routes.map((f) => f.properties.line))].sort();
   assert.deepEqual(ids(routes), ['regional||re7', 'regional||re7|relation-4']);
   assert.deepEqual(ids([...routes].reverse()), ids(routes));
+});
+
+test('splits same-number tram entries from separate towns with their own line metadata', () => {
+  const result = build(
+    [
+      tramRelation(
+        20,
+        '4',
+        [1, 2],
+        [1, 2],
+        ',network:short=MDV,operator=LVB,colour=%23%0e4094,name=LeipzigA',
+      ),
+      tramRelation(
+        21,
+        '4',
+        [2, 3],
+        [2, 3],
+        ',network:short=MDV,operator=LVB,colour=%23%0e4094,name=LeipzigBranch',
+      ),
+      tramRelation(
+        30,
+        '4',
+        [4, 5],
+        [4, 5],
+        ',network:short=MDV,operator=HAVAG,colour=%23%ff0000,name=HalleA',
+      ),
+    ],
+    [
+      way(1, [
+        [12.3, 51.3],
+        [12.4, 51.3],
+      ]),
+      way(2, [
+        [12.4, 51.3],
+        [12.4, 51.31],
+      ]),
+      way(3, [
+        [12.4, 51.31],
+        [12.35, 51.31],
+      ]),
+      way(4, [
+        [11.95, 51.47],
+        [12.05, 51.47],
+      ]),
+      way(5, [
+        [12.05, 51.47],
+        [12.05, 51.48],
+      ]),
+    ],
+    [
+      station(1, 'Leipzig West', [12.3, 51.3]),
+      station(2, 'Leipzig Mitte', [12.4, 51.3]),
+      station(4, 'Halle West', [11.95, 51.47]),
+      station(5, 'Halle Mitte', [12.05, 51.47]),
+    ],
+  );
+  const ids = [...new Set(result.routes.map((f) => f.properties.line))].sort();
+  assert.deepEqual(ids, ['tram|mdv|4', 'tram|mdv|4|relation-30']);
+  const leipzig = result.lines.find((l) => l.id === 'tram|mdv|4')!;
+  const halle = result.lines.find((l) => l.id === 'tram|mdv|4|relation-30')!;
+  assert.equal(leipzig.name, 'LeipzigA');
+  assert.equal(leipzig.operator, 'LVB');
+  assert.equal(leipzig.colour, '#0e4094');
+  assert.equal(halle.name, 'HalleA');
+  assert.equal(halle.operator, 'HAVAG');
+  assert.equal(halle.colour, '#ff0000');
 });
 
 test('emits collapsed route offsets and stop mark frame for shared long-distance lines', () => {

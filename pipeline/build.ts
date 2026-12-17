@@ -401,6 +401,16 @@ async function writeClosures(railWays: RailWay[]): Promise<void> {
 // ---------------------------------------------------------------------------
 
 /**
+ * How far apart two relations of one tram line entry must be before they count
+ * as separate towns' tram networks rather than branches or short workings of
+ * one network. Same-town branches and alternate routings sit under ~6 km apart
+ * (and usually share stops or ways); the closest unrelated tram networks
+ * sharing a transport-association key are ~17 km apart. Ten kilometres splits
+ * the towns without cutting a single network's branches.
+ */
+const TRAM_SPLIT_M = 10_000;
+
+/**
  * How far apart the two tracks of one corridor may sit before they stop counting
  * as the same corridor. Heavy rail spreads wider than a tram does - Berlin's S1
  * is still drawn twice at 15 m and reads as one line at 20 - while a tram is held
@@ -574,18 +584,7 @@ async function main() {
     );
   }
 
-  for (const line of lines.values()) {
-    const ov = overrides[line.id];
-    if (ov?.colour) {
-      line.colour = ov.colour;
-      line.colourSource = 'override';
-    }
-    if (ov?.name) line.name = ov.name;
-    if (!line.colour) line.colour = fallbackColour(`${line.network}|${line.ref}`, line.mode);
-    // De-duplicate ways contributed by opposite-direction variants.
-    line.wayIds = [...new Set(line.wayIds)];
-  }
-  console.log(`==> ${lines.size} lines (${skipped} non-rail relations skipped)`);
+  console.log(`==> ${lines.size} logical line entries (${skipped} non-rail relations skipped)`);
 
   // --- way geometry ---------------------------------------------------------
   // Heavy-rail ways are collected as they go past, with the two tags the
@@ -619,23 +618,62 @@ async function main() {
   console.log(`==> ${geom.size} way geometries (${railWays.length} heavy rail)`);
 
   const relationById = new Map(relations.map((rel) => [rel.id, rel]));
+  let splitEntries = 0;
   for (const line of [...lines.values()]) {
-    if (line.network.trim() || line.mode === 'longdistance' || line.mode === 'coach') continue;
+    // Empty-network entries can merge distant services of any mode. Trams are
+    // additionally grouped by transport associations that span several towns
+    // (VMT, MDV, VBB), so same-number trams from separate networks share one
+    // key and must be split even when they carry a network tag.
+    const isTram = line.mode === 'tram';
+    const splitEmpty =
+      !line.network.trim() && line.mode !== 'longdistance' && line.mode !== 'coach';
+    if (!isTram && !splitEmpty) continue;
+    const relationOrder = new Map(line.relations.map((id, i) => [id, i]));
     const members = line.relations
       .map((id) => relationById.get(id))
       .filter((r) => r !== undefined)
       // Numeric ordering is stable across locales; IDs still change if the
       // lowest relation in a disconnected component is removed from OSM.
       .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0));
-    const groups = splitDistantRelations(members, geom).sort((a, b) =>
-      BigInt(a[0].id) < BigInt(b[0].id) ? -1 : BigInt(a[0].id) > BigInt(b[0].id) ? 1 : 0,
+    const groups = splitDistantRelations(members, geom, isTram ? TRAM_SPLIT_M : undefined).sort(
+      (a, b) =>
+        BigInt(a[0].id) < BigInt(b[0].id) ? -1 : BigInt(a[0].id) > BigInt(b[0].id) ? 1 : 0,
     );
     if (groups.length < 2) continue;
+    splitEntries++;
     groups.forEach((group, i) => {
       const id = i === 0 ? line.id : `${line.id}|relation-${group[0].id}`;
+      const ordered = [...group].sort(
+        (a, b) =>
+          (relationOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+          (relationOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+      );
+      const first = ordered[0];
+      const network = first.tags['network:short'] ?? first.tags.network ?? '';
+      const ref = pickRef(first.tags.ref ?? '');
+      let colour = '';
+      let colourSource: Line['colourSource'] = 'fallback';
+      // First usable colour within this component only: another town's line
+      // must not paint it.
+      if (line.mode !== 'longdistance') {
+        for (const rel of ordered) {
+          const c = normaliseColour(rel.tags.colour ?? rel.tags.color);
+          if (c) {
+            colour = c;
+            colourSource = 'osm';
+            break;
+          }
+        }
+      }
       const component: Line = {
         ...line,
         id,
+        ref: ref || cleanName(first.tags).slice(0, 24),
+        name: cleanName(first.tags),
+        colour,
+        colourSource,
+        operator: first.tags.operator ?? '',
+        network,
         relations: group.map((r) => r.id),
         wayIds: [...new Set(group.flatMap((r) => r.wayIds))],
         stopIds: new Set(group.flatMap((r) => r.stopIds)),
@@ -643,6 +681,20 @@ async function main() {
       lines.set(id, component);
     });
   }
+  if (splitEntries > 0) console.log(`==> ${splitEntries} line entries split by town`);
+
+  for (const line of lines.values()) {
+    const ov = overrides[line.id];
+    if (ov?.colour) {
+      line.colour = ov.colour;
+      line.colourSource = 'override';
+    }
+    if (ov?.name) line.name = ov.name;
+    if (!line.colour) line.colour = fallbackColour(`${line.network}|${line.ref}`, line.mode);
+    // De-duplicate ways contributed by opposite-direction variants.
+    line.wayIds = [...new Set(line.wayIds)];
+  }
+  console.log(`==> ${lines.size} lines (${skipped} non-rail relations skipped)`);
 
   // Collapse the second track of every double-track corridor, so each line is
   // drawn once rather than as two strokes a lane apart. Once over the whole

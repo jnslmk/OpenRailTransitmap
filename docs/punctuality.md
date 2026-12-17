@@ -319,8 +319,10 @@ These rules keep out what the feed does not really measure:
   trams have about half of all stops flagged as skipped.
 - No score for a line with more than 95% of departures at exactly zero delay.
 - No score where a second route of the same number explains other stations of
-  the map entry. Some entries join two towns' lines (Halle's and Leipzig's
-  trams), and one figure would describe neither.
+  the map entry, so one figure would describe neither. Tram entries that joined
+  several towns under one association are now split per town in
+  `pipeline/build.ts` (`TRAM_SPLIT_M`); the rule still guards against remaining
+  cases such as a same-number route explaining other stations of an entry.
 - No score unless the station breakdown covers a quarter of the line.
 
 **How far to trust it** (measured, 69 days, against DB's record on the rail
@@ -369,22 +371,26 @@ Window 2025-12 … 2026-11.
 
 | Mode | Lines | Recorded | Estimated | No score |
 |---|---|---|---|---|
-| Long-distance | 124 | 73 | 0 | 51 |
-| Regional | 692 | 574 | 15 | 103 |
-| S-Bahn | 207 | 158 | 25 | 24 |
+| Long-distance | 126 | 72 | 0 | 54 |
+| Regional | 674 | 576 | 2 | 96 |
+| S-Bahn | 196 | 157 | 18 | 21 |
 | U-Bahn | 52 | 0 | 46 | 6 |
-| Tram | 338 | 0 | 248 | 90 |
-| **All** | **1413** | **805** | **334** | **274** |
+| Tram | 371 | 0 | 292 | 79 |
+| Coach | 364 | 0 | 0 | 364 |
+| **All** | **1783** | **805** | **358** | **620** |
 
-Why the other 223 non-long-distance lines have none:
+Coach has no delay source, so it is listed for completeness and excluded
+below. Why the other non-long-distance lines have none (the counts below are
+from the #49 measurement, when 223 lines were unscored, before the town split;
+the main table above is from the post-split rebuild):
 
 | Cause | Lines |
 |---|---|
 | In neither source (mostly heritage, private and foreign services) | 96 |
-| Map entry's name or stations do not match the timetable (mostly entries joining several towns) | 26 |
+| Map entry's name or stations do not match the timetable | 26 |
 | No station list on the map | 25 |
 | Live data on too few sampled days | 24 |
-| Entry merges two towns, or station breakdown too thin | 20 |
+| Entry blends same-number routes, or station breakdown too thin | 20 |
 | Feed flags most stops skipped (mainly Nuremberg) | 16 |
 | DB departures cannot be told apart from another line | 5 |
 | In the timetable, no live data | 4 |
@@ -396,9 +402,5 @@ The long-distance reasons are listed under Long-distance matching.
 
 ## Remaining
 
-- **Map registry.** Many tram entries join the same number from several towns
-  under one transport association (Halle and Leipzig, Jena and Erfurt,
-  Frankfurt (Oder) and Cottbus). Splitting them in `pipeline/build.ts` would let
-  most of them be scored; it would also change line ids.
 - **Time of day is not split** beyond the bands in the data.
 - **The full histogram is published but only four bands are drawn from it.**
