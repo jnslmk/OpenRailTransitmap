@@ -469,7 +469,7 @@ const STRINGS: Strings = {
   closureEffect: {
     closed: 'Line closed',
     'single-track': 'One track only',
-    diverted: 'Off the timetable',
+    diverted: 'Timetable change',
     slower: 'Longer journey time',
     other: 'Restriction',
   },

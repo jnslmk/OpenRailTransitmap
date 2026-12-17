@@ -299,9 +299,18 @@ app draws no overlay and shows no construction credit.
 - **A hazard stripe**, dark under the reference palette's yellow, rather than
   another coloured band: every solid colour on this map already means a line of
   some kind, and a closure has to read as "not a service" at a glance.
-- **On the true alignment**, so a closure sits in the middle of whatever bundle
-  it interrupts — route bands are offset around the alignment, nothing else
-  draws on it.
+- **On the track alignment**, with labels showing the plan date and effect.
+  The stripe stays on the alignment because closure geometry does not carry the
+  rendered bundle width or orientation. Shared lines use common OSM rail ways
+  before corridor merging.
+  This can miss services on parallel tracks. A match says nothing about a
+  particular departure, extra minutes or delay risk.
+- **Train notices** are optional. A snapshot can include `notices` keyed by
+  closure ID, each an array of [TrainNotice](../shared/construction.ts) for
+  its day. The current DB InfraGO importer provides none. Only a notice
+  supplies a departure, source, usual route and change. An unknown diversion
+  path leaves only the dashed usual route. The local development path
+  `/construction-demo` uses fictional notices.
 - **Above the routes, below the stations.** A station dot is the smallest thing
   on the map and has to stay clickable where a closure crosses it.
 - One toggle, `?closures=0` in the URL. The *selection* is not in the URL,
