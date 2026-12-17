@@ -76,7 +76,7 @@ const bandOffset: ExpressionSpecification = [
   'interpolate',
   ['linear'],
   ['zoom'],
-  ...[...new Set([...BUNDLE_SPREAD_STOPS.map(([z]) => z), LD_COLLAPSE_START])]
+  ...[...new Set([...BUNDLE_SPREAD_STOPS.map(([z]) => z), LD_COLLAPSE_START, LD_COLLAPSE_END])]
     .sort((a, b) => a - b)
     .flatMap((z) => [
       z,
