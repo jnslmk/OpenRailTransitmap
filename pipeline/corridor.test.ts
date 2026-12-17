@@ -189,6 +189,27 @@ test('lines joining a few metres apart join at one point', () => {
   for (const line of ['one', 'two', 'three']) assert.equal(strokes(c, line), 1);
 });
 
+test('a stray heavy-rail loop in a line coverage is pruned instead of drawn as a hook', () => {
+  // Parallel tracks and crossovers at a throat join into a short cycle that
+  // the line's coverage closes on itself. Heavy rail cannot turn round such a
+  // loop, so it is a conflation ring; the line must keep only its through run.
+  const c = conflate(
+    {
+      t: way([0, 0], [405, 0]),
+      w0: way([0, 0], [90, -141], [180, 0]),
+      w1: way([40, 0], [100, 22]),
+      w2: way([0, 0], [30, -145], [60, 0]),
+      w3: way([80, 0], [110, -115], [140, 0]),
+      w4: way([40, 0], [220, 119]),
+    },
+    { one: ['t', 'w0', 'w1', 'w2', 'w3', 'w4'] },
+  );
+  const closed = [...c.geom.values()].filter(
+    (g) => g.length >= 3 && metres(g[0], g[g.length - 1]) < 2,
+  );
+  assert.deepEqual(closed, []);
+});
+
 test('lines ending at one terminus are drawn to the same point', () => {
   // One platform track stops 80 m short of the other.
   const c = conflate(

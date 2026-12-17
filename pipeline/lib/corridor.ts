@@ -43,15 +43,22 @@ export interface CorridorRule {
   junctionM: number;
   /** Furthest short of the end of a stub a line may stop and still be drawn to it. */
   terminusM: number;
+  /**
+   * Longest closed loop a line's own coverage may carry as a stray ring. Heavy
+   * rail cannot turn in a loop this short; such a ring is a conflation cycle
+   * (two parallel tracks joined at both ends), and drawn it reads as a hook.
+   * Zero keeps every ring, because a tram does turn on a street loop.
+   */
+  ringM: number;
 }
 
 export const CORRIDOR_RULES: Record<CorridorClass, CorridorRule> = {
   // A station throat fans out to 100 m and more, which even at z14 is no wider
   // on screen than a bundle of five bands.
-  rail: { toleranceM: 100, spurM: 200, twinM: 250, junctionM: 350, terminusM: 100 },
+  rail: { toleranceM: 100, spurM: 200, twinM: 250, junctionM: 350, terminusM: 100, ringM: 500 },
   // Held tight on purpose, so that a pair of one-way streets a block apart
   // stays two streets.
-  street: { toleranceM: 18, spurM: 60, twinM: 35, junctionM: 50, terminusM: 30 },
+  street: { toleranceM: 18, spurM: 60, twinM: 35, junctionM: 50, terminusM: 30, ringM: 0 },
 };
 
 /** Longest stretch of track assigned to the spine as one piece. */
@@ -661,6 +668,7 @@ function pruneLines(
     const rule = rules.get(lineId)!;
     pruneTwins(graph, covered, usage, rule.twinM);
     pruneSpurs(graph, covered, rule.spurM);
+    pruneRings(graph, covered, rule.ringM);
   }
 }
 
@@ -787,6 +795,27 @@ function distanceToEdge(graph: Graph, n: number, e: number): number {
     ),
   );
   return Math.hypot(graph.x[n] - graph.x[a] - t * dx, graph.y[n] - graph.y[a] - t * dy);
+}
+
+/**
+ * Drop a small closed loop the line's coverage makes through two tracks that
+ * were conflated as parallel paths and joined at both ends. It is a ring in
+ * the coverage graph, so `pruneTwins` and `pruneSpurs` both miss it: neither
+ * end is a leaf and the run starts and ends at the same junction. Heavy rail
+ * cannot negotiate a loop under `ringM` metres, so such a ring is a spine
+ * cycle rather than a route; deleting its edges leaves the through line intact.
+ * A line that is nothing but that ring is left alone - removing it would hide
+ * the line rather than its excursion.
+ */
+function pruneRings(graph: Graph, covered: Set<number>, ringM: number): void {
+  if (ringM <= 0) return;
+  for (const run of runsOf(graph, covered).runs) {
+    const { edges, nodes } = run;
+    if (nodes[0] !== nodes[nodes.length - 1] || edges.length === covered.size) continue;
+    const length = edges.reduce((sum, e) => sum + graph.length(e), 0);
+    if (length > ringM) continue;
+    for (const e of edges) covered.delete(e);
+  }
 }
 
 /** Drop dead ends shorter than `spurM` that hang off a junction of the line. */
