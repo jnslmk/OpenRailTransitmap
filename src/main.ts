@@ -13,7 +13,6 @@ import {
   MODE_SPECS,
   textOn,
   spreadAt,
-  BUNDLE_PITCH_PX,
   LD_COLLAPSE_START,
   LD_COLLAPSE_END,
   type Mode,
@@ -94,6 +93,7 @@ import { fetchDepartures, LiveDataError, type Departure } from './live.ts';
 import { loadPunctuality } from './punctuality.ts';
 import { loadLogos } from './logos.ts';
 import { parseClosure, type ClosureRecord } from './closures.ts';
+import { findStationHit, resolveStationOrClosure, stopNameOf } from './hover.ts';
 import {
   operatorExpression,
   operatorKey,
@@ -2001,20 +2001,9 @@ async function main() {
     bundleOpener = null;
   }
 
-  let tipLine: LineRecord | null = null;
+  let tipKey: string | null = null;
 
-  function showHoverTip(line: LineRecord, point: { x: number; y: number }) {
-    // The tip follows every pointer move but its content only changes with the line.
-    if (line !== tipLine) {
-      tipLine = line;
-      const bg = line.colour;
-      const fg = textOn(bg);
-      hoverTip.innerHTML =
-        `<span class="badge" style="background:${bg};color:${fg}">${esc(line.ref || line.name)}</span>` +
-        (line.name && line.name !== line.ref
-          ? `<span class="map-hover-tip-name">${esc(line.name)}</span>`
-          : '');
-    }
+  function positionHoverTip(point: { x: number; y: number }) {
     hoverTip.hidden = false;
     const box = map.getContainer().getBoundingClientRect();
     const tipW = hoverTip.offsetWidth || 160;
@@ -2023,6 +2012,34 @@ async function main() {
     const top = Math.max(10, point.y - tipH - 12);
     hoverTip.style.left = `${left}px`;
     hoverTip.style.top = `${top}px`;
+  }
+
+  function showTip(key: string, html: string, point: { x: number; y: number }) {
+    // The tip follows every pointer move but its content only changes with what it describes.
+    if (key !== tipKey) {
+      tipKey = key;
+      hoverTip.innerHTML = html;
+    }
+    positionHoverTip(point);
+  }
+
+  function showLineHoverTip(line: LineRecord, point: { x: number; y: number }) {
+    const bg = line.colour;
+    const fg = textOn(bg);
+    showTip(
+      `line:${line.id}`,
+      `<span class="badge" style="background:${bg};color:${fg}">${esc(line.ref || line.name)}</span>` +
+        (line.name && line.name !== line.ref
+          ? `<span class="map-hover-tip-name">${esc(line.name)}</span>`
+          : ''),
+      point,
+    );
+  }
+
+  function showStopHoverTip(name: string, point: { x: number; y: number }) {
+    // A stop wins over the routes under it, so clear any line hover it replaces.
+    setHoveredLine(null);
+    showTip(`stop:${name}`, `<span class="map-hover-tip-stop">${esc(name)}</span>`, point);
   }
 
   function openBundlePicker(lines: LineRecord[], point: { x: number; y: number }) {
@@ -2188,18 +2205,12 @@ async function main() {
         f.layer.id === 'route-badges' ||
         f.layer.id === 'ld-count-badges',
     );
-    const station = hits.find((f) => {
-      if (!STATION_LAYERS.includes(f.layer.id)) return false;
-      if (!f.layer.id.startsWith('stop-labels-') || !hasRoute || f.geometry.type !== 'Point')
-        return true;
-      const anchor = map.project(f.geometry.coordinates as [number, number]);
-      const zoom = map.getZoom();
-      const span =
-        zoom < LD_COLLAPSE_END
-          ? Number(f.properties.spanC ?? f.properties.span ?? 1)
-          : Number(f.properties.span ?? 1);
-      const half = (Math.max(0, span - 1) * BUNDLE_PITCH_PX * spreadAt(zoom)) / 2;
-      return Math.hypot(anchor.x - e.point.x, anchor.y - e.point.y) <= Math.max(18, half + 10);
+    const station = findStationHit(hits, {
+      stationLayers: STATION_LAYERS,
+      point: e.point,
+      zoom: map.getZoom(),
+      hasRoute,
+      project: (coordinates) => map.project(coordinates),
     });
     if (station) {
       closeBundlePicker();
@@ -2287,6 +2298,10 @@ async function main() {
   });
 
   function updateHover(point: { x: number; y: number }) {
+    if (map.isMoving()) {
+      hideHoverTip();
+      return;
+    }
     const layers = clickable();
     if (!layers.length) {
       map.getCanvas().style.cursor = '';
@@ -2301,11 +2316,24 @@ async function main() {
       hideHoverTip();
       return;
     }
-    const topStationOrClosure = hits.find(
-      (f) => STATION_LAYERS.includes(f.layer.id) || CLOSURE_HIT_LAYER_IDS.includes(f.layer.id),
+    const hasRoute = hits.some(
+      (f) =>
+        routeLayers.includes(f.layer.id) ||
+        f.layer.id === 'route-badges' ||
+        f.layer.id === 'ld-count-badges',
     );
-    if (topStationOrClosure) {
-      hideHoverTip();
+    const stationOrClosure = resolveStationOrClosure(hits, {
+      stationLayers: STATION_LAYERS,
+      closureLayers: CLOSURE_HIT_LAYER_IDS,
+      point,
+      zoom: map.getZoom(),
+      hasRoute,
+      project: (coordinates) => map.project(coordinates),
+    });
+    if (stationOrClosure) {
+      if (stationOrClosure.kind === 'station' && stationOrClosure.name)
+        showStopHoverTip(stationOrClosure.name, point);
+      else hideHoverTip();
       return;
     }
     const inReach = hits.find((f) => routeLayers.includes(f.layer.id));
@@ -2320,7 +2348,7 @@ async function main() {
       return;
     }
     setHoveredLine(rec.id);
-    showHoverTip(rec, point);
+    showLineHoverTip(rec, point);
   }
 
   map.getCanvas().addEventListener('mouseleave', () => {
@@ -2741,7 +2769,7 @@ function stationRecord(
 ): StationRecord {
   return {
     id: String(p.station ?? p.id ?? ''),
-    name: String(p.name ?? ''),
+    name: stopNameOf(p),
     uicRef: String(p.uic_ref ?? ''),
     stopId: String(p.stopId ?? ''),
     at,
