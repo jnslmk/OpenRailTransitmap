@@ -22,8 +22,12 @@ type Feature = {
     offsetUpC: number;
     offsetDownC: number;
     ldCount?: number;
+    station?: string;
+    mid: number;
+    span: number;
     midC: number;
     spanC: number;
+    frame: 0 | 1;
   };
   tippecanoe?: { minzoom: number; maxzoom: number };
 };
@@ -328,9 +332,44 @@ test('emits collapsed route offsets and stop mark frame for shared long-distance
     [...new Set(routes.map((f) => f.properties.offsetC))].sort((a, b) => a - b),
     [-1, 0, 1],
   );
-  const marks = result.marks;
-  assert.equal(marks[0].properties.midC, 0);
-  assert.equal(marks[0].properties.spanC, 3);
+  const marks = result.marks.filter((f) => f.properties.station === 'n1');
+  const compact = marks.find((f) => f.properties.frame === 0);
+  const expanded = marks.find((f) => f.properties.frame === 1);
+  assert.ok(compact && expanded);
+  assert.equal(compact.properties.mid, 0);
+  assert.equal(compact.properties.span, 3);
+  assert.equal(expanded.properties.mid, 0);
+  assert.equal(expanded.properties.span, 6);
+});
+
+test('emits separate compact and expanded stop marks for a 1-2 long-distance bundle', () => {
+  const result = build(
+    [relation(1, 'ICE1', [1]), relation(2, 'RE1', [1], [1]), relation(3, 'S1', [1], [1])],
+    [
+      way(1, [
+        [10, 52],
+        [10.01, 52],
+      ]),
+    ],
+    [station(1, 'Test', [10.001, 52])],
+  );
+  const marks = result.marks.filter((f) => f.properties.station === 'n1');
+  // Expanded order is ICE1(-1), RE1(0), S1(1): RE1+S1 one bar.
+  const expanded = marks.filter((f) => f.properties.frame === 1);
+  assert.equal(expanded.length, 1);
+  assert.equal(expanded[0].properties.mid, 0.5);
+  assert.equal(expanded[0].properties.span, 2);
+  // Compact order is RE1(-1), ICE1(0), S1(1): the non-stopping ICE1 band
+  // splits RE1 and S1 into two one-band bars instead of overspanning it.
+  const compact = marks.filter((f) => f.properties.frame === 0);
+  assert.equal(compact.length, 2);
+  assert.deepEqual(
+    compact.map((f) => [f.properties.mid, f.properties.span]).sort((a, b) => a[0] - b[0]),
+    [
+      [-1, 1],
+      [1, 1],
+    ],
+  );
 });
 
 test('tapers and fallback stubs carry their segment collapsed frames', () => {

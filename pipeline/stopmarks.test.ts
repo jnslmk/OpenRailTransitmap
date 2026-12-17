@@ -386,9 +386,47 @@ test('collapsed stop mark covers only stopping bands in its bundle', () => {
   const mark = buildStopMarks(
     [bundle],
     [station('s', [10.005, 52], ['ld1', 'r1', 'ld2', 'ld3', 'r2', 'ld4'])],
+    { frame: 'compact' },
   ).get('s')![0];
   assert.equal(mark.mid, 0);
-  assert.equal(mark.span, 6);
+  assert.equal(mark.span, 3);
   assert.equal(mark.midC, 0);
   assert.equal(mark.spanC, 3);
+  assert.equal(mark.frame, 0);
+});
+
+test('1-2 long-distance bundles take stop runs from each frame slot order', () => {
+  // Physical/expanded order is LD(-1), RE(0), S(1); the compact frame puts
+  // the single LD band in the middle: RE(-1), LD(0), S(1).
+  const bundle: MarkBundle = {
+    lineIds: ['ld', 're', 's'],
+    slots: [-1, 0, 1],
+    slotsC: [0, -1, 1],
+    chains: [eastward(10, 10.01)],
+  };
+  const reS = station('re-s', [10.005, 52], ['re', 's']);
+  const expanded = buildStopMarks([bundle], [reS], { frame: 'expanded' }).get('re-s')!;
+  assert.equal(expanded.length, 1);
+  assert.equal(expanded[0].mid, 0.5);
+  assert.equal(expanded[0].span, 2);
+
+  // In the compact frame the non-stopping LD band sits between RE and S, so
+  // the bar splits instead of overspanning it.
+  const compact = buildStopMarks([bundle], [reS], { frame: 'compact' }).get('re-s')!;
+  assert.equal(compact.length, 2);
+  assert.deepEqual(
+    compact.sort((a, b) => a.mid - b.mid).map((m) => [m.mid, m.span, m.lines]),
+    [
+      [-1, 1, ['re']],
+      [1, 1, ['s']],
+    ],
+  );
+
+  // LD + S split in physical order, but are adjacent in the compact frame.
+  const lds = station('ld-s', [10.005, 52], ['ld', 's']);
+  assert.equal(buildStopMarks([bundle], [lds], { frame: 'expanded' }).get('ld-s')!.length, 2);
+  const compactLdS = buildStopMarks([bundle], [lds], { frame: 'compact' }).get('ld-s')!;
+  assert.equal(compactLdS.length, 1);
+  assert.equal(compactLdS[0].mid, 0.5);
+  assert.equal(compactLdS[0].span, 2);
 });

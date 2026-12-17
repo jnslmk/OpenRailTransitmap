@@ -31,13 +31,15 @@ test('collapses long-distance members into one centred slot while keeping other 
       ['s', 1],
     ],
   );
-  // Filtering below the threshold restores the individual slots.
+  // Below the shared-slot threshold each long-distance line keeps its own
+  // slot, but the pair still sits at the middle of the bundle rather than at
+  // the edge, so crossing the threshold does not sweep it across the locals.
   assert.deepEqual(
     [...collapsedSlots(members.slice(1))],
     [
-      ['ic', -1.5],
-      ['ec', -0.5],
-      ['re', 0.5],
+      ['re', -1.5],
+      ['ic', -0.5],
+      ['ec', 0.5],
       ['s', 1.5],
     ],
   );
@@ -46,6 +48,19 @@ test('collapses long-distance members into one centred slot while keeping other 
     [
       ['re', -0.5],
       ['s', 0.5],
+    ],
+  );
+  const single: SlotMember[] = [
+    { id: 'ice', mode: 'longdistance' },
+    { id: 're', mode: 'regional' },
+    { id: 's', mode: 'suburban' },
+  ];
+  assert.deepEqual(
+    [...collapsedSlots(single)],
+    [
+      ['re', -1],
+      ['ice', 0],
+      ['s', 1],
     ],
   );
   assert.equal(collapsedSlots([]).size, 0);
