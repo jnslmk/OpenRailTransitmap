@@ -8,7 +8,8 @@
  *      using the `offset` ordinal precomputed by the pipeline
  *
  * Each mode gets its own layer so the mode filter is a visibility toggle and
- * the draw order (tram at the bottom, long-distance on top) is explicit.
+ * the draw order (coach at the bottom, long-distance on top, with tram above
+ * suburban so wide S-Bahn bundles cannot hide tram loops) is explicit.
  */
 
 import type {
@@ -198,9 +199,23 @@ function countLayer(): LayerSpecification {
   };
 }
 
+/**
+ * Paint order for route bands. Tram sits above suburban: a 27-line S-Bahn and
+ * regional bundle fans far enough to cover tram arches running beside it, and
+ * trams kept underneath read as cut off. Regional and long-distance stay on top.
+ */
+const ROUTE_PAINT_ORDER: Record<Mode, number> = {
+  coach: MODE_SPECS.coach.order,
+  subway: MODE_SPECS.subway.order,
+  suburban: MODE_SPECS.suburban.order,
+  tram: MODE_SPECS.suburban.order + 5,
+  regional: MODE_SPECS.regional.order,
+  longdistance: MODE_SPECS.longdistance.order,
+};
+
 function routeLayers(hoverCapable: boolean): LayerSpecification[] {
-  // Reverse so higher-order modes are appended last and paint on top.
-  const ordered = [...MODES].sort((a, b) => MODE_SPECS[a].order - MODE_SPECS[b].order);
+  // Higher-order modes are appended last and paint on top.
+  const ordered = [...MODES].sort((a, b) => ROUTE_PAINT_ORDER[a] - ROUTE_PAINT_ORDER[b]);
 
   // Draw each mode's casing just beneath its bands, in mode order.
   const casings: LayerSpecification[][] = ordered.map((mode: Mode): LayerSpecification[] => {
@@ -848,11 +863,15 @@ const stationNameVisible: ExpressionSpecification = [
 const rankIs = (rank: number): ExpressionSpecification => ['==', ['get', 'rank'], rank];
 
 const primary: ExpressionSpecification = ['all', ['==', ['get', 'primary'], 1]];
+const compactFrame: ExpressionSpecification = ['!=', ['get', 'frame'], 1];
+const expandedFrame: ExpressionSpecification = ['==', ['get', 'frame'], 1];
 
 const dotLayer = (rank: number) => `stop-dots-r${rank}`;
 const markLayer = (rank: number) => `stop-marks-r${rank}`;
 const labelLayer = (rank: number, eastWest = false) =>
   `stop-labels-r${rank}${eastWest ? '-ew' : ''}`;
+const expandedMarkLayer = (rank: number) => `${markLayer(rank)}-x`;
+const expandedLabelLayer = (rank: number, eastWest = false) => `${labelLayer(rank, eastWest)}-x`;
 const horizontal: ExpressionSpecification = [
   'all',
   ['>=', ['%', ['+', ['%', ['coalesce', ['get', 'bearing'], 0], 180], 180], 180], 45],
@@ -869,32 +888,73 @@ export const STOP_MARK_LAYERS: string[] = STOP_TIERS.flatMap((t) => [
   markLayer(t.rank),
   labelLayer(t.rank),
   labelLayer(t.rank, true),
+  expandedMarkLayer(t.rank),
+  expandedLabelLayer(t.rank),
+  expandedLabelLayer(t.rank, true),
 ]);
 
 /** Station layers and the base filter each one is built with. */
+const stationFilters = Object.fromEntries(
+  STOP_TIERS.flatMap((t) => [
+    ...(t.mark < pillZooms(t.rank)[1]
+      ? [
+          [
+            dotLayer(t.rank),
+            ['all', rankIs(t.rank), primary, compactFrame] as ExpressionSpecification,
+          ],
+        ]
+      : []),
+    [markLayer(t.rank), ['all', rankIs(t.rank), compactFrame] as ExpressionSpecification],
+    [
+      labelLayer(t.rank),
+      [
+        'all',
+        rankIs(t.rank),
+        primary,
+        compactFrame,
+        ['!', horizontal],
+        stationNameVisible,
+      ] as ExpressionSpecification,
+    ],
+    [
+      labelLayer(t.rank, true),
+      [
+        'all',
+        rankIs(t.rank),
+        primary,
+        compactFrame,
+        horizontal,
+        stationNameVisible,
+      ] as ExpressionSpecification,
+    ],
+    [expandedMarkLayer(t.rank), ['all', rankIs(t.rank), expandedFrame] as ExpressionSpecification],
+    [
+      expandedLabelLayer(t.rank),
+      [
+        'all',
+        rankIs(t.rank),
+        primary,
+        expandedFrame,
+        ['!', horizontal],
+        stationNameVisible,
+      ] as ExpressionSpecification,
+    ],
+    [
+      expandedLabelLayer(t.rank, true),
+      [
+        'all',
+        rankIs(t.rank),
+        primary,
+        expandedFrame,
+        horizontal,
+        stationNameVisible,
+      ] as ExpressionSpecification,
+    ],
+  ]),
+) as Record<string, ExpressionSpecification>;
+
 export const STATION_FILTERS: Record<string, ExpressionSpecification> = {
-  ...(Object.fromEntries(
-    STOP_TIERS.flatMap((t) => [
-      ...(t.mark < pillZooms(t.rank)[1]
-        ? [[dotLayer(t.rank), ['all', rankIs(t.rank), primary] as ExpressionSpecification]]
-        : []),
-      [markLayer(t.rank), rankIs(t.rank)],
-      [
-        labelLayer(t.rank),
-        [
-          'all',
-          rankIs(t.rank),
-          primary,
-          ['!', horizontal],
-          stationNameVisible,
-        ] as ExpressionSpecification,
-      ],
-      [
-        labelLayer(t.rank, true),
-        ['all', rankIs(t.rank), primary, horizontal, stationNameVisible] as ExpressionSpecification,
-      ],
-    ]),
-  ) as Record<string, ExpressionSpecification>),
+  ...stationFilters,
   'station-positions': [
     'all',
     ['>', ['get', 'lineCount'], 0],
@@ -961,64 +1021,39 @@ function stationLayers(): LayerSpecification[] {
     // Every bar of the tier. Below the changeover it is invisible and the dots
     // above are what is seen. It keeps drawing above the label zoom too, because
     // a junction has a bar per corridor and only one carries the name.
-    layers.push({
-      id: markLayer(tier.rank),
-      type: 'symbol',
-      source: 'rail',
-      'source-layer': 'stopmarks',
-      minzoom: tier.mark,
-      filter: rankIs(tier.rank),
-      layout:
-        tier.rank === 3
-          ? {
-              ...barLayout,
-              'icon-image': pillImage(MUTED_PILL_IMAGE_PREFIX),
-              'icon-size': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * 0.85]),
-              ],
-              'icon-offset': [
-                'step',
-                ['zoom'],
-                centreTable(1 / 0.85, true),
-                LD_COLLAPSE_END,
-                centreTable(1 / 0.85),
-              ] as unknown as ExpressionSpecification,
-            }
-          : barLayout,
-      paint: {
-        ...barPaint,
-        ...(tier.rank === 3 ? { 'icon-halo-color': MUTED_INK } : {}),
-        'icon-opacity': fadeIn(tier.rank),
-      },
-    });
-
-    // ...and, over the top of one of them, that same bar again with its name
-    // attached. Drawn twice deliberately: a name is only ever kept off its own
-    // bar by being placed *with* it, as one symbol, and the second copy of an
-    // opaque white bar in the same place at the same size is invisible.
+    //
+    // The compact and expanded frames can order long-distance lines
+    // differently, so each frame has its own mark features and its own band of
+    // zooms: the compact layers stop at LD_COLLAPSE_END and the expanded copies
+    // take over there, rather than one feature stretching a span across both.
     const muted = tier.rank === 3;
-    for (const eastWest of [false, true])
+    const addBarLayers = (compact: boolean) => {
+      const markId = compact ? markLayer(tier.rank) : expandedMarkLayer(tier.rank);
+      const labelId = (eastWest: boolean) =>
+        compact ? labelLayer(tier.rank, eastWest) : expandedLabelLayer(tier.rank, eastWest);
+      const minzoom = compact ? tier.mark : Math.max(tier.mark, LD_COLLAPSE_END);
+      const labelMinzoom = compact ? tier.label : Math.max(tier.label, LD_COLLAPSE_END);
+      const zoomBounds = compact ? { maxzoom: LD_COLLAPSE_END } : {};
+
       layers.push({
-        id: labelLayer(tier.rank, eastWest),
+        id: markId,
         type: 'symbol',
         source: 'rail',
         'source-layer': 'stopmarks',
-        minzoom: tier.label,
-        filter: STATION_FILTERS[labelLayer(tier.rank, eastWest)],
-        layout: {
-          ...barLayout,
-          ...(muted
+        minzoom,
+        ...zoomBounds,
+        filter: STATION_FILTERS[markId],
+        layout:
+          tier.rank === 3
             ? {
+                ...barLayout,
                 'icon-image': pillImage(MUTED_PILL_IMAGE_PREFIX),
                 'icon-size': [
                   'interpolate',
                   ['linear'],
                   ['zoom'],
                   ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * 0.85]),
-                ] as ExpressionSpecification,
+                ],
                 'icon-offset': [
                   'step',
                   ['zoom'],
@@ -1027,41 +1062,86 @@ function stationLayers(): LayerSpecification[] {
                   centreTable(1 / 0.85),
                 ] as unknown as ExpressionSpecification,
               }
-            : {}),
-          'text-field': ['get', 'name'],
-          'text-font': muted ? FONT_REGULAR : FONT_MEDIUM,
-          'text-size': muted
-            ? 11
-            : (['interpolate', ['linear'], ['zoom'], 9, 10, 14, 13] as ExpressionSpecification),
-          'text-variable-anchor': eastWest
-            ? ['top', 'bottom', 'left', 'right']
-            : ['left', 'right', 'top', 'bottom'],
-          'text-padding': tier.rank === 0 ? 8 : 2,
-          'text-radial-offset': nameOffset(tier.rank),
-          'text-justify': 'auto',
-          // A name that cannot be fitted is dropped; the stop it belongs to is
-          // not. Losing the mark would be losing the fact that there is a stop.
-          'text-optional': true,
-        },
+            : barLayout,
         paint: {
           ...barPaint,
-          ...(muted ? { 'icon-halo-color': MUTED_INK } : {}),
+          ...(tier.rank === 3 ? { 'icon-halo-color': MUTED_INK } : {}),
           'icon-opacity': fadeIn(tier.rank),
-          // Trams get the quieter colour by tier; a coach bay of its own gets it
-          // by being one, wherever it has been ranked. It is not a railway
-          // station and is not named as loudly as one.
-          'text-color': muted
-            ? MUTED_INK
-            : ([
-                'case',
-                ['==', ['get', 'coachOnly'], 1],
-                MUTED_INK,
-                INK,
-              ] as ExpressionSpecification),
-          'text-halo-color': LNVG.white,
-          'text-halo-width': 1.8,
         },
       });
+
+      // ...and, over the top of one of them, that same bar again with its name
+      // attached. Drawn twice deliberately: a name is only ever kept off its own
+      // bar by being placed *with* it, as one symbol, and the second copy of an
+      // opaque white bar in the same place at the same size is invisible.
+      for (const eastWest of [false, true]) {
+        const layerId = labelId(eastWest);
+        layers.push({
+          id: layerId,
+          type: 'symbol',
+          source: 'rail',
+          'source-layer': 'stopmarks',
+          minzoom: labelMinzoom,
+          ...zoomBounds,
+          filter: STATION_FILTERS[layerId],
+          layout: {
+            ...barLayout,
+            ...(muted
+              ? {
+                  'icon-image': pillImage(MUTED_PILL_IMAGE_PREFIX),
+                  'icon-size': [
+                    'interpolate',
+                    ['linear'],
+                    ['zoom'],
+                    ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * 0.85]),
+                  ] as ExpressionSpecification,
+                  'icon-offset': [
+                    'step',
+                    ['zoom'],
+                    centreTable(1 / 0.85, true),
+                    LD_COLLAPSE_END,
+                    centreTable(1 / 0.85),
+                  ] as unknown as ExpressionSpecification,
+                }
+              : {}),
+            'text-field': ['get', 'name'],
+            'text-font': muted ? FONT_REGULAR : FONT_MEDIUM,
+            'text-size': muted
+              ? 11
+              : (['interpolate', ['linear'], ['zoom'], 9, 10, 14, 13] as ExpressionSpecification),
+            'text-variable-anchor': eastWest
+              ? ['top', 'bottom', 'left', 'right']
+              : ['left', 'right', 'top', 'bottom'],
+            'text-padding': tier.rank === 0 ? 8 : 2,
+            'text-radial-offset': nameOffset(tier.rank),
+            'text-justify': 'auto',
+            // A name that cannot be fitted is dropped; the stop it belongs to is
+            // not. Losing the mark would be losing the fact that there is a stop.
+            'text-optional': true,
+          },
+          paint: {
+            ...barPaint,
+            ...(muted ? { 'icon-halo-color': MUTED_INK } : {}),
+            'icon-opacity': fadeIn(tier.rank),
+            // Trams get the quieter colour by tier; a coach bay of its own gets it
+            // by being one, wherever it has been ranked. It is not a railway
+            // station and is not named as loudly as one.
+            'text-color': muted
+              ? MUTED_INK
+              : ([
+                  'case',
+                  ['==', ['get', 'coachOnly'], 1],
+                  MUTED_INK,
+                  INK,
+                ] as ExpressionSpecification),
+            'text-halo-color': LNVG.white,
+            'text-halo-width': 1.8,
+          },
+        });
+      }
+    };
+    addBarLayers(true);
+    addBarLayers(false);
   }
 
   // --- and, at last, where the station actually is --------------------------

@@ -47,7 +47,12 @@ import {
 import { coorientChains } from './lib/orient.ts';
 import { geometrySnapshot } from './geometry-snapshot.ts';
 import { mergeOverlappingLines, splitDistantRelations } from './lib/lines.ts';
-import { buildStopMarks, dedupePrimaryLabels, type MarkBundle } from './lib/stopmarks.ts';
+import {
+  buildStopMarks,
+  dedupePrimaryLabels,
+  type MarkBundle,
+  type StopMark,
+} from './lib/stopmarks.ts';
 import { buildRailGraph, nearestNode, routeBetween, metres, type RailWay } from './lib/railpath.ts';
 import {
   readLog,
@@ -840,8 +845,14 @@ async function main() {
   const ldCounts = segInfos.map(
     (seg) => seg.lineIds.filter((id) => lineModes.get(id) === 'longdistance').length,
   );
+  const dampedSegment = segInfos.map((seg, segIdx) =>
+    seg.lineIds.some(
+      (id) =>
+        Math.abs((segSlots[segIdx].get(id) ?? 0) - (initialSlots[segIdx].get(id) ?? 0)) > 1e-9,
+    ),
+  );
   const segCollapsedSlots = segInfos.map((seg, segIdx) =>
-    ldCounts[segIdx] < 3
+    ldCounts[segIdx] === 0 || (dampedSegment[segIdx] && ldCounts[segIdx] < 3)
       ? segSlots[segIdx]
       : collapsedSlots(
           [...seg.lineIds]
@@ -1327,29 +1338,41 @@ async function main() {
   });
 
   const consolidatedPills = new Map<string, Coord[]>();
-  const marks = buildStopMarks(
-    markBundles,
-    stations.map((st) => {
-      const modes = [...new Set([...st.served].map((id) => lines.get(id)!.mode))];
-      return {
-        id: st.id,
-        coord: st.geometry.coordinates,
-        served: st.served,
-        name: st.props.name,
-        rank: st.served.size
-          ? stopRank(modes, st.served.size, /Hbf|Hauptbahnhof/.test(st.props.name))
-          : 3,
-      };
-    }),
-    {
+  const markStations = stations.map((st) => {
+    const modes = [...new Set([...st.served].map((id) => lines.get(id)!.mode))];
+    return {
+      id: st.id,
+      coord: st.geometry.coordinates,
+      served: st.served,
+      name: st.props.name,
+      rank: st.served.size
+        ? stopRank(modes, st.served.size, /Hbf|Hauptbahnhof/.test(st.props.name))
+        : 3,
+    };
+  });
+  const markFrames = [
+    { frame: 0 as const, frameName: 'compact' as const },
+    { frame: 1 as const, frameName: 'expanded' as const },
+  ].map(({ frame, frameName }) => ({
+    frame,
+    marks: buildStopMarks(markBundles, markStations, {
       tapers: curves,
+      frame: frameName,
       onConsolidated: (id, coord) => {
         const list = consolidatedPills.get(id) ?? [];
         list.push(coord);
         consolidatedPills.set(id, list);
       },
-    },
-  );
+    }),
+  }));
+  const marks = new Map<string, StopMark[]>();
+  for (const { marks: frameMarks } of markFrames) {
+    for (const [id, list] of frameMarks) {
+      const existing = marks.get(id);
+      if (existing) existing.push(...list);
+      else marks.set(id, [...list]);
+    }
+  }
 
   const stationFeatures = stations.map((st) => {
     const served = [...st.served];
@@ -1408,77 +1431,107 @@ async function main() {
   console.log(`==> ${stationFeatures.length} stations (${servedCount} with at least one line)`);
 
   const byRank = new Map<number, number>();
+  for (const f of stationFeatures) {
+    if (!f.properties.lineCount) continue;
+    byRank.set(f.properties.rank, (byRank.get(f.properties.rank) ?? 0) + 1);
+  }
   const matchCityLabel = cityLabelMatcher(places);
-  const markFeatures = stationFeatures.flatMap((f) => {
-    const city = matchCityLabel(f.properties.name, f.geometry.coordinates);
-    if (!f.properties.lineCount) return [];
-    const rank = f.properties.rank;
-    byRank.set(rank, (byRank.get(rank) ?? 0) + 1);
+  const markFeatures: {
+    type: 'Feature';
+    geometry: { type: 'Point'; coordinates: Coord };
+    properties: {
+      station: string;
+      name: string;
+      cityPop: number;
+      cityIsCity: number;
+      lines: string;
+      span: number;
+      mid: number;
+      midC: number;
+      spanC: number;
+      frame: 0 | 1;
+      bearing: number;
+      rank: number;
+      lineCount: number;
+      major: number;
+      coachOnly: number;
+      primary: number;
+    };
+  }[] = [];
+  for (const { frame, marks: frameMarks } of markFrames) {
+    const frameFeatures = stationFeatures.flatMap((f) => {
+      const city = matchCityLabel(f.properties.name, f.geometry.coordinates);
+      if (!f.properties.lineCount) return [];
+      const rank = f.properties.rank;
 
-    // A station whose corridors are all further off than the snap radius - OSM
-    // has the stop member and the track too far apart to be the same place -
-    // still gets a mark, a one-band one on its own node. That is the dot every
-    // stop used to be, so a data problem costs the mark's precision and never
-    // the mark. `pill` on the station says which of the two happened.
-    const list = marks.get(String(f.properties.id)) ?? [
-      {
-        coord: (f.geometry as { coordinates: Coord }).coordinates,
-        bearing: 0,
-        mid: 0,
-        span: 1,
-        midC: 0,
-        spanC: 1,
-        lines: String(f.properties.lines).split(',').filter(Boolean),
-      },
-    ];
-    if (!list.length) return [];
+      // A station whose corridors are all further off than the snap radius - OSM
+      // has the stop member and the track too far apart to be the same place -
+      // still gets a mark, a one-band one on its own node. That is the dot every
+      // stop used to be, so a data problem costs the mark's precision and never
+      // the mark. `pill` on the station says which of the two happened.
+      const list = frameMarks.get(String(f.properties.id)) ?? [
+        {
+          station: String(f.properties.id),
+          coord: (f.geometry as { coordinates: Coord }).coordinates,
+          bearing: 0,
+          mid: 0,
+          span: 1,
+          midC: 0,
+          spanC: 1,
+          frame,
+          lines: String(f.properties.lines).split(',').filter(Boolean),
+        },
+      ];
+      if (!list.length) return [];
 
-    // One name per station, on the widest of its bars - a junction has a mark
-    // per corridor and would otherwise be labelled once per corridor too.
-    const widest = list.reduce((a, b) => (b.span > a.span ? b : a));
-    return list.map((m) => ({
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: m.coord },
-      properties: {
-        station: f.properties.id,
+      // One name per station, on the widest of its bars - a junction has a mark
+      // per corridor and would otherwise be labelled once per corridor too.
+      const widest = list.reduce((a, b) => (b.span > a.span ? b : a));
+      return list.map((m) => ({
+        type: 'Feature' as const,
+        geometry: { type: 'Point' as const, coordinates: m.coord },
+        properties: {
+          station: f.properties.id,
+          name: f.properties.name,
+          cityPop: city?.properties.population ?? -1,
+          cityIsCity: city?.properties.place === 'city' ? 1 : 0,
+          // The lines *this bar* covers, not the station's - so switching a mode
+          // off takes away the bars that were only ever about that mode.
+          lines: m.lines.join(','),
+          span: m.span,
+          mid: Number(m.mid.toFixed(3)),
+          midC: Number(m.midC.toFixed(3)),
+          spanC: m.spanC,
+          frame,
+          bearing: Number(m.bearing.toFixed(1)),
+          rank,
+          lineCount: f.properties.lineCount,
+          major: f.properties.major,
+          coachOnly: f.properties.coachOnly,
+          primary: m === widest ? 1 : 0,
+        },
+      }));
+    });
+    const suppressedLabels = dedupePrimaryLabels(
+      frameFeatures.map((f) => ({
+        coord: f.geometry.coordinates,
         name: f.properties.name,
-        cityPop: city?.properties.population ?? -1,
-        cityIsCity: city?.properties.place === 'city' ? 1 : 0,
-        // The lines *this bar* covers, not the station's - so switching a mode
-        // off takes away the bars that were only ever about that mode.
-        lines: m.lines.join(','),
-        span: m.span,
-        mid: Number(m.mid.toFixed(3)),
-        midC: Number(m.midC.toFixed(3)),
-        spanC: m.spanC,
-        bearing: Number(m.bearing.toFixed(1)),
-        rank,
+        rank: f.properties.rank,
         lineCount: f.properties.lineCount,
-        major: f.properties.major,
-        coachOnly: f.properties.coachOnly,
-        primary: m === widest ? 1 : 0,
-      },
-    }));
-  });
-
-  const suppressedLabels = dedupePrimaryLabels(
-    markFeatures.map((f) => ({
-      coord: f.geometry.coordinates,
-      name: f.properties.name,
-      rank: f.properties.rank,
-      lineCount: f.properties.lineCount,
-      span: f.properties.span,
-      station: f.properties.station,
-      get primary() {
-        return f.properties.primary;
-      },
-      set primary(v: number) {
-        f.properties.primary = v;
-      },
-    })),
-  );
-  if (suppressedLabels > 0) {
-    console.log(`==> ${suppressedLabels} duplicate same-name station labels suppressed`);
+        span: f.properties.span,
+        station: f.properties.station,
+        get primary() {
+          return f.properties.primary;
+        },
+        set primary(v: number) {
+          f.properties.primary = v;
+        },
+      })),
+    );
+    if (suppressedLabels > 0) {
+      console.log(`==> ${suppressedLabels} duplicate same-name station labels suppressed`);
+    }
+    markFeatures.push(...frameFeatures);
   }
 
   const orphans = servedCount - stationFeatures.filter((f) => f.properties.pill).length;
@@ -1486,8 +1539,9 @@ async function main() {
     .sort((a, b) => a[0] - b[0])
     .map(([r, n]) => `rank ${r}: ${n}`)
     .join(', ');
+  const expandedMarkCount = markFeatures.filter((f) => f.properties.frame === 1).length;
   console.log(
-    `==> ${markFeatures.length} station marks (${ranks}` +
+    `==> ${expandedMarkCount} station marks (${ranks}` +
       `${orphans ? `; ${orphans} off their corridor, marked on the node` : ''})`,
   );
 
