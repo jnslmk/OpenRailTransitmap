@@ -3016,3 +3016,69 @@ details.filter-disclosure > summary:focus-visible,
     display: none;
   }
 }
+
+.train-impacts {
+  margin: 12px 0;
+}
+.impact-row,
+.impact-overview,
+.construction-tag {
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+  background: white;
+  border: 0;
+}
+.impact-row {
+  display: grid;
+  grid-template-columns: 66px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--grey);
+}
+.impact-row:hover,
+.impact-row[aria-pressed='true'] {
+  background: #edf5ff;
+  box-shadow: inset 3px 0 var(--accent);
+}
+.impact-overview {
+  color: var(--accent);
+  min-height: 44px;
+  font-weight: 600;
+}
+.impact-detail {
+  margin: 10px 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.construction-tag {
+  min-height: 44px;
+  padding: 6px 10px;
+  font: bold 13px system-ui;
+  border: 2px solid var(--route);
+  border-radius: 5px;
+  box-shadow: 0 1px 5px #0003;
+}
+.construction-tag::after {
+  content: '';
+  position: absolute;
+  height: 30px;
+  width: 2px;
+  left: 50%;
+  top: 100%;
+  background: var(--route);
+}
+.construction-tag.maplibregl-marker-anchor-top::after {
+  top: auto;
+  bottom: 100%;
+}
+.construction-tag small {
+  display: block;
+  color: #445267;
+  font-size: 11px;
+  font-weight: 500;
+}

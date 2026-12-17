@@ -13,6 +13,7 @@
  * lifted this morning is still drawn until tonight's rebuild.
  */
 
+import { readNotices, type TrainNotice } from '../shared/construction.ts';
 import {
   bandOf,
   parseEndMoves,
@@ -24,6 +25,8 @@ import {
 } from '../shared/closures.ts';
 
 export interface ClosureRecord {
+  serviceIds: string[];
+  notices: TrainNotice[];
   /** DB InfraGO's own id for the restriction. */
   id: string;
   /** Build date of the plan, distinct from the period of the work. */
@@ -68,6 +71,18 @@ export interface EndMove extends SharedEndMove {
   delta: number;
 }
 
+function serviceIds(value: string): string[] {
+  if (!value) return [];
+  try {
+    const ids: unknown = JSON.parse(value);
+    return Array.isArray(ids)
+      ? [...new Set(ids.filter((id: unknown): id is string => typeof id === 'string' && !!id))]
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 const EFFECTS = new Set<ClosureEffect>(['closed', 'single-track', 'diverted', 'slower', 'other']);
 const DIRECTIONS = new Set<ClosureDirection>(['both', 'with-km', 'against-km']);
 const BANDS = new Set<ClosureBand>(['days', 'weeks', 'months']);
@@ -85,6 +100,8 @@ export function parseClosure(props: Record<string, unknown>, isPoint: boolean): 
   const band = str('band') as ClosureBand;
 
   return {
+    serviceIds: serviceIds(str('serviceIds')),
+    notices: readNotices(props.notices),
     id: str('id'),
     day: str('day'),
     effect: EFFECTS.has(effect) ? effect : 'other',
