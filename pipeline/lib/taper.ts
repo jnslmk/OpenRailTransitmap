@@ -561,9 +561,6 @@ const THROUGH_JUNCTION_ALIGN = 0.7;
  */
 const THROUGH_JUNCTION_MARGIN = 0.002;
 
-/** Sharpest turn (cos 60 deg) a third leg may make off the trunk and still be curved onto it. */
-const BRANCH_ALIGN = 0.5;
-
 /**
  * At a `deg >= 3` junction for one line, greedily pair the best collinear
  * through-continuations (outward directions opposite -> `throughScore` close
@@ -1332,7 +1329,11 @@ export function resolveTapers(
       }
       // A third leg of the same line - a route that runs in and out of a
       // terminus, or has variants - branches off whichever trunk end it carries
-      // on from most nearly.
+      // on from most nearly. Once the straight-through pair is paired, this leg
+      // has no other way to meet the line at the junction: refusing it because
+      // the turn is wider than a switch angle leaves its band ending in a round
+      // cap beside the trunk. `buildTaperAsymmetric` / `hasSharpTurn` still
+      // reject a reversing hook outright.
       const outward = (ref: EndRef): [number, number] => {
         const d = endDirection(segments[ref.segIdx].chains[ref.chainIdx], ref.atStart);
         return ref.atStart ? d : [-d[0], -d[1]];
@@ -1342,11 +1343,11 @@ export function resolveTapers(
         if (paired.includes(leg)) continue;
         const [x, y] = outward(leg);
         let stem: EndRef | undefined;
-        let align = BRANCH_ALIGN;
+        let align = -Infinity;
         for (const end of paired) {
           const [u, v] = outward(end);
           const score = -(x * u + y * v);
-          if (score >= align) [stem, align] = [end, score];
+          if (score > align) [stem, align] = [end, score];
         }
         if (stem) {
           tryAddCandidate(lineId, stem, leg, true, traced.get(traceKey(stem, leg)), true);
