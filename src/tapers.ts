@@ -307,6 +307,21 @@ function cutLoops(pts: readonly [number, number][]): [number, number][] {
   return out;
 }
 
+/** Whether a displaced path still doubles back on itself (a cusp or retrace). */
+function foldsBack(pts: readonly [number, number][]): boolean {
+  let prev: [number, number] | undefined;
+  for (let i = 1; i < pts.length; i++) {
+    const dx = pts[i][0] - pts[i - 1][0];
+    const dy = pts[i][1] - pts[i - 1][1];
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-9) continue;
+    const dir: [number, number] = [dx / len, dy / len];
+    if (prev && dir[0] * prev[0] + dir[1] * prev[1] < -0.5) return true;
+    prev = dir;
+  }
+  return false;
+}
+
 /**
  * Build a smooth displaced [lon, lat][] curve for one taper feature at `zoom`.
  * `anchorA` and `anchorB` are the full unclipped endpoints (`ax, ay, bx, by`)
@@ -385,16 +400,16 @@ export function buildSmoothTaperCurve(
   // path that doubles back keeps the normals: its end normals point opposite ways.
   const reverses = minDot < -0.5;
   const nearChord = strayFromChordM(coords) <= HERMITE_MAX_STRAY_M;
-  const hermite = () => {
-    const spline = hermiteBetween(
+  const rawHermite = (): [number, number][] =>
+    hermiteBetween(
       [pxPts[0][0] - t0[1] * disp0, pxPts[0][1] + t0[0] * disp0],
       t0,
       [last[0] - t1[1] * disp1, last[1] + t1[0] * disp1],
       t1,
       samples,
     );
-    return (reverses ? spline : cutLoops(spline)).map((p) => fromMercatorPx(p, zoom));
-  };
+  const hermite = () =>
+    (reverses ? rawHermite() : cutLoops(rawHermite())).map((p) => fromMercatorPx(p, zoom));
   if (
     !reverses &&
     (pxPts.length <= 2 ||
@@ -443,7 +458,13 @@ export function buildSmoothTaperCurve(
   }
 
   // A curve tighter than the shift folds the displaced path back on itself:
-  // cut the folded loops rather than letting them draw as hooks.
+  // cut the folded loops rather than letting them draw as hooks. Where the
+  // normal path retraces an edge collinearly (cutLoops only sees proper
+  // crossings), fall back to the Hermite chord if that stays loop-free.
   const cleaned = reverses ? displaced : cutLoops(displaced);
+  if (!reverses && foldsBack(cleaned)) {
+    const spline = cutLoops(rawHermite());
+    if (!foldsBack(spline)) return spline.map((p) => fromMercatorPx(p, zoom));
+  }
   return cleaned.map((p) => fromMercatorPx(p, zoom));
 }

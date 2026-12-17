@@ -350,6 +350,45 @@ test('buildSmoothTaperCurve does not fold a small offset around an L-shaped corn
   assert.equal(crossings(px), 0);
 });
 
+test('buildSmoothTaperCurve removes a collinear retrace left on a short tram corner', () => {
+  // A short tram curve turning ~90 degrees while moving 0 -> -2 slots: cutting
+  // proper crossings alone still left a 179-degree reverse spike (a tiny hook).
+  const zoom = 14;
+  const base = toMercatorPx([13.572, 52.4512], zoom);
+  const rel: [number, number][] = [
+    [0, 0],
+    [4.9, 4.9],
+    [9.8, 9.7],
+    [11, 10.8],
+    [15.1, 14],
+    [20.5, 18.3],
+    [20.5, 18.3],
+    [24.8, 12.9],
+    [29.1, 7.6],
+    [32.4, 3.4],
+    [33.4, 2.2],
+    [37.7, -3.1],
+  ];
+  const coords = rel.map(([x, y]) => fromMercatorPx([base[0] + x, base[1] + y], zoom));
+  const curve = buildSmoothTaperCurve(coords, 0, -2, zoom, coords[0], coords[coords.length - 1]);
+  const px = curve.map((c) => toMercatorPx(c, zoom));
+  let prev: [number, number] | undefined;
+  for (let i = 1; i < px.length; i++) {
+    const dx = px[i][0] - px[i - 1][0];
+    const dy = px[i][1] - px[i - 1][1];
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-9) continue;
+    const dir: [number, number] = [dx / len, dy / len];
+    if (prev) {
+      assert.ok(
+        dir[0] * prev[0] + dir[1] * prev[1] > -0.5,
+        `curve doubles back at step ${i} (dot ${(dir[0] * prev[0] + dir[1] * prev[1]).toFixed(2)})`,
+      );
+    }
+    prev = dir;
+  }
+});
+
 test('buildSmoothTaperCurve keeps following a long bend that has a sharp vertex', () => {
   const zoom = 14.6;
   const base = toMercatorPx([10, 53.5], zoom);
