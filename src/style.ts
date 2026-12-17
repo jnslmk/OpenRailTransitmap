@@ -1613,11 +1613,14 @@ export function buildStyle({ base, hover = true }: StyleOptions): StyleSpecifica
 
   // Placement runs from the top down: cities anchor regional views, and station
   // names outrank repeated line badges. Station marks always allow overlap.
+  // Badges paint over construction hazards: a hazard stripe crossing a badge
+  // otherwise leaves just a sliver of its halo in the route colour, which reads
+  // as a stray line fragment.
   style.layers.push(
     ...routeLayers(hover),
+    ...closureLayers(),
     badgeLayer(),
     collapsedBadgeLayer(),
-    ...closureLayers(),
     ...stationLayers(),
     cityLayer(),
   );
