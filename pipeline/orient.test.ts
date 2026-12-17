@@ -214,6 +214,39 @@ test('coorientChains aligns shared-line chains across a collapsed-track split ga
   assert.equal(eastwards(oriented[0]), eastwards(oriented[1]));
 });
 
+test('coorientation hill-climb satisfies the heavier seam of a looped crossing', () => {
+  // Four chains meeting at two junctions make two looped seams. The spanning
+  // forest leaves the outer-band seam (2-3) mirrored; its rank-weighted cost is
+  // heavier than the competing seam (0-1) the hill-climb gives up instead.
+  const chains: Coord[][] = [
+    [
+      [10.02, 52.013],
+      [10.08, 52.039],
+    ],
+    [
+      [10.02, 52.013],
+      [10.02, 52.052],
+    ],
+    [
+      [10, 52.052],
+      [10.08, 52.039],
+    ],
+    [
+      [10.02, 52.013],
+      [10, 52.052],
+    ],
+  ];
+  const lineIds = [
+    ['l1', 'l2', 'l3'],
+    ['l0', 'l1', 'l2', 'l3'],
+    ['l0', 'l1', 'l2', 'l3'],
+    ['l0', 'l2', 'l3'],
+  ];
+  const flips = coorientChains(chains, { lineIds });
+  assert.equal(flips[1], flips[3], 'chains 1 and 3 keep the heavy seam agreeing');
+  assert.notEqual(flips[2], flips[3], 'chains 2 and 3 close the mirrored seam');
+});
+
 test('parallel split and rejoin retain the main bundle orientation', () => {
   const chains: Coord[][] = [
     [P(0), P(1)],
