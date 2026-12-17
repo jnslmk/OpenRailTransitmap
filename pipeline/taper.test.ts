@@ -26,6 +26,7 @@ import {
   type Coord,
   type TaperSegment,
 } from './lib/taper.ts';
+import { metres } from './lib/track.ts';
 
 /** Metres, at Braunschweig's latitude, as a longitude/latitude delta. */
 const M_LAT = 1 / 111320;
@@ -498,6 +499,55 @@ test('resolveTapers pairs the straight-through trunk at a 3-way T-junction and s
     shortened: 0,
     occupiedLanding: 0,
   });
+});
+
+test('resolveTapers curves a third leg of one line off the trunk, from where the trunk ends', () => {
+  const before = eastward(10.52, 52.26, 600);
+  const junction = before[before.length - 1];
+  const east = eastward(junction[0], junction[1], 600);
+  // Leaves 30 degrees off the straight way on.
+  const branch: Coord[] = [junction, [junction[0] + 520 * M_LON, junction[1] + 300 * M_LAT]];
+  const result = resolveTapers(
+    [
+      segment(['main'], before, [['main', 0]]),
+      segment(['main'], east, [['main', 0]]),
+      segment(['main'], branch, [['main', 4]]),
+    ],
+    new Map([['main', 'regional']]),
+  );
+
+  assert.equal(
+    result.curves.length,
+    1,
+    'the through pair keeps its slot, so only the branch moves',
+  );
+  const [curve] = result.curves;
+  assert.deepEqual([curve.up, curve.down], [0, 4]);
+  assert.deepEqual(curve.path[curve.path.length - 1][1] > junction[1], true);
+  assert.equal(result.trims.get(0), undefined, 'nothing to join on a trunk that was not trimmed');
+  assert.ok((result.trims.get(2)?.get(0)?.get('main')?.startM ?? 0) > 100);
+});
+
+test('resolveTapers starts a branch where the through curve left the trunk', () => {
+  const before = eastward(10.52, 52.26, 600);
+  const junction = before[before.length - 1];
+  const east = eastward(junction[0], junction[1], 600);
+  const branch: Coord[] = [junction, [junction[0] + 520 * M_LON, junction[1] + 300 * M_LAT]];
+  const result = resolveTapers(
+    [
+      segment(['main'], before, [['main', 0]]),
+      segment(['main'], east, [['main', 1]]),
+      segment(['main'], branch, [['main', 4]]),
+    ],
+    new Map([['main', 'regional']]),
+  );
+
+  assert.equal(result.curves.length, 2);
+  const [through, leg] = result.curves;
+  assert.deepEqual(leg.path[0], through.path[0]);
+  // The trunk is trimmed once, however many curves start at the cut.
+  const trunk = result.trims.get(0)?.get(0)?.get('main');
+  assert.ok(Math.abs((trunk?.endM ?? 0) - metres(through.path[0], junction)) < 0.1);
 });
 
 test('resolveTapers reverses chains and slot signs, but skips a canonical no-op', () => {

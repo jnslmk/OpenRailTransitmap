@@ -184,15 +184,34 @@ export function coorientChains(chains: readonly Coord[][], opts: CoorientOptions
   if (n === 0) return flips;
 
   const lineSets = lineIds ? lineIds.map((ids) => new Set(ids)) : null;
-  const sharedCount = (a: number, b: number): number => {
-    if (!lineSets) return 1;
+  const lineRanks = lineIds
+    ? lineIds.map((ids) => new Map(ids.map((id, index) => [id, index])))
+    : null;
+  /**
+   * A shared line far out in either bundle swings further across the map when
+   * one side mirrors than a line in the middle, so weight the correspondence
+   * by each shared line's centred slot magnitude in both bundles rather than
+   * counting heads. A 5-line class on the outer flanks outweighs a busier
+   * seam of centre lines, which is what the eye sees and what a mirror flips.
+   */
+  const sharedWeight = (a: number, b: number): number => {
+    if (!lineSets || !lineIds || !lineRanks) return 1;
     const sa = lineSets[a];
     const sb = lineSets[b];
     if (!sa || !sb || sa.size === 0 || sb.size === 0) return 0;
-    const [small, big] = sa.size <= sb.size ? [sa, sb] : [sb, sa];
-    let count = 0;
-    for (const id of small) if (big.has(id)) count++;
-    return count;
+    const [small, big] = sa.size <= sb.size ? [a, b] : [b, a];
+    const bigRanks = lineRanks[big];
+    const smallIds = lineIds[small];
+    const bigLen = lineIds[big].length;
+    const midSmall = (smallIds.length - 1) / 2;
+    const midBig = (bigLen - 1) / 2;
+    let weight = 0;
+    for (let i = 0; i < smallIds.length; i++) {
+      const j = bigRanks.get(smallIds[i]);
+      if (j === undefined) continue;
+      weight += 1 + Math.abs(i - midSmall) + Math.abs(j - midBig);
+    }
+    return weight;
   };
 
   interface End {
@@ -233,12 +252,14 @@ export function coorientChains(chains: readonly Coord[][], opts: CoorientOptions
         const a = Math.min(ends[i].chain, ends[j].chain);
         const b = Math.max(ends[i].chain, ends[j].chain);
         exactPairs.add(`${a}:${b}`);
+        const weight = sharedWeight(a, b) * absAlign;
+        if (weight <= 0) continue;
         constraints.push({
           a,
           b,
           want: align > 0 ? 0 : 1,
           align: absAlign,
-          weight: sharedCount(a, b) * absAlign,
+          weight,
         });
       }
     }
@@ -270,7 +291,7 @@ export function coorientChains(chains: readonly Coord[][], opts: CoorientOptions
             if (exactPairs.has(pairKey)) continue;
             const d = metres(endA.coord, endB.coord);
             if (d <= 0.5 || d > NEAR_M) continue;
-            const shared = sharedCount(endA.chain, endB.chain);
+            const shared = sharedWeight(endA.chain, endB.chain);
             if (shared === 0) continue;
             const align = endA.dir[0] * endB.dir[0] + endA.dir[1] * endB.dir[1];
             const absAlign = Math.abs(align);
@@ -305,27 +326,111 @@ export function coorientChains(chains: readonly Coord[][], opts: CoorientOptions
   // spanning half a country changes with the data, and taking it with it would
   // mirror every bundle in that half. A majority of the metres does not move
   // for anything short of the corridor itself being redrawn.
+  const chainLens = chains.map((c) => (c.length < 2 ? 0 : chainLength(c)));
+  const canonical = chains.map((c, i) => chainLens[i] > 0 && runsCanonically(c));
   const canonicalM = new Map<number, number>(); // metres already running canonically
   const totalM = new Map<number, number>();
   for (let i = 0; i < n; i++) {
-    if (chains[i].length < 2) continue;
+    if (chainLens[i] === 0) continue;
     const [root, parity] = uf.find(i);
-    const len = chainLength(chains[i]);
     // How this chain would run if the component were left alone (base flip
     // false): reversed exactly when its parity against the root says so.
-    const canonicalIfKept = runsCanonically(chains[i]) !== (parity === 1);
-    totalM.set(root, (totalM.get(root) ?? 0) + len);
-    if (canonicalIfKept) canonicalM.set(root, (canonicalM.get(root) ?? 0) + len);
+    const canonicalIfKept = canonical[i] !== (parity === 1);
+    totalM.set(root, (totalM.get(root) ?? 0) + chainLens[i]);
+    if (canonicalIfKept) canonicalM.set(root, (canonicalM.get(root) ?? 0) + chainLens[i]);
   }
 
   for (let i = 0; i < n; i++) {
-    if (chains[i].length < 2) continue;
+    if (chainLens[i] === 0) continue;
     const [root, parity] = uf.find(i);
     // Turn the whole component round only if that puts more of it canonical;
     // a tie keeps it as found, which is deterministic for a given input.
     const kept = canonicalM.get(root) ?? 0;
     const base = kept * 2 < (totalM.get(root) ?? 0);
     flips[i] = base !== (parity === 1);
+  }
+
+  // The union-find honours a maximum spanning forest and drops whatever edge
+  // closes an odd cycle. At a station junction of several looped tracks one
+  // dropped edge is enough to mirror a whole bundle across its neighbour, so
+  // hill-climb from the forest and a few deterministic restarts to a local
+  // optimum of satisfied constraint weight, keeping the canonical majority as
+  // tie-break. The graph is tiny (thousands of chains), so this is linear
+  // enough to run on every build.
+  if (constraints.length > 0) {
+    const adj: { other: number; want: number; weight: number }[][] = Array.from(
+      { length: n },
+      () => [],
+    );
+    for (const c of constraints) {
+      adj[c.a].push({ other: c.b, want: c.want, weight: c.weight });
+      adj[c.b].push({ other: c.a, want: c.want, weight: c.weight });
+    }
+    const localSearch = (start: boolean[]): { flips: boolean[]; weight: number } => {
+      const f = start.slice();
+      const delta = new Float64Array(n);
+      const satisfied = (a: number, b: number, want: number) => (f[a] !== f[b] ? 1 : 0) === want;
+      let weight = 0;
+      for (const c of constraints) {
+        const s = satisfied(c.a, c.b, c.want);
+        if (s) weight += c.weight;
+        const contrib = s ? -c.weight : c.weight;
+        delta[c.a] += contrib;
+        delta[c.b] += contrib;
+      }
+      for (let step = 0; step < n * 4; step++) {
+        let pick = -1;
+        let best = 1e-9;
+        for (let i = 0; i < n; i++) {
+          if (delta[i] > best) {
+            best = delta[i];
+            pick = i;
+          }
+        }
+        if (pick < 0) break;
+        const v = pick;
+        weight += delta[v];
+        const oldDelta = delta[v];
+        for (const e of adj[v]) {
+          const s = satisfied(v, e.other, e.want);
+          const contrib = s ? -e.weight : e.weight;
+          delta[e.other] -= 2 * contrib;
+        }
+        f[v] = !f[v];
+        delta[v] = -oldDelta;
+      }
+      return { flips: f, weight };
+    };
+    const canonicalMetres = (f: boolean[]) => {
+      let sum = 0;
+      for (let i = 0; i < n; i++)
+        if (chainLens[i] > 0 && canonical[i] !== f[i]) sum += chainLens[i];
+      return sum;
+    };
+    let best = localSearch(flips);
+    let bestCanon = canonicalMetres(best.flips);
+    // Seeded LCG restarts: deterministic, and never replaces an equal-weight
+    // answer unless it also leaves more metres running canonically.
+    let seed = 0x9e3779b9;
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let r = 0; r < 6; r++) {
+      const start = flips.map(() => rand() < 0.5);
+      const got = localSearch(start);
+      if (got.weight > best.weight + 1e-9) {
+        best = got;
+        bestCanon = canonicalMetres(got.flips);
+      } else if (Math.abs(got.weight - best.weight) <= 1e-9) {
+        const cm = canonicalMetres(got.flips);
+        if (cm > bestCanon + 1e-9) {
+          best = got;
+          bestCanon = cm;
+        }
+      }
+    }
+    for (let i = 0; i < n; i++) flips[i] = best.flips[i];
   }
   return flips;
 }

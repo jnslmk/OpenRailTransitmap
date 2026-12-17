@@ -192,9 +192,11 @@ interface Draft {
  * Distance tolerance (metres) when choosing which corridor bundle a
  * `(station, line)` pair anchors to. Within this margin of the line's nearest
  * corridor, prefer the bundle carrying more lines that stop at the station so
- * a terminus or bundle-change seam stays unified on one bar.
+ * a terminus or bundle-change seam stays unified on one bar. About as wide as a
+ * corridor is merged (corridor.ts): past a station the pieces that close all
+ * lie in one throat, and a bar on each of them crosses the others.
  */
-const ANCHOR_TIE_M = 15;
+const ANCHOR_TIE_M = 120;
 
 /** How far `b` lies from `a` across a corridor running at `bearing`, in metres. */
 function crossTrackM(a: Coord, b: Coord, bearing: number): number {
@@ -384,12 +386,13 @@ export function buildStopMarks(
       for (const id of bundle.lineIds) if (st.served.has(id)) servedCount++;
       if (servedCount === 0) continue;
 
-      // Measure a local 25 m tangent around the snapped point; a single short
-      // OSM switch segment can point quite differently from its corridor.
+      // Measure the heading over 150 m around the snapped point: a bar is as
+      // wide as its whole bundle, and one laid square to a kink or a single
+      // switch segment points somewhere else than the corridor does.
       const walk = (direction: -1 | 1): Coord => {
         let point = anchor;
         let index = direction < 0 ? segmentIndex : segmentIndex + 1;
-        let remaining = 12.5;
+        let remaining = 75;
         while (index >= 0 && index < chain.length) {
           const next = chain[index];
           const kx = M_PER_DEG * Math.cos((point[1] * Math.PI) / 180);

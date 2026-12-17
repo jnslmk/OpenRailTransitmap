@@ -229,16 +229,21 @@ relations to OPL (tags plus member way ids), then the referenced railway ways to
 GeoJSON. `build.ts` stitches them, flipping ways where needed so a corridor keeps
 a consistent direction.
 
-Bundling then falls out of the way ids for free: routes sharing a corridor are
-built from the *same OSM ways*, so ways carrying an identical set of lines form
-one segment, and each line gets a perpendicular offset ordinal — its rank among
-the lines actually on that segment, centred so the bundle straddles its
-alignment. No geometric matching required.
+OSM maps every track as its own way, so lines that travel together are often
+mapped on different ways: the two directions of a double-track line, or a dozen
+platform tracks through a station. Bundling by way id would give one bundle per
+track, stacked on top of each other and changing at every switch. So
+`pipeline/lib/corridor.ts` first conflates the tracks into one shared graph per
+corridor (heavy rail within 100 m, street track within 18 m, running the same
+way), maps every line onto it, folds together paths that run side by side,
+collapses junctions less than 350 m apart (50 m on streets) into one, and smooths
+the result. Where a line moves from one alignment to another, the two are joined
+there.
 
-Double-track deduplication preserves short connector paths between surviving
-stretches, including connectors split across several OSM ways. It restores only
-the paths needed to reconnect the track, leaving duplicate loops and dead ends
-collapsed instead of inventing bridges across missing source geometry.
+Bundling then falls out of the corridor graph: stretches carrying an identical
+set of lines form one segment, and each line gets a perpendicular offset
+ordinal — its rank among the lines actually on that segment, centred so the
+bundle straddles its alignment.
 
 Ranking per segment is a deliberate choice over ranking once per corridor and
 letting a line hold that slot for the corridor's length. The corridor-wide

@@ -13,10 +13,21 @@ test('collapses long-distance members into one centred slot while keeping other 
   assert.deepEqual(
     [...collapsedSlots(members)],
     [
-      ['ice', -1],
-      ['ic', -1],
-      ['ec', -1],
-      ['re', 0],
+      ['re', -1],
+      ['ice', 0],
+      ['ic', 0],
+      ['ec', 0],
+      ['s', 1],
+    ],
+  );
+  // The shared slot is in the middle of the others, wherever the lines stood.
+  assert.deepEqual(
+    [...collapsedSlots([members[3], members[4], members[0], members[1], members[2]])],
+    [
+      ['re', -1],
+      ['ice', 0],
+      ['ic', 0],
+      ['ec', 0],
       ['s', 1],
     ],
   );

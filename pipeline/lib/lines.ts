@@ -108,9 +108,13 @@ export function normalizeRefKey(ref: string): string {
 /**
  * Merge lines with the same `(mode, normalizeRefKey(ref))` whose canonical ways
  * or stops substantially overlap. Mutates `lines` in place and returns the
- * number of duplicate lines absorbed.
+ * number of duplicate lines absorbed. An id in `scored` (one the punctuality
+ * data is keyed by) survives over one that is not, so merging loses no score.
  */
-export function mergeOverlappingLines<T extends MergeableLine>(lines: Map<string, T>): number {
+export function mergeOverlappingLines<T extends MergeableLine>(
+  lines: Map<string, T>,
+  scored: ReadonlySet<string> = new Set(),
+): number {
   const byGroup = new Map<string, T[]>();
   for (const line of lines.values()) {
     if (line.mode === 'coach') continue;
@@ -127,10 +131,11 @@ export function mergeOverlappingLines<T extends MergeableLine>(lines: Map<string
   for (const group of byGroup.values()) {
     if (group.length < 2) continue;
 
-    // Largest line (most ways, then most stops, then deterministic id) first so
+    // Scored, then largest line (most ways, then stops, then deterministic id) first so
     // it becomes the surviving primary id of each connected overlap component.
     group.sort(
       (a, b) =>
+        Number(scored.has(b.id)) - Number(scored.has(a.id)) ||
         b.wayIds.length - a.wayIds.length ||
         b.stopIds.size - a.stopIds.size ||
         a.id.localeCompare(b.id),
