@@ -21,7 +21,7 @@ It prints each scenario against its threshold and writes JSON next to the run. I
 - **Tapers have a source layer of their own** (`tapers`, cut in `pipeline/tiles.sh`). They were about half the route features of a city view, and every line layer's filter ran over them although none draws them. The app reads only that layer, with no filter.
 - **Matching features are merged below z9.** `lenM` and `taperFallback` are read only by the badges, which start at z9, and kept every stretch a feature of its own. Without them the z7 national view went from 112k route features and 1036 KB (gzip) to 23.5k and 733 KB. z9 and above are unchanged.
 - **The cold load gets one early taper pass**, over the tiles that have arrived. The first curves follow the first lines by about 0.2 s on a desktop and 0.25-0.4 s on the phone profile (before: 0.5-1.0 s and 1.3-4 s). They can be as few as a fifth of the view's curves; the rest come with the settled pass, when they did before.
-- **Tracks are conflated per corridor before bundling** (`pipeline/lib/corridor.ts`). Far fewer short segments and tapers: `rail.pmtiles` went from 95.6 MB to 74.1 MB on the same extract.
+- **Tracks are conflated per corridor before bundling** (`pipeline/lib/corridor.ts`). Far fewer short segments and tapers: `rail.pmtiles` went from 95.6 MB to 74.6 MB on the same extract.
 - **MapLibre runs three tile workers** (its default is one).
 - **The legend recount** runs in idle time, one screen cell at a time.
 - **The sidebar** lays out only visible rows and does not rebuild an unchanged line list.
