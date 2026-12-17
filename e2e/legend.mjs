@@ -185,7 +185,9 @@ const drawn = (page, mode) =>
   page.evaluate((m) => {
     const map = window.__map;
     if (map.getLayoutProperty(`route-${m}`, 'visibility') === 'none') return 0;
-    return map.queryRenderedFeatures({ layers: [`route-${m}`] }).length;
+    // Long-distance routes also come as a copy that takes over at high zoom.
+    const layers = [`route-${m}`, `route-${m}-x`].filter((id) => map.getLayer(id));
+    return map.queryRenderedFeatures({ layers }).length;
   }, mode);
 
 /** Route-number badges actually painted in the current viewport. */
@@ -258,7 +260,7 @@ const drawnBy = (page, name) =>
   page.evaluate((who) => {
     const map = window.__map;
     const layers = ['longdistance', 'regional', 'suburban', 'subway', 'tram', 'coach']
-      .map((m) => `route-${m}`)
+      .flatMap((m) => [`route-${m}`, `route-${m}-x`])
       .filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
     return map
       .queryRenderedFeatures({ layers })

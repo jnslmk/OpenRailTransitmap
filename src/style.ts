@@ -72,23 +72,47 @@ const scaled = (pt: number, multiplier = 1): ExpressionSpecification =>
  * A data expression inside the stop outputs is allowed; only `zoom` itself is
  * constrained to the top level.
  */
-const bandOffset: ExpressionSpecification = [
-  'interpolate',
-  ['linear'],
-  ['zoom'],
-  ...[...new Set([...BUNDLE_SPREAD_STOPS.map(([z]) => z), LD_COLLAPSE_START, LD_COLLAPSE_END])]
-    .sort((a, b) => a - b)
-    .flatMap((z) => [
-      z,
-      [
-        '*',
-        z < LD_COLLAPSE_END
-          ? ['coalesce', ['get', 'offsetC'], ['get', 'offset']]
-          : ['get', 'offset'],
-        BUNDLE_PITCH_PX * spreadAt(z),
-      ],
-    ]),
-] as ExpressionSpecification;
+const offsetStops = (frame: 'blend' | 'collapsed' | 'expanded'): ExpressionSpecification =>
+  [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    ...[...new Set([...BUNDLE_SPREAD_STOPS.map(([z]) => z), LD_COLLAPSE_START, LD_COLLAPSE_END])]
+      .sort((a, b) => a - b)
+      .flatMap((z) => [
+        z,
+        [
+          '*',
+          frame === 'expanded' || (frame === 'blend' && z >= LD_COLLAPSE_END)
+            ? ['get', 'offset']
+            : ['coalesce', ['get', 'offsetC'], ['get', 'offset']],
+          BUNDLE_PITCH_PX * spreadAt(z),
+        ],
+      ]),
+  ] as ExpressionSpecification;
+
+/**
+ * Every band slides from the compact frame to the full one between
+ * `LD_COLLAPSE_START` and `LD_COLLAPSE_END`. MapLibre does not evaluate that
+ * per frame: a data-driven property is worked out at the whole zoom levels
+ * either side of the view and blended linearly, so for a corridor of dozens of
+ * long-distance lines the middle of the slide is a solid slab - the stripes
+ * are wider than the gap the half-spread leaves between them. Long-distance
+ * bands therefore are not slid: see `LD_EXPANDED_SUFFIX`.
+ */
+const bandOffset = offsetStops('blend');
+const collapsedBandOffset = offsetStops('collapsed');
+const expandedBandOffset = offsetStops('expanded');
+
+/**
+ * Long-distance route layers come twice: the plain id draws the merged stripe
+ * in the compact frame up to `LD_COLLAPSE_END`, and the copy with this suffix
+ * draws every line in its own slot, fading in over the zoom range above it.
+ * Cross-fading two fixed positions never overlaps stripes the way sliding
+ * between them does.
+ */
+export const LD_EXPANDED_SUFFIX = '-x';
+export const hasExpandedCopy = (mode: Mode): boolean => mode === 'longdistance';
 
 /**
  * Selection emphasis expressed as paint expressions rather than feature-state:
@@ -125,6 +149,13 @@ export function collapsedOpacity(
     LD_COLLAPSE_END,
     opacity,
   ];
+}
+
+/** The expanded copy of a long-distance layer, fading in as the merged stripe ends. */
+export function expandedOpacity(
+  opacity: number | ExpressionSpecification,
+): ExpressionSpecification {
+  return ['interpolate', ['linear'], ['zoom'], LD_COLLAPSE_START, 0, LD_COLLAPSE_END, opacity];
 }
 
 /** Visible for the selected line - used for the white lift-off casing. */
@@ -172,7 +203,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
   const ordered = [...MODES].sort((a, b) => MODE_SPECS[a].order - MODE_SPECS[b].order);
 
   // Draw each mode's casing just beneath its bands, in mode order.
-  const casings: LayerSpecification[] = ordered.flatMap((mode: Mode): LayerSpecification[] => {
+  const casings: LayerSpecification[][] = ordered.map((mode: Mode): LayerSpecification[] => {
     const spec = MODE_SPECS[mode];
     const casingFactor = mode === 'longdistance' ? 1.28 : 1.34;
     const basePaint = {
@@ -189,24 +220,46 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
       'line-opacity': selectionOpacity(null, 0.85, 0.08),
       ...INSTANT_OPACITY,
     };
+    const minzoom = mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2);
+    const layout = { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 } as const;
+    const split = hasExpandedCopy(mode);
     return [
       {
         id: `route-${mode}-casing`,
         type: 'line',
         source: 'rail',
         'source-layer': 'routes',
-        minzoom: mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2),
+        minzoom,
+        ...(split ? { maxzoom: LD_COLLAPSE_END } : {}),
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
         // Miter joins avoid MapLibre's round/bevel line-offset extrusion blobs
         // at tight switch kinks and cut vertex triangulation work on wide bundles.
-        layout: { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 },
-        paint: { ...basePaint, 'line-offset': bandOffset },
+        layout,
+        paint: { ...basePaint, 'line-offset': split ? collapsedBandOffset : bandOffset },
       },
+      ...(split
+        ? [
+            {
+              id: `route-${mode}${LD_EXPANDED_SUFFIX}-casing`,
+              type: 'line',
+              source: 'rail',
+              'source-layer': 'routes',
+              minzoom: LD_COLLAPSE_START,
+              filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
+              layout,
+              paint: {
+                ...basePaint,
+                'line-opacity': expandedOpacity(0.85),
+                'line-offset': expandedBandOffset,
+              },
+            } satisfies LayerSpecification,
+          ]
+        : []),
       {
         id: `taper-${mode}-casing`,
         type: 'line',
         source: 'smooth-tapers',
-        minzoom: mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2),
+        minzoom,
         filter: ['==', ['get', 'mode'], mode],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: basePaint,
@@ -214,7 +267,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
     ];
   });
 
-  const bands: LayerSpecification[] = ordered.flatMap((mode: Mode): LayerSpecification[] => {
+  const bands: LayerSpecification[][] = ordered.map((mode: Mode): LayerSpecification[] => {
     const spec = MODE_SPECS[mode];
     const strokePaint = {
       'line-color': ['get', 'colour'] as ExpressionSpecification,
@@ -224,6 +277,8 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
       // Only a mode that does not run on rails carries one; see MODE_SPECS.
       ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
     };
+    const layout = { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 } as const;
+    const split = hasExpandedCopy(mode);
     return [
       {
         id: `route-${mode}`,
@@ -231,10 +286,29 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
         source: 'rail',
         'source-layer': 'routes',
         minzoom: spec.minzoom,
+        ...(split ? { maxzoom: LD_COLLAPSE_END } : {}),
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        layout: { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 },
-        paint: { ...strokePaint, 'line-offset': bandOffset },
+        layout,
+        paint: { ...strokePaint, 'line-offset': split ? collapsedBandOffset : bandOffset },
       },
+      ...(split
+        ? [
+            {
+              id: `route-${mode}${LD_EXPANDED_SUFFIX}`,
+              type: 'line',
+              source: 'rail',
+              'source-layer': 'routes',
+              minzoom: Math.max(spec.minzoom, LD_COLLAPSE_START),
+              filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
+              layout,
+              paint: {
+                ...strokePaint,
+                'line-opacity': expandedOpacity(1),
+                'line-offset': expandedBandOffset,
+              },
+            } satisfies LayerSpecification,
+          ]
+        : []),
       {
         id: `taper-${mode}`,
         type: 'line',
@@ -338,10 +412,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
   };
 
   return [
-    ...ordered.flatMap((_, i) => [
-      ...casings.slice(i * 2, i * 2 + 2),
-      ...bands.slice(i * 2, i * 2 + 2),
-    ]),
+    ...ordered.flatMap((_, i) => [...casings[i], ...bands[i]]),
     countLayer(),
     ...ordered.flatMap((mode) => overlay(mode, 'focus')),
     ...(hoverCapable ? ordered.flatMap((mode) => overlay(mode, 'hover')) : []),
@@ -1557,6 +1628,10 @@ export function buildStyle({ base, hover = true }: StyleOptions): StyleSpecifica
 export const ROUTE_LAYER_IDS = [
   ...MODES.map((m) => `route-${m}`),
   ...MODES.map((m) => `route-${m}-casing`),
+  ...MODES.filter(hasExpandedCopy).flatMap((m) => [
+    `route-${m}${LD_EXPANDED_SUFFIX}`,
+    `route-${m}${LD_EXPANDED_SUFFIX}-casing`,
+  ]),
   ...MODES.map((m) => `taper-${m}`),
   ...MODES.map((m) => `taper-${m}-casing`),
   'route-badges',

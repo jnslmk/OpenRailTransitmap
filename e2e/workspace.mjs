@@ -202,7 +202,7 @@ async function clickMapFeature(page, kind) {
     });
     const layers =
       which === 'route'
-        ? mode.map((x) => `route-${x}`)
+        ? mode.flatMap((x) => [`route-${x}`, `route-${x}-x`])
         : which === 'closure'
           ? (m.getStyle().layers ?? [])
               .map((l) => l.id)

@@ -21,6 +21,9 @@ import {
   buildStyle,
   selectionOpacity,
   collapsedOpacity,
+  expandedOpacity,
+  hasExpandedCopy,
+  LD_EXPANDED_SUFFIX,
   highlightOpacity,
   servedByModes,
   routeBadgeFilter,
@@ -428,16 +431,25 @@ async function main() {
       let casingValue: number | ExpressionSpecification = casing;
       if (collapsed) {
         const resting = !state.selected && quiet === 1;
-        strokeValue = collapsedOpacity(resting ? byDimState(1) : routeOpacity());
-        casingValue = collapsedOpacity(resting ? byDimState(0.85) : casing);
+        strokeValue = resting ? byDimState(1) : routeOpacity();
+        casingValue = resting ? byDimState(0.85) : casing;
       } else if (dimmed) {
         casingValue = 0.85 * HOVER_DIM;
       }
       for (const prefix of ['route', 'taper']) {
         const id = `${prefix}-${mode}`;
-        if (map.getLayer(id)) setPaint(id, 'line-opacity', strokeValue);
-        if (map.getLayer(`${id}-casing`)) {
-          setPaint(`${id}-casing`, 'line-opacity', casingValue);
+        // A merged stripe is many strokes in one place: correct their compositing.
+        const stroked = collapsed ? collapsedOpacity(strokeValue) : strokeValue;
+        const cased = collapsed ? collapsedOpacity(casingValue) : casingValue;
+        if (map.getLayer(id)) setPaint(id, 'line-opacity', stroked);
+        if (map.getLayer(`${id}-casing`)) setPaint(`${id}-casing`, 'line-opacity', cased);
+        // The expanded copy has one stroke per line, so no correction applies.
+        if (prefix === 'route' && hasExpandedCopy(mode)) {
+          const copy = `${id}${LD_EXPANDED_SUFFIX}`;
+          if (map.getLayer(copy)) setPaint(copy, 'line-opacity', expandedOpacity(strokeValue));
+          if (map.getLayer(`${copy}-casing`)) {
+            setPaint(`${copy}-casing`, 'line-opacity', expandedOpacity(casingValue));
+          }
         }
       }
     }
@@ -457,6 +469,8 @@ async function main() {
         for (const suffix of ['', '-casing']) {
           const id = `${prefix}-${mode}${suffix}`;
           if (map.getLayer(id)) setLayout(id, 'line-cap', cap);
+          const copy = `${prefix}-${mode}${LD_EXPANDED_SUFFIX}${suffix}`;
+          if (map.getLayer(copy)) setLayout(copy, 'line-cap', cap);
         }
       }
     }
@@ -861,6 +875,8 @@ async function main() {
       for (const id of [
         `route-${mode}`,
         `route-${mode}-casing`,
+        `route-${mode}${LD_EXPANDED_SUFFIX}`,
+        `route-${mode}${LD_EXPANDED_SUFFIX}-casing`,
         `taper-${mode}`,
         `taper-${mode}-casing`,
         `route-${mode}-hover`,
@@ -908,6 +924,14 @@ async function main() {
       map.setFilter(`route-${mode}`, routeFilter, NO_VALIDATE);
       if (map.getLayer(`route-${mode}-casing`)) {
         map.setFilter(`route-${mode}-casing`, routeFilter, NO_VALIDATE);
+      }
+      if (hasExpandedCopy(mode)) {
+        for (const id of [
+          `route-${mode}${LD_EXPANDED_SUFFIX}`,
+          `route-${mode}${LD_EXPANDED_SUFFIX}-casing`,
+        ]) {
+          if (map.getLayer(id)) map.setFilter(id, routeFilter, NO_VALIDATE);
+        }
       }
       if (map.getLayer(`taper-${mode}`)) map.setFilter(`taper-${mode}`, taperFilter, NO_VALIDATE);
       if (map.getLayer(`taper-${mode}-casing`)) {
@@ -1671,7 +1695,11 @@ async function main() {
 
   // --- interactions ---------------------------------------------------------
 
-  const routeLayers = [...MODES.map((m) => `route-${m}`), ...MODES.map((m) => `taper-${m}`)];
+  const routeLayers = [
+    ...MODES.map((m) => `route-${m}`),
+    ...MODES.filter(hasExpandedCopy).map((m) => `route-${m}${LD_EXPANDED_SUFFIX}`),
+    ...MODES.map((m) => `taper-${m}`),
+  ];
   const STATION_LAYERS = [...STOP_MARK_LAYERS, 'station-positions'];
 
   // --- smooth screen-space S-curve tapers -----------------------------------
