@@ -46,6 +46,45 @@ test('distant unrelated relations split, while nearby and shared services remain
   );
 });
 
+test('tram threshold splits separate towns while branches in one town stay together', () => {
+  const geom = new Map<string, [number, number][]>([
+    [
+      'lea',
+      [
+        [12.3, 51.3],
+        [12.4, 51.3],
+      ],
+    ],
+    [
+      'lea-branch',
+      [
+        [12.31, 51.29],
+        [12.39, 51.29],
+      ],
+    ],
+    [
+      'hal',
+      [
+        [11.95, 51.47],
+        [12.05, 51.47],
+      ],
+    ],
+  ]);
+  const groups = splitDistantRelations(
+    [
+      { id: '10', wayIds: ['lea'], stopIds: [] },
+      { id: '11', wayIds: ['lea-branch'], stopIds: [] },
+      { id: '20', wayIds: ['hal'], stopIds: [] },
+    ],
+    geom,
+    10_000,
+  );
+  assert.deepEqual(
+    groups.map((g) => g.map((r) => r.id)),
+    [['10', '11'], ['20']],
+  );
+});
+
 function makeLine(overrides: Partial<MergeableLine> & { id: string; ref: string }): MergeableLine {
   return {
     name: overrides.ref,
