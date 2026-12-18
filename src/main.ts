@@ -93,6 +93,8 @@ import {
 import { labelControls, ZoomReadoutControl, DEBUG } from './controls.ts';
 import { mountRail } from './rail.ts';
 import { fetchDepartures, LiveDataError, type Departure } from './live.ts';
+import { LIVE_TRAIN_CAPSULES, mountLiveTrains } from './live-trains.ts';
+import { trainBadgeLookup } from './train-line-style.ts';
 import { loadPunctuality } from './punctuality.ts';
 import { loadLogos } from './logos.ts';
 import { drawConstruction, type Departure as ConstructionDeparture } from './construction.ts';
@@ -174,6 +176,7 @@ async function main() {
   // waits for it instead, because the fallback filter is a clause per line on
   // every station layer and would be parsed twice.
   let stationData: StationIndexEntry[] = [];
+  let trainBadgeFor: ReturnType<typeof trainBadgeLookup> | undefined;
   let stationIndex = new Map<string, StationRecord>();
   let mapCreated = false;
   let stationsLoad: Promise<void> | null = null;
@@ -184,6 +187,7 @@ async function main() {
       .catch(() => [] as StationIndexEntry[])
       .then((data) => {
         stationData = data;
+        trainBadgeFor = undefined;
         stationIndex = new Map(
           data.map((st) => [
             st.id,
@@ -297,6 +301,22 @@ async function main() {
     showUserLocation: true,
     showAccuracyCircle: true,
   });
+  const trainAttribution = document.createElement('span');
+  trainAttribution.hidden = true;
+  trainAttribution.innerHTML = '<a href="https://transitous.org/sources/">Transitous</a>';
+  const liveTrains = mountLiveTrains(
+    map,
+    state.modes,
+    () => state.tab === 'explore',
+    (train) => {
+      const badge = (trainBadgeFor ??= trainBadgeLookup(registry.lines, stationData))(train);
+      const line = badge.lineId ? byId.get(badge.lineId) : undefined;
+      return line && !operatorShown(state.operators, line.operator) ? null : badge;
+    },
+    (visible) => {
+      trainAttribution.hidden = !visible;
+    },
+  );
   map.addControl(geolocate, 'bottom-right');
   geolocate.on('error', (e: GeolocationPositionError) => {
     setStatus(e?.code === 1 ? t().locateDenied : t().locateError);
@@ -324,6 +344,7 @@ async function main() {
       <div class="map-credits-sources">
         <p>Basemap: <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a></p>
         <p>Map rendering: <a href="https://maplibre.org/">MapLibre</a></p>
+        <p>Contact: <a href="https://github.com/jnslmk/OpenRailTransitmap/issues">Project issue tracker</a></p>
       </div>
     </details>`;
   map.addControl(
@@ -334,6 +355,7 @@ async function main() {
     'bottom-right',
   );
   const credits = attribution.querySelector('details')!;
+  attribution.insertBefore(trainAttribution, credits);
   credits.classList.add('map-credits-more');
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && credits.open) {
@@ -879,6 +901,7 @@ async function main() {
   }
 
   function applyFilters() {
+    liveTrains.sync();
     if (normalizeSelection(state, byId)) applySelection();
     else syncLineControls();
     for (const mode of MODES) {
@@ -2227,6 +2250,7 @@ async function main() {
       if (focusedJourneyPart) focusPlannerPart(null);
       return;
     }
+    if (state.tab === 'explore' && liveTrains.openAt(e, true)) return;
     const badgeHits = map.queryRenderedFeatures(hitBox(e.point), {
       layers: map.getLayer('route-badges') ? ['route-badges'] : [],
     });
@@ -2264,6 +2288,8 @@ async function main() {
       showClosure(parseClosure(closure.properties, closure.geometry.type === 'Point'));
       return;
     }
+
+    if (state.tab === 'explore' && liveTrains.openAt(e)) return;
 
     // Collect distinct route lines within the hit box.
     const seen = new Set<string>();
@@ -2328,18 +2354,46 @@ async function main() {
     hoverFrame = 0;
   }
 
-  map.on('mousemove', (e) => {
-    if (window.matchMedia('(hover: none)').matches) return;
-    hoverPoint = e.point;
+  function scheduleMapHover() {
+    if (!hoverPoint) return;
     hoverFrame ||= window.requestAnimationFrame(() => {
       hoverFrame = 0;
       if (hoverPoint) updateHover(hoverPoint);
     });
+  }
+
+  map.on('mousemove', (e) => {
+    if (window.matchMedia('(hover: none)').matches) return;
+    hoverPoint = e.point;
+    scheduleMapHover();
+  });
+  map.on('sourcedata', (e) => {
+    if (e.sourceId === LIVE_TRAIN_CAPSULES && e.isSourceLoaded && hoverPoint) {
+      // Recheck after the moving symbols have been placed for the next frame.
+      void map.once('render', scheduleMapHover);
+    }
   });
 
   function updateHover(point: { x: number; y: number }) {
     if (map.isMoving()) {
       hideHoverTip();
+      return;
+    }
+    if (!bundlePicker.hidden) return;
+    const capsule = state.tab === 'explore' ? liveTrains.capsuleAt(point) : undefined;
+    if (capsule) {
+      map.getCanvas().style.cursor = 'pointer';
+      setHoveredLine(capsule.lineId);
+      if (capsule.details) {
+        const { label, stop, time } = capsule.details;
+        showTip(
+          JSON.stringify(['train', label, stop, time]),
+          `<strong>${esc(label)}</strong><span class="map-hover-tip-name">${esc(stop)}</span><span>${esc(time)}</span>`,
+          point,
+        );
+      } else {
+        hoverTip.hidden = true;
+      }
       return;
     }
     const layers = clickable();
@@ -2351,7 +2405,6 @@ async function main() {
     const hits = map.queryRenderedFeatures(hitBox(point, false), { layers });
     map.getCanvas().style.cursor = hits.length ? 'pointer' : '';
 
-    if (!bundlePicker.hidden) return;
     if (shownItinerary && state.tab === 'plan') {
       hideHoverTip();
       return;
@@ -2392,6 +2445,7 @@ async function main() {
   }
 
   map.getCanvas().addEventListener('mouseleave', () => {
+    hoverPoint = null;
     cancelHover();
     if (bundlePicker.hidden) hideHoverTip();
   });
@@ -2558,6 +2612,7 @@ async function main() {
   function planFrom(station: StationRecord, dir: 'from' | 'to') {
     if (window.matchMedia('(max-width: 1199px)').matches) select(null);
     state.tab = 'plan';
+    liveTrains.sync();
     renderChrome.rerender();
     if (state.chrome === 'hidden' || state.chrome === 'peek') setChrome('full');
     const place: Place = {
@@ -2667,6 +2722,7 @@ async function main() {
     plannerHost,
     onTab: (tab: Tab) => {
       state.tab = tab;
+      liveTrains.sync();
       // The drawn journey survives the switch - see routeOpacity() - so this
       // only has to repaint the network at the volume the new tab wants.
       renderChrome.rerender();

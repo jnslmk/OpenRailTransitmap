@@ -208,7 +208,9 @@ export function pickAnchor<T extends TimetableStation>(
 export const REQUEST_MODES: Record<Mode, string> = {
   longdistance: 'HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL',
   regional: 'REGIONAL_RAIL,SUBURBAN',
-  suburban: 'SUBURBAN,REGIONAL_RAIL,TRAM',
+  // The map includes OSM light rail in this group. Transitous lists some
+  // Stadtbahn services, including Hannover line 10, under SUBWAY.
+  suburban: 'SUBURBAN,REGIONAL_RAIL,TRAM,SUBWAY',
   subway: 'SUBWAY,TRAM',
   tram: 'TRAM,SUBWAY,SUBURBAN',
   coach: 'COACH',
