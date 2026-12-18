@@ -2421,7 +2421,9 @@ async function main() {
     function onTrace(chosen: ConstructionDeparture | null) {
       const returnFocus =
         document.activeElement instanceof HTMLElement &&
-        document.activeElement.matches('.impact-row:focus-visible, .impact-overview:focus-visible');
+        document.activeElement.matches(
+          '.impact-row:focus-visible, .impact-overview:focus-visible, .construction-tag:focus-visible',
+        );
       clearTrace?.();
       clearTrace = null;
       renderClosurePanel(record, { onClose: closeClosure, departures, chosen, onTrace });
