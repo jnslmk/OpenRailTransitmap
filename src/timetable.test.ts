@@ -184,16 +184,20 @@ test('the line is read from a quiet stop near the middle, then a hub, then the g
 });
 
 /** Answer `/stoptimes` from a set of runs, as the API does for whichever stop is asked about. */
-function serve(runs: { id: string; ref: string; calls: [string, number, number][] }[]) {
+function serve(
+  runs: { id: string; ref: string; mode?: string; calls: [string, number, number][] }[],
+) {
   const asked: string[] = [];
   const at = (name: string) => ({ lon: 10 + (name.charCodeAt(0) - 65) * 0.1, lat: 52 });
   globalThis.fetch = ((input: string) => {
     const url = new URL(input);
     const stop = url.searchParams.get('stopId')!.replace('id-', '');
     const arriveBy = url.searchParams.get('arriveBy') === 'true';
+    const modes = url.searchParams.get('mode')?.split(',') ?? [];
     asked.push(stop);
     if (stop === 'E') return Promise.resolve(new Response('{}', { status: 404 }));
-    const stopTimes = runs.flatMap(({ id, ref, calls }) => {
+    const stopTimes = runs.flatMap(({ id, ref, mode = 'REGIONAL_RAIL', calls }) => {
+      if (!modes.includes(mode)) return [];
       const raw = calls.map(([name, a, d], i) => ({
         ...place(name, i ? a : null, i < calls.length - 1 ? d : null),
         ...at(name),
@@ -204,7 +208,7 @@ function serve(runs: { id: string; ref: string; calls: [string, number, number][
         {
           tripId: id,
           routeShortName: ref,
-          mode: 'REGIONAL_RAIL',
+          mode,
           place: raw[i],
           tripFrom: raw[0],
           tripTo: raw[raw.length - 1],
@@ -254,6 +258,34 @@ test('a day is fetched from one stop, with the waits and the stops off the map',
   assert.deepEqual(only.calls[1], { stop: 'B', arrive: min(5), depart: min(9) });
   assert.equal(only.calls[0].arrive, null);
   assert.equal(only.calls[3].depart, null);
+});
+
+test('a map light-rail line can be filed under SUBWAY by Transitous', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => (globalThis.fetch = real));
+  serve([
+    {
+      id: 'line-10',
+      ref: '10',
+      mode: 'SUBWAY',
+      calls: [
+        ['A', 0, 0],
+        ['B', 5, 6],
+        ['C', 10, 10],
+      ],
+    },
+  ]);
+  const timetable = await fetchTimetable(
+    { id: 'suburban|gvh|10', ref: '10', mode: 'suburban' },
+    letters('ABC'),
+    [],
+    '2026-12-16',
+    new AbortController().signal,
+  );
+  assert.deepEqual(
+    timetable.directions.flatMap(({ runs }) => runs.map(({ id }) => id)),
+    ['line-10'],
+  );
 });
 
 test('a refused stop falls back to another, and only a full refusal is an error', async (t) => {
