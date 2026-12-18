@@ -248,6 +248,34 @@ test('splits empty-network lines by distant components with stable numeric IDs',
   assert.deepEqual(ids([...routes].reverse()), ids(routes));
 });
 
+test('keeps Hannover Stadtbahn IDs stable across tram and light rail tags', () => {
+  const result = build(
+    [
+      'r20 Ttype=route,route=light_rail,ref=12,network:short=GVH,operator=ÜSTRA Mw1@',
+      'r21 Ttype=route,route=tram,ref=12,network=GVH,operator=ÜSTRA Mw1@',
+      'r22 Ttype=route,route=light_rail,ref=S4,network=GVH,operator=Transdev Mw2@',
+      'r23 Ttype=route,route=light_rail,ref=S1,network=VBB,operator=S-Bahn Mw2@',
+    ],
+    [
+      way(1, [
+        [9.68, 52.37],
+        [9.74, 52.38],
+      ]),
+      way(2, [
+        [9.74, 52.38],
+        [9.86, 52.4],
+      ]),
+    ],
+  );
+
+  assert.deepEqual(result.lines.map((line) => line.id).sort(), [
+    'suburban|gvh|s4',
+    'suburban|vbb|s1',
+    'tram|gvh|12',
+  ]);
+  assert.ok(result.routes.some((route) => route.properties.line === 'tram|gvh|12'));
+});
+
 test('splits same-number tram entries from separate towns with their own line metadata', () => {
   const result = build(
     [
