@@ -10,7 +10,9 @@ import {
   worstFirst,
   bands,
   formatMinutes,
+  lineDepartureSample,
   lineScore,
+  type DepartureSample,
   type LineScore,
   type PunctualityFile,
 } from './punctuality.ts';
@@ -1238,8 +1240,15 @@ function updateCoverage(row: HTMLElement) {
         ? s.stationShare(Math.round(score.stations[name].onTime * 100))
         : s.noStationScore;
   } else {
-    mark.classList.toggle('measured', !!score);
-    mark.title = !coverage ? unavailable : score ? s.coverage : s.noPunctuality;
+    const sample = !score && lineDepartureSample(row.dataset.line!);
+    mark.classList.toggle('measured', !!(score || sample));
+    mark.title = score
+      ? s.coverage
+      : sample
+        ? s.sampleCoverage
+        : coverage
+          ? s.noPunctuality
+          : unavailable;
     mark.setAttribute('aria-label', mark.title);
   }
 }
@@ -1710,6 +1719,11 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
   host.innerHTML = '';
 
   const s = t();
+  const sample = !score && lineDepartureSample(lineId);
+  if (sample) {
+    showDepartureSample(host, sample);
+    return;
+  }
   if (!meta) {
     // A missing or unreadable score file is a fact about the panel, not
     // silence: an empty section reads as "nothing to report".
@@ -1812,6 +1826,40 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
     }
   }
   host.appendChild(table);
+}
+
+function showDepartureSample(host: HTMLElement, sample: DepartureSample) {
+  const s = t();
+  const dates =
+    sample.from === sample.to
+      ? formatDate(sample.from)
+      : `${formatDate(sample.from)} – ${formatDate(sample.to)}`;
+  const pct = (sample.onTime / sample.predicted).toLocaleString('en', {
+    style: 'percent',
+    maximumFractionDigits: 1,
+  });
+  const explanation = s.sampleOnTime(sample.thresholdMin);
+  const count =
+    sample.scheduled === undefined
+      ? s.samplePredictionCount(sample.predicted)
+      : s.samplePredictionCoverage(sample.predicted, sample.scheduled);
+  const head = el('div', 'punct-head');
+  head.append(el('h3', '', s.samplePunctuality), el('span', 'punct-window', dates));
+  const headline = el('div', 'punct-headline');
+  headline.append(el('span', 'punct-pct', pct), el('span', 'punct-unit', explanation));
+  const mins = (value: number) =>
+    s.minutesLate(value.toLocaleString('en', { maximumFractionDigits: 1 }));
+  const facts = el('dl', 'detail-meta punct-facts');
+  facts.append(
+    el('dt', '', s.sampleMedianDelay),
+    el('dd', '', mins(sample.median)),
+    el('dt', '', s.sampleP90Delay),
+    el('dd', '', mins(sample.p90)),
+  );
+  const source = el('p', 'muted punct-sampled');
+  source.innerHTML = s.sampleAttribution[sample.source];
+  host.append(head, headline, el('p', 'punct-sub', count), facts, source);
+  announce(`${inspectorTitle}. ${pct} ${explanation}. ${count}.`);
 }
 
 // ---------------------------------------------------------------------------

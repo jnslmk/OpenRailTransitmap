@@ -26,8 +26,9 @@ stations is needed.
 | Which timetable line each long-distance train runs as | `pipeline/train-lines.ts` → `data/train-lines.json` |
 | Recorded scores (rail) | `pipeline/punctuality.ts` → `data/punctuality.json` |
 | Sampled estimates (tram, U-Bahn, operators outside DB's record) | `pipeline/punctuality-local.ts` → `data/punctuality-local.json` |
+| Short departure prediction samples (selected coach and tram routes) | `data/punctuality-samples.json` |
 | Tests | `pipeline/punctuality*.test.ts`, `pipeline/train-lines.test.ts`, `src/punctuality.test.ts` |
-| Client seam | `src/punctuality.ts` (merges the two files; a recorded score wins) |
+| Client lookup | `src/punctuality.ts` (recorded scores win over rolling estimates; the inspector can also use bundled short samples) |
 | Rendering | `src/main.ts:refreshCoverage` supplies the list and inspector through `src/ui.ts:setCoverage` |
 | Refresh | see [Refreshing](#refreshing) |
 | Publish | `npm run publish:data` (CI step "Publish committed data to the site") |
@@ -379,8 +380,14 @@ Window 2025-12 … 2026-11.
 | Coach | 364 | 0 | 0 | 364 |
 | **All** | **1783** | **805** | **358** | **620** |
 
-Coach has no delay source, so it is listed for completeness and excluded
-below. Why the other non-long-distance lines have none (the counts below are
+The rolling estimates exclude coach. The line inspector also shows dated
+departure prediction samples for 16 FlixBus routes and Hannover tram 12.
+These show prediction counts and, where known, their share of the timetable.
+They do not supply cancellation bands, station scores or journey reliability.
+An available rolling score takes precedence. See the
+[sample sources and method](research/hannover-route-punctuality.md).
+
+Why the other non-long-distance lines have none (the counts below are
 from the #49 measurement, when 223 lines were unscored, before the town split;
 the main table above is from the post-split rebuild):
 

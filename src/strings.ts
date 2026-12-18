@@ -108,6 +108,14 @@ export interface Strings {
   sampledNote: string;
   sampledDepartures: (n: number) => string;
   sampledCount: (n: number) => string;
+  sampleCoverage: string;
+  samplePunctuality: string;
+  sampleOnTime: (threshold: number) => string;
+  sampleMedianDelay: string;
+  sampleP90Delay: string;
+  samplePredictionCount: (predicted: number) => string;
+  samplePredictionCoverage: (predicted: number, scheduled: number) => string;
+  sampleAttribution: Record<'flixbus' | 'gtfs.de', string>;
   minutesLate: (n: string) => string;
   evidence: string;
   timetable: string;
@@ -415,6 +423,20 @@ const STRINGS: Strings = {
     'Estimated from live delay predictions on every fifth day, not from recorded departure times.',
   sampledDepartures: (n) => `${n.toLocaleString('en')} sampled departures`,
   sampledCount: (n) => `${n.toLocaleString('en')} sampled`,
+  sampleCoverage: 'Short punctuality sample available',
+  samplePunctuality: 'Punctuality sample',
+  sampleOnTime: (threshold) => `of departure predictions were under ${threshold} minutes late`,
+  sampleMedianDelay: 'Median predicted delay',
+  sampleP90Delay: '90th percentile predicted delay',
+  samplePredictionCount: (predicted) => `${predicted.toLocaleString('en')} departure predictions`,
+  samplePredictionCoverage: (predicted, scheduled) =>
+    `${predicted.toLocaleString('en')} of ${scheduled.toLocaleString('en')} scheduled departures had a prediction (${(predicted / scheduled).toLocaleString('en', { style: 'percent', maximumFractionDigits: 1 })}).`,
+  sampleAttribution: {
+    flixbus:
+      'Archived predictions from <a href="https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1">FlixBus France</a> (ODbL) via <a href="https://mirror.traines.eu/flixbus-gtfs-rt/">mirror.traines.eu</a>.',
+    'gtfs.de':
+      'Archived predictions from <a href="https://gtfs.de/de/realtime/">gtfs.de</a> (CC BY-SA 4.0) via <a href="https://mirror.traines.eu/german-gtfs-rt/">mirror.traines.eu</a>.',
+  },
   minutesLate: (n) => `${n} min late`,
   evidence: 'Line information',
   timetable: 'Timetable',
