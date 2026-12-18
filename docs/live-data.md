@@ -154,6 +154,20 @@ tab is on screen; a failure leaves the plan showing and is retried later.
 
 ## 2. Trains moving along the lines — `/api/v1/map/trips`
 
+**Current overlay.** Explore's **Live trains** control uses `/api/v6/map/trips`
+for regional, S-Bahn and long-distance services at city zoom. Capsules with a
+train icon and service label mark estimated positions along the feed's trip
+shapes. When the reference, mode and both stops identify one line, the capsule
+uses its color, follows its lane where nearby geometry is available, and
+highlights that lane on hover. Capsules make room for nearby labels while
+their attachment dots stay on the tracks. The overlay skips travel legs longer
+than 20 minutes. Click a marker for details. The overlay follows the map's mode
+filters and applies operator filters to capsules matched to a line. Its trip paths come from
+Transitous, including where the static service bands have different geometry.
+See [the current probe and remaining coverage questions](live-vehicle-positions.md).
+
+The following describes the August 2026 v1 probe.
+
 Also works, and better than expected. Required parameters are `min`, `max`
 (`lat,lon` corners), `zoom`, `startTime`, `endTime`.
 
@@ -238,6 +252,11 @@ different question and a different endpoint.
 4. **Alerts** — once there is evidence the feeds actually carry them.
 
 ## 5. Terms, and what a browser can and cannot honour
+
+**Current policy.** Transitous accepts browser `Referer` identification when the
+site publishes contact information. It also requires visible source attribution
+and asks projects to coordinate significant load. The notes below record the
+earlier policy assessment. [Transitous usage policy](https://transitous.org/api/)
 
 Transitous is free for open-source, non-commercial use, requires a descriptive
 `User-Agent` with contact details, requires visible attribution, and asks to be
