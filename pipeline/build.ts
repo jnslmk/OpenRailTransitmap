@@ -41,6 +41,7 @@ import { conflateCorridors } from './lib/corridor.ts';
 import {
   chainLengthM,
   dampTransientBumps,
+  dampedSegmentFlags,
   resolveTapers,
   slotOffset,
   trimEnd,
@@ -850,8 +851,12 @@ async function main() {
   const initialSlots: Map<string, number>[] = segInfos.map(
     (seg) => new Map(seg.lineIds.map((id, idx) => [id, slotOffset(idx, seg.lineIds.length)])),
   );
+  const undampedSegments = segInfos.map((segment, segIdx) => ({
+    ...segment,
+    slots: initialSlots[segIdx],
+  }));
   const { segments: dampedSegments, damped: dampedBumps } = dampTransientBumps(
-    segInfos.map((segment, segIdx) => ({ ...segment, slots: initialSlots[segIdx] })),
+    undampedSegments,
     lineModes,
   );
   if (dampedBumps > 0) {
@@ -867,12 +872,7 @@ async function main() {
   const ldCounts = segInfos.map(
     (seg) => seg.lineIds.filter((id) => lineModes.get(id) === 'longdistance').length,
   );
-  const dampedSegment = segInfos.map((seg, segIdx) =>
-    seg.lineIds.some(
-      (id) =>
-        Math.abs((segSlots[segIdx].get(id) ?? 0) - (initialSlots[segIdx].get(id) ?? 0)) > 1e-9,
-    ),
-  );
+  const dampedSegment = dampedSegmentFlags(undampedSegments, dampedSegments);
   const segCollapsedSlots = segInfos.map((seg, segIdx) =>
     ldCounts[segIdx] === 0 || (dampedSegment[segIdx] && ldCounts[segIdx] < 3)
       ? segSlots[segIdx]

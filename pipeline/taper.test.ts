@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Mode } from '../shared/lnvg.ts';
 import { buildStopMarks } from './lib/stopmarks.ts';
+import { metres } from './lib/track.ts';
 import {
   slotOffset,
   taperLengthM,
@@ -21,12 +22,46 @@ import {
   splitByLength,
   buildTaper,
   dampTransientBumps,
+  dampedSegmentFlags,
   resolveTapers,
   TAPER_STEPS,
   type Coord,
   type TaperSegment,
 } from './lib/taper.ts';
-import { metres } from './lib/track.ts';
+
+test('damped flags match split and reordered output to the original bundle', () => {
+  const trunk: TaperSegment = {
+    lineIds: ['a', 'b'],
+    chains: [],
+    slots: new Map([
+      ['a', -0.5],
+      ['b', 0.5],
+    ]),
+  };
+  const branch: TaperSegment = {
+    lineIds: ['a', 'b', 'x'],
+    chains: [],
+    slots: new Map([
+      ['a', -1],
+      ['b', 0],
+      ['x', 1],
+    ]),
+  };
+  const split: TaperSegment = {
+    lineIds: ['b', 'a', 'x'],
+    chains: [],
+    slots: new Map([
+      ['a', -0.5],
+      ['b', 0.5],
+      ['x', 1.5],
+    ]),
+  };
+  assert.deepEqual(dampedSegmentFlags([trunk, branch], [split, trunk, branch]), [
+    true,
+    false,
+    false,
+  ]);
+});
 
 /** Metres, at Braunschweig's latitude, as a longitude/latitude delta. */
 const M_LAT = 1 / 111320;
@@ -777,6 +812,38 @@ test('dampTransientBumps keeps trunk slots steady across a short A -> A+x -> A b
   assert.equal(dampedMid.slots.get('x'), 1.5);
   const tapers = resolveTapers(segments, modes);
   assert.equal(tapers.diagnostics.tapered, 0);
+});
+
+test('split output retains the right damped status for each chain', () => {
+  const north = eastward(10.52, 52.26, 400);
+  const bump = eastward(north.at(-1)![0], north.at(-1)![1], 60);
+  const south = eastward(bump.at(-1)![0], bump.at(-1)![1], 400);
+  const trunk: TaperSegment = {
+    lineIds: ['a', 'b'],
+    chains: [north, south],
+    slots: new Map([
+      ['a', -0.5],
+      ['b', 0.5],
+    ]),
+  };
+  const branch: TaperSegment = {
+    lineIds: ['a', 'b', 'x'],
+    chains: [bump, eastward(10.54, 52.26, 400)],
+    slots: new Map([
+      ['a', -1],
+      ['b', 0],
+      ['x', 1],
+    ]),
+  };
+  const modes = new Map<string, Mode>([
+    ['a', 'longdistance'],
+    ['b', 'longdistance'],
+    ['x', 'suburban'],
+  ]);
+  const result = dampTransientBumps([trunk, branch], modes);
+  assert.equal(result.damped, 1);
+  assert.equal(result.segments.length, 3);
+  assert.deepEqual(dampedSegmentFlags([trunk, branch], result.segments), [false, true, false]);
 });
 
 test('dampTransientBumps keeps continuing slots steady across a short A -> A-x -> A dip', () => {
