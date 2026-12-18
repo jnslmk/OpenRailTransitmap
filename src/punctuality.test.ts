@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import departureSamples from '../data/punctuality-samples.json' with { type: 'json' };
 import {
   bands,
+  lineDepartureSample,
   lineScore,
   stationScoreName,
   type LineScore,
@@ -15,6 +17,24 @@ const line: LineScore = {
   hist: [3000, 5000, 1000, 1000],
   stations: { 'Hannover Hbf': sample },
 };
+
+test('bundled short samples are available to the inspector without becoming reliability scores', () => {
+  const recorded: PunctualityFile = {
+    generated: '2026-12-16',
+    source: 'test',
+    attribution: 'test',
+    window: { from: '2025-12', to: '2026-11', months: 12 },
+    bucketEdges: [0, 1, 6, 16],
+    onTimeThresholdMin: 6,
+    lines: { 'suburban|gvh|s21': line },
+  };
+  assert.equal(Object.keys(departureSamples).length, 17);
+  assert.equal(lineDepartureSample('coach|flixbus|144')?.scheduled, 135);
+  assert.equal(lineDepartureSample('tram|gvh|12')?.onTime, 99);
+  for (const id of Object.keys(departureSamples)) assert.equal(lineScore(recorded, id), null);
+  assert.equal(lineDepartureSample('tram|gvh|16'), null);
+  assert.equal(lineScore(recorded, 'suburban|gvh|s21'), line);
+});
 
 test('bands use all scheduled departures, including the exact number cancelled', () => {
   const shares = bands(line, [0, 1, 6, 16], 6);

@@ -6,6 +6,7 @@
  * pipeline/punctuality.ts from Deutsche Bahn's published delay record and
  * shipped next to lines.json. The map can load independently of the scores.
  */
+import departureSamples from '../data/punctuality-samples.json' with { type: 'json' };
 
 export type TimeOfDayBand = 'night' | 'morning' | 'midday' | 'afternoon' | 'evening';
 
@@ -31,6 +32,19 @@ export interface LineScore {
   byDayOfWeek?: Record<string, StationScore>;
   /** Set on scores built from sampled live predictions, with their own window. */
   sampled?: PunctualityFile['window'];
+}
+
+/** Short, incomplete snapshots used only in the line inspector. */
+export interface DepartureSample {
+  source: 'flixbus' | 'gtfs.de';
+  from: string;
+  to: string;
+  thresholdMin: number;
+  predicted: number;
+  onTime: number;
+  scheduled?: number;
+  median: number;
+  p90: number;
 }
 
 export interface PunctualityFile {
@@ -68,6 +82,12 @@ function fetchScores(url: string): Promise<PunctualityFile | null> {
     .then((r) => (r.ok ? (r.json() as Promise<PunctualityFile>) : null))
     .then((file) => (file?.lines && file.window && Array.isArray(file.bucketEdges) ? file : null))
     .catch(() => null);
+}
+
+const samples = departureSamples as Readonly<Record<string, DepartureSample>>;
+
+export function lineDepartureSample(lineId: string): DepartureSample | null {
+  return Object.hasOwn(samples, lineId) ? samples[lineId] : null;
 }
 
 /**

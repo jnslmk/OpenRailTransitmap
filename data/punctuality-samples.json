@@ -1,0 +1,188 @@
+{
+  "tram|gvh|12": {
+    "source": "gtfs.de",
+    "from": "2026-12-12",
+    "to": "2026-12-12",
+    "thresholdMin": 6,
+    "predicted": 99,
+    "onTime": 99,
+    "median": 0.82,
+    "p90": 1.7
+  },
+  "coach|flixbus|144": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 43,
+    "onTime": 11,
+    "scheduled": 135,
+    "median": 9.25,
+    "p90": 96.05
+  },
+  "coach|flixbus|167": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 16,
+    "onTime": 3,
+    "scheduled": 105,
+    "median": 14.78,
+    "p90": 48
+  },
+  "coach|flixbus|172": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 4,
+    "onTime": 1,
+    "scheduled": 56,
+    "median": 14.03,
+    "p90": 29.33
+  },
+  "coach|flixbus|173": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 18,
+    "onTime": 9,
+    "scheduled": 77,
+    "median": 5.37,
+    "p90": 16.33
+  },
+  "coach|flixbus|182": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 43,
+    "onTime": 8,
+    "scheduled": 115,
+    "median": 13.63,
+    "p90": 42.87
+  },
+  "coach|flixbus|198": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 57,
+    "onTime": 9,
+    "scheduled": 140,
+    "median": 30.17,
+    "p90": 105
+  },
+  "coach|flixbus|1324": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 36,
+    "onTime": 8,
+    "scheduled": 126,
+    "median": 19.75,
+    "p90": 96.95
+  },
+  "coach|flixbus|n05": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 31,
+    "onTime": 13,
+    "scheduled": 126,
+    "median": 7.17,
+    "p90": 23.72
+  },
+  "coach|flixbus|n24": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 10,
+    "onTime": 4,
+    "scheduled": 130,
+    "median": 6.7,
+    "p90": 37.92
+  },
+  "coach|flixbus|n33": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 10,
+    "onTime": 5,
+    "scheduled": 114,
+    "median": 3.55,
+    "p90": 35
+  },
+  "coach|flixbus|n66": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 42,
+    "onTime": 10,
+    "scheduled": 111,
+    "median": 17.47,
+    "p90": 42.92
+  },
+  "coach|flixbus|n67": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 21,
+    "onTime": 3,
+    "scheduled": 80,
+    "median": 12.07,
+    "p90": 50.72
+  },
+  "coach|flixbus|n73": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 24,
+    "onTime": 5,
+    "scheduled": 162,
+    "median": 13.55,
+    "p90": 39.9
+  },
+  "coach|flixbus|n367": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 28,
+    "onTime": 13,
+    "scheduled": 150,
+    "median": 7.6,
+    "p90": 19.57
+  },
+  "coach|flixbus|n881": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 28,
+    "onTime": 14,
+    "scheduled": 118,
+    "median": 5.7,
+    "p90": 156.4
+  },
+  "coach|flixbus|n1325": {
+    "source": "flixbus",
+    "from": "2026-12-11",
+    "to": "2026-12-15",
+    "thresholdMin": 6,
+    "predicted": 53,
+    "onTime": 22,
+    "scheduled": 180,
+    "median": 7.62,
+    "p90": 28.42
+  }
+}
