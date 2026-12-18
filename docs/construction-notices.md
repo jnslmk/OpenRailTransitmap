@@ -104,3 +104,80 @@ sampled alerts alone satisfy neither condition. Show them as train-level
 advisories first. Only promote a notice when the departure, section, work
 window and effect can be independently verified. A shared track alone keeps
 the impact unknown.
+
+## Local GTFS pilot, 18 December 2026
+
+The local pilot separates train observations from InfraGO restrictions. The
+historical sample has no verified work-site link or diversion path. Its map uses
+the 14 December published timetable shape from the 17 December evaluation. The
+17 December feed header was 18:05:14 UTC. Its 34 trip records cover four alerts
+about construction or repairs. Seven records have skipped calls. None reports a
+whole-trip cancellation. A skipped call does not establish a cancellation or a
+cause. The timetable comparisons are scheduled changes, not delay predictions.
+
+A separate feed downloaded on 18 December has header time **10:39:14 UTC** and
+SHA-256 `8d5a8a5dab40f76ae0dd834778898b9b7d06707110e926eebd6117542b1ad25c`.
+It contains 108,090 trip updates and 407 alerts. Five are coded with cause
+`CONSTRUCTION`, and none with effect `DETOUR`. A German and English text search
+found 107 construction or repair candidates. Of those, 102 have trip selectors, including
+the five coded construction alerts. All 102 report an unknown effect. Their 979
+selectors cover 828 distinct trip ID and date pairs. Among those candidate pairs,
+135 updates report a skipped call, 772 report a departure delay, and none reports
+a whole-trip cancellation. These counts are one snapshot, not coverage or
+confirmed construction impacts. Text matching can miss notices and can include
+unrelated text. Alert selectors can
+repeat a trip. Alerts can name a stop or route, and a matched trip update does
+not prove that all its changes resulted from the alert.
+
+[gtfs.de](https://gtfs.de/en/realtime/) states that the feed updates every ten
+seconds, is available under CC BY-SA 4.0, and has no completeness guarantee.
+The local extractor reads a file once. It does not poll, distribute a feed, or
+query per browser. It requires a trip ID and service date for a join. It declines
+frequency instances with start times and duplicate updates. It does not inspect
+static frequency schedules, so even a unique trip ID and date remains a candidate
+match.
+It reports departure delays and absolute departure predictions, skipped calls,
+and explicit trip cancellations. Arrival-only predictions are not decoded. A
+detour alert without reliable trip-specific geometry remains a text alert. The
+pilot decodes GTFS-Realtime Shape entities linked through TripModifications to a
+detour alert and one dated, timed trip. It rejects ambiguous links and
+differential feeds. TripUpdate shape references without an explicit modification
+link are not drawn. The shape is the full modified trip path, not just the
+changed section. Current trip IDs are not joined to timetable coordinates.
+
+To run this local test, prepare the ignored data directory and start Vite:
+
+```bash
+mkdir -p .work/gtfs-pilot
+cp /path/to/preserved/.work/gtfs/trips.json .work/gtfs-pilot/2026-12-17-trips.json
+curl -fsSL https://realtime.gtfs.de/realtime-free.pb -o .work/gtfs-pilot/realtime.pb
+node --import tsx pipeline/gtfs-pilot.ts .work/gtfs-pilot/realtime.pb .work/gtfs-pilot/current.json
+npm run dev
+```
+
+Open `/gtfs-pilot.html`. The historical file is optional; without it the current
+extract remains readable and the historical map is hidden. Use the existing local
+map assets described in [the pipeline guide](pipeline.md). The local data endpoint
+is available only from the Vite development server and is excluded from builds.
+Do not publish the extracts without reviewing the source licences and attribution.
+
+### Reroute viewer refresh
+
+The feed downloaded again on 18 December has header time **11:17:44 UTC** and
+SHA-256 `1a952f3640b3fa0a84ab1d7d86cbebb13ec9e0d30cf22964ee39f85ecf1fd085`.
+It contains 412 alerts, no coded detours, no Shape entities, and no
+TripModifications. It also has 91 duplicate entity ID occurrences; the decoder
+rejects paths that depend on those ambiguous IDs. The viewer has no real path to
+draw from this snapshot. Two earlier snapshots sampled from the first 16 MiB of the
+[16 December archive](https://mirror.traines.eu/german-gtfs-rt/2026-12-16.tar.br)
+also contained no Shape entities or TripModifications. These observations do not
+establish what other snapshots contain.
+
+Open `/gtfs-reroutes.html` after generating the local extract. The viewer draws
+only a full feed's provider-supplied Shape when a TripModifications record names
+one trip, date, start time and shape, and explicitly links an active DETOUR alert
+that selects the same departure. It rejects conflicting shape references,
+unsupported alert selector constraints, missing or duplicate shapes, and
+malformed geometry. It cannot resolve shapes from static GTFS. The GTFS
+[protobuf specification](https://gtfs.org/documentation/realtime/proto/) marks
+Shape and TripModifications as experimental.

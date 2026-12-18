@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>GTFS pilot | OpenRailTransitmap</title>
+    <style>
+      main.without-history {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          14px/1.4 'Fira Sans',
+          system-ui,
+          sans-serif;
+        color: #152638;
+        background: white;
+        --blue: #014895;
+        --line: #dbe1e5;
+      }
+      header,
+      nav,
+      section,
+      footer,
+      .metrics,
+      .legend {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+        justify-content: space-between;
+      }
+      header b {
+        font-size: 17px;
+      }
+      small,
+      .small,
+      footer {
+        font-size: 12px;
+        color: #485869;
+      }
+      header small {
+        display: block;
+      }
+      main {
+        display: grid;
+        grid-template-columns: 365px 1fr;
+        height: calc(100dvh - 68px);
+      }
+      aside {
+        overflow: auto;
+        border-right: 1px solid var(--line);
+      }
+      .group {
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+        background: white;
+        border: 1px solid #bbc6d1;
+        border-radius: 5px;
+        cursor: pointer;
+        padding: 8px;
+      }
+      button:hover,
+      select:hover {
+        border-color: var(--blue);
+      }
+      select {
+        width: 100%;
+        font-weight: 600;
+        font-size: 13px;
+        min-height: 42px;
+      }
+      h1 {
+        font-size: 21px;
+        line-height: 1.23;
+        letter-spacing: -0.5px;
+        margin: 10px 0 6px;
+      }
+      h2 {
+        font-size: 14px;
+        margin: 0 0 6px;
+      }
+      p {
+        margin: 5px 0;
+      }
+      label,
+      summary {
+        font-weight: 650;
+        font-size: 13px;
+      }
+      label {
+        display: block;
+        margin-bottom: 5px;
+      }
+      .badge {
+        background: #9e1830;
+        color: white;
+        font-weight: 720;
+        border-radius: 4px;
+        padding: 3px 8px;
+      }
+      #date {
+        display: flex;
+        background: #eef2f6;
+        border-radius: 6px;
+        padding: 3px;
+        margin: 5px 0 9px;
+      }
+      #date button {
+        flex: 1;
+        border: none;
+        background: transparent;
+        padding: 8px 2px;
+        font-weight: 600;
+        font-size: 13px;
+      }
+      #date button[aria-pressed='true'] {
+        background: white;
+        color: var(--blue);
+        box-shadow: 0 1px 3px #17304a40;
+      }
+      .metrics {
+        justify-content: space-between;
+        gap: 4px;
+        font-size: 12px;
+      }
+      .metrics b {
+        font-size: 17px;
+        margin-right: 2px;
+      }
+      .metrics span {
+        color: #35485b;
+      }
+      .metrics span:nth-child(2) {
+        color: #8c4200;
+      }
+      .bar {
+        height: 5px;
+        display: flex;
+        overflow: hidden;
+        border-radius: 4px;
+        background: #ccd5df;
+        margin: 8px 0;
+      }
+      .bar i {
+        background: #136c65;
+      }
+      .bar i + i {
+        background: #bb6112;
+      }
+      #map {
+        height: 100%;
+        width: 100%;
+      }
+      .canvas {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+      }
+      .legend {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        right: 60px;
+        flex-wrap: wrap;
+        gap: 6px;
+        pointer-events: none;
+      }
+      .legend span,
+      #fit {
+        background: #fff;
+        border-radius: 5px;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 7px 9px;
+        box-shadow: 0 1px 5px #172c4830;
+      }
+      .legend span:before {
+        content: '';
+        display: inline-block;
+        vertical-align: middle;
+        margin-right: 6px;
+        width: 14px;
+        border-top: 4px solid #014895;
+      }
+      .legend .skip:before,
+      .legend .removed:before,
+      .legend .added:before {
+        border: none;
+        content: '×';
+        color: #a32925;
+        font-weight: 800;
+        line-height: 1;
+        font-size: 17px;
+      }
+      .legend .removed:before {
+        content: '−';
+        color: #994800;
+      }
+      .legend .added:before {
+        content: '+';
+        color: #136c65;
+      }
+      #fit {
+        position: absolute;
+        bottom: 32px;
+        left: 12px;
+        color: var(--blue);
+      }
+      .impact {
+        border-left: 3px solid #b35906;
+        padding: 7px 10px;
+        background: #fff4e2;
+        margin: 9px 0;
+        color: #783600;
+      }
+      .impact.rt {
+        border-color: #ae302d;
+        color: #88211e;
+        background: #fff0ef;
+      }
+      .impact b {
+        display: block;
+      }
+      .muted {
+        color: #536272;
+        font-size: 13px;
+      }
+      .call {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr 52px 52px;
+        gap: 5px;
+        align-items: center;
+        border: 0;
+        text-align: left;
+        font-size: 12px;
+        border-radius: 0;
+        padding: 8px 0;
+        border-bottom: 1px solid #e4e8ed;
+        font-variant-numeric: tabular-nums;
+      }
+      .call span:not(:first-child) {
+        text-align: right;
+      }
+      .call:hover {
+        background: #f1f6fa;
+      }
+      .call strong {
+        display: block;
+        font-size: 11px;
+      }
+      .removed,
+      .changed {
+        color: #8b4305;
+      }
+      .skip {
+        color: #ac2828;
+      }
+      .added {
+        color: #006953;
+      }
+      .call.head {
+        color: #536272;
+      }
+      .call.head:hover {
+        background: none;
+      }
+      details {
+        font-size: 12px;
+        color: #47596b;
+        padding: 12px 16px;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--blue);
+      }
+      a {
+        color: var(--blue);
+      }
+      footer {
+        flex-wrap: wrap;
+        padding: 8px 16px 16px;
+        gap: 4px 10px;
+      }
+      .maplibregl-popup-content {
+        padding: 10px !important;
+      }
+      .maplibregl-popup-content p {
+        margin: 0;
+      }
+      #table {
+        margin-top: 8px;
+      }
+      .right {
+        text-align: right;
+      }
+      #examples {
+        display: flex;
+        gap: 4px;
+        flex-wrap: wrap;
+        margin-top: 7px;
+      }
+      #examples button {
+        font-size: 12px;
+        padding: 5px 8px;
+        color: var(--blue);
+      }
+      @media (max-width: 780px) {
+        main {
+          display: flex;
+          flex-direction: column;
+          height: auto;
+        }
+        aside {
+          border: 0;
+          overflow: visible;
+        }
+        .canvas {
+          height: 40dvh;
+          min-height: 265px;
+          order: -1;
+          position: sticky;
+          top: 0;
+          z-index: 3;
+          border-bottom: 1px solid var(--line);
+        }
+        header {
+          padding: 9px 12px;
+        }
+        header b {
+          font-size: 15px;
+        }
+        header small,
+        .right {
+          font-size: 11px;
+        }
+        .group {
+          padding: 11px 13px;
+        }
+        .legend {
+          top: 8px;
+          left: 8px;
+          gap: 3px;
+        }
+        .legend span {
+          font-size: 11px;
+          padding: 4px 6px;
+        }
+        h1 {
+          font-size: 18px;
+        }
+        .call {
+          font-size: 13px;
+          min-height: 42px;
+        }
+      }
+      .credit {
+        position: absolute;
+        bottom: 0;
+        right: 0;
+        font-size: 11px;
+        padding: 3px 6px;
+        background: #fffe;
+        color: #334657;
+      }
+      .legend .changed:before {
+        content: 'Δ';
+        border: 0;
+        color: #994800;
+      }
+      #fit {
+        bottom: 22px;
+      }
+      .canvas .maplibregl-popup-content {
+        font: 600 13px system-ui;
+        padding: 9px;
+      }
+      .canvas .maplibregl-popup {
+        z-index: 5;
+      }
+      .canvas {
+        isolation: isolate;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div><b>GTFS pilot</b><small>OpenRailTransitmap / Germany</small></div>
+      <div class="right" id="history-stamp">
+        <b>17 Dec 2026</b><small>Snapshot 18:05:14 UTC, historical</small>
+      </div>
+    </header>
+    <main>
+      <aside>
+        <div class="group">
+          <h2>Latest local feed extract</h2>
+          <div id="current">Loading local extract…</div>
+          <p><a href="/gtfs-reroutes.html">View provider reroutes</a></p>
+          <p class="small">
+            The extract does not refresh automatically or link to an InfraGO work site.
+          </p>
+        </div>
+        <div class="group" id="historical-select">
+          <label for="trains">34 trip records in 4 construction or repair alerts</label
+          ><select id="trains"></select>
+          <div id="examples"></div>
+        </div>
+        <div class="group" id="historical-service">
+          <section id="service"></section>
+          <h1 id="route"></h1>
+          <div class="muted" id="operator"></div>
+          <div id="live"></div>
+          <div class="small">
+            Alert effect: unknown. A link between this trip’s changes and a particular work site is
+            unconfirmed. The map shows the published scheduled shape, not a diversion.
+          </div>
+        </div>
+        <div class="group" id="historical-comparison">
+          <h2>Compare the 14 Dec timetable with</h2>
+          <div id="date"></div>
+          <div class="metrics" id="counts"></div>
+          <div class="bar" id="bar"></div>
+          <div class="small">All 34 records for 17 Dec, including codeshares</div>
+          <div id="diff"></div>
+          <div id="table"></div>
+        </div>
+        <details id="historical-method">
+          <summary>How trips were matched</summary>
+          <p>
+            Each alert names a trip and service date. Realtime skipped calls match the 14 Dec
+            schedule by stop ID and sequence. A skipped call alone cannot confirm cancellation or
+            diversion.
+          </p>
+          <p>
+            Historical matches require one service on 17 Dec with the same operator, line and
+            departure minute, and both endpoints within 600 m. Calendar exceptions apply. Times
+            shown are local. Stops are compared by location. A separate check flags possible matches
+            within 15 minutes if every scheduled stop also matches in order. These remain unmatched
+            in the totals. A missing match does not establish cancellation.
+          </p>
+          <p>
+            These are timetable revisions. The alert does not establish their cause. The line on the
+            map is the 14 Dec published shape. Earlier archives only provide stops and times.
+          </p>
+          <p id="keys"></p>
+        </details>
+        <footer>
+          <a href="https://gtfs.de/en/realtime/">gtfs.de realtime, CC BY-SA 4.0</a
+          ><a href="https://gtfs.de/en/feeds/">DELFI via gtfs.de, CC BY 4.0</a
+          ><a href="https://mirror.traines.eu/german-gtfs/">Timetable archive</a
+          ><span
+            >The historical map uses these feeds when available. Shapes © OpenStreetMap
+            contributors, ODbL 1.0.</span
+          >
+        </footer>
+      </aside>
+      <div class="canvas" id="historical-map">
+        <div id="map"></div>
+        <div class="legend" id="legend"></div>
+        <a class="credit" href="https://www.openstreetmap.org/copyright"
+          >© OpenStreetMap contributors</a
+        ><button id="fit">Fit whole trip</button>
+      </div>
+    </main>
+    <script type="module" src="/src/gtfs-pilot.js"></script>
+  </body>
+</html>

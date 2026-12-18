@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { defineConfig } from 'vite';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 
 /**
  * The commit the bundle is built from, for the footer's build stamp.
@@ -30,6 +32,32 @@ const stamp = buildStamp();
  */
 export default defineConfig({
   base: process.env.PAGES_BASE ?? '/',
+  plugins: [
+    {
+      name: 'local-gtfs-pilot-data',
+      apply: 'serve',
+      configureServer(server) {
+        server.middlewares.use('/gtfs-pilot-data', (req, res, next) => {
+          const files: Record<string, string> = {
+            '/trips.json': '2026-12-17-trips.json',
+            '/current.json': 'current.json',
+          };
+          const file = files[(req.url ?? '').split('?')[0]];
+          if (!file) return next();
+          void readFile(resolve('.work/gtfs-pilot', file))
+            .then((data) => {
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Cache-Control', 'no-store');
+              res.end(data);
+            })
+            .catch(() => {
+              res.statusCode = 404;
+              res.end('Local pilot data unavailable');
+            });
+        });
+      },
+    },
+  ],
   define: {
     __BUILD_COMMIT__: JSON.stringify(stamp.commit),
     __BUILD_TIME__: JSON.stringify(stamp.time),
