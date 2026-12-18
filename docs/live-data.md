@@ -154,10 +154,12 @@ tab is on screen; a failure leaves the plan showing and is retried later.
 
 ## 2. Trains moving along the lines — `/api/v1/map/trips`
 
-**Current overlay.** Explore's **Live trains** control uses `/api/v6/map/trips`
-for regional, S-Bahn and long-distance services at city zoom. Capsules with a
-train icon and service label mark estimated positions along the feed's trip
-shapes. When the reference, mode and both stops identify one line, the capsule
+**Current overlay.** Explore's **Train & tram positions** control uses
+`/api/v6/map/trips` at city zoom. It estimates positions along trip shapes from
+live stop times for regional rail, S-Bahn, long-distance rail and trams. If the
+viewport has no tram estimates from live timing, it shows timetable estimates
+on tram capsules labeled **Scheduled**. When the reference, mode and both
+stops identify one line, the capsule
 uses its color, follows its lane where nearby geometry is available, and
 highlights that lane on hover. Capsules make room for nearby labels while
 their attachment dots stay on the tracks. The overlay skips travel legs longer

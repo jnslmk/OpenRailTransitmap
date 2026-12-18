@@ -162,7 +162,7 @@ export function mountLiveTrains(
   control.className = 'maplibregl-ctrl live-trains';
   control.innerHTML = `
     <button type="button" class="live-trains-toggle" aria-pressed="false" aria-describedby="live-trains-status">
-      <span class="live-trains-icon" aria-hidden="true"></span>Live trains
+      <span class="live-trains-icon" aria-hidden="true"></span>Train &amp; tram positions
     </button>
     <span id="live-trains-status" class="live-trains-status sr-only" role="status"></span>`;
   const button = control.querySelector<HTMLButtonElement>('button')!;
@@ -217,9 +217,14 @@ export function mountLiveTrains(
         properties: { trainId: string; lineId: string; colour: string; ref: string };
       }
     >();
-    for (const train of next) {
+    const visible = next.flatMap((train) => {
       const badge = badgeFor(train);
-      if (!badge) continue;
+      return badge ? [{ train, badge }] : [];
+    });
+    // A scheduled copy of a live service can have a different feed trip ID.
+    const hasLiveTrams = visible.some(({ train }) => train.mode === 'tram' && train.realTime);
+    for (const { train, badge } of visible) {
+      if (hasLiveTrams && !train.realTime) continue;
       positions.push(train);
       const lane = badge.lineId && trainLanePoint(map, train.at, badge.lineId, train.mode);
       capsules.set(train.id, {
@@ -229,7 +234,7 @@ export function mountLiveTrains(
           trainId: train.id,
           colour: lane ? badge.colour : NEUTRAL_TRAIN_COLOUR,
           lineId: (lane && badge.lineId) || '',
-          ref: badge.ref,
+          ref: train.realTime ? badge.ref : `${badge.ref} Scheduled`,
         },
       });
     }
@@ -312,21 +317,20 @@ export function mountLiveTrains(
       if (document.hidden || !active) return;
       if (!ready) say('Loading map…');
       else if (!TRAIN_MODES.some((mode) => modes.has(mode)))
-        say('Enable a rail mode to see trains.');
-      else say('Zoom in to see trains.');
+        say('Enable a supported rail mode to see vehicles.');
+      else say('Zoom in to see vehicles.');
       return;
     }
     const now = Date.now();
     if (runs && cachedBounds && surrounds(cachedBounds, bounds) && now - loadedAt < MAX_AGE_MS) {
       paint(trainPositions(runs, now, modes, bounds));
       if (failed) say('Update unavailable. Showing the last estimate.');
-      else
-        say(
-          positions.length ? 'Estimates from live stop times' : 'No trains with live timing here.',
-        );
+      else if (positions.some((position) => !position.realTime))
+        say('Scheduled trams use timetable estimates.');
+      else say(positions.length ? 'Estimates from live stop times' : 'No vehicle estimates here.');
     } else {
       paint([]);
-      say(failed ? 'Live trains unavailable. Retrying…' : 'Loading live trains…');
+      say(failed ? 'Vehicle positions unavailable. Retrying…' : 'Loading vehicle positions…');
     }
   }
 
@@ -431,7 +435,9 @@ export function mountLiveTrains(
       timeStyle: 'short',
       timeZone: train.timezone || 'Europe/Berlin',
     }).format(train.nextTime);
-    return `${train.kind === 'dwell' ? 'ETD' : 'ETA'} ${time}`;
+    const departure = train.kind === 'dwell';
+    const prefix = train.realTime ? (departure ? 'ETD' : 'ETA') : departure ? 'Dep.' : 'Arr.';
+    return `${prefix} ${time}`;
   }
 
   function describe(train: TrainPosition): HTMLElement {
@@ -442,7 +448,7 @@ export function mountLiveTrains(
     location.textContent =
       train.kind === 'dwell' ? `At ${train.to}` : `${train.from} → ${train.to}`;
     const timing = document.createElement('p');
-    const description = train.kind === 'dwell' ? 'Estimated stop' : 'Estimated position';
+    const description = train.realTime ? 'Estimate from live stop times' : 'Timetable estimate';
     timing.textContent = `${description}. ${timeLabel(train)}.`;
     row.append(title, location, timing);
     return row;
@@ -456,7 +462,7 @@ export function mountLiveTrains(
       return;
     }
     const signature = JSON.stringify(
-      trains.map((t) => [t.id, t.label, t.kind, t.from, t.to, t.nextTime, t.timezone]),
+      trains.map((t) => [t.id, t.label, t.kind, t.realTime, t.from, t.to, t.nextTime, t.timezone]),
     );
     if (signature === opened.signature) return;
     opened.signature = signature;
@@ -500,7 +506,7 @@ export function mountLiveTrains(
     return {
       lineId: typeof lineId === 'string' && lineId ? lineId : null,
       details: train && {
-        label: train.label,
+        label: train.realTime ? train.label : `${train.label} (scheduled)`,
         stop: train.to,
         time: timeLabel(train),
       },

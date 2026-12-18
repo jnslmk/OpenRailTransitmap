@@ -5,8 +5,8 @@ import { decodePolyline } from './routing.ts';
 
 type Coordinate = [number, number];
 export type TrainBounds = [west: number, south: number, east: number, north: number];
-export type TrainMode = Extract<Mode, 'regional' | 'suburban' | 'longdistance'>;
-export const TRAIN_MODES: readonly TrainMode[] = ['regional', 'suburban', 'longdistance'];
+export type TrainMode = Extract<Mode, 'regional' | 'suburban' | 'longdistance' | 'tram'>;
+export const TRAIN_MODES: readonly TrainMode[] = ['regional', 'suburban', 'longdistance', 'tram'];
 
 const FEED_MODES = new Map<string, TrainMode>([
   ['REGIONAL_RAIL', 'regional'],
@@ -14,6 +14,7 @@ const FEED_MODES = new Map<string, TrainMode>([
   ['LONG_DISTANCE', 'longdistance'],
   ['HIGHSPEED_RAIL', 'longdistance'],
   ['NIGHT_RAIL', 'longdistance'],
+  ['TRAM', 'tram'],
 ]);
 const MINUTE = 60_000;
 // A straight time-to-distance estimate becomes visibly misleading over long runs.
@@ -63,6 +64,7 @@ interface PositionDetails {
   id: string;
   label: string;
   mode: TrainMode;
+  realTime: boolean;
   fromStop: ReturnType<typeof stopLocation>;
   toStop: ReturnType<typeof stopLocation>;
   from: string;
@@ -123,7 +125,7 @@ export function readTrainRuns(segments: FeedTrainSegment[]): TrainRuns {
     for (const trip of raw.trips ?? []) {
       if (!trip.tripId) continue;
       const segment = {
-        label: trip.displayName || 'Train',
+        label: trip.displayName || (mode === 'tram' ? 'Tram' : 'Train'),
         mode,
         departure,
         arrival,
@@ -176,11 +178,12 @@ export function trainPositions(
 ): TrainPosition[] {
   const positions: TrainPosition[] = [];
   for (const [id, run] of runs) {
-    const active = run.find((leg) => leg.departure <= now && now < leg.arrival);
+    const isActive = (leg: Segment) => leg.departure <= now && now < leg.arrival;
+    const active = run.find((leg) => leg.realTime && isActive(leg)) ?? run.find(isActive);
     if (active) {
       const duration = active.arrival - active.departure;
       if (
-        !active.realTime ||
+        (!active.realTime && active.mode !== 'tram') ||
         !modes.has(active.mode) ||
         duration > MAX_POINT_INTERVAL ||
         !intersects(active.bounds, viewport)
@@ -190,6 +193,7 @@ export function trainPositions(
         id,
         label: active.label,
         mode: active.mode,
+        realTime: active.realTime,
         fromStop: stopLocation(active.from),
         toStop: stopLocation(active.to),
         from: active.from.name,
@@ -207,8 +211,8 @@ export function trainPositions(
     if (
       !next ||
       !previous ||
-      !next.realTime ||
-      !previous.realTime ||
+      next.realTime !== previous.realTime ||
+      (!next.realTime && next.mode !== 'tram') ||
       !modes.has(next.mode) ||
       !next.from.stopId ||
       previous.to.stopId !== next.from.stopId ||
@@ -222,6 +226,7 @@ export function trainPositions(
         id,
         label: next.label,
         mode: next.mode,
+        realTime: next.realTime,
         fromStop: stopLocation(next.from),
         toStop: stopLocation(next.to),
         kind: 'dwell',

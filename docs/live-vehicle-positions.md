@@ -38,3 +38,28 @@ One `/api/v6/map/trips` request returned HTTP 200 from MOTIS v2.11.4 at 09:51:50
 4. **Bound request volume.** Offer the overlay at city zoom with a viewport-size cap, refresh about once a minute only while enabled and visible, reuse the fetched area during nearby pans, and animate locally. Transitous accepts browser `Referer` with published contact information and requires visible source attribution. Coordinate sustained polling with Transitous before rollout. A shared cache is an option if measured demand warrants it. [Transitous usage policy](https://transitous.org/api/)
 
 Before release, measure transfer sizes and match rates across several time windows, verify the displayed path against the map on shared tracks and known diversions, and find an operator feed with documented coordinate provenance for a reported-position pilot. The Hannover check verifies the API response only. It does not measure how close the estimated marker is to a vehicle.
+
+## Tram coverage
+
+At 12:15:43 UTC on 2026-12-18, the overlay algorithm produced these estimates from one Transitous response per city. Each query used a city bounding box, zoom 12 and a three-minute window from one minute before the sample time. The counts cover that snapshot and those bounds. Multiple feeds can describe the same trip. [MOTIS map trips API](https://github.com/motis-project/motis/blob/v2.11.4/openapi.yaml#L3044-L3139), [Transitous sources](https://transitous.org/sources/)
+
+| City | Estimates from live stop times | Timetable estimates |
+| --- | ---: | ---: |
+| Braunschweig | 0 | 29 |
+| Berlin | 132 | 0 |
+| Dresden | 116 | 0 |
+| Leipzig | 114 | 0 |
+| München | 78 | 0 |
+| Karlsruhe | 44 | 0 |
+
+Hannover's Stadtbahn came back as `SUBWAY`, with live timing on 188 of 250 segments in its sample. This overlay reads `TRAM` for tram positions. [Transitous sources](https://transitous.org/sources/)
+
+Braunschweig's Transitous response included 92 scheduled tram segments from the VBN feed. VRB's departure board did return live stop timing for BSVG, including a line 10 departure from Schloss scheduled at 12:16 UTC and estimated at 12:18:48 UTC. The EFA response allowed cross-origin access from `https://auskunft.vrb-online.de` when queried with the map's GitHub Pages origin. See the upstream check below for timing data already available through VBN. [VRB journey planner](https://auskunft.vrb-online.de/), [Schloss departure endpoint](https://bsvg.efa.de/vrbstd_relaunch/XML_DM_REQUEST?type_dm=stop&name_dm=Schloss&place_dm=Braunschweig&mode=direct&useRealtime=1&outputFormat=rapidJSON)
+
+### Braunschweig upstream check
+
+On 2026-12-18, the VBN GTFS Realtime snapshot at 12:25:30 UTC contained 14,522 trip updates. Of those, 27 trip IDs also appeared on Braunschweig tram segments in a Transitous map query for 12:25:48–12:28:48 UTC. For example, VBN trip `542965714` (line 2) carried stop delay updates, while Transitous returned Ludwigstraße → Schützenplatz as scheduled at 12:25–12:27 UTC. All 91 tram segments in that query had `realTime: false`. Matching the trip ID establishes overlap, while the cause of the missing live timing remains unverified. Transitous already configures VBN's static and realtime feeds and excludes BSVG from the duplicate DELFI timetable. [German feed configuration](https://github.com/public-transport/transitous/blob/main/feeds/de.json), [VBN realtime snapshot source](https://gtfsr.vbn.de/gtfsr_connect.bin), [MOTIS map trips API](https://github.com/motis-project/motis/blob/v2.11.4/openapi.yaml#L3044-L3139)
+
+The VBN snapshot and the DELFI service-alert snapshot at 12:21:50 UTC contained zero GTFS Realtime `VehiclePosition` entities. The VRB departure monitor supplied stop timing. A public source of reported BSVG tram coordinates remains unverified. [DELFI service-alert source](https://stc.traines.eu/mirror/german-delfi-gtfs-rt/latest.original.gtfs-sa.pbf), [GTFS Realtime VehiclePosition reference](https://gtfs.org/documentation/realtime/reference/#vehicleposition)
+
+Report the VBN overlap to the Transitous maintainers before adding another source. For a genuinely new realtime feed, the region configuration pairs the realtime entry with its static timetable by name. The provider's trip identifiers must also match the timetable. [Transitous realtime feed instructions](https://transitous.org/doc/#realtime-feeds), [Transitous contribution policy](https://github.com/public-transport/transitous/blob/main/AI_POLICY.md)
