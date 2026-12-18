@@ -76,6 +76,48 @@ test('scheduled and unsupported modes stay out of the overlay and feed trip IDs 
   assert.equal(trainPositions(runs, base, rail, view).length, 1);
 });
 
+test('tram estimates use the timetable without live coverage and follow the tram filter', () => {
+  const scheduled = segment({
+    mode: 'TRAM',
+    realTime: false,
+    trips: [{ tripId: 'scheduled', displayName: '1' }],
+  });
+  const onward = { ...scheduled, from: b, to: c, departure: time(11), arrival: time(13) };
+  const runs = readTrainRuns([scheduled, onward, segment()]);
+  const trams: ReadonlySet<Mode> = new Set(['tram']);
+  const [moving] = trainPositions(runs, base + minute, trams, view);
+  assert.equal(moving?.mode, 'tram');
+  assert.equal(moving?.realTime, false);
+  assert.equal(moving?.kind, 'point');
+  const [dwelling] = trainPositions(runs, base + 10.5 * minute, trams, view);
+  assert.equal(dwelling?.kind, 'dwell');
+  assert.equal(dwelling?.realTime, false);
+  assert.deepEqual(
+    trainPositions(runs, base + minute, rail, view).map(({ id }) => id),
+    ['test'],
+  );
+
+  const live = {
+    ...scheduled,
+    realTime: true,
+    trips: [{ tripId: 'live', displayName: '1' }],
+  };
+  const mixed = readTrainRuns([scheduled, live, segment()]);
+  assert.deepEqual(
+    trainPositions(mixed, base + minute, new Set(['tram', 'regional']), view).map(({ id }) => id),
+    ['scheduled', 'live', 'test'],
+  );
+  assert.deepEqual(
+    trainPositions(
+      readTrainRuns([scheduled, { ...onward, realTime: true }]),
+      base + 10.5 * minute,
+      trams,
+      view,
+    ),
+    [],
+  );
+});
+
 test('badge colors require a unique local line serving both feed stops', () => {
   const lines = [
     { id: 'one', mode: 'suburban' as const, ref: 'S1', colour: '#fed060' },
