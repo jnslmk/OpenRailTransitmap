@@ -460,6 +460,22 @@ export interface TaperSegment {
   slotsC?: ReadonlyMap<string, number>;
 }
 
+/** Match each output chain to its original bundle, including split chains. */
+export function dampedSegmentFlags(
+  original: readonly TaperSegment[],
+  output: readonly TaperSegment[],
+): boolean[] {
+  const key = (segment: TaperSegment) => [...segment.lineIds].sort().join('\u0000');
+  const slotsByBundle = new Map(original.map((segment) => [key(segment), segment.slots]));
+  return output.map((segment) => {
+    const originalSlots = slotsByBundle.get(key(segment));
+    if (!originalSlots) throw new Error('Damped segment has no original bundle');
+    return segment.lineIds.some(
+      (id) => Math.abs((segment.slots.get(id) ?? 0) - (originalSlots.get(id) ?? 0)) > 1e-9,
+    );
+  });
+}
+
 export interface ResolvedTaperStep {
   lineId: string;
   bundle: number;
