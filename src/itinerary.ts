@@ -123,7 +123,7 @@ export function journeyView(itinerary: Itinerary): {
 }
 
 /** Approximate planar distance in metres between two [lon, lat] points. */
-function approxMetres(a: [number, number], b: [number, number]): number {
+export function approxMetres(a: [number, number], b: [number, number]): number {
   const cos = Math.cos((((a[1] + b[1]) / 2) * Math.PI) / 180);
   const dx = (b[0] - a[0]) * 111320 * cos;
   const dy = (b[1] - a[1]) * 111320;
