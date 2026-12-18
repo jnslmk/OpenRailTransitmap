@@ -152,7 +152,12 @@ export function classify(tags: Record<string, string>): Mode | null {
   const route = tags.route;
   if (route === 'subway') return 'subway';
   if (route === 'tram') return 'tram';
-  if (route === 'light_rail') return 'suburban';
+  if (route === 'light_rail') {
+    const network = tags['network:short'] ?? tags.network;
+    // Hannover's street-running Stadtbahn uses both OSM route tags. Keep its
+    // tram IDs stable for the registry, stop lookups and punctuality data.
+    return network === 'GVH' && tags.operator === 'ÜSTRA' ? 'tram' : 'suburban';
+  }
   if (route !== 'train' && route !== 'monorail' && route !== 'funicular') return null;
 
   const service = tags.service ?? '';
