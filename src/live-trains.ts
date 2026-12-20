@@ -183,8 +183,9 @@ export function mountLiveTrains(
   const measure = document.createElement('canvas').getContext('2d')!;
   measure.font = '500 12px "Fira Sans", sans-serif';
 
-  function say(message: string) {
+  function say(message: string, visible = true) {
     if (status.textContent !== message) status.textContent = message;
+    status.classList.toggle('sr-only', !message || !visible);
   }
 
   function viewport(): TrainBounds {
@@ -326,8 +327,9 @@ export function mountLiveTrains(
       paint(trainPositions(runs, now, modes, bounds));
       if (failed) say('Update unavailable. Showing the last estimate.');
       else if (positions.some((position) => !position.realTime))
-        say('Scheduled trams use timetable estimates.');
-      else say(positions.length ? 'Estimates from live stop times' : 'No vehicle estimates here.');
+        say('Scheduled trams use timetable estimates.', false);
+      else if (positions.length) say('Estimates from live stop times', false);
+      else say('No vehicle estimates here.');
     } else {
       paint([]);
       say(failed ? 'Vehicle positions unavailable. Retrying…' : 'Loading vehicle positions…');
@@ -372,7 +374,7 @@ export function mountLiveTrains(
       clearTimeout(timeout);
       if (request === flight) {
         request = undefined;
-        render();
+        if (!map.isMoving()) render();
         scheduleRefresh(REFRESH_MS - (Date.now() - now));
       }
     }
@@ -397,7 +399,14 @@ export function mountLiveTrains(
     if (!canRender) return;
     scheduleRefresh(250);
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    paintTimer = window.setInterval(render, reducedMotion ? 5_000 : 1_000);
+    paintTimer = window.setInterval(
+      () => {
+        // Lane and label placement both query the map. Let moveend refresh the
+        // estimates once for the resulting view instead of competing with input.
+        if (!map.isMoving()) render();
+      },
+      reducedMotion ? 5_000 : 1_000,
+    );
   }
 
   function toggle() {

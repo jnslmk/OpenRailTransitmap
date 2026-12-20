@@ -243,6 +243,7 @@ export interface Strings {
   planRefresh: string;
   planLoading: string;
   planFailed: string;
+  planSharedUnavailable: string;
   planNothing: string;
   planNeedBoth: string;
   planEarlier: string;
@@ -626,6 +627,7 @@ const STRINGS: Strings = {
   planRefresh: 'Refresh routes',
   planLoading: 'Finding routes…',
   planFailed: 'Could not reach the routing service',
+  planSharedUnavailable: 'This shared journey is no longer available. Find routes to search again.',
   planNothing: 'No journeys found',
   planNeedBoth: 'Choose where you are starting and where you are going',
   planEarlier: '‹ Earlier',

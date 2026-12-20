@@ -3,6 +3,7 @@ import maplibregl, {
   type GeoJSONSource,
   type MapGeoJSONFeature,
   type ExpressionSpecification,
+  type VectorTileSource,
 } from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -52,7 +53,10 @@ import {
   renderLinePanel,
   renderClosurePanel,
   renderStationPanel,
+  stationServicePosition,
+  restoreStationServicePosition,
   type StationRecord,
+  type StationServicePosition,
   setStatus,
   compareLines,
   syncSheetHandle,
@@ -658,10 +662,12 @@ async function main() {
     if (line) refreshCoverage();
     renderLinePanel(line, {
       onClose: () => {
-        const station = returnStation;
+        const previous = returnStation;
         returnStation = null;
-        if (station) openStation(station);
-        else select(null);
+        if (previous) {
+          openStation(previous.station);
+          restoreStationServicePosition(previous.services);
+        } else select(null);
       },
       stationName,
       onEvidence: (evidence) => {
@@ -777,7 +783,7 @@ async function main() {
    * one of the three can own the column, and closing has to know which.
    */
   let shownStation: StationRecord | null = null;
-  let returnStation: StationRecord | null = null;
+  let returnStation: { station: StationRecord; services: StationServicePosition } | null = null;
 
   /**
    * Bring the chrome back within reach of a fresh selection.
@@ -1175,8 +1181,10 @@ async function main() {
 
   function select(id: string | null, stationName?: string) {
     hideHoverTip();
-    if (id && stationName && shownStation) returnStation = shownStation;
-    else if (!stationName) returnStation = null;
+    returnStation =
+      id && stationName && shownStation
+        ? { station: shownStation, services: stationServicePosition(id) }
+        : null;
     state.selected = id;
     // One selection at a time: a line takes the column from a closure or a
     // station rather than stacking under it.
@@ -1920,6 +1928,17 @@ async function main() {
    */
   let taperDirty = true;
   const tilesSeen = new Set<string>();
+  let settledTapers: { zoom: number; arrivals: number; tiles: string; bounds: number[] } | null =
+    null;
+
+  function coveringRailTiles(): string {
+    const { tileSize, minzoom, maxzoom } = map.getSource<VectorTileSource>('rail')!;
+    return map
+      .coveringTiles({ tileSize, minzoom, maxzoom })
+      .map((tile) => tile.canonical.key)
+      .sort()
+      .join(',');
+  }
   /**
    * How far beyond the screen curves are built, as a fraction of its size. A
    * metropolitan view at z9 has tens of thousands of them, so there the margin
@@ -1951,6 +1970,17 @@ async function main() {
       if (firstPassRunning) return scheduleSmoothTapers();
       taperDirty = false;
       coldLoad = false;
+      // Small pans inside the padded area can keep the settled curves. A new
+      // tile can supply a missing piece even if the camera stays inside it.
+      if (
+        settledTapers?.zoom === map.getZoom() &&
+        settledTapers.arrivals === tilesSeen.size &&
+        settledTapers.tiles === coveringRailTiles()
+      ) {
+        const [west, south, east, north] = taperBounds(0);
+        const [minLon, minLat, maxLon, maxLat] = settledTapers.bounds;
+        if (west >= minLon && south >= minLat && east <= maxLon && north <= maxLat) return;
+      }
       void refreshSmoothTapers();
     }, TAPER_SETTLE_MS);
   }
@@ -1968,6 +1998,7 @@ async function main() {
   let firstPassRunning = false;
   map.on('zoomstart', () => {
     coldLoad = false;
+    settledTapers = null;
   });
   function scheduleFirstTapers() {
     if (!coldLoad || firstPassTimer || firstPassRunning || cachedTapers.length) return;
@@ -2012,8 +2043,9 @@ async function main() {
       return false;
     };
     const zoom = map.getZoom();
-
-    const [minLon, minLat, maxLon, maxLat] = taperBounds(first ? 0 : taperPad(zoom));
+    const tileCount = tilesSeen.size;
+    const bounds = taperBounds(first ? 0 : taperPad(zoom));
+    const [minLon, minLat, maxLon, maxLat] = bounds;
 
     // Tapers have a source layer of their own, which no style layer names, so
     // the workers never parse it for drawing (pipeline/tiles.sh). An archive
@@ -2113,6 +2145,10 @@ async function main() {
       return;
     }
 
+    if (!first && map.isSourceLoaded('rail') && tileCount === tilesSeen.size) {
+      settledTapers = { zoom, arrivals: tileCount, tiles: coveringRailTiles(), bounds };
+    }
+
     if (!map.isSourceLoaded('rail')) {
       const currentIds = new Set(features.map((f) => String(f.properties?.taperId)));
       for (const old of cachedTapers) {
@@ -2173,7 +2209,10 @@ async function main() {
   bundlePicker.setAttribute('role', 'dialog');
   bundlePicker.setAttribute('aria-labelledby', 'bundle-picker-title');
   let bundleOpener: HTMLElement | null = null;
-  map.getContainer().appendChild(bundlePicker);
+  const mapContainer = map.getContainer();
+  const app = document.getElementById('app')!;
+  const phoneSheet = window.matchMedia('(max-width: 820px) and (min-height: 501px)');
+  mapContainer.appendChild(bundlePicker);
 
   function hideHoverTip() {
     hoverTip.hidden = true;
@@ -2184,6 +2223,10 @@ async function main() {
     if (bundlePicker.hidden) return;
     bundlePicker.hidden = true;
     bundlePicker.innerHTML = '';
+    bundlePicker.classList.remove('in-sheet');
+    bundlePicker.style.removeProperty('left');
+    bundlePicker.style.removeProperty('top');
+    if (bundlePicker.parentElement !== mapContainer) mapContainer.appendChild(bundlePicker);
     setHoveredLine(null);
     (bundleOpener?.isConnected ? bundleOpener : map.getCanvas()).focus();
     bundleOpener = null;
@@ -2274,13 +2317,20 @@ async function main() {
 
     bundlePicker.append(head, list);
     bundlePicker.hidden = false;
-    const box = map.getContainer().getBoundingClientRect();
-    const w = bundlePicker.offsetWidth || 224;
-    const h = bundlePicker.offsetHeight || 180;
-    const left = Math.max(10, Math.min(point.x + 12, box.width - w - 56));
-    const top = Math.max(10, Math.min(point.y - 16, box.height - h - 44));
-    bundlePicker.style.left = `${left}px`;
-    bundlePicker.style.top = `${top}px`;
+    const box = mapContainer.getBoundingClientRect();
+    const rows = Array.from(list.children).slice(0, 2) as HTMLElement[];
+    const neededListHeight = 10 + rows.reduce((height, row) => height + row.offsetHeight, 0);
+    if (phoneSheet.matches && state.chrome === 'expanded' && list.clientHeight < neededListHeight) {
+      bundlePicker.classList.add('in-sheet');
+      app.appendChild(bundlePicker);
+    } else {
+      const w = bundlePicker.offsetWidth || 224;
+      const h = bundlePicker.offsetHeight || 180;
+      const left = Math.max(10, Math.min(point.x + 12, box.width - w - 56));
+      const top = Math.max(10, Math.min(point.y - 16, box.height - h - 44));
+      bundlePicker.style.left = `${left}px`;
+      bundlePicker.style.top = `${top}px`;
+    }
     (list.querySelector<HTMLButtonElement>('button') ?? closeBtn).focus();
   }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeSelection, readState } from './state.ts';
+import { normalizeSelection, readState, writeState } from './state.ts';
 
 const registry = new Map<string, { mode: 'tram'; operator: string }>();
 registry.set('tram|test|1', { mode: 'tram', operator: 'Test Transit' });
@@ -62,4 +62,26 @@ test('a link restores the timetable and its day, and ignores a day that is not o
   const plain = restored('?line=tram%7Ctest%7C1&day=2026-02-31');
   assert.equal(plain.evidence, 'punctuality');
   assert.equal(plain.day, null);
+});
+
+test('a shared journey round-trips the absolute query time and page without a result index', (t) => {
+  const state = restored('');
+  const time = new Date('2026-12-20T08:36:00Z');
+  state.plan.sharedJourney = { time, cursor: 'later-page', identity: '[["ICE 686"]]' };
+  state.plan.selected = 2;
+  const replaceState = t.mock.fn((_state: unknown, _unused: string, _url: string) => {});
+  Object.defineProperty(globalThis, 'history', { configurable: true, value: { replaceState } });
+  writeState(state);
+  const url = new URL(replaceState.mock.calls[0].arguments[2], 'https://example.test');
+  assert.equal(url.searchParams.has('itin'), false);
+  assert.deepEqual(restored(url.search).plan.sharedJourney, state.plan.sharedJourney);
+  assert.equal(restored(url.search).plan.selected, null);
+});
+
+test('a legacy or malformed journey link does not restore an unrelated itinerary index', () => {
+  for (const search of ['?itin=0', '?journey=broken', '?journey=%5B%5D']) {
+    const { plan } = restored(search);
+    assert.equal(plan.selected, null);
+    assert.equal(plan.sharedJourney, 'legacy');
+  }
 });

@@ -16,14 +16,37 @@
  *   ?pmodes=rail,bus        which modes the planner may use
  *   ?fare=ticket            regional-only / Deutschland-Ticket-only routing
  *   ?bike=30&carry=1        minutes in the saddle at each end, bike carriage
- *   ?itin=2                 which itinerary is drawn
+ *   ?journey=               selected journey's query time, page and leg identity
  */
 
 import { MODES, type Mode } from '../shared/lnvg.ts';
 import { operatorShown, readOperators, writeOperators, type OperatorFilter } from './operators.ts';
 import { MODE_GROUPS, type Place } from './routing.ts';
 import { isDay } from './timetable.ts';
-import { BIKE_STEPS, defaultPlannerState, type PlannerState } from './planner.ts';
+import {
+  BIKE_STEPS,
+  defaultPlannerState,
+  type PlannerState,
+  type SharedJourney,
+} from './planner.ts';
+
+function readSharedJourney(q: URLSearchParams): PlannerState['sharedJourney'] {
+  const encoded = q.get('journey');
+  if (encoded === null) return q.has('itin') ? 'legacy' : null;
+  try {
+    const value: unknown = JSON.parse(encoded);
+    const [iso, cursor, identity] = Array.isArray(value) ? (value as unknown[]) : [];
+    if (typeof iso === 'string' && typeof cursor === 'string' && typeof identity === 'string') {
+      const time = new Date(iso);
+      if (Number.isFinite(time.getTime()) && identity) {
+        return { time, cursor: cursor || undefined, identity } satisfies SharedJourney;
+      }
+    }
+  } catch {
+    // A broken link must never select a result by position.
+  }
+  return 'legacy';
+}
 
 /**
  * How much of the chrome is showing, on a phone and off it.
@@ -167,11 +190,7 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
     }
   }
   plan.carriage = plan.bikeMinutes > 0 && q.get('carry') === '1';
-  const itinParam = q.get('itin');
-  if (itinParam !== null) {
-    const itin = Number(itinParam);
-    plan.selected = Number.isInteger(itin) && itin >= 0 ? itin : null;
-  }
+  plan.sharedJourney = readSharedJourney(q);
 
   return {
     center,
@@ -224,7 +243,11 @@ export function writeState(s: ViewState) {
   // to a link that is mostly about the map.
   if (p.bikeMinutes !== defaultPlannerState().bikeMinutes) q.set('bike', String(p.bikeMinutes));
   if (p.bikeMinutes > 0 && p.carriage) q.set('carry', '1');
-  if (p.selected !== null) q.set('itin', String(p.selected));
+  if (p.sharedJourney === 'legacy') q.set('itin', '');
+  else if (p.sharedJourney) {
+    const { time, cursor, identity } = p.sharedJourney;
+    q.set('journey', JSON.stringify([time.toISOString(), cursor ?? '', identity]));
+  }
 
   const hash = `#${s.zoom.toFixed(2)}/${s.center[1].toFixed(4)}/${s.center[0].toFixed(4)}`;
   const query = q.size ? `?${q}` : '';

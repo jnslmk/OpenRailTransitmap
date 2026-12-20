@@ -379,6 +379,9 @@ async function journeyLegibility(page) {
     ],
   };
   let askedModes = '';
+  let askedPage = '';
+  let askedTime = '';
+  let laterBody = null;
   let planRequests = 0;
   let responseBody = body;
   let responseStatus = 200;
@@ -386,9 +389,12 @@ async function journeyLegibility(page) {
   let releaseRefresh;
   const handler = async (route) => {
     planRequests++;
-    const json = responseBody;
+    const params = new URL(route.request().url()).searchParams;
+    askedPage = params.get('pageCursor') ?? '';
+    askedTime = params.get('time') ?? '';
+    const json = askedPage === 'fixture-later' && laterBody ? laterBody : responseBody;
     const status = responseStatus;
-    askedModes = new URL(route.request().url()).searchParams.get('transitModes') ?? '';
+    askedModes = params.get('transitModes') ?? '';
     if (heldResponse) await heldResponse;
     return route.fulfill({ json, status }).catch(() => {});
   };
@@ -818,6 +824,56 @@ async function journeyLegibility(page) {
       await page.waitForFunction(() => !!document.querySelector('.plan-form .chip'));
       eq(askedModes, ANY, 'All services hands the decision back to the chips');
     });
+
+    await testCase('a shared later-page journey matches its legs after a reload', async () => {
+      const selected = {
+        startTime: time('11:00'),
+        endTime: time('12:00'),
+        duration: 3600,
+        transfers: 0,
+        legs: [
+          {
+            ...leg('HIGHSPEED_RAIL', central, destination, '11:00', '12:00', 3600),
+            routeShortName: 'ICE 686',
+            tripId: 'trip-later',
+          },
+        ],
+      };
+      responseBody = { ...body, nextPageCursor: 'fixture-later' };
+      laterBody = { itineraries: [selected] };
+      try {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(`${BASE}?tab=plan&from=${RURAL}&to=${HANNOVER}&bike=0`);
+        await ready(page);
+        const later = page.getByRole('button', { name: /Later/ });
+        await later.click();
+        await page.locator('.itin').filter({ hasText: 'ICE 686' }).click();
+        const url = page.url();
+        const actualTime = askedTime;
+        check(new URL(url).searchParams.has('journey'), 'the selected trip has a share identity');
+
+        laterBody = { itineraries: [body.itineraries[0], selected] };
+        await page.reload();
+        await page.locator('.itin[aria-expanded="true"]').filter({ hasText: 'ICE 686' }).waitFor();
+        eq(askedPage, 'fixture-later', 'the original page is requested');
+        eq(askedTime, actualTime, 'leave now is replayed with its original absolute time');
+        eq(await page.locator('.itin[aria-expanded="true"]').count(), 1, 'one exact journey opens');
+
+        laterBody = body;
+        await page.reload();
+        await page
+          .getByText('This shared journey is no longer available.', { exact: false })
+          .waitFor();
+        eq(
+          await page.locator('.itin[aria-expanded="true"]').count(),
+          0,
+          'no substitute is selected',
+        );
+      } finally {
+        responseBody = body;
+        laterBody = null;
+      }
+    });
   } finally {
     await page.unroute('**/api/v1/plan?**', handler);
     await page.emulateMedia({ reducedMotion: null });
@@ -971,7 +1027,7 @@ async function run(page) {
     const q = new URL(url).searchParams;
     eq(q.get('tab'), 'plan', 'the tab is in the URL');
     check(!!q.get('from') && !!q.get('to'), 'both ends are in the URL', url);
-    check(q.get('itin') !== null, 'the drawn itinerary is in the URL', url);
+    check(q.get('journey') !== null, 'the drawn itinerary is in the URL', url);
   });
 
   await testCase('a fresh visit plans with a bike, not without one', async () => {
