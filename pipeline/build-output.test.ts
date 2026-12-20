@@ -379,7 +379,7 @@ test('emits collapsed route offsets and stop mark frame for shared long-distance
   assert.equal(expanded.properties.span, 6);
 });
 
-test('emits separate compact and expanded stop marks for a 1-2 long-distance bundle', () => {
+test('keeps stopping lanes separate from a non-stopping ICE in both frames', () => {
   const result = build(
     [relation(1, 'ICE1', [1]), relation(2, 'RE1', [1], [1]), relation(3, 'S1', [1], [1])],
     [
@@ -391,22 +391,18 @@ test('emits separate compact and expanded stop marks for a 1-2 long-distance bun
     [station(1, 'Test', [10.001, 52])],
   );
   const marks = result.marks.filter((f) => f.properties.station === 'n1');
-  // Expanded order is ICE1(-1), RE1(0), S1(1): RE1+S1 one bar.
-  const expanded = marks.filter((f) => f.properties.frame === 1);
-  assert.equal(expanded.length, 1);
-  assert.equal(expanded[0].properties.mid, 0.5);
-  assert.equal(expanded[0].properties.span, 2);
-  // Compact order is RE1(-1), ICE1(0), S1(1): the non-stopping ICE1 band
-  // splits RE1 and S1 into two one-band bars instead of overspanning it.
-  const compact = marks.filter((f) => f.properties.frame === 0);
-  assert.equal(compact.length, 2);
-  assert.deepEqual(
-    compact.map((f) => [f.properties.mid, f.properties.span]).sort((a, b) => a[0] - b[0]),
-    [
-      [-1, 1],
-      [1, 1],
-    ],
-  );
+  // The regional and suburban services keep opposite sides of the ICE
+  // in both frames. Each gets its own bar without marking the ICE as a stop.
+  for (const frame of [0, 1]) {
+    const visible = marks.filter((f) => f.properties.frame === frame);
+    assert.deepEqual(
+      visible.map((f) => [f.properties.mid, f.properties.span]).sort((a, b) => a[0] - b[0]),
+      [
+        [-1, 1],
+        [1, 1],
+      ],
+    );
+  }
 });
 
 test('tapers and fallback stubs carry their segment collapsed frames', () => {
