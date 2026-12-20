@@ -165,8 +165,11 @@ export function highlightOpacity(selected: string | null): number | ExpressionSp
   return selected ? ['case', ['==', ['get', 'line'], selected], 1, 0] : 0;
 }
 
-/** A hover dims bands by swapping constants, which MapLibre would otherwise fade. */
-const INSTANT_OPACITY = { 'line-opacity-transition': { duration: 0 } };
+/** Both hover dimming and the handoff to live zoom geometry must be instantaneous. */
+const INSTANT_LINE_PAINT = {
+  'line-opacity-transition': { duration: 0 },
+  'line-width-transition': { duration: 0 },
+};
 
 const NOT_TAPER: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
 
@@ -228,6 +231,8 @@ const ROUTE_PAINT_ORDER: Record<Mode, number> = {
   longdistance: MODE_SPECS.longdistance.order,
 };
 
+export const casingFactor = (mode: Mode) => (mode === 'longdistance' ? 1.28 : 1.34);
+
 function routeLayers(hoverCapable: boolean): LayerSpecification[] {
   // Higher-order modes are appended last and paint on top.
   const ordered = [...MODES].sort((a, b) => ROUTE_PAINT_ORDER[a] - ROUTE_PAINT_ORDER[b]);
@@ -235,7 +240,6 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
   // Draw each mode's casing just beneath its bands, in mode order.
   const casings: LayerSpecification[][] = ordered.map((mode: Mode): LayerSpecification[] => {
     const spec = MODE_SPECS[mode];
-    const casingFactor = mode === 'longdistance' ? 1.28 : 1.34;
     const basePaint = {
       'line-color':
         mode === 'regional'
@@ -246,9 +250,9 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
               LNVG.white,
             ] as ExpressionSpecification)
           : LNVG.white,
-      'line-width': scaled(spec.weightPt, casingFactor),
+      'line-width': scaled(spec.weightPt, casingFactor(mode)),
       'line-opacity': selectionOpacity(null, 0.85, 0.08),
-      ...INSTANT_OPACITY,
+      ...INSTANT_LINE_PAINT,
     };
     const minzoom = mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2);
     const layout = { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 } as const;
@@ -317,7 +321,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
       'line-color': ['get', 'colour'] as ExpressionSpecification,
       'line-width': scaled(spec.weightPt),
       'line-opacity': selectionOpacity(null),
-      ...INSTANT_OPACITY,
+      ...INSTANT_LINE_PAINT,
       // Only a mode that does not run on rails carries one; see MODE_SPECS.
       ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
     };
@@ -410,7 +414,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
     const width = (factor?: number) =>
       hover
         ? { 'line-width': 0, 'line-width-transition': { duration: 0 } }
-        : { 'line-width': scaled(spec.weightPt, factor) };
+        : { 'line-width': scaled(spec.weightPt, factor), 'line-width-transition': { duration: 0 } };
     const highlightPaint = {
       'line-color': [
         'case',
