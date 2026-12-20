@@ -721,6 +721,53 @@ async function run(page) {
   });
 
   await testCase(
+    'Explore finds Berlin Hbf and opens the first result from the keyboard',
+    async () => {
+      const stationIndex = '**/stations.json';
+      let release;
+      const held = new Promise((resolve) => {
+        release = resolve;
+      });
+      const holdStationIndex = async (route) => {
+        await held;
+        await route.continue().catch(() => {});
+      };
+      await page.route(stationIndex, holdStationIndex);
+      try {
+        await goto(page, BERLIN);
+        const search = page.locator('#sidebar input[type="search"]');
+        await search.fill('Berlin Hbf');
+        await page.locator('.station-matches[data-loading]').waitFor();
+        await search.press('ArrowDown');
+        await page.keyboard.press('Enter');
+        check(
+          await search.evaluate((input) => input === document.activeElement),
+          'focus stays in search while stations load',
+        );
+        check(!(await shown(page, '#detail')), 'Enter cannot open a line while stations load');
+        release();
+        const station = page.locator('.station-matches button[data-stop]').first();
+        await station.waitFor({ timeout: 15000 });
+        check(
+          (await station.innerText()).includes('Berlin Hauptbahnhof'),
+          'Hbf finds the full station name',
+        );
+        await search.press('ArrowDown');
+        check(
+          await station.evaluate((row) => row === document.activeElement),
+          'Down Arrow focuses the first station',
+        );
+        await page.keyboard.press('Enter');
+        await page.locator('#detail.open').waitFor();
+        check(await shown(page, '#detail'), 'Enter opens the station inspector');
+      } finally {
+        release();
+        await page.unroute(stationIndex, holdStationIndex);
+      }
+    },
+  );
+
+  await testCase(
     'Directions hands the phone slot to a usable planner without losing its context',
     async () => {
       const destination = '~52.52508~13.36940~Berlin Hbf';

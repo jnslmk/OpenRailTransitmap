@@ -7,6 +7,8 @@ export interface Strings {
   linesInView: string;
   noResults: string;
   stationsNearby: string;
+  stationsNationwide: string;
+  loadingStations: string;
   stationSearchHint: string;
   moreMatches: (n: number) => string;
   showFiltered: string;
@@ -47,6 +49,7 @@ export interface Strings {
   network: string;
   legend: string;
   noLinesInView: string;
+  loadingLinesInView: string;
   stopOne: string;
   stopShared: string;
   stopSkipped: string;
@@ -68,6 +71,7 @@ export interface Strings {
   closuresOff: string;
   details: string;
   loadingPunctuality: string;
+  punctualityInDetails: string;
   uicRef: string;
   stopRef: string;
   punctualityUnavailable: string;
@@ -244,6 +248,8 @@ export interface Strings {
   planEarlier: string;
   planLater: string;
   planTransfers: (n: number) => string;
+  planNoTransitChanges: string;
+  planPriceCheckOperator: string;
   planRiding: (mins: string) => string;
   planWholeWayBike: string;
   planWholeWayWalk: string;
@@ -304,6 +310,8 @@ const STRINGS: Strings = {
   linesInView: 'Lines in view',
   noResults: 'No matching lines',
   stationsNearby: 'Stations in loaded map tiles',
+  stationsNationwide: 'Stations nationwide',
+  loadingStations: 'Searching stations…',
   stationSearchHint: 'No matching stations here. Move the map or zoom in to search more stops.',
   moreMatches: (n) => `Show ${n} more`,
   showFiltered: 'Enable and show',
@@ -346,6 +354,7 @@ const STRINGS: Strings = {
   network: 'Network',
   legend: 'Legend',
   noLinesInView: 'No lines in view',
+  loadingLinesInView: 'Finding lines in view…',
   stopOne: 'Stop, one line',
   stopShared: 'Stop shared by several lines',
   stopSkipped: 'A line running through without stopping',
@@ -369,6 +378,7 @@ const STRINGS: Strings = {
   closuresOff: 'Closures off',
   details: 'Details',
   loadingPunctuality: 'Loading punctuality…',
+  punctualityInDetails: 'Punctuality in details',
   uicRef: 'UIC',
   stopRef: 'Stop ID',
   // Said instead of going quiet: a score file that failed to load is a fact
@@ -621,6 +631,8 @@ const STRINGS: Strings = {
   planEarlier: '‹ Earlier',
   planLater: 'Later ›',
   planTransfers: (n) => (n === 0 ? 'direct' : n === 1 ? '1 change' : `${n} changes`),
+  planNoTransitChanges: 'No transit changes',
+  planPriceCheckOperator: 'Check the fare with the operator',
   planRiding: (mins) => `${mins} riding`,
   planWholeWayBike: 'Cycle the whole way',
   planWholeWayWalk: 'Walk the whole way',

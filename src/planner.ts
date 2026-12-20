@@ -1099,9 +1099,18 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
       `${clockAt(itinerary.start, from?.tz ?? null)} → ${clockAt(itinerary.end, to?.tz ?? null)}`,
     ),
   );
-  head.append(
-    el('span', 'itin-transfers', s.planTransfers(journeyView(itinerary).interchanges.length)),
-  );
+  const view = journeyView(itinerary);
+  if (!itinerary.direct) {
+    const changes = view.interchanges.length;
+    const mixed = itinerary.legs.some((leg) => !leg.transit && leg.mode !== 'WALK');
+    head.append(
+      el(
+        'span',
+        'itin-transfers',
+        changes === 0 && mixed ? s.planNoTransitChanges : s.planTransfers(changes),
+      ),
+    );
+  }
   const dTicket = isDeutschlandTicketEligible(itinerary);
   const fareDisplay = resolveItineraryFare(itinerary, bahnCard);
   if (fareDisplay) {
@@ -1148,7 +1157,10 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
 
   if (host.state.selected === index) {
     const ticket = bookingLink(itinerary);
-    if (!itinerary.direct && ticket) {
+    if (
+      !itinerary.direct &&
+      (ticket || fareDisplay || itinerary.legs.some((leg) => leg.mode === 'COACH'))
+    ) {
       const bar = el('div', 'itin-ticket');
       const costWrap = el('div', 'itin-ticket-info');
       let costText: string;
@@ -1165,7 +1177,12 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
       } else if (dTicket) {
         costText = s.planDTicketNote;
       } else {
-        costText = ticket.provider === 'flix' ? s.planPriceCheckFlix : s.planPriceCheck;
+        costText =
+          ticket?.provider === 'flix'
+            ? s.planPriceCheckFlix
+            : ticket
+              ? s.planPriceCheck
+              : s.planPriceCheckOperator;
       }
       costWrap.appendChild(el('span', 'itin-ticket-cost', costText));
       if (dTicket && fareDisplay) {
@@ -1175,13 +1192,15 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
         costWrap.appendChild(el('span', 'itin-ticket-sub', s.planPriceEstNote));
       }
       bar.appendChild(costWrap);
-      const a = document.createElement('a');
-      a.className = 'itin-ticket-link';
-      a.href = ticket.url;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.textContent = ticket.provider === 'flix' ? s.planBuyTicketFlix : s.planBuyTicketBahn;
-      bar.appendChild(a);
+      if (ticket) {
+        const a = document.createElement('a');
+        a.className = 'itin-ticket-link';
+        a.href = ticket.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = ticket.provider === 'flix' ? s.planBuyTicketFlix : s.planBuyTicketBahn;
+        bar.appendChild(a);
+      }
       wrap.appendChild(bar);
     }
 
@@ -1195,7 +1214,6 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
 
     const list = el('ul', 'leg-list');
     if (!itinerary.direct) wrap.appendChild(el('p', 'journey-colour-note', s.planJourneyColours));
-    const view = journeyView(itinerary);
     const legRelByIndex = new Map(reliability?.legs.map((l) => [l.legIndex, l]) ?? []);
     const transferRelByNum = new Map(reliability?.transfers.map((tr) => [tr.number, tr]) ?? []);
     const transferWalks = new Set(

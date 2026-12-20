@@ -507,6 +507,9 @@ test('plan parses MOTIS fareTransfers and builds bahn.de / FlixBus booking links
     url: 'https://shop.flixbus.de/',
     provider: 'flix',
   });
+  const otherCoach = { ...flixCoachIt.legs[0], operator: 'UAB Kautra', line: 'M-4003' };
+  assert.equal(bookingLink({ ...it, legs: [otherCoach] }), null);
+  assert.equal(bookingLink({ ...it, legs: [...it.legs, otherCoach] }), null);
 });
 
 test('plan requests minTransferTime=4 and numItineraries=10', async (t) => {

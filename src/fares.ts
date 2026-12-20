@@ -142,12 +142,7 @@ function estimateRegionalBaseEur(distanceKm: number): number {
   return roundToHalfEuro(raw);
 }
 
-function isFlixCoachLeg(leg: Leg): boolean {
-  return (
-    (leg.mode === 'COACH' && /\bflix/i.test(`${leg.operator} ${leg.line}`)) ||
-    /\bflixbus\b/i.test(leg.operator)
-  );
-}
+const REGIONAL_RAIL_MODES = new Set(['REGIONAL_RAIL', 'REGIONAL_FAST_RAIL', 'SUBURBAN']);
 
 export function resolveItineraryFare(itinerary: Itinerary, card: BahnCard): FareDisplay | null {
   if (itinerary.direct) return null;
@@ -168,7 +163,16 @@ export function resolveItineraryFare(itinerary: Itinerary, card: BahnCard): Fare
     };
   }
 
-  if (transitLegs.every(isFlixCoachLeg)) return null;
+  // The distance model prices rail. It cannot quote a coach, a local
+  // connecting bus or a journey containing a separately ticketed operator.
+  if (
+    !transitLegs.every(
+      (leg) =>
+        (LONG_DISTANCE_MODES.has(leg.mode) || REGIONAL_RAIL_MODES.has(leg.mode)) &&
+        !/\bflix/i.test(`${leg.operator} ${leg.line}`),
+    )
+  )
+    return null;
 
   const distanceKm = estimateTransitDistanceKm(itinerary);
   const tier: 'longdistance' | 'regional' = transitLegs.some((l) => LONG_DISTANCE_MODES.has(l.mode))
