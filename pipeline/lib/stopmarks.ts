@@ -29,8 +29,9 @@
  */
 
 import type { Coord } from './track.ts';
-import { metres } from './track.ts';
-import type { ResolvedSmoothTaper } from './taper.ts';
+import { endpointKey, metres } from './track.ts';
+import type { RouteFeature } from './line-bounds.ts';
+import { chainLengthM, type ResolvedSmoothTaper } from './taper.ts';
 import { STOP_TIER_BY_RANK } from '../../shared/lnvg.ts';
 
 const M_PER_DEG = 111320;
@@ -140,6 +141,133 @@ function projectToSegment(a: Coord, b: Coord, p: Coord): { d: number; foot: Coor
   const fx = ax + vx * t,
     fy = ay + vy * t;
   return { d: Math.hypot(px - fx, py - fy), foot: [fx / kx, fy / M_PER_DEG] };
+}
+
+/**
+ * A terminal platform can occupy only the near end of the last mapped way.
+ * Clip dead ends to their own stop bar after measuring the bars, so the
+ * alignment and slot of the approaching band stay the same.
+ */
+export function trimTerminalOverruns(
+  routes: RouteFeature[],
+  marks: ReadonlyMap<string, StopMark[]>,
+): number {
+  const anchors = new Map<string, StopMark[]>();
+  for (const list of marks.values()) {
+    for (const mark of list) {
+      for (const line of mark.lines) {
+        const points = anchors.get(line);
+        if (points) points.push(mark);
+        else anchors.set(line, [mark]);
+      }
+    }
+  }
+
+  const degree = new Map<string, number>();
+  const key = (line: string, coord: Coord) => `${line}\0${endpointKey(coord)}`;
+  const partsOf = (route: RouteFeature): Coord[][] =>
+    (route.geometry.type === 'LineString'
+      ? [route.geometry.coordinates]
+      : route.geometry.coordinates) as Coord[][];
+  for (const route of routes) {
+    const { line, taperFallback } = route.properties;
+    if (!anchors.has(line) || taperFallback === 1) continue;
+    for (const part of partsOf(route)) {
+      for (const end of [part[0], part[part.length - 1]]) {
+        const id = key(line, end);
+        degree.set(id, (degree.get(id) ?? 0) + 1);
+      }
+    }
+  }
+  for (const route of routes) {
+    const { line, taper, taperFallback } = route.properties;
+    if (!anchors.has(line) || taper === 1 || taperFallback === 1) continue;
+    for (const part of partsOf(route)) {
+      for (let i = 1; i < part.length - 1; i++) {
+        const id = key(line, part[i]);
+        if (degree.has(id)) degree.set(id, 2);
+      }
+    }
+  }
+
+  const featureCount = new Map<string, number>();
+  for (const {
+    properties: { line, taperFallback },
+  } of routes) {
+    if (taperFallback !== 1) featureCount.set(line, (featureCount.get(line) ?? 0) + 1);
+  }
+  const removed = new Set<RouteFeature>();
+  let clipped = 0;
+  for (const route of routes) {
+    const { line, mode, taper, taperFallback } = route.properties;
+    const stops = anchors.get(line);
+    if (!stops || mode === 'coach' || taper === 1 || taperFallback === 1) continue;
+    const reach = mode === 'tram' || mode === 'subway' ? 45 : 150;
+    const trim = (part: Coord[]) => {
+      for (const fromStart of [true, false]) {
+        const path = fromStart ? part : [...part].reverse();
+        if (degree.get(key(line, path[0])) !== 1) continue;
+        const nearby = stops.filter((stop) => metres(stop.coord, path[0]) <= reach + 6);
+        if (!nearby.length) continue;
+        let best: { index: number; coord: Coord; distance: number } | undefined;
+        for (const stop of nearby) {
+          let closest = 6;
+          let match: typeof best;
+          let travelled = 0;
+          for (let i = 1; i < path.length && travelled < reach; i++) {
+            const a = path[i - 1];
+            const b = path[i];
+            const { d, foot } = projectToSegment(a, b, stop.coord);
+            const angle = crossBearing(a, b) - stop.bearing;
+            const aligned = Math.abs(Math.cos((angle * Math.PI) / 180)) >= Math.cos(Math.PI / 6);
+            const distance = travelled + metres(a, foot);
+            if (d < closest && distance <= reach && aligned) {
+              closest = d;
+              match = { index: i, coord: foot, distance };
+            }
+            travelled += metres(a, b);
+            if (i < path.length - 1 && degree.has(key(line, b))) break;
+          }
+          // A mark already at the cap prevents trimming to a farther stop.
+          if (match && (!best || match.distance < best.distance)) best = match;
+        }
+        if (!best || best.distance < 8) continue;
+        const rest = path.slice(best.index);
+        if (metres(best.coord, rest[0]) > 0.01) rest.unshift(best.coord);
+        if (rest.length < 2) {
+          if ((degree.get(key(line, path[path.length - 1])) ?? 0) > 1) return [];
+          continue;
+        }
+        part = fromStart ? rest : rest.reverse();
+        clipped++;
+      }
+      return part;
+    };
+    const originals = partsOf(route);
+    const kept = originals.map(trim).filter((part) => part.length >= 2);
+    const dropped = originals.length - kept.length;
+    if (kept.length === 0) {
+      const remaining = featureCount.get(line) ?? 0;
+      if (remaining > 1) {
+        featureCount.set(line, remaining - 1);
+        removed.add(route);
+        clipped += dropped;
+      }
+    } else if (dropped || kept.some((part, i) => part !== originals[i])) {
+      clipped += dropped;
+      if (route.geometry.type === 'LineString') route.geometry.coordinates = kept[0];
+      else route.geometry.coordinates = kept;
+      route.properties.lenM = Math.round(kept.reduce((sum, part) => sum + chainLengthM(part), 0));
+    }
+  }
+  if (removed.size) {
+    let count = 0;
+    for (const route of routes) {
+      if (!removed.has(route)) routes[count++] = route;
+    }
+    routes.length = count;
+  }
+  return clipped;
 }
 
 /**

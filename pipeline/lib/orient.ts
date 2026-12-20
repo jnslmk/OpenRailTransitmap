@@ -216,6 +216,7 @@ export function coorientChains(chains: readonly Coord[][], opts: CoorientOptions
 
   interface End {
     chain: number;
+    atStart: boolean;
     coord: Coord;
     dir: [number, number];
   }
@@ -229,7 +230,7 @@ export function coorientChains(chains: readonly Coord[][], opts: CoorientOptions
       if (dir[0] === 0 && dir[1] === 0) continue;
       const coord = atStart ? chain[0] : chain[chain.length - 1];
       const key = endpointKey(coord);
-      const end: End = { chain: i, coord, dir };
+      const end: End = { chain: i, atStart, coord, dir };
       allEnds.push(end);
       const list = byPoint.get(key);
       if (list) list.push(end);
@@ -243,22 +244,39 @@ export function coorientChains(chains: readonly Coord[][], opts: CoorientOptions
   const constraints: { a: number; b: number; want: number; align: number; weight: number }[] = [];
   const exactPairs = new Set<string>();
   for (const ends of byPoint.values()) {
+    if (ends.length < 2) continue;
+    const endCount = new Map<string, number>();
+    if (lineIds) {
+      for (const { chain } of ends) {
+        for (const line of lineIds[chain]) endCount.set(line, (endCount.get(line) ?? 0) + 1);
+      }
+    }
     for (let i = 0; i < ends.length; i++) {
       for (let j = i + 1; j < ends.length; j++) {
         if (ends[i].chain === ends[j].chain) continue; // a chain closing on itself
         const align = ends[i].dir[0] * ends[j].dir[0] + ends[i].dir[1] * ends[j].dir[1];
-        const absAlign = Math.abs(align);
-        if (absAlign < minAlign) continue;
+        const want = ends[i].atStart === ends[j].atStart ? 1 : 0;
+        const through = want === 0 ? align : -align;
         const a = Math.min(ends[i].chain, ends[j].chain);
         const b = Math.max(ends[i].chain, ends[j].chain);
+        // A tight bend can look like a reversal from its tangents. When
+        // multiple lines have exactly these two ends here, their topology
+        // identifies the shared continuation even on a sharp turn.
+        const confirmed =
+          through >= -0.5 &&
+          through < minAlign &&
+          lineIds &&
+          lineIds[a].filter((line) => endCount.get(line) === 2 && lineSets![b].has(line)).length >=
+            2;
+        if (Math.abs(align) < minAlign && !confirmed) continue;
         exactPairs.add(`${a}:${b}`);
-        const weight = sharedWeight(a, b) * absAlign;
+        const weight = sharedWeight(a, b) * (confirmed ? minAlign : Math.abs(align));
         if (weight <= 0) continue;
         constraints.push({
           a,
           b,
-          want: align > 0 ? 0 : 1,
-          align: absAlign,
+          want: confirmed ? want : align > 0 ? 0 : 1,
+          align: Math.abs(align),
           weight,
         });
       }

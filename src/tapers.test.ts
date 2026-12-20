@@ -6,6 +6,7 @@ import {
   cosineEase,
   fromMercatorPx,
   mergeTaperPieces,
+  taperOffsetAtZoom,
   toMercatorPx,
 } from './tapers.ts';
 
@@ -404,4 +405,13 @@ test('buildSmoothTaperCurve keeps following a long bend that has a sharp vertex'
     }),
   );
   assert.ok(nearest < 12, `curve passes ${nearest}px from the corner`);
+});
+
+test('taper offsets follow the same whole-zoom interpolation as route bands', () => {
+  assert.ok(Math.abs(taperOffsetAtZoom(-3, 5, 15.25, 'blend') + 1) < 1e-10);
+  assert.ok(Math.abs(taperOffsetAtZoom(-3, 5, 15.75, 'blend') - 3) < 1e-10);
+  assert.equal(taperOffsetAtZoom(-3, 5, 15.75, 'compact'), -3);
+  assert.equal(taperOffsetAtZoom(-3, 5, 15.75, 'expanded'), 5);
+  const pitch = taperOffsetAtZoom(1, 1, 7.2, 'compact') * spreadAt(7.2);
+  assert.ok(Math.abs(pitch - (0.8 * spreadAt(7) + 0.2 * spreadAt(8))) < 1e-10);
 });

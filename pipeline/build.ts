@@ -45,13 +45,16 @@ import {
   resolveTapers,
   slotOffset,
   trimEnd,
+  type JunctionDecision,
 } from './lib/taper.ts';
 import { coorientChains } from './lib/orient.ts';
+import { orderJunctionLanes } from './lib/junction-order.ts';
 import { geometrySnapshot } from './geometry-snapshot.ts';
 import { mergeOverlappingLines, splitDistantRelations } from './lib/lines.ts';
 import {
   buildStopMarks,
   dedupePrimaryLabels,
+  trimTerminalOverruns,
   type MarkBundle,
   type StopMark,
 } from './lib/stopmarks.ts';
@@ -752,14 +755,13 @@ async function main() {
     }
   }
 
-  // Sort by mode order then ref so bundle ordering is stable across rebuilds
-  // and trunk modes sit consistently on the same side. Shared with the
-  // corridor-wide ranking below, so a line's rank there agrees with where it
-  // would have sorted locally.
+  // Put the long-distance block between regional and urban rail in both
+  // slot frames. The style's paint order is independent of slot order.
+  const slotOrder = (mode: Mode) => (mode === 'longdistance' ? 35 : MODE_SPECS[mode].order);
   function lineCompare(a: string, b: string): number {
-    const la = lines.get(a)!,
-      lb = lines.get(b)!;
-    const d = MODE_SPECS[lb.mode].order - MODE_SPECS[la.mode].order;
+    const la = lines.get(a)!;
+    const lb = lines.get(b)!;
+    const d = slotOrder(lb.mode) - slotOrder(la.mode);
     return d !== 0
       ? d
       : la.ref.localeCompare(lb.ref, 'de', { numeric: true }) || a.localeCompare(b);
@@ -867,9 +869,12 @@ async function main() {
   if (dampedBumps > 0) {
     console.log(`==> ${dampedBumps} short transient bundle bumps damped`);
   }
+  const preliminary: JunctionDecision[] = [];
+  resolveTapers(dampedSegments, lineModes, preliminary);
+  const orderedSegments = orderJunctionLanes(dampedSegments, lineModes, preliminary);
   segInfos.length = 0;
   const segSlots: ReadonlyMap<string, number>[] = [];
-  for (const seg of dampedSegments) {
+  for (const seg of orderedSegments) {
     segInfos.push({ lineIds: [...seg.lineIds], chains: [...seg.chains] });
     segSlots.push(seg.slots);
   }
@@ -877,7 +882,7 @@ async function main() {
   const ldCounts = segInfos.map(
     (seg) => seg.lineIds.filter((id) => lineModes.get(id) === 'longdistance').length,
   );
-  const dampedSegment = dampedSegmentFlags(undampedSegments, dampedSegments);
+  const dampedSegment = dampedSegmentFlags(undampedSegments, orderedSegments);
   const segCollapsedSlots = segInfos.map((seg, segIdx) =>
     ldCounts[segIdx] === 0 || (dampedSegment[segIdx] && ldCounts[segIdx] < 3)
       ? segSlots[segIdx]
@@ -942,8 +947,7 @@ async function main() {
     slots: segSlots[segIdx],
     slotsC: segCollapsedSlots[segIdx],
   }));
-  const junctionDecisions: import('./lib/taper.ts').JunctionDecision[] | undefined = process.env
-    .GEOMETRY_SNAPSHOT
+  const junctionDecisions: JunctionDecision[] | undefined = process.env.GEOMETRY_SNAPSHOT
     ? []
     : undefined;
   const taperResolution = resolveTapers(taperSegments, lineModes, junctionDecisions);
@@ -1588,6 +1592,8 @@ async function main() {
   }
 
   // --- write ----------------------------------------------------------------
+  const clippedTerminals = trimTerminalOverruns(features, markFrames[0].marks);
+  console.log(`==> clipped ${clippedTerminals} route ends at their terminal stop marks`);
   await writeFeatures(`${OUT}/routes.geojsonl`, features);
   writeFileSync('public/line-bounds.json', JSON.stringify(lineBounds(features)));
   const servedStations = stationFeatures.filter((f) => f.properties.lineCount > 0);

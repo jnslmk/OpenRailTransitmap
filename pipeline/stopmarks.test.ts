@@ -8,10 +8,12 @@ import assert from 'node:assert/strict';
 import {
   buildStopMarks,
   dedupePrimaryLabels,
+  trimTerminalOverruns,
   type LabelMark,
   type MarkBundle,
   type MarkStation,
 } from './lib/stopmarks.ts';
+import type { RouteFeature } from './lib/line-bounds.ts';
 import type { Coord } from './lib/track.ts';
 import { slotOffset } from './lib/taper.ts';
 import { STOP_TIERS, markTileFile, markTileZoom } from '../shared/lnvg.ts';
@@ -429,4 +431,52 @@ test('1-2 long-distance bundles take stop runs from each frame slot order', () =
   assert.equal(compactLdS.length, 1);
   assert.equal(compactLdS[0].mid, 0.5);
   assert.equal(compactLdS[0].span, 2);
+});
+
+test('clips a terminal overrun while preserving a through lane and a taper join', () => {
+  const mark: Coord = [10.0014, 52];
+  const end: Coord = [10.003, 52];
+  const route = (line: string, coordinates: Coord[], taper = 0): RouteFeature => ({
+    type: 'Feature',
+    geometry: { type: 'LineString', coordinates },
+    properties: { line, mode: 'regional', taper },
+  });
+  const a = route('terminating', [[9.998, 52], [10.0015, 52], end]);
+  const b = route('through', [[9.998, 52], end, [10.006, 52]]);
+  const c = route('joined', [[9.998, 52], end]);
+  const taper = route('joined', [end, [10.004, 52]], 1);
+  const routes = [a, b, c, taper];
+  const lines = ['terminating', 'through', 'joined'];
+  const stops = buildStopMarks(
+    [mb(lines, [[[9.998, 52], end]])],
+    [{ id: 'terminal', coord: mark, served: new Set(lines) }],
+  );
+  assert.equal(trimTerminalOverruns(routes, stops), 1);
+  const [x, y] = (a.geometry.coordinates as Coord[]).at(-1)!;
+  assert.ok(Math.abs(x - mark[0]) < 1e-8 && Math.abs(y - mark[1]) < 1e-8);
+  assert.deepEqual(b.geometry.coordinates, [[9.998, 52], end, [10.006, 52]]);
+  assert.deepEqual(c.geometry.coordinates, [[9.998, 52], end]);
+});
+
+test('drops a terminal-only fragment where its junction is the stop bar', () => {
+  const approach: Coord = [9.99, 52];
+  const mark: Coord = [10, 52];
+  const end: Coord = [10.001, 52];
+  const main: RouteFeature = {
+    type: 'Feature',
+    geometry: { type: 'LineString', coordinates: [approach, mark] },
+    properties: { line: 'local', mode: 'regional' },
+  };
+  const tail: RouteFeature = {
+    ...main,
+    geometry: { type: 'LineString', coordinates: [mark, end] },
+  };
+  const routes = [main, tail];
+  const marks = buildStopMarks(
+    [mb(['local'], [[approach, mark, end]])],
+    [{ id: 'terminal', coord: mark, served: new Set(['local']) }],
+  );
+  assert.equal(trimTerminalOverruns(routes, marks), 1);
+  assert.deepEqual(routes, [main]);
+  assert.deepEqual(main.geometry.coordinates, [approach, mark]);
 });

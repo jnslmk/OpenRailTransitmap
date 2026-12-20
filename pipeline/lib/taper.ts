@@ -965,6 +965,17 @@ export function dampTransientBumps(
         lowExtras.forEach((id, i) => dampedSlots.set(id, flankMin - lowExtras.length + i));
         highExtras.forEach((id, i) => dampedSlots.set(id, flankMax + 1 + i));
 
+        // A damped stub may keep holes in the lattice, but an extra line
+        // must not jump over a continuing line just to fill an outside slot.
+        const crosses = seg.lineIds.some(
+          (id, i) =>
+            i > 0 && sign * (dampedSlots.get(id)! - dampedSlots.get(seg.lineIds[i - 1])!) <= 0,
+        );
+        if (crosses) {
+          keptChains.push(chain);
+          return;
+        }
+
         const changed = seg.lineIds.some((id) => dampedSlots.get(id) !== seg.slots.get(id));
         if (!changed) {
           keptChains.push(chain);
