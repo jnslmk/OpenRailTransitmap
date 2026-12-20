@@ -155,8 +155,10 @@ tab is on screen; a failure leaves the plan showing and is retried later.
 ## 2. Trains moving along the lines — `/api/v1/map/trips`
 
 **Current overlay.** Explore's **Train & tram positions** control uses
-`/api/v6/map/trips` at city zoom. It estimates positions along trip shapes from
-live stop times for regional rail, S-Bahn, long-distance rail and trams. If the
+`/api/v6/map/trips` to estimate positions from live stop times for regional rail,
+S-Bahn, long-distance rail and trams. Matched vehicles appear at the zoom where
+the line and the last of its stop tiers appear. Unmatched vehicles use the
+default stop tier for their mode. If the
 viewport has no tram estimates from live timing, it shows timetable estimates
 on tram capsules labeled **Scheduled**. When the reference, mode and both
 stops identify one line, the capsule

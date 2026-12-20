@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Mode } from '../shared/lnvg.ts';
+import { STOP_TIER_BY_RANK, type Mode } from '../shared/lnvg.ts';
 import { trainBadgeLookup } from './train-line-style.ts';
 import {
   readTrainRuns,
@@ -124,8 +124,8 @@ test('badge colors require a unique local line serving both feed stops', () => {
     { id: 'two', mode: 'suburban' as const, ref: 'S1', colour: '#014895' },
   ];
   const stations = [
-    { stopId: 'a_G', at: [0, 0] as [number, number], lines: ['one', 'two'] },
-    { stopId: 'other-b', at: [0.003, 0] as [number, number], lines: ['one'] },
+    { stopId: 'a_G', at: [0, 0] as [number, number], lines: ['one', 'two'], rank: 0 },
+    { stopId: 'other-b', at: [0.003, 0] as [number, number], lines: ['one'], rank: 1 },
   ];
   const runs = readTrainRuns([
     segment({
@@ -139,14 +139,20 @@ test('badge colors require a unique local line serving both feed stops', () => {
     ref: 'S1',
     colour: '#fed060',
     lineId: 'one',
+    minZoom: STOP_TIER_BY_RANK[1].mark,
   });
   stations[1].lines.push('two');
-  assert.deepEqual(trainBadgeLookup(lines, stations)(train), { ref: 'S1', colour: '#334155' });
-  stations.push({ stopId: 'b', at: [0.003, 0], lines: ['one'] });
+  assert.deepEqual(trainBadgeLookup(lines, stations)(train), {
+    ref: 'S1',
+    colour: '#334155',
+    minZoom: STOP_TIER_BY_RANK[2].mark,
+  });
+  stations.push({ stopId: 'b', at: [0.003, 0], lines: ['one'], rank: 2 });
   assert.deepEqual(trainBadgeLookup(lines, stations)(train), {
     ref: 'S1',
     colour: '#fed060',
     lineId: 'one',
+    minZoom: STOP_TIER_BY_RANK[2].mark,
   });
 });
 
@@ -162,5 +168,9 @@ test('an ICE train number cannot opt into the color of a coincident line referen
     segment({ mode: 'HIGHSPEED_RAIL', trips: [{ tripId: 'ice', displayName: 'ICE 42' }] }),
   ]);
   const [train] = trainPositions(runs, base, rail, view);
-  assert.deepEqual(badge(train), { ref: 'ICE 42', colour: '#334155' });
+  assert.deepEqual(badge(train), {
+    ref: 'ICE 42',
+    colour: '#334155',
+    minZoom: STOP_TIER_BY_RANK[0].mark,
+  });
 });

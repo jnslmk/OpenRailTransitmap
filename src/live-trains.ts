@@ -1,10 +1,11 @@
 import {
   Popup,
+  type FilterSpecification,
   type GeoJSONSource,
   type Map as MapLibreMap,
   type MapMouseEvent,
 } from 'maplibre-gl';
-import { textOn, type Mode } from '../shared/lnvg.ts';
+import { MODE_SPECS, STOP_TIER_BY_RANK, textOn, type Mode } from '../shared/lnvg.ts';
 import { icon } from './icons.ts';
 import { FONT_MEDIUM } from './style.ts';
 import { CAPSULE_RISE, placeTrainLabels, type ScreenBox } from './train-capsule-layout.ts';
@@ -22,7 +23,9 @@ import {
 export const LIVE_TRAIN_CAPSULES = 'live-train-points';
 const CAPSULE_ANCHOR = 'live-train-anchor';
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
-const MIN_ZOOM = 11;
+const MIN_ZOOM = STOP_TIER_BY_RANK[0].mark;
+// Transitous returns additional transport classes through z11.
+const FULL_FEED_ZOOM = 11;
 const REFRESH_MS = 60_000;
 const MAX_AGE_MS = 120_000;
 const MIN_REQUEST_GAP_MS = 10_000;
@@ -81,15 +84,27 @@ function addTrainGlyphs(map: MapLibreMap) {
   }
 }
 
-function paddedBounds(bounds: TrainBounds): TrainBounds {
+function boundsLimit(zoom: number): [width: number, height: number] {
+  // Keep the city-scale footprint cap at close zooms. At wider zooms the
+  // feed itself returns fewer transport classes.
+  const scale = 2 ** Math.max(0, FULL_FEED_ZOOM - zoom);
+  return [MAX_WIDTH * scale, MAX_HEIGHT * scale];
+}
+
+function paddedBounds(bounds: TrainBounds, zoom: number): TrainBounds {
   const [west, south, east, north] = bounds;
-  const dx = Math.min((east - west) * 0.15, (MAX_WIDTH - (east - west)) / 2);
-  const dy = Math.min((north - south) * 0.15, (MAX_HEIGHT - (north - south)) / 2);
+  const [maxWidth, maxHeight] = boundsLimit(zoom);
+  const dx = Math.min((east - west) * 0.15, (maxWidth - (east - west)) / 2);
+  const dy = Math.min((north - south) * 0.15, (maxHeight - (north - south)) / 2);
   return [west - dx, south - dy, east + dx, north + dy];
 }
 
 function surrounds(a: TrainBounds, b: TrainBounds): boolean {
   return a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3];
+}
+
+function visiblePart(part: string): FilterSpecification {
+  return ['all', ['==', ['get', 'part'], part], ['>=', ['zoom'], ['get', 'minZoom']]];
 }
 
 function addLayers(map: MapLibreMap) {
@@ -103,7 +118,7 @@ function addLayers(map: MapLibreMap) {
       id,
       type: 'line',
       source: LIVE_TRAIN_CAPSULES,
-      filter: ['==', ['get', 'part'], 'leader'],
+      filter: visiblePart('leader'),
       layout: { 'line-cap': 'round' },
       paint: {
         'line-width': width,
@@ -115,7 +130,7 @@ function addLayers(map: MapLibreMap) {
     id: CAPSULE_ANCHOR,
     type: 'circle',
     source: LIVE_TRAIN_CAPSULES,
-    filter: ['==', ['get', 'part'], 'anchor'],
+    filter: visiblePart('anchor'),
     paint: {
       'circle-radius': 2.5,
       'circle-color': ['get', 'colour'],
@@ -127,7 +142,7 @@ function addLayers(map: MapLibreMap) {
     id: LIVE_TRAIN_CAPSULES,
     type: 'symbol',
     source: LIVE_TRAIN_CAPSULES,
-    filter: ['==', ['get', 'part'], 'label'],
+    filter: visiblePart('label'),
     layout: {
       'icon-image': ['get', 'image'],
       'icon-text-fit': 'both',
@@ -174,6 +189,7 @@ export function mountLiveTrains(
   let ready = false;
   let runs: TrainRuns | undefined;
   let cachedBounds: TrainBounds | undefined;
+  let cachedZoom = -Infinity;
   let loadedAt = 0;
   let attemptedAt = -Infinity;
   let failed = false;
@@ -196,16 +212,27 @@ export function mountLiveTrains(
     return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
   }
 
+  function feedZoom(): number {
+    const zoom = Math.floor(map.getZoom());
+    // Some lines serve only early stop tiers. Ask for their class as soon as
+    // the map can draw the line, even if Transitous enables that class later.
+    if (zoom === 7 && modes.has('suburban')) return 8;
+    if (zoom === 6 && modes.has('regional')) return 7;
+    return Math.min(FULL_FEED_ZOOM, zoom);
+  }
+
   function eligible(bounds: TrainBounds): boolean {
+    const zoom = map.getZoom();
+    const [maxWidth, maxHeight] = boundsLimit(zoom);
     return (
       ready &&
       active &&
       inExplore() &&
       !document.hidden &&
-      map.getZoom() >= MIN_ZOOM &&
-      bounds[2] - bounds[0] <= MAX_WIDTH &&
-      bounds[3] - bounds[1] <= MAX_HEIGHT &&
-      TRAIN_MODES.some((mode) => modes.has(mode))
+      zoom >= MIN_ZOOM &&
+      bounds[2] - bounds[0] <= maxWidth &&
+      bounds[3] - bounds[1] <= maxHeight &&
+      TRAIN_MODES.some((mode) => modes.has(mode) && zoom >= MODE_SPECS[mode].minzoom)
     );
   }
 
@@ -218,12 +245,19 @@ export function mountLiveTrains(
       {
         at: [number, number];
         attached: boolean;
-        properties: { trainId: string; lineId: string; colour: string; ref: string };
+        properties: {
+          trainId: string;
+          lineId: string;
+          colour: string;
+          ref: string;
+          minZoom: number;
+        };
       }
     >();
+    const zoom = map.getZoom();
     const visible = next.flatMap((train) => {
       const badge = badgeFor(train);
-      return badge ? [{ train, badge }] : [];
+      return badge && zoom >= badge.minZoom ? [{ train, badge }] : [];
     });
     // A scheduled copy of a live service can have a different feed trip ID.
     const hasLiveTrams = visible.some(({ train }) => train.mode === 'tram' && train.realTime);
@@ -239,6 +273,7 @@ export function mountLiveTrains(
           colour: lane ? badge.colour : NEUTRAL_TRAIN_COLOUR,
           lineId: (lane && badge.lineId) || '',
           ref: train.realTime ? badge.ref : `${badge.ref} Scheduled`,
+          minZoom: badge.minZoom,
         },
       });
     }
@@ -348,7 +383,8 @@ export function mountLiveTrains(
     const bounds = viewport();
     if (!eligible(bounds) || request || map.isMoving()) return;
     const now = Date.now();
-    const covered = cachedBounds && surrounds(cachedBounds, bounds);
+    const zoom = feedZoom();
+    const covered = cachedZoom >= zoom && cachedBounds && surrounds(cachedBounds, bounds);
     const wait = (covered || failed ? REFRESH_MS : MIN_REQUEST_GAP_MS) - (now - attemptedAt);
     if (wait > 0) {
       scheduleRefresh(wait);
@@ -356,19 +392,18 @@ export function mountLiveTrains(
     }
 
     attemptedAt = now;
-    const flight = { controller: new AbortController(), bounds: paddedBounds(bounds) };
+    const flight = {
+      controller: new AbortController(),
+      bounds: paddedBounds(bounds, map.getZoom()),
+    };
     request = flight;
     const timeout = window.setTimeout(() => flight.controller.abort(), 15_000);
     try {
-      const result = await fetchTrainRuns(
-        flight.bounds,
-        Math.floor(map.getZoom()),
-        now,
-        flight.controller.signal,
-      );
+      const result = await fetchTrainRuns(flight.bounds, zoom, now, flight.controller.signal);
       if (request !== flight) return;
       runs = result;
       cachedBounds = flight.bounds;
+      cachedZoom = zoom;
       loadedAt = now;
       failed = false;
     } catch {
@@ -378,7 +413,8 @@ export function mountLiveTrains(
       if (request === flight) {
         request = undefined;
         if (!map.isMoving()) render();
-        scheduleRefresh(REFRESH_MS - (Date.now() - now));
+        if (!failed && feedZoom() > zoom) scheduleRefresh(MIN_REQUEST_GAP_MS - (Date.now() - now));
+        else scheduleRefresh(REFRESH_MS - (Date.now() - now));
       }
     }
   }
