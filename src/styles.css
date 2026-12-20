@@ -1660,6 +1660,17 @@ body.chrome-hidden .rail-resizer {
   border-color: var(--accent);
   color: var(--panel);
 }
+.live-trains-status:not(.sr-only) {
+  display: block;
+  max-width: 200px;
+  margin: 4px 0 0 auto;
+  padding: 5px 8px;
+  border: 1px solid var(--grey);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+}
 .live-trains-icon {
   width: 9px;
   height: 9px;
@@ -2877,6 +2888,20 @@ body.chrome-hidden .rail-resizer {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+@media (max-width: 820px) and (min-height: 501px) {
+  #app:has(> .bundle-picker.in-sheet) :is(#sidebar, #detail) {
+    visibility: hidden;
+  }
+  .bundle-picker.in-sheet {
+    position: relative;
+    grid-area: 3 / 1;
+    align-self: start;
+    width: auto;
+    max-height: calc(100% - 24px);
+    margin: 12px;
+  }
 }
 
 .bundle-picker-row {

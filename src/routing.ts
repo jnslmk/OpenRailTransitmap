@@ -23,8 +23,7 @@
  * a refusal the operator never published.
  *
  * **`routeShortName` is not a badge.** It comes back as `RE8 (14045)` - the line
- * and the trip number together - so the trailing number is stripped for display
- * and kept nowhere, since the map has no use for a trip id.
+ * and the trip number together - so the trailing number is stripped for display.
  *
  * ## Load
  *
@@ -195,6 +194,59 @@ const MAINLINE_RAIL_MODES = new Set([
 
 const RAIL_STOP_MODES = new Set([...MAINLINE_RAIL_MODES, 'SUBURBAN']);
 
+function stopRank(raw: RawGeocode): number {
+  if (raw.modes?.some((mode) => LONG_DISTANCE_RAIL_MODES.has(mode))) return 3;
+  if (raw.modes?.some((mode) => MAINLINE_RAIL_MODES.has(mode))) return 2;
+  return Number(raw.modes?.some((mode) => RAIL_STOP_MODES.has(mode)) ?? false);
+}
+
+function samePlaceLabel(a: Place, b: Place): boolean {
+  return a.name === b.name && a.area === b.area;
+}
+
+function placeDistanceMetres(a: Place, b: Place): number {
+  return 111_000 * Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180));
+}
+
+/** Collapse duplicate feed records for one nearby, identically labelled stop. */
+function uniquePlaces(results: RawGeocode[]): Place[] {
+  const valid = results.flatMap((raw) => {
+    const place = toPlace(raw);
+    return place ? [{ raw, place }] : [];
+  });
+  const stops = valid.filter(({ place }) => place.kind === 'STOP');
+  const places: { place: Place; raw: RawGeocode; anchor: Place }[] = [];
+  for (const { raw, place } of valid) {
+    // The geocoder also returns unclassified OSM ways for platforms and
+    // station buildings. Prefer the routable stop for the very same label.
+    if (
+      place.kind === 'PLACE' &&
+      (!raw.category || raw.category === 'none') &&
+      stops.some(
+        ({ raw: source, place: stop }) =>
+          source.country === raw.country &&
+          samePlaceLabel(place, stop) &&
+          placeDistanceMetres(place, stop) <= 400,
+      )
+    )
+      continue;
+    const duplicate = places.findIndex(
+      ({ anchor: other, raw: source }) =>
+        place.kind === 'STOP' &&
+        other.kind === 'STOP' &&
+        source.country === raw.country &&
+        samePlaceLabel(place, other) &&
+        placeDistanceMetres(place, other) <= 250,
+    );
+    if (duplicate === -1) places.push({ place, raw, anchor: place });
+    else if (stopRank(raw) > stopRank(places[duplicate].raw)) {
+      places[duplicate].place = place;
+      places[duplicate].raw = raw;
+    }
+  }
+  return places.map(({ place }) => place);
+}
+
 function isCityPlace(raw: RawGeocode | undefined, queryLower: string): boolean {
   return (
     raw?.type === 'PLACE' &&
@@ -295,10 +347,7 @@ export async function geocode(text: string, signal: AbortSignal, limit = 8): Pro
       }
     }
   }
-  return results
-    .map(toPlace)
-    .filter((p): p is Place => !!p)
-    .slice(0, limit);
+  return uniquePlaces(results).slice(0, limit);
 }
 
 export async function reverseGeocode(
@@ -372,6 +421,8 @@ export interface Leg {
   mode: string;
   /** Whether this is a public transport leg rather than a street leg. */
   transit: boolean;
+  /** Feed trip identifier, where available. */
+  tripId?: string;
   /** The badge - `RE8`, `765`, `FlixBus 170` - or '' on a street leg. */
   line: string;
   headsign: string;
@@ -425,6 +476,29 @@ export interface PlanResult {
   itineraries: Itinerary[];
   earlierCursor: string | null;
   laterCursor: string | null;
+  /** Absolute time of the request that produced this page, including on cache hits. */
+  queryTime: Date;
+}
+
+/** Match the service and leg sequence across responses even if live times change. */
+export function journeyIdentity(itinerary: Itinerary): string {
+  const place = (p: LegPlace) => p.stopId ?? [Number(p.lat.toFixed(5)), Number(p.lon.toFixed(5))];
+  return JSON.stringify(
+    itinerary.legs.map((leg) =>
+      leg.transit
+        ? [
+            leg.mode,
+            place(leg.from),
+            place(leg.to),
+            leg.tripId ?? [leg.operator, leg.line, leg.headsign],
+            (leg.from.scheduled ?? leg.from.actual)?.getTime(),
+            (leg.to.scheduled ?? leg.to.actual)?.getTime(),
+          ]
+        : // The shared query already fixes both ends, and transit legs identify
+          // the connection stops. A different street path is the same journey.
+          [leg.mode],
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -484,6 +558,9 @@ interface RawLegPlace {
 
 interface RawLeg {
   mode?: string;
+  tripId?: string;
+  scheduledStartTime?: string;
+  scheduledEndTime?: string;
   routeShortName?: string;
   displayName?: string;
   headsign?: string;
@@ -534,9 +611,14 @@ function toDate(iso: string | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-function toLegPlace(raw: RawLegPlace | undefined, side: 'from' | 'to'): LegPlace {
+function toLegPlace(
+  raw: RawLegPlace | undefined,
+  side: 'from' | 'to',
+  scheduledTime?: string,
+): LegPlace {
   const r = raw ?? {};
-  const scheduled = toDate(side === 'from' ? r.scheduledDeparture : r.scheduledArrival);
+  const scheduled =
+    toDate(side === 'from' ? r.scheduledDeparture : r.scheduledArrival) ?? toDate(scheduledTime);
   return {
     name: r.name ?? '',
     stopId: r.stopId ?? null,
@@ -560,12 +642,13 @@ function toLeg(raw: RawLeg): Leg {
   return {
     mode,
     transit: TRANSIT_RESPONSE_MODES.has(mode),
+    tripId: raw.tripId,
     line: badgeOf(raw.routeShortName ?? raw.displayName ?? ''),
     headsign: raw.headsign ?? '',
     operator: raw.agencyName ?? '',
     colour: normaliseColour(raw.routeColor ? `#${raw.routeColor.replace(/^#/, '')}` : undefined),
-    from: toLegPlace(raw.from, 'from'),
-    to: toLegPlace(raw.to, 'to'),
+    from: toLegPlace(raw.from, 'from', raw.scheduledStartTime),
+    to: toLegPlace(raw.to, 'to', raw.scheduledEndTime),
     seconds: raw.duration ?? 0,
     metres: typeof raw.distance === 'number' ? raw.distance : null,
     realTime: !!raw.realTime,
@@ -824,6 +907,7 @@ export async function plan(
     ),
     earlierCursor: data.previousPageCursor ?? null,
     laterCursor: data.nextPageCursor ?? null,
+    queryTime: q.time,
   };
 
   planCache.set(key, { result, completedAt });

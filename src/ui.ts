@@ -2301,6 +2301,40 @@ export interface StationHandlers {
   loadDepartures: (container: HTMLElement) => void;
 }
 
+export interface StationServicePosition {
+  lineId: string;
+  expanded: boolean;
+  scrollTop: number;
+}
+
+export function stationServicePosition(lineId: string): StationServicePosition {
+  const body = document.querySelector<HTMLElement>('#detail .inspector-body');
+  return {
+    lineId,
+    expanded: body?.querySelector<HTMLDetailsElement>('.pop-lines .more-services')?.open ?? false,
+    scrollTop: body?.scrollTop ?? 0,
+  };
+}
+
+export function restoreStationServicePosition(position: StationServicePosition): void {
+  const body = document.querySelector<HTMLElement>('#detail .inspector-body');
+  if (!body) return;
+  const more = body.querySelector<HTMLDetailsElement>('.pop-lines .more-services');
+  if (more) more.open = position.expanded;
+  body.scrollTop = position.scrollTop;
+  const row = Array.from(body.querySelectorAll<HTMLButtonElement>('.pop-lines [data-line]')).find(
+    (button) => button.dataset.line === position.lineId,
+  );
+  if (row?.getClientRects().length) {
+    row.focus({ preventScroll: true });
+    const bounds = row.getBoundingClientRect();
+    const viewport = body.getBoundingClientRect();
+    if (bounds.top < viewport.top || bounds.bottom > viewport.bottom) {
+      row.scrollIntoView({ block: 'nearest' });
+    }
+  }
+}
+
 /**
  * The inspector for a station.
  *

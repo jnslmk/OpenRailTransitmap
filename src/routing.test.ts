@@ -4,6 +4,7 @@ import {
   bookingLink,
   geocode,
   isDeutschlandTicketEligible,
+  journeyIdentity,
   plan,
   placeFromLonLat,
   LiveDataError,
@@ -82,6 +83,83 @@ test('city searches prefer their main railway station without replacing specific
   const poi = { ...city, category: 'tourism', name: 'Berlin Museum' };
   response = [poi, main];
   assert.equal((await geocode('Berlin', signal))[0].name, poi.name);
+});
+
+test('nearby duplicate stop suggestions are grouped before the limit and prefer mainline rail', async (t) => {
+  const hub = {
+    type: 'STOP',
+    name: 'Hannover Hauptbahnhof',
+    country: 'DE',
+    areas: [{ name: 'Hannover' }],
+    lat: 52.3769,
+    lon: 9.741,
+  };
+  const results = [
+    { ...hub, id: 'tram', modes: ['TRAM'] },
+    { ...hub, type: 'PLACE', category: 'none', lon: 9.7401, id: 'station-platform' },
+    { ...hub, type: 'PLACE', category: 'none', lat: 52.3795, id: 'far-station-platform' },
+    { ...hub, lon: 9.7414, id: 'regional', modes: ['REGIONAL_RAIL'] },
+    { ...hub, name: 'Hannover Hauptbahnhof/ZOB', id: 'zob', modes: ['COACH'] },
+    { ...hub, lon: 9.7418, id: 'mainline', modes: ['HIGHSPEED_RAIL', 'REGIONAL_RAIL'] },
+    { ...hub, lat: 52.39, id: 'distinct', modes: ['BUS'] },
+  ];
+  t.mock.method(globalThis, 'fetch', () => Promise.resolve(Response.json(results)));
+  const places = await geocode('Hannover Hbf', new AbortController().signal, 3);
+  assert.deepEqual(
+    places.map((place) => place.stopId),
+    ['mainline', 'zob', 'distinct'],
+  );
+
+  results.splice(
+    0,
+    results.length,
+    { ...hub, id: 'tram', modes: ['TRAM'] },
+    { ...hub, lat: hub.lat + 0.002, id: 'regional', modes: ['REGIONAL_RAIL'] },
+    { ...hub, lat: hub.lat + 0.004, id: 'mainline', modes: ['HIGHSPEED_RAIL'] },
+  );
+  const separated = await geocode('Hannover Hbf', new AbortController().signal);
+  assert.deepEqual(
+    separated.map((place) => place.stopId),
+    ['regional', 'mainline'],
+  );
+});
+
+test('a shared service survives changed live time and bike access geometry', async (t) => {
+  const from = { name: 'Origin', lat: 52.37694, lon: 9.741 };
+  const station = { ...from, name: 'Hannover Hbf', stopId: 'H' };
+  const to = { name: 'Hamburg Hbf', lat: 53.55, lon: 10, stopId: 'HH' };
+  const start = '2026-12-20T08:36:00Z';
+  const end = '2026-12-20T09:57:00Z';
+  const trip = {
+    mode: 'HIGHSPEED_RAIL',
+    tripId: 'ICE686',
+    scheduledStartTime: start,
+    scheduledEndTime: end,
+    from: { ...station, departure: start },
+    to: { ...to, arrival: end },
+  };
+  const ride = { mode: 'BIKE', from, to: station };
+  let legs: (typeof ride | typeof trip)[] = [ride, trip];
+  t.mock.method(globalThis, 'fetch', () =>
+    Promise.resolve(Response.json({ itineraries: [{ startTime: start, endTime: end, legs }] })),
+  );
+  const query: PlanQuery = {
+    time: new Date(start),
+    arriveBy: false,
+    from: placeFromLonLat(from.lon, from.lat, from.name),
+    to: placeFromLonLat(to.lon, to.lat, to.name),
+    modes: new Set(['HIGHSPEED_RAIL']),
+    bike: { maxRideSeconds: 1800, carriage: false },
+  };
+  const read = async () => (await plan(query, new AbortController().signal, true)).itineraries[0];
+  const original = journeyIdentity(await read());
+  legs = [
+    { ...ride, from: { ...from, lat: 52.3769 } },
+    { ...trip, from: { ...station, departure: '2026-12-20T08:41:00Z' } },
+  ];
+  assert.equal(journeyIdentity(await read()), original);
+  legs = [ride, { ...trip, tripId: 'ICE688' }];
+  assert.notEqual(journeyIdentity(await read()), original);
 });
 
 test('german city queries beat foreign homonyms and fall back to Hbf lookup when mainline station is missing', async (t) => {

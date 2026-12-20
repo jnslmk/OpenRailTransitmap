@@ -34,6 +34,7 @@ import {
   bookingLink,
   geocode,
   isDeutschlandTicketEligible,
+  journeyIdentity,
   plan,
   MODE_GROUPS,
   FARE_MODES,
@@ -83,6 +84,12 @@ import {
  */
 export const BIKE_STEPS = [0, 10, 15, 20, 30, 45, 60, 90];
 
+export interface SharedJourney {
+  time: Date;
+  cursor?: string;
+  identity: string;
+}
+
 export interface PlannerState {
   from: Place | null;
   to: Place | null;
@@ -95,8 +102,9 @@ export interface PlannerState {
   fare: FareFilter;
   bikeMinutes: number;
   carriage: boolean;
-  /** Index into the current result, or null. Kept in the URL so a plan is shareable. */
+  /** Index into the current result. Local to this page of this response. */
   selected: number | null;
+  sharedJourney: SharedJourney | 'legacy' | null;
 }
 
 export function defaultPlannerState(): PlannerState {
@@ -110,6 +118,7 @@ export function defaultPlannerState(): PlannerState {
     bikeMinutes: 30,
     carriage: false,
     selected: null,
+    sharedJourney: null,
   };
 }
 
@@ -132,6 +141,8 @@ export interface PlannerHost {
 
 let host: PlannerHost;
 let result: PlanResult | null = null;
+let resultCursor: string | undefined;
+let sharedUnavailable = false;
 let status: 'idle' | 'loading' | 'error' | 'empty' = 'idle';
 let statusDetail = '';
 let inFlight: AbortController | null = null;
@@ -239,14 +250,17 @@ function query(): void {
   runPlan(undefined);
 }
 
-/**
- * `keepSelection` exists for one case: a link restored from the URL names both
- * ends *and* which itinerary was being shown, and re-running the search to get
- * the geometry back must not then reset that to the first result.
- */
-function runPlan(pageCursor: string | undefined, keepSelection = false, refresh = false): void {
+function runPlan(pageCursor?: string, refresh = false, restore = false): void {
   const s = host.state;
   if (!s.from || !s.to) return;
+  const shared = restore ? s.sharedJourney : null;
+  const saved = shared && shared !== 'legacy' ? shared : null;
+  const cursor = saved?.cursor ?? pageCursor;
+  sharedUnavailable = false;
+  if (!restore) {
+    s.sharedJourney = null;
+    host.persist();
+  }
 
   inFlight?.abort();
   const ac = new AbortController();
@@ -268,11 +282,11 @@ function runPlan(pageCursor: string | undefined, keepSelection = false, refresh 
     {
       from: s.from,
       to: s.to,
-      time: s.time ?? new Date(),
+      time: saved?.time ?? s.time ?? new Date(),
       arriveBy: s.arriveBy,
       modes,
       bike: { maxRideSeconds: s.bikeMinutes * 60, carriage: s.carriage },
-      pageCursor,
+      pageCursor: cursor,
     },
     ac.signal,
     refresh,
@@ -283,15 +297,21 @@ function runPlan(pageCursor: string | undefined, keepSelection = false, refresh 
       // of near-identical departures is not what the buttons are for, and the
       // cursors come back fresh on each page so paging stays possible.
       result = r;
+      resultCursor = cursor;
       status = r.itineraries.length ? 'idle' : 'empty';
-      // A page of results is a different set, so the old index means nothing.
-      const wanted = host.state.selected;
-      const restorable = keepSelection && wanted !== null && wanted < r.itineraries.length;
-      host.state.selected = restorable
-        ? wanted
-        : r.itineraries.length && pageCursor === undefined
+      const match = saved
+        ? r.itineraries.findIndex((itinerary) => journeyIdentity(itinerary) === saved.identity)
+        : -1;
+      sharedUnavailable = !!shared && match < 0;
+      s.selected = shared
+        ? match < 0
+          ? null
+          : match
+        : r.itineraries.length && cursor === undefined
           ? 0
           : null;
+      // Keep an unavailable link intact across reloads while offering fresh results.
+      if (!sharedUnavailable) syncSharedJourney();
       if (r.itineraries.length) host.onRoutingUsed();
       showSelected();
       host.persist();
@@ -310,6 +330,16 @@ function runPlan(pageCursor: string | undefined, keepSelection = false, refresh 
       statusDetail = t().planFailed;
       redraw();
     });
+}
+
+function syncSharedJourney(): void {
+  const index = host.state.selected;
+  const itinerary = index === null ? null : result?.itineraries[index];
+  host.state.sharedJourney =
+    result && itinerary
+      ? { time: result.queryTime, cursor: resultCursor, identity: journeyIdentity(itinerary) }
+      : null;
+  sharedUnavailable = false;
 }
 
 function showSelected(): void {
@@ -741,7 +771,7 @@ function buildForm(): HTMLElement {
   // Keep keyboard focus while loading, but ignore repeated activation.
   refresh.setAttribute('aria-disabled', String(refresh.disabled || status === 'loading'));
   refresh.onclick = () => {
-    if (status !== 'loading') runPlan(undefined, false, true);
+    if (status !== 'loading') runPlan(undefined, true);
   };
   box.appendChild(refresh);
 
@@ -1149,6 +1179,7 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
 
   row.onclick = () => {
     host.state.selected = host.state.selected === index ? null : index;
+    syncSharedJourney();
     showSelected();
     host.persist();
     redraw();
@@ -1257,8 +1288,13 @@ function buildResults(): HTMLElement {
     box.appendChild(el('p', 'muted', statusDetail || s.planFailed));
     return box;
   }
+  if (sharedUnavailable) {
+    const note = el('p', 'muted', s.planSharedUnavailable);
+    note.setAttribute('role', 'status');
+    box.appendChild(note);
+  }
   if (status === 'empty') {
-    box.appendChild(el('p', 'muted', s.planNothing));
+    if (!sharedUnavailable) box.appendChild(el('p', 'muted', s.planNothing));
     return box;
   }
   if (!result) return box;
@@ -1367,13 +1403,15 @@ export function setPlannerPlace(which: 'from' | 'to', place: Place): void {
 
 /** Re-show whatever the URL restored, once the planner is on screen. */
 export function restorePlannerResult(): void {
-  if (host?.state.from && host?.state.to) runPlan(undefined, true);
+  if (host?.state.from && host?.state.to) runPlan(undefined, false, true);
 }
 
 /** Drop the drawn itinerary without touching the form. */
 export function clearPlannerSelection(): void {
   if (!host) return;
   host.state.selected = null;
+  syncSharedJourney();
+  host.persist();
   showSelected();
   redraw();
 }
@@ -1383,6 +1421,7 @@ export function selectPlannerItinerary(index: number): void {
   if (!host || !result || index < 0 || index >= result.itineraries.length) return;
   if (host.state.selected === index) return;
   host.state.selected = index;
+  syncSharedJourney();
   showSelected();
   host.persist();
   redraw();
