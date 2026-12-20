@@ -9,7 +9,7 @@
  * upstream and downstream bands tangentially with zero stair-steps.
  */
 
-import { BUNDLE_PITCH_PX, spreadAt } from '../shared/lnvg.ts';
+import { BUNDLE_PITCH_PX, LD_COLLAPSE_END, spreadAt } from '../shared/lnvg.ts';
 
 export type LngLat = [number, number];
 
@@ -20,6 +20,27 @@ const MIN_SAMPLES = 4;
 /** From here in, curves are large enough on screen to keep every segment. */
 const FULL_SAMPLES_ZOOM = 12;
 const SAMPLE_SPACING_PX = 4;
+
+/**
+ * MapLibre evaluates data-driven line offsets at the two whole zoom levels
+ * surrounding the camera, then interpolates the pixel displacements. Return
+ * the equivalent slot for the taper builder's continuous pitch at this zoom.
+ */
+export function taperOffsetAtZoom(
+  compact: number,
+  expanded: number,
+  zoom: number,
+  frame: 'blend' | 'compact' | 'expanded',
+): number {
+  const lower = Math.floor(zoom);
+  const fraction = zoom - lower;
+  const displacement = (z: number) =>
+    (frame === 'expanded' || (frame === 'blend' && z >= LD_COLLAPSE_END) ? expanded : compact) *
+    spreadAt(z);
+  const spread = spreadAt(zoom);
+  if (spread === 0) return 0;
+  return (displacement(lower) * (1 - fraction) + displacement(lower + 1) * fraction) / spread;
+}
 
 /** Convert [lon, lat] to MapLibre 512px Web Mercator pixel space at `zoom`. */
 export function toMercatorPx([lon, lat]: LngLat, zoom: number): [number, number] {

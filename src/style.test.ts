@@ -111,7 +111,12 @@ test('hover layers are static, feature-state driven and undrawn until hovered', 
         const hover = layer(`${prefix}-${mode}-hover${suffix}`);
         assert.equal(hover.layout!['visibility'], 'visible');
         assert.equal(hover.paint!['line-width'], 0);
-        assert.deepEqual(hover.filter, layer(`${prefix}-${mode}`).filter);
+        assert.deepEqual(
+          hover.filter,
+          prefix === 'taper' && mode === 'longdistance'
+            ? ['all', ['==', ['get', 'mode'], mode], ['==', ['get', 'emphasis'], true]]
+            : layer(`${prefix}-${mode}`).filter,
+        );
         assert.deepEqual(hover.paint!['line-opacity'], [
           'case',
           ['boolean', ['feature-state', 'hover'], false],
@@ -659,12 +664,15 @@ test('collapsed corridor offsets and station bars use the compact frame', () => 
   // until it ends, and the expanded copy is in its final place from the start.
   assert.equal(band(15.75, p), band(15.75, { offset: 1 }));
   assert.equal(bandX(15.75, p), bandX(15.75, { offset: 8 }));
-  assert.equal(layer('route-longdistance').maxzoom, LD_COLLAPSE_END);
-  assert.equal(layer('route-longdistance-x').minzoom, LD_COLLAPSE_START);
-  const fadeIn = evaluate(layer('route-longdistance-x').paint!['line-opacity']);
-  assert.equal(fadeIn(LD_COLLAPSE_START, p), 0);
-  assert.equal(fadeIn((LD_COLLAPSE_START + LD_COLLAPSE_END) / 2, p), 0.5);
-  assert.equal(fadeIn(LD_COLLAPSE_END, p), 1);
+  for (const prefix of ['route', 'taper']) {
+    assert.equal(layer(`${prefix}-longdistance`).maxzoom, LD_COLLAPSE_END);
+    const expanded = layer(`${prefix}-longdistance-x`);
+    assert.equal(expanded.minzoom, LD_COLLAPSE_START);
+    const fadeIn = evaluate(expanded.paint!['line-opacity']);
+    assert.equal(fadeIn(LD_COLLAPSE_START, p), 0);
+    assert.equal(fadeIn((LD_COLLAPSE_START + LD_COLLAPSE_END) / 2, p), 0.5);
+    assert.equal(fadeIn(LD_COLLAPSE_END, p), 1);
+  }
   assert.deepEqual(badge(16, p), badge(16, { offset: 8 }));
   assert.ok(ROUTE_LAYER_IDS.includes('ld-count-badges'));
   const collapsedLayout = layer('ld-count-badges').layout!;

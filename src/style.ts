@@ -170,6 +170,20 @@ const INSTANT_OPACITY = { 'line-opacity-transition': { duration: 0 } };
 
 const NOT_TAPER: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
 
+/** Match the taper geometry to the route layer's slot frame. */
+export function taperFrame(
+  mode: Mode,
+  frame: 'compact' | 'expanded' | 'emphasis',
+): ExpressionSpecification {
+  const match: ExpressionSpecification = ['==', ['get', 'mode'], mode];
+  if (!hasExpandedCopy(mode)) return match;
+  const isFrame: ExpressionSpecification =
+    frame === 'emphasis'
+      ? ['==', ['get', 'emphasis'], true]
+      : ['in', ['get', 'frame'], ['literal', [frame, 'both']]];
+  return ['all', match, isFrame];
+}
+
 /**
  * Below this zoom a hover draws no copy of the line of its own, and the app
  * does not dim the network around it either (the dim only makes sense when
@@ -276,10 +290,24 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
         type: 'line',
         source: 'smooth-tapers',
         minzoom,
-        filter: ['==', ['get', 'mode'], mode],
+        ...(split ? { maxzoom: LD_COLLAPSE_END } : {}),
+        filter: taperFrame(mode, 'compact'),
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: basePaint,
       },
+      ...(split
+        ? [
+            {
+              id: `taper-${mode}${LD_EXPANDED_SUFFIX}-casing`,
+              type: 'line',
+              source: 'smooth-tapers',
+              minzoom: Math.max(minzoom, LD_COLLAPSE_START),
+              filter: taperFrame(mode, 'expanded'),
+              layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: { ...basePaint, 'line-opacity': expandedOpacity(0.85) },
+            } satisfies LayerSpecification,
+          ]
+        : []),
     ];
   });
 
@@ -330,10 +358,24 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
         type: 'line',
         source: 'smooth-tapers',
         minzoom: spec.minzoom,
-        filter: ['==', ['get', 'mode'], mode],
+        ...(split ? { maxzoom: LD_COLLAPSE_END } : {}),
+        filter: taperFrame(mode, 'compact'),
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: strokePaint,
       },
+      ...(split
+        ? [
+            {
+              id: `taper-${mode}${LD_EXPANDED_SUFFIX}`,
+              type: 'line',
+              source: 'smooth-tapers',
+              minzoom: Math.max(spec.minzoom, LD_COLLAPSE_START),
+              filter: taperFrame(mode, 'expanded'),
+              layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: { ...strokePaint, 'line-opacity': expandedOpacity(1) },
+            } satisfies LayerSpecification,
+          ]
+        : []),
     ];
   });
 
@@ -361,7 +403,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
     const routeFilter: ExpressionSpecification = hover
       ? ['all', ['==', ['get', 'mode'], mode], NOT_TAPER]
       : none;
-    const taperFilter: ExpressionSpecification = hover ? ['==', ['get', 'mode'], mode] : none;
+    const taperFilter = hover ? taperFrame(mode, 'emphasis') : none;
     const opacity: number | ExpressionSpecification = hover
       ? ['case', ['boolean', ['feature-state', 'hover'], false], 1, 0]
       : 0;
@@ -1761,6 +1803,8 @@ export const ROUTE_LAYER_IDS = [
   ...MODES.filter(hasExpandedCopy).flatMap((m) => [
     `route-${m}${LD_EXPANDED_SUFFIX}`,
     `route-${m}${LD_EXPANDED_SUFFIX}-casing`,
+    `taper-${m}${LD_EXPANDED_SUFFIX}`,
+    `taper-${m}${LD_EXPANDED_SUFFIX}-casing`,
   ]),
   ...MODES.map((m) => `taper-${m}`),
   ...MODES.map((m) => `taper-${m}-casing`),

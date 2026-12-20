@@ -12,7 +12,6 @@ import {
   MODES,
   MODE_SPECS,
   textOn,
-  spreadAt,
   LD_COLLAPSE_START,
   LD_COLLAPSE_END,
   type Mode,
@@ -23,6 +22,7 @@ import {
   collapsedOpacity,
   expandedOpacity,
   hasExpandedCopy,
+  taperFrame,
   LD_EXPANDED_SUFFIX,
   highlightOpacity,
   servedByModes,
@@ -108,7 +108,12 @@ import {
   normalizeOperatorName,
   drawsEveryOperator,
 } from './operators.ts';
-import { buildSmoothTaperCurve, mergeTaperPieces, type LngLat } from './tapers.ts';
+import {
+  buildSmoothTaperCurve,
+  mergeTaperPieces,
+  taperOffsetAtZoom,
+  type LngLat,
+} from './tapers.ts';
 import { renderTimetable } from './timetable-view.ts';
 import './styles.css';
 
@@ -477,7 +482,7 @@ async function main() {
         if (map.getLayer(id)) setPaint(id, 'line-opacity', stroked);
         if (map.getLayer(`${id}-casing`)) setPaint(`${id}-casing`, 'line-opacity', cased);
         // The expanded copy has one stroke per line, so no correction applies.
-        if (prefix === 'route' && hasExpandedCopy(mode)) {
+        if (hasExpandedCopy(mode)) {
           const copy = `${id}${LD_EXPANDED_SUFFIX}`;
           if (map.getLayer(copy)) setPaint(copy, 'line-opacity', expandedOpacity(strokeValue));
           if (map.getLayer(`${copy}-casing`)) {
@@ -540,7 +545,7 @@ async function main() {
         const filter: ExpressionSpecification =
           prefix === 'route'
             ? ['all', ['==', ['get', 'mode'], mode], notTaper, focused]
-            : ['all', ['==', ['get', 'mode'], mode], focused];
+            : ['all', taperFrame(mode, 'emphasis'), focused];
         for (const [suffix, opacity] of [
           ['-focus-highlight', hl],
           ['-focus', op],
@@ -913,6 +918,8 @@ async function main() {
         `route-${mode}${LD_EXPANDED_SUFFIX}-casing`,
         `taper-${mode}`,
         `taper-${mode}-casing`,
+        `taper-${mode}${LD_EXPANDED_SUFFIX}`,
+        `taper-${mode}${LD_EXPANDED_SUFFIX}-casing`,
         `route-${mode}-hover`,
         `route-${mode}-hover-highlight`,
         `taper-${mode}-hover`,
@@ -951,7 +958,6 @@ async function main() {
       const routeFilter = (
         byOperator ? ['all', isMode, notTaper, byOperator] : ['all', isMode, notTaper]
       ) as never;
-      const taperFilter = (byOperator ? ['all', isMode, byOperator] : isMode) as never;
       // The highlight layer under it is deliberately left on the mode alone:
       // it is what the operator panel counts, and a list of operators that
       // dropped the ones it had filtered out could not switch them back on.
@@ -967,9 +973,13 @@ async function main() {
           if (map.getLayer(id)) map.setFilter(id, routeFilter, NO_VALIDATE);
         }
       }
-      if (map.getLayer(`taper-${mode}`)) map.setFilter(`taper-${mode}`, taperFilter, NO_VALIDATE);
-      if (map.getLayer(`taper-${mode}-casing`)) {
-        map.setFilter(`taper-${mode}-casing`, taperFilter, NO_VALIDATE);
+      for (const frame of ['compact', 'expanded'] as const) {
+        const match = taperFrame(mode, frame);
+        const filter: ExpressionSpecification = byOperator ? ['all', match, byOperator] : match;
+        const id = `taper-${mode}${frame === 'expanded' ? LD_EXPANDED_SUFFIX : ''}`;
+        for (const layer of [id, `${id}-casing`]) {
+          if (map.getLayer(layer)) map.setFilter(layer, filter, NO_VALIDATE);
+        }
       }
     }
 
@@ -1734,6 +1744,7 @@ async function main() {
     ...MODES.map((m) => `route-${m}`),
     ...MODES.filter(hasExpandedCopy).map((m) => `route-${m}${LD_EXPANDED_SUFFIX}`),
     ...MODES.map((m) => `taper-${m}`),
+    ...MODES.filter(hasExpandedCopy).map((m) => `taper-${m}${LD_EXPANDED_SUFFIX}`),
   ];
   const STATION_LAYERS = [...STOP_MARK_LAYERS, 'station-positions'];
 
@@ -1743,7 +1754,7 @@ async function main() {
 
   /**
    * A fingerprint of the curves, to tell whether they changed: the ids,
-   * how many points each has, and the points themselves to a metre or so.
+   * how many points each has, and the points themselves to a centimetre or so.
    * Cheaper than serialising them to JSON, which this used to do on every
    * rebuild just to compare the result with the last one.
    */
@@ -1755,24 +1766,144 @@ async function main() {
       for (let i = 0; i < id.length; i++) a = Math.imul(a ^ id.charCodeAt(i), 16777619);
       if (f.geometry.type !== 'LineString') continue;
       for (const [x, y] of f.geometry.coordinates) {
-        a = Math.imul(a ^ Math.round(x * 1e5), 16777619);
-        a = Math.imul(a ^ Math.round(y * 1e5), 16777619);
-        b = (b + Math.round(x * 1e5) * 31 + Math.round(y * 1e5)) | 0;
+        a = Math.imul(a ^ Math.round(x * 1e7), 16777619);
+        a = Math.imul(a ^ Math.round(y * 1e7), 16777619);
+        b = (b + Math.round(x * 1e7) * 31 + Math.round(y * 1e7)) | 0;
       }
     }
     return `${features.length}:${a >>> 0}:${b}`;
   }
 
-  /**
-   * Curves are rebuilt once the view has settled, never while it moves.
-   *
-   * Rebuilding reads every loaded rail tile back (`querySourceFeatures`), runs
-   * the curve fitting, and hands the result to a GeoJSON source, which re-tiles
-   * it on a worker: tens to hundreds of milliseconds, which is a dropped frame
-   * every frame when it runs under a drag or a zoom. The stale curves that stay
-   * on screen meanwhile are anchored geographically, so they remain where they
-   * were; only their screen-space shape lags the zoom by one settle.
-   */
+  // Read back tiles only after the view settles. While zooming, reproject the
+  // already decoded paths so their ends follow the screen-space route offsets.
+  type TaperPath = {
+    coords: LngLat[];
+    anchorA: LngLat | undefined;
+    anchorB: LngLat | undefined;
+    properties: Record<string, unknown>;
+    offsets: [number, number, number, number];
+  };
+  let taperPaths: TaperPath[] = [];
+  let taperWrite: Promise<void> | undefined;
+  let lastZoomUpdate = -Infinity;
+
+  function drawTaper(
+    { coords, anchorA, anchorB, properties, offsets }: TaperPath,
+    zoom: number,
+  ): GeoJSON.Feature[] {
+    const mode = properties.mode as Mode;
+    if (MODE_SPECS[mode] && zoom < MODE_SPECS[mode].minzoom) return [];
+    const draw = (
+      up: number,
+      down: number,
+      frame?: 'compact' | 'expanded' | 'emphasis' | 'both',
+      emphasis = false,
+    ): GeoJSON.Feature[] => {
+      const smooth = buildSmoothTaperCurve(coords, up, down, zoom, anchorA, anchorB);
+      if (smooth.length < 2) return [];
+      return [
+        {
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: smooth },
+          properties: frame
+            ? { ...properties, frame, emphasis, taperId: `${String(properties.taperId)}:${frame}` }
+            : properties,
+        },
+      ];
+    };
+    const [expandedUp, expandedDown, compactUp, compactDown] = offsets;
+    const drawFrame = (
+      frame: 'blend' | 'compact' | 'expanded',
+      layer?: 'compact' | 'expanded' | 'emphasis' | 'both',
+      emphasis = false,
+    ) =>
+      draw(
+        taperOffsetAtZoom(compactUp, expandedUp, zoom, frame),
+        taperOffsetAtZoom(compactDown, expandedDown, zoom, frame),
+        layer,
+        emphasis,
+      );
+    if (properties.mode !== 'longdistance') return drawFrame('blend');
+    if (compactUp === expandedUp && compactDown === expandedDown) {
+      return drawFrame('compact', 'both', true);
+    }
+    const blend = zoom > LD_COLLAPSE_END - 1 && zoom < LD_COLLAPSE_END;
+    // Keep both frames near the crossover. MapLibre swaps the parent layers
+    // immediately on zoom, before the next GeoJSON worker update can land.
+    const prewarm = zoom >= LD_COLLAPSE_START - 1 && zoom <= LD_COLLAPSE_END + 1;
+    return [
+      ...(zoom < LD_COLLAPSE_END || prewarm
+        ? drawFrame('compact', 'compact', zoom <= LD_COLLAPSE_END - 1)
+        : []),
+      ...(zoom >= LD_COLLAPSE_END || prewarm
+        ? drawFrame('expanded', 'expanded', zoom >= LD_COLLAPSE_END)
+        : []),
+      ...(blend ? drawFrame('blend', 'emphasis', true) : []),
+    ];
+  }
+
+  function publishTapers(src: GeoJSONSource, features: GeoJSON.Feature[]) {
+    cachedTapers = features;
+    const dataKey = taperFingerprint(features);
+    if (dataKey === taperDataKey) return;
+    taperDataKey = dataKey;
+    const write = src.setData({ type: 'FeatureCollection', features }, true);
+    taperWrite = write;
+    // The source reports worker failures through MapLibre's error event.
+    const clearWrite = () => {
+      if (taperWrite === write) taperWrite = undefined;
+    };
+    void write.then(clearWrite, clearWrite);
+  }
+
+  let zoomDrawRunning = false;
+  map.on('zoom', () => {
+    if (
+      !taperPaths.length ||
+      taperWrite ||
+      zoomDrawRunning ||
+      performance.now() - lastZoomUpdate < 40
+    ) {
+      return;
+    }
+    const src = map.getSource<GeoJSONSource>('smooth-tapers');
+    if (!src) return;
+    zoomDrawRunning = true;
+    lastZoomUpdate = performance.now();
+    void refreshZoomTapers(src).finally(() => {
+      zoomDrawRunning = false;
+    });
+  });
+
+  async function refreshZoomTapers(src: GeoJSONSource) {
+    const paths = taperPaths;
+    const run = taperRun;
+    const zoom = map.getZoom();
+    const [west, south, east, north] = taperBounds(taperPad(zoom));
+    const features: GeoJSON.Feature[] = [];
+    let sliceStart = performance.now();
+    let seen = 0;
+    for (const path of paths) {
+      if (++seen % 32 === 0 && performance.now() - sliceStart >= SLICE_MS) {
+        await yieldToMain();
+        if (run !== taperRun || !map.isZooming()) return;
+        sliceStart = performance.now();
+      }
+      const first = path.anchorA ?? path.coords[0];
+      const last = path.anchorB ?? path.coords[path.coords.length - 1];
+      if (
+        Math.max(first[0], last[0]) < west ||
+        Math.min(first[0], last[0]) > east ||
+        Math.max(first[1], last[1]) < south ||
+        Math.min(first[1], last[1]) > north
+      ) {
+        continue;
+      }
+      features.push(...drawTaper(path, zoom));
+    }
+    publishTapers(src, features);
+  }
+
   let taperTimer = 0;
   const TAPER_SETTLE_MS = 60;
   /**
@@ -1789,6 +1920,17 @@ async function main() {
    * is thin and a long drag fills the strip it uncovers once it stops.
    */
   const taperPad = (zoom: number) => (zoom < 10.5 ? 0.1 : 0.25);
+  function taperBounds(pad: number) {
+    const bounds = map.getBounds();
+    const lon = (bounds.getEast() - bounds.getWest()) * pad;
+    const lat = (bounds.getNorth() - bounds.getSouth()) * pad;
+    return [
+      bounds.getWest() - lon,
+      bounds.getSouth() - lat,
+      bounds.getEast() + lon,
+      bounds.getNorth() + lat,
+    ];
+  }
   function scheduleSmoothTapers() {
     if (taperTimer) window.clearTimeout(taperTimer);
     taperTimer = window.setTimeout(() => {
@@ -1818,19 +1960,8 @@ async function main() {
   let coldLoad = true;
   let firstPassTimer = 0;
   let firstPassRunning = false;
-  // A zoom before the load has settled takes the early curves with it. Left in
-  // the source they would be cut into tiles again at every zoom on the way, by
-  // the workers that are still parsing the tiles the reader is heading for.
   map.on('zoomstart', () => {
-    if (!coldLoad) return;
     coldLoad = false;
-    if (!cachedTapers.length) return;
-    cachedTapers = [];
-    taperDataKey = '';
-    map.getSource<GeoJSONSource>('smooth-tapers')?.setData({
-      type: 'FeatureCollection',
-      features: [],
-    });
   });
   function scheduleFirstTapers() {
     if (!coldLoad || firstPassTimer || firstPassRunning || cachedTapers.length) return;
@@ -1847,6 +1978,9 @@ async function main() {
 
   /** Bumped to abandon a rebuild in progress: the view moved, or a newer one began. */
   let taperRun = 0;
+  map.on('movestart', () => {
+    taperRun++;
+  });
   const SLICE_MS = 8;
   /** Just under a long task, for the first pass: a busy map draws a frame between any two slices. */
   const FIRST_SLICE_MS = 45;
@@ -1876,14 +2010,7 @@ async function main() {
     };
     const zoom = map.getZoom();
 
-    const bounds = map.getBounds();
-    const pad = first ? 0 : taperPad(zoom);
-    const padLon = (bounds.getEast() - bounds.getWest()) * pad;
-    const padLat = (bounds.getNorth() - bounds.getSouth()) * pad;
-    const minLon = bounds.getWest() - padLon;
-    const maxLon = bounds.getEast() + padLon;
-    const minLat = bounds.getSouth() - padLat;
-    const maxLat = bounds.getNorth() + padLat;
+    const [minLon, minLat, maxLon, maxLat] = taperBounds(first ? 0 : taperPad(zoom));
 
     // Tapers have a source layer of their own, which no style layer names, so
     // the workers never parse it for drawing (pipeline/tiles.sh). An archive
@@ -1899,9 +2026,6 @@ async function main() {
       // first: `geometry` is decoded and projected from tile coordinates on
       // first touch, and most features read back are outside the margin.
       const p = f.properties as Record<string, unknown>;
-      const mode = p.mode as Mode;
-      if (MODE_SPECS[mode] && zoom < MODE_SPECS[mode].minzoom) continue;
-
       const ax = Number(p.ax);
       const ay = Number(p.ay);
       const bx = Number(p.bx);
@@ -1935,6 +2059,7 @@ async function main() {
       }
     }
 
+    const paths: TaperPath[] = [];
     const features: GeoJSON.Feature[] = [];
     let built = 0;
     for (const [taperId, { pieces, p }] of piecesByTaperId) {
@@ -1948,32 +2073,21 @@ async function main() {
       const anchorB: LngLat | undefined =
         Number.isFinite(bx) && Number.isFinite(by) ? [bx, by] : undefined;
       const coords = mergeTaperPieces(pieces, anchorA, anchorB);
-      const blend = Math.max(
-        0,
-        Math.min(1, (zoom - LD_COLLAPSE_START) / (LD_COLLAPSE_END - LD_COLLAPSE_START)),
-      );
-      const interpolateOffset = (actual: unknown, collapsed: unknown) => {
-        const value = Number(actual);
-        const compact = collapsed == null ? value : Number(collapsed);
-        // Match the style's interpolation of displacement, including pitch spread.
-        const compactDisplacement = compact * spreadAt(LD_COLLAPSE_START);
-        const expandedDisplacement = value * spreadAt(LD_COLLAPSE_END);
-        return zoom <= LD_COLLAPSE_START
-          ? compact
-          : zoom >= LD_COLLAPSE_END
-            ? value
-            : (compactDisplacement * (1 - blend) + expandedDisplacement * blend) / spreadAt(zoom);
-      };
-      const up = interpolateOffset(p.offsetUp, p.offsetUpC);
-      const down = interpolateOffset(p.offsetDown, p.offsetDownC);
-      if (!Number.isFinite(up) || !Number.isFinite(down)) continue;
+      const up = Number(p.offsetUp);
+      const down = Number(p.offsetDown);
+      const offsets: TaperPath['offsets'] = [
+        up,
+        down,
+        Number(p.offsetUpC ?? up),
+        Number(p.offsetDownC ?? down),
+      ];
+      if (!offsets.every(Number.isFinite)) continue;
 
-      const smooth = buildSmoothTaperCurve(coords, up, down, zoom, anchorA, anchorB);
-      if (smooth.length < 2) continue;
-
-      features.push({
-        type: 'Feature',
-        geometry: { type: 'LineString', coordinates: smooth },
+      const path: TaperPath = {
+        coords,
+        anchorA,
+        anchorB,
+        offsets,
         properties: {
           taperId,
           line: p.line,
@@ -1986,7 +2100,14 @@ async function main() {
           network: p.network,
           ...(p.ldCount != null ? { ldCount: p.ldCount } : {}),
         },
-      });
+      };
+      if (coords.length < 2) continue;
+      paths.push(path);
+      features.push(...drawTaper(path, zoom));
+    }
+    if (run !== taperRun || map.isMoving() || (first && !coldLoad)) {
+      taperDirty = true;
+      return;
     }
 
     if (!map.isSourceLoaded('rail')) {
@@ -2003,17 +2124,18 @@ async function main() {
       }
     }
     // Nothing found and nothing shown: not worth a job for the workers.
-    if (!features.length && !taperDataKey) return;
+    if (!paths.length && !taperDataKey) return;
     // Code-point order: this only has to be the same every time, and a locale
     // collation of thousands of ids is not free.
     const idOf = (f: GeoJSON.Feature) => String(f.properties?.taperId);
     features.sort((a, b) => (idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0));
-    cachedTapers = features;
-    const dataKey = taperFingerprint(cachedTapers);
-    if (dataKey !== taperDataKey) {
-      taperDataKey = dataKey;
-      src.setData({ type: 'FeatureCollection', features: cachedTapers });
-    }
+    paths.sort((a, b) => {
+      const first = String(a.properties.taperId);
+      const second = String(b.properties.taperId);
+      return first < second ? -1 : first > second ? 1 : 0;
+    });
+    taperPaths = paths;
+    publishTapers(src, features);
   }
 
   map.on('moveend', () => {

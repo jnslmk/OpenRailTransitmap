@@ -258,3 +258,15 @@ test('parallel split and rejoin retain the main bundle orientation', () => {
   const oriented = applied(chains, coorientChains(chains, { lineIds: chains.map(() => bundle) }));
   assert.ok(oriented.every((chain) => eastwards(chain) === eastwards(oriented[0])));
 });
+
+test('two shared services keep their lane order through a sharp exact turn', () => {
+  const junction: Coord = [0, 0];
+  const west: Coord[] = [[-0.01, 0], junction];
+  const southwest: Coord[] = [[-0.005, -0.009], junction];
+  const lineIds = [
+    ['RB71', 'RE6'],
+    ['RB71', 'RE6'],
+  ];
+  const [westFlip, southwestFlip] = coorientChains([west, southwest], { lineIds });
+  assert.notEqual(westFlip, southwestFlip);
+});
