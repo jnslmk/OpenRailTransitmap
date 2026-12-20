@@ -181,7 +181,18 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     typing = window.setTimeout(commit, 800);
   };
   date.onblur = commit;
-  head.append(date);
+  const step = (by: number, label: string) => {
+    const button = el('button', 'tt-step');
+    button.appendChild(icon(by < 0 ? 'chevron-left' : 'chevron-right'));
+    button.type = 'button';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.onclick = () => setDay(addDays(day, by));
+    return button;
+  };
+  const navigation = el('div', 'tt-week-navigation');
+  navigation.append(step(-7, s.timetableEarlierWeek), step(7, s.timetableLaterWeek));
+  head.append(date, navigation);
 
   renderDays();
   load();
@@ -207,17 +218,6 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     const strip = el('div', 'tt-week');
     strip.setAttribute('role', 'group');
     strip.setAttribute('aria-label', s.timetableWeek);
-    const step = (by: number, label: string, glyph: string) => {
-      const b = el('button', 'tt-step');
-      b.appendChild(icon(glyph === '‹' ? 'chevron-left' : 'chevron-right'));
-      b.type = 'button';
-      b.title = label;
-      b.dataset.focus = label;
-      b.setAttribute('aria-label', label);
-      b.onclick = () => setDay(addDays(day, by));
-      return b;
-    };
-    strip.append(step(-7, s.timetableEarlierWeek, '‹'));
     const monday = weekStart(day);
     for (let i = 0; i < 7; i++) {
       const d = addDays(monday, i);
@@ -231,7 +231,6 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       b.onclick = () => setDay(d);
       strip.append(b);
     }
-    strip.append(step(7, s.timetableLaterWeek, '›'));
     if (head.parentNode !== picker) picker.replaceChildren(head, strip);
     else picker.querySelector('.tt-week')!.replaceWith(strip);
     if (refocus) picker.querySelector<HTMLElement>(`[data-focus="${focused}"]`)?.focus();

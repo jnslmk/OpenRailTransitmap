@@ -1096,10 +1096,13 @@ h2 {
 .tt-body[aria-busy='true']:has(.tt-stops) {
   opacity: 0.45;
 }
+.tt-days {
+  container-type: inline-size;
+}
 .tt-days-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 6px;
 }
@@ -1113,13 +1116,28 @@ h2 {
   border-radius: 4px;
   padding: 4px 8px;
 }
+.tt-week-navigation {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.tt-week-navigation .tt-step {
+  min-width: 44px;
+  min-height: 44px;
+  background: var(--ground);
+}
 .tt-days-head .text-action {
   margin: 0;
 }
 .tt-week {
   display: grid;
-  grid-template-columns: 24px repeat(7, minmax(0, 1fr)) 24px;
-  gap: 2px;
+  grid-template-columns: repeat(7, minmax(44px, 1fr));
+  gap: 4px;
+}
+@container (width < 332px) {
+  .tt-week {
+    grid-template-columns: repeat(4, minmax(44px, 1fr));
+  }
 }
 .tt-step,
 .tt-day,
@@ -1146,6 +1164,9 @@ h2 {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border: 1px solid var(--grey);
   padding: 4px 0;
   font-size: 14px;
   font-weight: 500;
@@ -1437,11 +1458,6 @@ tr:last-child > .tt-rail::before {
   }
   .tt-run {
     grid-template-columns: 44px 1fr 44px;
-  }
-  /* Seven days and two steps cannot all be 44px wide in the panel: the steps
-     get a little more, the days, tapped most, keep the rest. */
-  .tt-week {
-    grid-template-columns: 36px repeat(7, minmax(0, 1fr)) 36px;
   }
 }
 
@@ -1779,11 +1795,11 @@ body.chrome-hidden .rail-resizer {
   position: absolute;
   z-index: -1;
   pointer-events: none;
-  inset: 50% -6px auto;
+  inset: 50% 0 auto;
   transform: translateY(-50%);
-  height: 1.6em;
-  background: rgb(255 255 255 / 75%);
-  filter: blur(4px);
+  height: 20px;
+  background: rgb(255 255 255 / 96%);
+  border-radius: 4px 0 0 4px;
 }
 .maplibregl-ctrl-bottom-right {
   padding-bottom: 28px;
@@ -2443,6 +2459,11 @@ body.chrome-hidden .rail-resizer {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.plan-shared-notice {
+  margin: 0 0 10px;
+  color: #41464a;
+  line-height: 1.4;
 }
 .plan-results:empty {
   display: none;

@@ -254,6 +254,7 @@ export interface Strings {
   planLoading: string;
   planFailed: string;
   planSharedUnavailable: string;
+  planSharedEmpty: string;
   planNothing: string;
   planNeedBoth: string;
   planEarlier: string;
@@ -647,7 +648,9 @@ const STRINGS: Strings = {
   planRefresh: 'Refresh routes',
   planLoading: 'Finding routes…',
   planFailed: 'Could not reach the routing service',
-  planSharedUnavailable: 'This shared journey is no longer available. Find routes to search again.',
+  planSharedUnavailable: 'We couldn’t verify the shared journey. Current results are shown below.',
+  planSharedEmpty:
+    'We couldn’t verify the shared journey. No routes were found. Try refreshing routes.',
   planNothing: 'No journeys found',
   planNeedBoth: 'Choose where you are starting and where you are going',
   planEarlier: 'Earlier',
