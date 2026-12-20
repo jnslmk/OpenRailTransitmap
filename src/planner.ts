@@ -1328,7 +1328,11 @@ function buildResults(): HTMLElement {
     return box;
   }
   if (sharedUnavailable) {
-    const note = el('p', 'muted', s.planSharedUnavailable);
+    const note = el(
+      'p',
+      'plan-shared-notice',
+      status === 'empty' ? s.planSharedEmpty : s.planSharedUnavailable,
+    );
     note.setAttribute('role', 'status');
     box.appendChild(note);
   }

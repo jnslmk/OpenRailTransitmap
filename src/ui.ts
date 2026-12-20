@@ -940,7 +940,7 @@ function buildSidebar() {
     }
   };
 
-  head.append(searchBox, buildFilters());
+  head.append(searchBox, buildFilters(head));
 
   // --- body -----------------------------------------------------------------
   const body = el('div', 'workspace-body');
@@ -995,7 +995,7 @@ function syncTab() {
  * default, so the browse list is the first thing under the search box rather
  * than a wall of modes and operators the reader has not asked about.
  */
-function buildFilters(): HTMLElement {
+function buildFilters(head: HTMLElement): HTMLElement {
   const s = t();
   const details = el('details', 'filter-disclosure');
   const summary = el('summary');
@@ -1007,14 +1007,29 @@ function buildFilters(): HTMLElement {
   details.append(summary, content);
   filterDisclosure = details;
 
-  // On a phone the head can only hold so much before the body disappears
-  // behind it, so opening the filters takes the sheet to reading size. They
-  // exist to be used, and a switch the reader then has to hunt for is worse
-  // than a sheet that is briefly taller than they asked for; the handle, a
-  // or a downward drag brings it back.
+  let previousScroll = 0;
+  const revealFilters = () => {
+    if (!details.open || !head.clientHeight || details.hidden) return;
+    const heading = summary.getBoundingClientRect();
+    const viewport = head.getBoundingClientRect();
+    if (heading.bottom + 44 > viewport.bottom) {
+      head.scrollTop += heading.top - viewport.top;
+    }
+  };
+  const resize = new ResizeObserver(revealFilters);
+  summary.addEventListener('click', () => {
+    if (!details.open) previousScroll = head.scrollTop;
+  });
   details.addEventListener('toggle', () => {
-    if (!details.open || opts.state.chrome === 'expanded') return;
-    if (window.matchMedia('(max-width: 820px)').matches) opts.onSheetMode('expanded');
+    if (details.open) {
+      if (opts.state.chrome !== 'expanded' && window.matchMedia('(max-width: 820px)').matches)
+        opts.onSheetMode('expanded');
+      revealFilters();
+      resize.observe(head);
+    } else {
+      resize.disconnect();
+      head.scrollTop = previousScroll;
+    }
   });
 
   syncFilterSummary();
