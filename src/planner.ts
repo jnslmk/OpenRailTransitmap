@@ -29,6 +29,7 @@
  */
 
 import { t } from './strings.ts';
+import { icon } from './icons.ts';
 import {
   BIKE_MODES,
   bookingLink,
@@ -142,12 +143,17 @@ export interface PlannerHost {
 let host: PlannerHost;
 let result: PlanResult | null = null;
 let resultCursor: string | undefined;
+let replayTime: Date | undefined;
+let retryCursor: string | undefined;
+let retryRestore = false;
 let sharedUnavailable = false;
 let status: 'idle' | 'loading' | 'error' | 'empty' = 'idle';
 let statusDetail = '';
 let inFlight: AbortController | null = null;
 let focusedPart: JourneyFocus = null;
 let bahnCard: BahnCard = 'none';
+let optionsOpen = false;
+let formCollapsed = false;
 let punctualityData: PunctualityFile | null = null;
 
 /**
@@ -191,7 +197,7 @@ function duration(seconds: number): string {
   if (mins < 60) return `${mins} min`;
   const h = Math.floor(mins / 60);
   const m = mins % 60;
-  return m ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`;
+  return m ? `${h} h ${m} min` : `${h} h`;
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -210,26 +216,11 @@ function toTimeInput(date: Date): string {
   return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
 
-/** A bicycle, drawn rather than typed: no icon font, and no emoji to render badly. */
 function bikeGlyph(): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 16');
-  svg.setAttribute('class', 'glyph');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.innerHTML =
-    '<circle cx="5" cy="11" r="4"/><circle cx="19" cy="11" r="4"/>' +
-    '<path d="M5 11 L10 4 L15 11 M10 4 L14 4 M9.5 11 L15 11"/>';
-  return svg;
+  return icon('bike');
 }
-
 function walkGlyph(): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 10 16');
-  svg.setAttribute('class', 'glyph');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.innerHTML =
-    '<circle cx="5" cy="2.4" r="2"/><path d="M5 5 L5 9 M5 9 L2.5 14 M5 9 L7.5 14 M2 6.5 L8 6.5"/>';
-  return svg;
+  return icon('walk');
 }
 
 const isBike = (leg: Leg) => BIKE_MODES.has(leg.mode);
@@ -238,7 +229,7 @@ const isBike = (leg: Leg) => BIKE_MODES.has(leg.mode);
 // Searching
 // ---------------------------------------------------------------------------
 
-function query(): void {
+function query(collapse = false): void {
   const s = host.state;
   if (!s.from || !s.to) {
     status = 'error';
@@ -247,15 +238,23 @@ function query(): void {
     return;
   }
 
-  runPlan(undefined);
+  runPlan(undefined, { collapse });
 }
 
-function runPlan(pageCursor?: string, refresh = false, restore = false): void {
+function runPlan(
+  pageCursor: string | undefined,
+  {
+    restore = false,
+    refresh = false,
+    collapse = false,
+  }: { restore?: boolean; refresh?: boolean; collapse?: boolean } = {},
+): void {
   const s = host.state;
   if (!s.from || !s.to) return;
   const shared = restore ? s.sharedJourney : null;
   const saved = shared && shared !== 'legacy' ? shared : null;
   const cursor = saved?.cursor ?? pageCursor;
+  replayTime = saved?.time;
   sharedUnavailable = false;
   if (!restore) {
     s.sharedJourney = null;
@@ -312,7 +311,16 @@ function runPlan(pageCursor?: string, refresh = false, restore = false): void {
           : null;
       // Keep an unavailable link intact across reloads while offering fresh results.
       if (!sharedUnavailable) syncSharedJourney();
-      if (r.itineraries.length) host.onRoutingUsed();
+      if (r.itineraries.length) {
+        if (
+          collapse &&
+          !mount?.querySelector(
+            '.plan-form input:focus, .plan-form select:focus, .plan-options button:focus',
+          )
+        )
+          formCollapsed = true;
+        host.onRoutingUsed();
+      }
       showSelected();
       host.persist();
       redraw();
@@ -327,6 +335,8 @@ function runPlan(pageCursor?: string, refresh = false, restore = false): void {
       // bad status and an unparseable body are the same event to a rider, and
       // `LiveDataError` exists precisely so the UI does not have to tell them
       // apart - the same stance the departure board takes in live.ts.
+      retryCursor = cursor;
+      retryRestore = restore;
       statusDetail = t().planFailed;
       redraw();
     });
@@ -552,8 +562,7 @@ function buildForm(): HTMLElement {
   swap.type = 'button';
   swap.title = s.planSwap;
   swap.setAttribute('aria-label', s.planSwap);
-  swap.innerHTML =
-    '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V3L2 7M6 3l4 4m4-3v13l4-4m-4 4-4-4"/></svg>';
+  swap.appendChild(icon('arrows-up-down'));
   swap.onclick = () => {
     [state.from, state.to] = [state.to, state.from];
     [fieldText.from, fieldText.to] = [fieldText.to, fieldText.from];
@@ -649,7 +658,28 @@ function buildForm(): HTMLElement {
   box.appendChild(when);
 
   // --- modes ---------------------------------------------------------------
-  box.appendChild(el('h2', '', s.planModes));
+  const options = el('details', 'plan-options');
+  options.open = optionsOpen;
+  options.ontoggle = () => {
+    if (options.isConnected) optionsOpen = options.open;
+  };
+  const fareLabel =
+    state.fare === 'regional'
+      ? s.planFareRegional
+      : state.fare === 'ticket'
+        ? s.planFareTicket
+        : s.planFareAny;
+  const modes =
+    state.fare === 'any' && state.groups.size
+      ? `, ${state.groups.size} mode${state.groups.size === 1 ? '' : 's'}`
+      : '';
+  const optionsSummary = el(
+    'summary',
+    '',
+    `${fareLabel}${modes}, ${s.planBahnCardOptions[bahnCard]}`,
+  );
+  options.appendChild(optionsSummary);
+  box.appendChild(options);
 
   /** A fare preset replaces the chips rather than constraining them: it is
    *  the answer to the same question, given more precisely. */
@@ -665,7 +695,7 @@ function buildForm(): HTMLElement {
     if (state.from && state.to) query();
     else redraw();
   };
-  box.appendChild(fare);
+  options.appendChild(fare);
 
   const cardSelect = el('select', 'select plan-bahncard');
   for (const cardId of ['none', 'bc25', 'bc50', 'bc100'] as const) {
@@ -678,7 +708,7 @@ function buildForm(): HTMLElement {
     saveBahnCard(bahnCard);
     redraw();
   };
-  box.appendChild(cardSelect);
+  options.appendChild(cardSelect);
 
   const chips = el('div', 'row');
   for (const group of MODE_GROUPS) {
@@ -695,7 +725,7 @@ function buildForm(): HTMLElement {
     };
     chips.appendChild(chip);
   }
-  box.appendChild(chips);
+  options.appendChild(chips);
   // Hidden rather than disabled: greyed-out chips would still claim a say the
   // preset has taken over, and hidden leaves their choice intact for "any".
   chips.hidden = state.fare !== 'any';
@@ -703,7 +733,6 @@ function buildForm(): HTMLElement {
   // --- bike ----------------------------------------------------------------
   box.appendChild(el('h2', '', s.planBike));
   const bike = el('div', 'plan-bike');
-  bike.appendChild(el('p', 'sub', s.planBikeQuestion));
 
   const row = el('div', 'plan-slider');
   const slider = el('input', 'plan-range');
@@ -762,18 +791,9 @@ function buildForm(): HTMLElement {
   const submit = el('button', 'plan-submit', s.planSubmit);
   submit.type = 'button';
   submit.disabled = !state.from || !state.to;
-  submit.onclick = () => query();
+  submit.hidden = status === 'error';
+  submit.onclick = () => query(true);
   box.appendChild(submit);
-
-  const refresh = el('button', 'plan-page plan-refresh', s.planRefresh);
-  refresh.type = 'button';
-  refresh.disabled = !state.from || !state.to;
-  // Keep keyboard focus while loading, but ignore repeated activation.
-  refresh.setAttribute('aria-disabled', String(refresh.disabled || status === 'loading'));
-  refresh.onclick = () => {
-    if (status !== 'loading') runPlan(undefined, true);
-  };
-  box.appendChild(refresh);
 
   return box;
 }
@@ -798,8 +818,10 @@ function modeStrip(itinerary: Itinerary): HTMLElement {
         pill.style.background = colour;
         pill.style.color = textColour;
       }
-      pill.append(isBike(leg) ? bikeGlyph() : walkGlyph(), el('span', '', String(mins)));
+      pill.append(isBike(leg) ? bikeGlyph() : walkGlyph(), el('span', '', `${mins} min`));
+      pill.setAttribute('role', 'img');
       pill.title = `${isBike(leg) ? s.planBikeLeg : s.planWalk} ${mins} min`;
+      pill.setAttribute('aria-label', pill.title);
       strip.appendChild(pill);
       return;
     }
@@ -866,13 +888,7 @@ function legDetail(
         ),
       );
   } else {
-    const pill = el('span', `itin-street ${isBike(leg) ? 'is-bike' : 'is-walk'}`);
-    if (isBike(leg)) {
-      pill.style.background = colour;
-      pill.style.color = textColour;
-    }
-    pill.append(isBike(leg) ? bikeGlyph() : walkGlyph());
-    title.append(pill);
+    title.appendChild(isBike(leg) ? bikeGlyph() : walkGlyph());
     const km = leg.metres !== null ? `, ${(leg.metres / 1000).toFixed(1)} km` : '';
     title.append(
       el(
@@ -882,16 +898,16 @@ function legDetail(
       ),
     );
   }
+  const place =
+    leg.from.name &&
+    resolvePlaceName(
+      leg.from.name,
+      /^\s*start\s*$/i.test(leg.from.name || '') ? host.state.from?.name : host.state.to?.name,
+    );
+  if (place) body.appendChild(el('div', 'leg-place', place));
   body.appendChild(title);
 
   const parts: string[] = [];
-  if (leg.from.name)
-    parts.push(
-      resolvePlaceName(
-        leg.from.name,
-        /^\s*start\s*$/i.test(leg.from.name) ? host.state.from?.name : host.state.to?.name,
-      ),
-    );
   if (leg.transit && leg.from.track) parts.push(s.planPlatform(leg.from.track));
   if (leg.transit) parts.push(duration(leg.seconds));
   if (leg.intermediateStops) parts.push(s.planStops(leg.intermediateStops));
@@ -1033,7 +1049,7 @@ function reliabilityPanel(reliability: JourneyReliability, meta: PunctualityFile
   const firstLeg = reliability.legs[0];
   const dayLabel = firstLeg ? (s.planDayOfWeek[firstLeg.dayOfWeek] ?? '') : '';
   const todLabel = firstLeg ? s.planTimeOfDay[firstLeg.timeOfDay] : '';
-  const contextText = [dayLabel, todLabel].filter(Boolean).join(' · ');
+  const contextText = [dayLabel, todLabel].filter(Boolean).join(', ');
 
   const head = el('div', 'punct-head');
   head.append(el('h3', '', s.planReliability));
@@ -1103,7 +1119,7 @@ function reliabilityPanel(reliability: JourneyReliability, meta: PunctualityFile
     notes.push(s.planReliabilityAdjustedNote);
   }
   if (notes.length) {
-    box.appendChild(el('p', 'itin-rel-note muted', notes.join(' · ')));
+    box.appendChild(el('p', 'itin-rel-note muted', notes.join(', ')));
   }
 
   return box;
@@ -1119,7 +1135,6 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   row.setAttribute('aria-expanded', String(host.state.selected === index));
 
   const head = el('div', 'itin-head');
-  head.append(el('span', 'itin-dur', duration(itinerary.seconds)));
   const from = itinerary.legs[0]?.from;
   const to = itinerary.legs[itinerary.legs.length - 1]?.to;
   head.append(
@@ -1129,17 +1144,14 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
       `${clockAt(itinerary.start, from?.tz ?? null)} → ${clockAt(itinerary.end, to?.tz ?? null)}`,
     ),
   );
+  head.append(el('span', 'itin-dur', duration(itinerary.seconds)));
   const view = journeyView(itinerary);
   if (!itinerary.direct) {
     const changes = view.interchanges.length;
     const mixed = itinerary.legs.some((leg) => !leg.transit && leg.mode !== 'WALK');
-    head.append(
-      el(
-        'span',
-        'itin-transfers',
-        changes === 0 && mixed ? s.planNoTransitChanges : s.planTransfers(changes),
-      ),
-    );
+    const transfers = changes === 0 && mixed ? s.planNoTransitChanges : s.planTransfers(changes);
+    const riding = itinerary.bikeSeconds > 0 ? s.planRiding(duration(itinerary.bikeSeconds)) : '';
+    head.append(el('span', 'itin-transfers', [transfers, riding].filter(Boolean).join(', ')));
   }
   const dTicket = isDeutschlandTicketEligible(itinerary);
   const fareDisplay = resolveItineraryFare(itinerary, bahnCard);
@@ -1169,12 +1181,6 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
     );
   } else {
     row.appendChild(modeStrip(itinerary));
-  }
-
-  if (itinerary.bikeSeconds > 0 && !itinerary.direct) {
-    const note = el('div', 'itin-note');
-    note.append(bikeGlyph(), el('span', '', s.planRiding(duration(itinerary.bikeSeconds))));
-    row.appendChild(note);
   }
 
   row.onclick = () => {
@@ -1230,21 +1236,41 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
         a.target = '_blank';
         a.rel = 'noopener noreferrer';
         a.textContent = ticket.provider === 'flix' ? s.planBuyTicketFlix : s.planBuyTicketBahn;
+        a.append(icon('arrow-up-right', 16));
         bar.appendChild(a);
       }
       wrap.appendChild(bar);
     }
 
+    if (
+      !itinerary.direct &&
+      !fareDisplay &&
+      !dTicket &&
+      !ticket &&
+      !itinerary.legs.some((leg) => leg.mode === 'COACH')
+    )
+      wrap.appendChild(el('p', 'itin-evidence', `${s.planFare}: ${s.planPriceCheckOperator}`));
     const reliability =
       !itinerary.direct && punctualityData
         ? assessItineraryReliability(itinerary, punctualityData)
         : null;
     if (reliability && punctualityData) {
       wrap.appendChild(reliabilityPanel(reliability, punctualityData));
+    } else if (!itinerary.direct) {
+      wrap.appendChild(
+        el('p', 'itin-evidence', `${s.planReliability}: ${s.planReliabilityUnavailable}`),
+      );
     }
 
     const list = el('ul', 'leg-list');
-    if (!itinerary.direct) wrap.appendChild(el('p', 'journey-colour-note', s.planJourneyColours));
+    if (!itinerary.direct) {
+      const instructions = el('details', 'journey-instructions');
+      instructions.append(
+        el('summary', '', s.planRouteInstructions),
+        el('p', 'journey-colour-note', s.planJourneyColours),
+      );
+      wrap.appendChild(instructions);
+    }
     const legRelByIndex = new Map(reliability?.legs.map((l) => [l.legIndex, l]) ?? []);
     const transferRelByNum = new Map(reliability?.transfers.map((tr) => [tr.number, tr]) ?? []);
     const transferWalks = new Set(
@@ -1286,6 +1312,19 @@ function buildResults(): HTMLElement {
   }
   if (status === 'error') {
     box.appendChild(el('p', 'muted', statusDetail || s.planFailed));
+    const retry = el('button', 'plan-page plan-retry', s.planTryAgain);
+    retry.type = 'button';
+    retry.disabled = !host.state.from || !host.state.to;
+    retry.onclick = () => {
+      runPlan(retryCursor, { restore: retryRestore, refresh: true, collapse: true });
+    };
+    box.appendChild(retry);
+    if (!formCollapsed) {
+      const edit = el('button', 'plan-page plan-edit', t().planEditTrip);
+      edit.type = 'button';
+      edit.onclick = () => mount?.querySelector<HTMLInputElement>('.plan-field input')?.focus();
+      box.appendChild(edit);
+    }
     return box;
   }
   if (sharedUnavailable) {
@@ -1295,12 +1334,17 @@ function buildResults(): HTMLElement {
   }
   if (status === 'empty') {
     if (!sharedUnavailable) box.appendChild(el('p', 'muted', s.planNothing));
+    const refresh = el('button', 'plan-page plan-refresh', s.planRefresh);
+    refresh.type = 'button';
+    refresh.onclick = () => runPlan(undefined, { refresh: true });
+    box.appendChild(refresh);
     return box;
   }
   if (!result) return box;
 
   if (result.earlierCursor) {
     const earlier = el('button', 'plan-page', s.planEarlier);
+    earlier.prepend(icon('chevron-left', 16));
     earlier.type = 'button';
     earlier.onclick = () => runPlan(result!.earlierCursor!);
     box.appendChild(earlier);
@@ -1310,6 +1354,7 @@ function buildResults(): HTMLElement {
 
   if (result.laterCursor) {
     const later = el('button', 'plan-page', s.planLater);
+    later.append(icon('chevron-right', 16));
     later.type = 'button';
     later.onclick = () => runPlan(result!.laterCursor!);
     box.appendChild(later);
@@ -1329,14 +1374,18 @@ function redraw(): void {
   const focused = mount.querySelector<HTMLInputElement>('.plan-field input:focus');
   const overview = mount.querySelector<HTMLButtonElement>('.itin:focus')?.dataset.itinerary;
   const sliderFocused = !!mount.querySelector('.plan-range:focus');
-  const refreshFocused = !!mount.querySelector('.plan-refresh:focus');
+  const refreshFocused = !!mount.querySelector('.plan-refresh:focus, .plan-retry:focus');
   const bahnCardFocused = !!mount.querySelector('.plan-bahncard:focus');
+  const fareFocused = !!mount.querySelector('.plan-fare:focus');
+  const focusedChip = [...mount.querySelectorAll('.plan-options .chip')].findIndex(
+    (chip) => chip === document.activeElement,
+  );
   mount.innerHTML = '';
   const results = buildResults();
   results.id = 'journey-results';
   results.tabIndex = -1;
   const count = result?.itineraries.length ?? 0;
-  if (status === 'idle' && count) {
+  if (!formCollapsed && status === 'idle' && count) {
     const jump = el('button', 'plan-jump', t().planResults(count));
     jump.type = 'button';
     jump.setAttribute('aria-controls', results.id);
@@ -1350,7 +1399,39 @@ function redraw(): void {
     results.classList.add('plan-status');
     results.setAttribute('role', 'status');
   }
-  mount.append(buildForm(), results);
+  if (formCollapsed) {
+    const summary = el('div', 'panel plan-trip-summary');
+    summary.appendChild(
+      el('strong', '', `${host.state.from?.name ?? ''} → ${host.state.to?.name ?? ''}`),
+    );
+    const s = t();
+    const summaryTime = replayTime ?? host.state.time;
+    const when = summaryTime
+      ? `${host.state.arriveBy ? s.planArriveBy : s.planDepartAt} ${summaryTime.toLocaleString(navigator.language, { dateStyle: 'medium', timeStyle: 'short' })}`
+      : s.planLeaveNow;
+    const bike = host.state.bikeMinutes
+      ? s.planBikeSummary(host.state.bikeMinutes)
+      : s.planBikeNone;
+    summary.appendChild(el('p', 'muted', `${when}, ${bike}`));
+    const edit = el('button', 'plan-page plan-edit', t().planEditTrip);
+    edit.type = 'button';
+    edit.onclick = () => {
+      formCollapsed = false;
+      redraw();
+      mount?.querySelector<HTMLInputElement>('.plan-field input')?.focus();
+    };
+    summary.appendChild(edit);
+    if (status !== 'error' && status !== 'empty') {
+      const refresh = el('button', 'plan-page plan-refresh', t().planRefresh);
+      refresh.type = 'button';
+      refresh.setAttribute('aria-disabled', String(status === 'loading'));
+      refresh.onclick = () => {
+        if (status !== 'loading') runPlan(undefined, { refresh: true });
+      };
+      summary.appendChild(refresh);
+    }
+    mount.append(summary, results);
+  } else mount.append(buildForm(), results);
   syncFocusedPart();
   if (overview !== undefined) {
     mount
@@ -1360,8 +1441,16 @@ function redraw(): void {
   if (sliderFocused)
     mount.querySelector<HTMLInputElement>('.plan-range')?.focus({ preventScroll: true });
   if (refreshFocused) {
-    mount.querySelector<HTMLButtonElement>('.plan-refresh')?.focus({ preventScroll: true });
+    mount
+      .querySelector<HTMLButtonElement>('.plan-refresh, .plan-retry')
+      ?.focus({ preventScroll: true });
   }
+  if (fareFocused)
+    mount.querySelector<HTMLSelectElement>('.plan-fare')?.focus({ preventScroll: true });
+  if (focusedChip >= 0)
+    mount
+      .querySelectorAll<HTMLButtonElement>('.plan-options .chip')
+      [focusedChip]?.focus({ preventScroll: true });
   if (bahnCardFocused) {
     mount.querySelector<HTMLSelectElement>('.plan-bahncard')?.focus({ preventScroll: true });
   }
@@ -1393,6 +1482,7 @@ export function setPlannerPunctuality(file: PunctualityFile | null): void {
  */
 export function setPlannerPlace(which: 'from' | 'to', place: Place): void {
   if (!host) return;
+  formCollapsed = false;
   if (which === 'from') host.state.from = place;
   else host.state.to = place;
   fieldText[which] = place.name;
@@ -1403,7 +1493,7 @@ export function setPlannerPlace(which: 'from' | 'to', place: Place): void {
 
 /** Re-show whatever the URL restored, once the planner is on screen. */
 export function restorePlannerResult(): void {
-  if (host?.state.from && host?.state.to) runPlan(undefined, false, true);
+  if (host?.state.from && host?.state.to) runPlan(undefined, { restore: true, collapse: true });
 }
 
 /** Drop the drawn itinerary without touching the form. */

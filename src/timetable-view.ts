@@ -9,6 +9,7 @@
 
 import { LiveDataError } from './live.ts';
 import { t } from './strings.ts';
+import { icon } from './icons.ts';
 import {
   fetchBoardLive,
   fetchRunLive,
@@ -207,7 +208,8 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     strip.setAttribute('role', 'group');
     strip.setAttribute('aria-label', s.timetableWeek);
     const step = (by: number, label: string, glyph: string) => {
-      const b = el('button', 'tt-step', glyph);
+      const b = el('button', 'tt-step');
+      b.appendChild(icon(glyph === '‹' ? 'chevron-left' : 'chevron-right'));
       b.type = 'button';
       b.title = label;
       b.dataset.focus = label;
@@ -304,10 +306,13 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
 
   function renderBody() {
     if (!data!.directions.length) {
+      const reasons = el('details');
+      reasons.append(el('summary', '', s.possibleReasons), el('p', 'muted', s.timetableEmptyHint));
       body.replaceChildren(
         el('p', '', s.timetableEmpty(host.line.ref, longDay(day))),
-        el('p', 'muted', s.timetableEmptyHint),
         retryButton(() => forgetTimetable(host.line, day)),
+        reasons,
+        el('p', 'muted', s.anotherDay),
       );
       return;
     }
@@ -640,7 +645,8 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
 
     const head = el('div', 'tt-run');
     const step = (to: number, id: string, label: string, glyph: string) => {
-      const b = el('button', 'tt-step', glyph);
+      const b = el('button', 'tt-step');
+      b.appendChild(icon(glyph === '‹' ? 'chevron-left' : 'chevron-right'));
       b.type = 'button';
       b.id = id;
       b.title = label;
@@ -652,7 +658,7 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     const title = el('h3', '', `${formatClock(start)} – ${formatClock(end)}`);
     const facts = [s.timetableDuration(minutes(end - start))];
     if (run.train) facts.unshift(run.train);
-    const sub = el('span', '', facts.join(' · '));
+    const sub = el('span', '', facts.join(', '));
     const running = liveOf(run);
     if (running) {
       const late = running.cancelled ? 0 : runningLate(run, running);
@@ -662,7 +668,7 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
           ? s.timetableLate(late)
           : s.timetableOnTime;
       sub.append(
-        ' · ',
+        ', ',
         el('b', `tt-status${running.cancelled || late >= 1 ? ' late' : ''}`, status),
       );
     }

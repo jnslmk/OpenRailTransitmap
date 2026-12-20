@@ -17,6 +17,12 @@ export interface Strings {
   locateFailed: string;
   retry: string;
   coverage: string;
+  dataSources: string;
+  buildDetails: string;
+  delayBreakdown: string;
+  possibleReasons: string;
+  anotherDay: string;
+  noTrainChanges: string;
   coverageUnknown: string;
   stationScore: (threshold: number, period: string) => string;
   stationShare: (pct: number) => string;
@@ -43,11 +49,11 @@ export interface Strings {
   station: string;
   stations: string;
   lines: string;
-  servedBy: string;
+  restrictionSymbols: string;
   close: string;
   clearSelection: string;
   network: string;
-  legend: string;
+  stopSymbols: string;
   noLinesInView: string;
   loadingLinesInView: string;
   stopOne: string;
@@ -56,13 +62,13 @@ export interface Strings {
   resizePanel: string;
   resizeHint: string;
   resizeHintHidden: string;
-  collapsePanel: string;
+  minimizePanel: string;
   expandPanel: string;
   panelPeek: string;
   sheetPlan: string;
   back: string;
   expandReading: string;
-  reducePanel: string;
+  halfSheet: string;
   filters: string;
   allFilters: string;
   modesOff: (names: string) => string;
@@ -210,6 +216,10 @@ export interface Strings {
   planTimeMode: string;
   planOrigin: string;
   planDestination: string;
+  planEditTrip: string;
+  planTryAgain: string;
+  planRouteInstructions: string;
+  planBikeSummary: (n: number) => string;
   planLeaveNow: string;
   planDepartAt: string;
   planArriveBy: string;
@@ -321,7 +331,13 @@ const STRINGS: Strings = {
   locateFailed: 'Route location unavailable',
   retry: 'Retry',
   coverage: 'Punctuality available',
-  coverageUnknown: 'Coverage unavailable',
+  dataSources: 'Data sources and licences',
+  buildDetails: 'Build and network counts',
+  delayBreakdown: 'Delay breakdown',
+  possibleReasons: 'Possible reasons',
+  anotherDay: 'Try another day above.',
+  noTrainChanges: 'No train changes confirmed in this plan. Check your timetable.',
+  coverageUnknown: 'Punctuality data unavailable',
   stationScore: (threshold, period) =>
     `Under ${threshold} min late at this station, excluding cancellations. ${period}.`,
   stationShare: (pct) => `${pct}% on time`,
@@ -349,11 +365,11 @@ const STRINGS: Strings = {
   station: 'Station',
   stations: 'Stations',
   lines: 'Lines nationwide',
-  servedBy: 'Lines serving this station',
+  restrictionSymbols: 'Restriction symbols',
   close: 'Close',
   clearSelection: 'Clear selection',
   network: 'Network',
-  legend: 'Legend',
+  stopSymbols: 'Stop symbols',
   noLinesInView: 'No lines in view',
   loadingLinesInView: 'Finding lines in view…',
   stopOne: 'Stop, one line',
@@ -362,7 +378,7 @@ const STRINGS: Strings = {
   resizePanel: 'Resize panel',
   resizeHint: 'Drag to resize, or all the way left to hide',
   resizeHintHidden: 'Drag right to show the panel',
-  collapsePanel: 'Collapse panel',
+  minimizePanel: 'Minimize',
   expandPanel: 'Expand panel',
   panelPeek: 'Search, filters and lines',
   sheetPlan: 'Journey planner',
@@ -370,9 +386,9 @@ const STRINGS: Strings = {
   // The sheet-size buttons say what they will do to the sheet, not which state
   // it is in: one expands to reading size, the other brings it back to working.
   expandReading: 'Expand',
-  reducePanel: 'Reduce',
+  halfSheet: 'Half sheet',
   filters: 'Filters',
-  allFilters: 'All modes, all operators, closures on',
+  allFilters: 'All modes & operators, works on',
   modesOff: (names) => `${names} off`,
   operatorsOff: (n) => `${n} operator${n === 1 ? '' : 's'} off`,
   operatorsAllOff: 'All operators off',
@@ -393,7 +409,7 @@ const STRINGS: Strings = {
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
   northUp: 'Reset bearing to north',
-  lineCount: (n: number) => `${n} lines`,
+  lineCount: (n: number) => `${n} line${n === 1 ? '' : 's'}`,
   linesHere: (n: number) => `${n} lines here`,
   stationCount: (n: number) => `${n} stations`,
   loading: 'Loading map…',
@@ -426,7 +442,7 @@ const STRINGS: Strings = {
   punctualityAttribution:
     'Punctuality: <a href="https://huggingface.co/datasets/piebro/deutsche-bahn-data">Deutsche Bahn open data</a> (CC BY 4.0), long-distance lines: <a href="https://gtfs.de/">DELFI e.V. via gtfs.de</a> (CC BY 4.0), estimates: <a href="https://gtfs.de/de/realtime/">gtfs.de live data</a> (CC BY-SA 4.0) via <a href="https://mirror.traines.eu/">mirror.traines.eu</a>',
   punctualityWindow: (months, to) => `${months} month${months === 1 ? '' : 's'} to ${to}`,
-  onTimeExplainer: (threshold) => `of departures that ran were under ${threshold} minutes late`,
+  onTimeExplainer: (threshold) => `Under ${threshold} min late, excluding cancellations.`,
   // The interface is English, so its numbers are grouped and pointed the
   // English way even though every name in them is German.
   departureCount: (n) => `${n.toLocaleString('en')} scheduled`,
@@ -521,9 +537,9 @@ const STRINGS: Strings = {
   closureUntil: 'Until',
   closureFrom: 'From',
   closureAtStation: 'At one station',
-  closureHistory: 'In the plan',
+  closureHistory: 'History',
   closureSince: 'First recorded',
-  closureExtended: (n) => `Rescheduled ${n} time${n === 1 ? '' : 's'} since`,
+  closureExtended: (n) => `Rescheduled ${n} time${n === 1 ? '' : 's'}`,
   closureMovedLater: (from) => `Was to finish ${from}`,
   closureMovedEarlier: (from) => `Was to run until ${from}`,
   // Said plainly rather than left to be inferred: the log only knows what it
@@ -558,7 +574,7 @@ const STRINGS: Strings = {
     `${was} → ${now}, ${days} day${days === 1 ? '' : 's'} earlier`,
   closureNetLater: (days) => `${days} day${days === 1 ? '' : 's'} longer than first planned`,
   closureMovesTruncated: 'Earlier changes not kept',
-  closureOfficial: 'Official information',
+  closureOfficial: 'More sources',
   closureProjectSearch: 'Search DB construction projects',
   // Said rather than implied. DB publishes project pages, not possessions, and
   // its search matches the prose on them - so this is a lead, not a citation.
@@ -588,6 +604,10 @@ const STRINGS: Strings = {
   planTimeMode: 'Departure or arrival time mode',
   planOrigin: 'Origin',
   planDestination: 'Destination',
+  planEditTrip: 'Edit trip',
+  planTryAgain: 'Try again',
+  planRouteInstructions: 'How to read the route',
+  planBikeSummary: (n) => `Bike ${n} min each end`,
   planLeaveNow: 'Leave now',
   planDepartAt: 'Depart at',
   planArriveBy: 'Arrive by',
@@ -611,7 +631,7 @@ const STRINGS: Strings = {
     bc50: 'BC50',
     bc100: 'BC100',
   },
-  planBike: 'Bike',
+  planBike: 'Bike at each end',
   // The control is named by what it decides, not by the parameter it sets.
   planBikeQuestion: 'How far will you ride at each end?',
   planBikeNone: 'No bike',
@@ -630,8 +650,8 @@ const STRINGS: Strings = {
   planSharedUnavailable: 'This shared journey is no longer available. Find routes to search again.',
   planNothing: 'No journeys found',
   planNeedBoth: 'Choose where you are starting and where you are going',
-  planEarlier: '‹ Earlier',
-  planLater: 'Later ›',
+  planEarlier: 'Earlier',
+  planLater: 'Later',
   planTransfers: (n) => (n === 0 ? 'direct' : n === 1 ? '1 change' : `${n} changes`),
   planNoTransitChanges: 'No transit changes',
   planPriceCheckOperator: 'Check the fare with the operator',
@@ -669,16 +689,16 @@ const STRINGS: Strings = {
   planPriceEstNote: 'Distance-based DB Flexpreis estimate; check bahn.de for live Sparpreis.',
   planPriceCheck: 'Live price on bahn.de',
   planPriceCheckFlix: 'Live price on FlixBus',
-  planBuyTicketBahn: 'Buy ticket on bahn.de ↗',
-  planBuyTicketFlix: 'Buy ticket on FlixBus ↗',
+  planBuyTicketBahn: 'Buy ticket on bahn.de',
+  planBuyTicketFlix: 'Buy ticket on FlixBus',
   planReliability: 'Connection reliability',
   planReliabilityOnTime: (threshold) => `likely on time (under ${threshold} min late)`,
   planAllTransfersCatch: (pct) => `Catching all connections: ${pct}%`,
   planTransferCatch: (pct, mins) => `${pct}% likely to catch (${mins} min transfer)`,
-  planTransferUnknown: (mins) => `${mins} min transfer · reliability unavailable`,
+  planTransferUnknown: (mins) => `${mins} min transfer, reliability unavailable`,
   planLegOnTime: (pct) => `${pct}% on time`,
   planReliabilityPartial: (scored, total) => `Based on ${scored} of ${total} transit legs`,
-  planReliabilityUnavailable: 'No historical punctuality data for these services',
+  planReliabilityUnavailable: 'No historical data for these services',
   planReliabilityAdjustedNote: 'Adjusted for time of day and day of week from DB network patterns',
   planTimeOfDay: {
     night: 'Night (00–05)',
@@ -688,8 +708,8 @@ const STRINGS: Strings = {
     evening: 'Evening (20–23)',
   },
   planDayOfWeek: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-  planDirectionsFrom: 'Directions from here',
-  planDirectionsTo: 'Directions to here',
+  planDirectionsFrom: 'From here',
+  planDirectionsTo: 'To here',
   planAttribution: 'Routing: <a href="https://transitous.org">Transitous</a>',
 };
 

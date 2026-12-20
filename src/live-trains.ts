@@ -5,6 +5,7 @@ import {
   type MapMouseEvent,
 } from 'maplibre-gl';
 import { textOn, type Mode } from '../shared/lnvg.ts';
+import { icon } from './icons.ts';
 import { FONT_MEDIUM } from './style.ts';
 import { CAPSULE_RISE, placeTrainLabels, type ScreenBox } from './train-capsule-layout.ts';
 import { trainLanePoint } from './train-lane.ts';
@@ -162,10 +163,12 @@ export function mountLiveTrains(
   control.className = 'maplibregl-ctrl live-trains';
   control.innerHTML = `
     <button type="button" class="live-trains-toggle" aria-pressed="false" aria-describedby="live-trains-status">
-      <span class="live-trains-icon" aria-hidden="true"></span>Train &amp; tram positions
+      <span>Train &amp; tram positions</span>
     </button>
     <span id="live-trains-status" class="live-trains-status sr-only" role="status"></span>`;
   const button = control.querySelector<HTMLButtonElement>('button')!;
+  button.prepend(icon('train'));
+  button.title = button.textContent.trim();
   const status = control.querySelector<HTMLElement>('.live-trains-status')!;
   let active = false;
   let ready = false;

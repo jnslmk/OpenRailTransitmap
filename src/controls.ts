@@ -3,6 +3,7 @@
 import type { IControl, Map as MLMap } from 'maplibre-gl';
 
 import { t } from './strings.ts';
+import { icon, type IconName } from './icons.ts';
 
 /**
  * MapLibre's own control labels are close but not ours - the compass reads
@@ -10,6 +11,26 @@ import { t } from './strings.ts';
  * DOM once they are added. Missing buttons (fullscreen is unsupported on some
  * browsers) are simply skipped.
  */
+let controlObserver: MutationObserver | undefined;
+
+function updateControlIcon(button: HTMLElement): void {
+  const span = button.querySelector<HTMLElement>('.maplibregl-ctrl-icon');
+  if (!span) return;
+  let name: IconName;
+  if (button.classList.contains('maplibregl-ctrl-zoom-in')) name = 'plus';
+  else if (button.classList.contains('maplibregl-ctrl-zoom-out')) name = 'minus';
+  else if (button.classList.contains('maplibregl-ctrl-compass')) name = 'navigation';
+  else if (button.classList.contains('maplibregl-ctrl-geolocate'))
+    name = (button as HTMLButtonElement).disabled ? 'current-location-off' : 'current-location';
+  else if (button.classList.contains('maplibregl-ctrl-shrink')) name = 'minimize';
+  else if (button.classList.contains('maplibregl-ctrl-fullscreen')) name = 'maximize';
+  else return;
+  if (span.dataset.icon !== name) {
+    span.replaceChildren(icon(name));
+    span.dataset.icon = name;
+  }
+}
+
 export function labelControls(): void {
   const s = t();
   const labels: [string, string][] = [
@@ -24,6 +45,12 @@ export function labelControls(): void {
     document.querySelectorAll<HTMLElement>(selector).forEach((btn) => {
       btn.title = label;
       btn.setAttribute('aria-label', label);
+      updateControlIcon(btn);
+      controlObserver ??= new MutationObserver((changes) => {
+        for (const change of changes)
+          if (change.target instanceof HTMLElement) updateControlIcon(change.target);
+      });
+      controlObserver.observe(btn, { attributes: true, attributeFilter: ['class', 'disabled'] });
     });
   }
 }
