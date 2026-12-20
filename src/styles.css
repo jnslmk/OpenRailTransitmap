@@ -779,6 +779,14 @@ h2 {
   font-size: 12px;
 }
 
+.station-match-context {
+  flex: 0 0 auto;
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .badge {
   display: inline-block;
   min-width: 30px;

@@ -697,6 +697,8 @@ export function bookingLink(itinerary: Itinerary): BookingLink | null {
     return { url: 'https://shop.flixbus.de/', provider: 'flix' };
   }
 
+  if (transitLegs.some((leg) => leg.mode === 'COACH')) return null;
+
   const first = transitLegs[0].from;
   const last = transitLegs[transitLegs.length - 1].to;
   const fromName = first.name.trim();

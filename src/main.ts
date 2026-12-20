@@ -46,6 +46,7 @@ import {
   type Tab,
 } from './state.ts';
 import { t } from './strings.ts';
+import { stationSearchKey } from './station-search.ts';
 import {
   renderChrome,
   renderLinePanel,
@@ -60,6 +61,7 @@ import {
   setLiveAttributionUsed,
   setVisibleLines,
   setCoverage,
+  setCoverageLoading,
   syncLineControls,
   setPunctualityAttributionUsed,
   setVisibleClosures,
@@ -174,38 +176,23 @@ async function main() {
   const byId = new Map(registry.lines.map((l) => [l.id, l]));
   if (normalizeSelection(state, byId)) writeState(state);
 
-  // The station index serves search, the timetable and the operator filter,
-  // none of which the first paint needs, and it is 3 MB of JSON: it is fetched
-  // once the map has drawn, and until it lands search and the operator filter
-  // fall back to what the tiles carry. A link that names an operator filter
-  // waits for it instead, because the fallback filter is a clause per line on
-  // every station layer and would be parsed twice.
+  // Load the nationwide index when a feature needs it. Ordinary map visits
+  // can read stations from their tiles.
   let stationData: StationIndexEntry[] = [];
   let trainBadgeFor: ReturnType<typeof trainBadgeLookup> | undefined;
-  let stationIndex = new Map<string, StationRecord>();
+  let stationIndex = new Map<string, StationIndexEntry>();
   let mapCreated = false;
   let stationsLoad: Promise<void> | null = null;
-  /** Resolves once the index is in (or has failed to arrive); safe to call again. */
+  let stationsReady = false;
   function loadStationIndex(): Promise<void> {
-    stationsLoad ??= fetch(`${BASE}stations.json`)
+    stationsLoad ??= fetch(`${BASE}stations.json`, { signal: AbortSignal.timeout(15000) })
       .then((r) => (r.ok ? (r.json() as Promise<StationIndexEntry[]>) : []))
       .catch(() => [] as StationIndexEntry[])
       .then((data) => {
         stationData = data;
         trainBadgeFor = undefined;
-        stationIndex = new Map(
-          data.map((st) => [
-            st.id,
-            {
-              ...st,
-              lines: st.lines
-                .map((id) => byId.get(id))
-                .filter((l): l is LineRecord => !!l)
-                .sort(compareLines),
-            },
-          ]),
-        );
-        // A filter built before the index arrived used the slower fallback.
+        stationIndex = new Map(data.map((st) => [st.id, st]));
+        stationsReady = true;
         if (mapCreated && !drawsEveryOperator(state.operators)) applyStationFilters();
       });
     return stationsLoad;
@@ -320,6 +307,7 @@ async function main() {
     },
     (visible) => {
       trainAttribution.hidden = !visible;
+      if (visible) void loadStationIndex();
     },
   );
   map.addControl(geolocate, 'bottom-right');
@@ -667,6 +655,7 @@ async function main() {
     // line panel under it would be a second answer to the same click.
     if (shownClosure || shownStation) return;
     const line = state.selected ? (byId.get(state.selected) ?? null) : null;
+    if (line) refreshCoverage();
     renderLinePanel(line, {
       onClose: () => {
         const station = returnStation;
@@ -703,9 +692,11 @@ async function main() {
     });
   }
 
-  // Wait for the map before requesting the shared list and inspector evidence.
+  let coverageRequested = false;
   function refreshCoverage(retry = false) {
-    if (retry) setCoverage(undefined);
+    if (coverageRequested && !retry) return;
+    coverageRequested = true;
+    setCoverageLoading();
     void loadPunctuality(BASE, retry).then((file) => {
       setCoverage(file);
       setPlannerPunctuality(file);
@@ -828,6 +819,7 @@ async function main() {
     }
     if (!state.closures && shownClosure) closeClosure();
     legendKey = '';
+    cancelLegend();
     persist();
   }
 
@@ -989,6 +981,7 @@ async function main() {
     // drawn yet, so a query now returns the old frame. Drop the guard instead
     // and let the `idle` that follows the redraw do the counting.
     legendKey = '';
+    cancelLegend();
     persist();
   }
 
@@ -1022,28 +1015,38 @@ async function main() {
     const ids = new Set<string>();
     const everyone = new Map<Mode, Set<string>>();
     const ops = new Map<string, Set<string>>();
-    for await (const f of countableFeatures(run)) {
-      const mode = f.properties.mode as Mode;
-      const id = String(f.properties.line);
-      const rawOperator = String(f.properties.operator ?? '');
-      // Operators are counted before the operator filter, so that one the
-      // reader has switched off keeps its row and its honest count - the click
-      // can then be undone. A line whose operator the data does not name has
-      // nothing to list it under; it is drawn under whatever the filter allows.
-      const operator = normalizeOperatorName(rawOperator);
-      if (operator) {
-        const set = ops.get(operator) ?? new Set<string>();
+    const operatorInfo = new Map<string, { name: string; shown: boolean }>();
+    for await (const batch of countableFeatures(run)) {
+      for (const f of batch) {
+        const mode = f.properties.mode as Mode;
+        const id = String(f.properties.line);
+        const rawOperator = String(f.properties.operator ?? '');
+        // Operators are counted before the operator filter, so that one the
+        // reader has switched off keeps its row and its honest count - the click
+        // can then be undone. A line whose operator the data does not name has
+        // nothing to list it under; it is drawn under whatever the filter allows.
+        let operator = operatorInfo.get(rawOperator);
+        if (!operator) {
+          operator = {
+            name: normalizeOperatorName(rawOperator),
+            shown: operatorShown(state.operators, rawOperator),
+          };
+          operatorInfo.set(rawOperator, operator);
+        }
+        if (operator.name) {
+          const set = ops.get(operator.name) ?? new Set<string>();
+          set.add(id);
+          ops.set(operator.name, set);
+        }
+        const every = everyone.get(mode) ?? new Set<string>();
+        every.add(id);
+        everyone.set(mode, every);
+        if (!operator.shown) continue;
+        const set = lines.get(mode) ?? new Set<string>();
         set.add(id);
-        ops.set(operator, set);
+        lines.set(mode, set);
+        ids.add(id);
       }
-      const every = everyone.get(mode) ?? new Set<string>();
-      every.add(id);
-      everyone.set(mode, every);
-      if (!operatorShown(state.operators, rawOperator)) continue;
-      const set = lines.get(mode) ?? new Set<string>();
-      set.add(id);
-      lines.set(mode, set);
-      ids.add(id);
     }
     // Abandoned part-way: the view moved on, and a newer count owns the panel.
     if (run !== legendRun) return;
@@ -1091,10 +1094,10 @@ async function main() {
           ],
         ];
         const cell = grid === 1 ? undefined : box;
-        for (const f of map.queryRenderedFeatures(cell, { layers: ['route-count'] })) {
+        yield map.queryRenderedFeatures(cell, { layers: ['route-count'] }).filter((f) => {
           const mode = f.properties.mode as Mode;
-          if (state.modes.has(mode) && zoom >= (MODE_SPECS[mode]?.minzoom ?? 0)) yield f;
-        }
+          return state.modes.has(mode) && zoom >= (MODE_SPECS[mode]?.minzoom ?? 0);
+        });
         if (grid > 1) await new Promise((resolve) => window.setTimeout(resolve, 0));
       }
     }
@@ -1154,9 +1157,7 @@ async function main() {
   }
   let legendCounted = false;
   function scheduleLegend() {
-    cancelLegend();
-    // Until the first count the list below it is every line in the country, so
-    // the first one does not wait.
+    if (legendTimer || legendIdle) return;
     legendTimer = window.setTimeout(
       () => {
         legendTimer = 0;
@@ -1786,6 +1787,7 @@ async function main() {
   let taperPaths: TaperPath[] = [];
   let taperWrite: Promise<void> | undefined;
   let lastZoomUpdate = -Infinity;
+  let lastZoomWork = 0;
 
   function drawTaper(
     { coords, anchorA, anchorB, properties, offsets }: TaperPath,
@@ -1862,7 +1864,10 @@ async function main() {
       !taperPaths.length ||
       taperWrite ||
       zoomDrawRunning ||
-      performance.now() - lastZoomUpdate < 40
+      // Dense views can take several slices and a worker write. Leave time
+      // between updates for map rendering instead of restarting immediately.
+      performance.now() - lastZoomUpdate <
+        Math.max(map.getZoom() < 11 ? 120 : 40, Math.min(300, lastZoomWork * 3))
     ) {
       return;
     }
@@ -1871,6 +1876,7 @@ async function main() {
     zoomDrawRunning = true;
     lastZoomUpdate = performance.now();
     void refreshZoomTapers(src).finally(() => {
+      lastZoomWork = performance.now() - lastZoomUpdate;
       zoomDrawRunning = false;
     });
   });
@@ -1982,25 +1988,22 @@ async function main() {
     taperRun++;
   });
   const SLICE_MS = 8;
-  /** Just under a long task, for the first pass: a busy map draws a frame between any two slices. */
-  const FIRST_SLICE_MS = 45;
   const yieldToMain = () => new Promise<void>((resolve) => window.setTimeout(resolve, 0));
 
   /**
    * `first` is the pass that runs while tiles are still landing. It is in a
    * hurry: only what is on screen, one tile's copy of each taper instead of
    * merging them all (the buffer is wide enough that a copy is nearly always
-   * whole), and longer slices. The settled pass redoes all of it properly.
+   * whole). The settled pass redoes all of it properly.
    */
   async function refreshSmoothTapers(first = false) {
     const src = map.getSource<GeoJSONSource>('smooth-tapers');
     if (!src) return;
     const run = ++taperRun;
-    const sliceMs = first ? FIRST_SLICE_MS : SLICE_MS;
     /** Give the main thread back when a slice has run long; false if abandoned. */
     let sliceStart = performance.now();
     const stillWanted = async () => {
-      if (performance.now() - sliceStart < sliceMs) return true;
+      if (performance.now() - sliceStart < SLICE_MS) return true;
       await yieldToMain();
       sliceStart = performance.now();
       if (run === taperRun && !map.isMoving() && (!first || coldLoad)) return true;
@@ -2655,7 +2658,7 @@ async function main() {
     const id = props.station;
     if (!id) return stationRecord(props, mark, byId);
     const indexed = stationIndex.get(id);
-    if (indexed) return indexed;
+    if (indexed) return indexedStation(indexed, byId);
     const [hit] = map.querySourceFeatures('rail', {
       sourceLayer: 'stations',
       filter: ['==', ['get', 'id'], id],
@@ -2677,6 +2680,7 @@ async function main() {
    * the peek, so the panel it just built is one tap from being read.
    */
   function openStation(station: StationRecord) {
+    refreshCoverage();
     hideHoverTip();
     returnStation = null;
     const sameStation =
@@ -2834,7 +2838,10 @@ async function main() {
       void focusJourneyPart(focus);
     },
     persist,
-    onRoutingUsed: setRoutingAttributionUsed,
+    onRoutingUsed: () => {
+      setRoutingAttributionUsed();
+      refreshCoverage();
+    },
   };
 
   renderChrome({
@@ -2858,6 +2865,7 @@ async function main() {
     },
     onOperators: (filter) => {
       state.operators = filter;
+      if (!drawsEveryOperator(filter)) void loadStationIndex();
       applyFilters();
     },
     onToggleClosures: (on) => {
@@ -2880,7 +2888,9 @@ async function main() {
     onRetryScores: () => refreshCoverage(true),
     onOpenClosure: showClosure,
     onOpenStation: (station) => openStation(station),
-    searchStations: (q) => searchStations(map, q, byId, stationData),
+    loadSearchStations: loadStationIndex,
+    searchStations: (q) => (stationsReady ? searchStations(map, q, byId, stationData) : null),
+    nationwideStations: () => stationData.length > 0,
   });
 
   // The operator marks, alongside the map rather than before it: the panel is
@@ -2898,10 +2908,8 @@ async function main() {
   });
 
   map.on('load', () => {
-    void loadStationIndex();
     scheduleSmoothTapers();
     readClosureDay();
-    refreshCoverage();
     document.body.classList.add('ready');
     if (import.meta.env.DEV && location.pathname === '/construction-demo' && state.closures) {
       void import('./construction-demo.ts').then(({ demoRecord, addDemoWorks }) => {
@@ -2964,33 +2972,37 @@ interface StationIndexEntry {
   rank: number;
 }
 
+function indexedStation(st: StationIndexEntry, byId: Map<string, LineRecord>): StationRecord {
+  return {
+    ...st,
+    lines: st.lines
+      .map((id) => byId.get(id))
+      .filter((line): line is LineRecord => !!line)
+      .sort(compareLines),
+  };
+}
+
 function searchStations(
   map: MLMap,
   query: string,
   byId: Map<string, LineRecord>,
   index: StationIndexEntry[],
 ): StationRecord[] {
-  const q = query.trim().toLowerCase();
+  const q = stationSearchKey(query);
   if (q.length < 2) return [];
   const records = new Map<string, StationRecord & { rank: number }>();
   for (const st of index) {
-    if (!st.name.toLowerCase().includes(q)) continue;
-    records.set(st.id || st.name, {
-      ...st,
-      lines: st.lines
-        .map((id) => byId.get(id))
-        .filter((l): l is LineRecord => !!l)
-        .sort(compareLines),
-    });
+    if (!stationSearchKey(st.name).includes(q)) continue;
+    records.set(st.id || st.name, { ...indexedStation(st, byId), rank: st.rank });
   }
-  for (const f of map.querySourceFeatures('rail', { sourceLayer: 'stations' })) {
+  // Old deployments or a failed index request can still search loaded tiles.
+  const features =
+    index.length || !map.getSource('rail')
+      ? []
+      : map.querySourceFeatures('rail', { sourceLayer: 'stations' });
+  for (const f of features) {
     const p = f.properties as Record<string, string>;
-    if (
-      !String(p.name ?? '')
-        .toLowerCase()
-        .includes(q)
-    )
-      continue;
+    if (!stationSearchKey(String(p.name ?? '')).includes(q)) continue;
     const st = stationRecord(
       p,
       (f.geometry as GeoJSON.Point).coordinates as [number, number],
@@ -3004,7 +3016,7 @@ function searchStations(
   return [...records.values()]
     .sort((a, b) => {
       const score = (st: StationRecord) =>
-        st.name.toLowerCase() === q ? 2 : st.name.toLowerCase().startsWith(q) ? 1 : 0;
+        stationSearchKey(st.name) === q ? 2 : stationSearchKey(st.name).startsWith(q) ? 1 : 0;
       return (
         score(b) - score(a) ||
         a.rank - b.rank ||

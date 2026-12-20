@@ -282,7 +282,7 @@ test('resolveItineraryFare estimates long-distance ICE fare (~350 km) with BahnC
 
 test('resolveItineraryFare respects exact tariff floor and ceiling clamps', () => {
   const shortRegional = makeItinerary({
-    legs: [makeLeg({ mode: 'BUS', transit: true, metres: 6_000 })],
+    legs: [makeLeg({ mode: 'REGIONAL_RAIL', transit: true, metres: 6_000 })],
   });
   assert.equal(resolveItineraryFare(shortRegional, 'none')?.amount, 3.5);
 
@@ -352,4 +352,14 @@ test('formatFareAmount formats EUR in de-DE locale and falls back on invalid cur
 
   const fallback = formatFareAmount(12.5, 'NOT_A_CURRENCY');
   assert.equal(fallback, '12,50 NOT_A_CURRENCY');
+});
+
+test('bike access to a non-Flix coach keeps published fares and omits DB estimates', () => {
+  const bike = makeLeg({ mode: 'BIKE', transit: false });
+  const coach = makeLeg({ mode: 'COACH', operator: 'UAB Kautra', line: 'M-4003' });
+  const itinerary = makeItinerary({ legs: [bike, coach, bike], bikeSeconds: 1920 });
+  assert.equal(resolveItineraryFare(itinerary, 'bc25'), null);
+  assert.equal(resolveItineraryFare({ ...itinerary, legs: [makeLeg(), coach] }, 'none'), null);
+  const published = { ...itinerary, fare: { amount: 19, currency: 'EUR', partial: false } };
+  assert.equal(resolveItineraryFare(published, 'bc25')?.amount, 19);
 });

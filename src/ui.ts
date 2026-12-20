@@ -58,7 +58,9 @@ export interface ChromeOptions {
   onOpenClosure: (record: ClosureRecord) => void;
   /** Fly to a station and open its inspector. */
   onOpenStation: (station: StationRecord) => void;
-  searchStations: (q: string) => StationRecord[];
+  loadSearchStations: () => Promise<void>;
+  searchStations: (q: string) => StationRecord[] | null;
+  nationwideStations: () => boolean;
   onTab: (tab: Tab) => void;
   plannerHost: PlannerHost;
 }
@@ -396,7 +398,7 @@ export function setVisibleLines(ids: Set<string>) {
   inViewLines = ids;
   fillLines();
   updateLocator();
-  refreshSearch();
+  if (!opts.nationwideStations()) refreshSearch();
 }
 
 /** Called when the map has moved: the pins only outlive the view they were set in. */
@@ -878,11 +880,49 @@ function buildSidebar() {
   searchBoxEl = searchBox;
 
   let timer: number | undefined;
+  const searchNow = () => {
+    window.clearTimeout(timer);
+    timer = undefined;
+    runSearch(input.value, results);
+  };
   input.oninput = () => {
     window.clearTimeout(timer);
     refreshSearch = () => {};
     results.replaceChildren();
-    timer = window.setTimeout(() => runSearch(input.value, results), 120);
+    timer = window.setTimeout(searchNow, 120);
+  };
+  searchBox.onkeydown = (event) => {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const enter = event.key === 'Enter' && event.target === input;
+    const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (!enter && !direction) return;
+    if (timer !== undefined) searchNow();
+    if (
+      event.target === input &&
+      results.firstElementChild?.matches('.station-matches[data-loading]')
+    ) {
+      event.preventDefault();
+      return;
+    }
+    if (enter) {
+      const first = results.querySelector<HTMLElement>('.line-row');
+      if (first) {
+        event.preventDefault();
+        first.focus();
+        first.click();
+      }
+      return;
+    }
+    const rows = [...results.querySelectorAll<HTMLElement>('.line-row, summary')].filter(
+      (row) => row.getClientRects().length > 0,
+    );
+    const controls = [input, ...rows];
+    const index = controls.indexOf(document.activeElement as HTMLElement);
+    const next = controls[index + direction];
+    if (index >= 0 && next) {
+      event.preventDefault();
+      next.focus();
+    }
   };
 
   head.append(searchBox, buildFilters());
@@ -1168,6 +1208,10 @@ let filledKey = '';
 
 function fillLines() {
   if (!lineList) return;
+  if (!inViewLines) {
+    lineList.replaceChildren(el('p', 'muted', t().loadingLinesInView));
+    return;
+  }
   const { registry, state } = opts;
   const visible = registry.lines
     .filter((l) => state.modes.has(l.mode))
@@ -1210,6 +1254,7 @@ function fillLines() {
 }
 
 let coverage: PunctualityFile | null | undefined;
+let coverageLoading = false;
 let refreshSearch = () => {};
 
 function lineHeading(label: string) {
@@ -1222,7 +1267,13 @@ function lineHeading(label: string) {
 
 function updateKey(key: HTMLElement) {
   key.textContent =
-    coverage === undefined ? t().loadingPunctuality : coverage ? t().coverage : t().coverageUnknown;
+    coverage === undefined
+      ? coverageLoading
+        ? t().loadingPunctuality
+        : t().punctualityInDetails
+      : coverage
+        ? t().coverage
+        : t().coverageUnknown;
   key.classList.toggle('measured', !!coverage);
 }
 
@@ -1231,7 +1282,12 @@ function updateCoverage(row: HTMLElement) {
   const mark = row.querySelector<HTMLElement>('.coverage')!;
   const station = row.dataset.station;
   const s = t();
-  const unavailable = coverage === undefined ? s.loadingPunctuality : s.coverageUnknown;
+  const unavailable =
+    coverage === undefined
+      ? coverageLoading
+        ? s.loadingPunctuality
+        : s.punctualityInDetails
+      : s.coverageUnknown;
   if (station) {
     const name = score && stationScoreName(score, station);
     mark.textContent = !coverage
@@ -1263,6 +1319,11 @@ function updateStationNote() {
         s.punctualityWindow(coverage.window.months, formatMonth(coverage.window.to)),
       )
     : '';
+}
+
+export function setCoverageLoading() {
+  coverageLoading = true;
+  setCoverage(undefined);
 }
 
 export function setCoverage(file: PunctualityFile | null | undefined) {
@@ -1328,19 +1389,43 @@ function runSearch(query: string, container: HTMLElement) {
     container.appendChild(more);
   }
 
-  // Only stations depend on loaded tiles. Keep the line nodes and disclosure
-  // intact while the map moves, including the row Back will focus.
+  // Keep the line nodes and disclosure intact while station results arrive.
   const stops = el('div', 'station-matches');
-  const heading = el('h2', 'station-heading', s.stationsNearby);
   const lineFirst = !!lines.length && refKey(lines[0].ref).startsWith(refKey(q));
-  refreshSearch = () => {
+  const refresh = () => {
     const stations = opts.searchStations(q);
+    const nationwide = opts.nationwideStations();
+    stops.toggleAttribute('data-loading', stations === null);
+    const heading = el(
+      'h2',
+      'station-heading',
+      nationwide ? s.stationsNationwide : s.stationsNearby,
+    );
     const previous = document.activeElement;
-    const rows = stations.map((st) => {
+    const rows = (stations ?? []).map((st) => {
       const row = el('button', 'line-row');
       row.dataset.stop = st.id || st.name;
       row.onclick = () => opts.onOpenStation(st);
-      row.append(el('span', 'dot'), el('span', 'line-name', st.name));
+      const name = el('span', 'line-name', st.name);
+      const refs = [...new Set(st.lines.map((line) => line.ref).filter(Boolean))].slice(0, 4);
+      const services = refs.join(', ');
+      name.title = services ? `${st.name} · ${services}` : st.name;
+      row.append(el('span', 'dot'), name);
+      if (stations?.some((other) => other !== st && other.name === st.name)) {
+        const location = `${st.at[1].toFixed(4)}°, ${st.at[0].toFixed(4)}°`;
+        const sameRefs = stations.some(
+          (other) =>
+            other !== st &&
+            other.name === st.name &&
+            [...new Set(other.lines.map((line) => line.ref).filter(Boolean))]
+              .slice(0, 4)
+              .join(', ') === services,
+        );
+        const context = services && !sameRefs ? services : location;
+        row.append(el('span', 'station-match-context muted', context));
+        row.setAttribute('aria-label', `${st.name}, ${context}`);
+        if (services && sameRefs) row.title = `${services} · ${location}`;
+      }
       return row;
     });
     const restore = (old: HTMLElement) =>
@@ -1350,12 +1435,22 @@ function runSearch(query: string, container: HTMLElement) {
     const focused =
       previous instanceof HTMLElement && stops.contains(previous) ? restore(previous) : null;
     stops.replaceChildren(heading, ...rows);
-    if (!rows.length) stops.appendChild(el('p', 'muted', s.stationSearchHint));
-    if (rows.length && !lineFirst) container.prepend(stops);
+    if (!rows.length) {
+      const hint =
+        stations === null ? s.loadingStations : nationwide ? s.noResults : s.stationSearchHint;
+      stops.appendChild(el('p', 'muted', hint));
+    }
+    if (!lineFirst) container.prepend(stops);
     else container.appendChild(stops);
     focused?.focus({ preventScroll: true });
   };
-  refreshSearch();
+  refreshSearch = refresh;
+  refresh();
+  if (stops.hasAttribute('data-loading')) {
+    void opts.loadSearchStations().then(() => {
+      if (refreshSearch === refresh) refresh();
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------
