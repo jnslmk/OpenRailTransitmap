@@ -265,7 +265,7 @@ details.filter-disclosure {
 }
 details.filter-disclosure > summary {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   min-height: 40px;
   padding: 10px 12px;
@@ -277,14 +277,14 @@ details.filter-disclosure > summary {
 details.filter-disclosure > summary::-webkit-details-marker {
   display: none;
 }
-details.filter-disclosure > summary::after {
-  content: '▾';
+details.filter-disclosure > summary > svg {
+  flex: none;
   margin-left: auto;
   color: var(--muted);
   font-size: 12px;
   transition: transform 0.15s ease;
 }
-details.filter-disclosure[open] > summary::after {
+details.filter-disclosure[open] > summary > svg {
   transform: rotate(180deg);
 }
 details.filter-disclosure[open] > summary {
@@ -454,17 +454,6 @@ h2 {
   font-size: 12px;
   color: var(--muted);
   padding: 2px 0;
-}
-
-/* A search result that is a stop rather than a line, where a line row has its
-   colour swatch. One line's worth of mark, which is what the map draws too. */
-.dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #fff;
-  border: 1.4px solid var(--ink);
-  flex: 0 0 auto;
 }
 
 /* The stop mark, drawn the way the map draws it: a white bar with a dark
@@ -779,12 +768,22 @@ h2 {
   font-size: 12px;
 }
 
+.station-matches .line-row {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  row-gap: 2px;
+  min-height: 36px;
+  padding: 6px 2px;
+}
+.station-matches .line-name {
+  font-size: 14px;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .station-match-context {
-  flex: 0 0 auto;
-  max-width: 46%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .badge {
@@ -807,18 +806,61 @@ h2 {
 }
 
 .attrib {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   line-height: 1.5;
 }
 .attrib a {
   color: var(--accent);
 }
-.attrib .live-attrib {
+.attrib span {
   display: block;
 }
-.attrib .closure-attrib {
-  display: block;
+.attrib summary {
+  font-size: 13px;
+  padding-block: 3px;
+  font-weight: 500;
+  color: var(--accent);
+}
+.local-lines > summary,
+.plan-options summary,
+.punct-breakdown summary,
+.closure-links summary,
+.closure-history summary,
+.tt-body summary {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 500;
+  padding-block: 6px;
+}
+.local-lines > summary {
+  padding-inline: 8px;
+}
+.local-lines .line-heading {
+  justify-content: flex-end;
+}
+.local-lines .line-heading h2 {
+  display: none;
+}
+.plan-options[open] > * + * {
+  margin-top: 8px;
+}
+.punct-definition {
+  font-size: 13px;
+  line-height: 1.4;
+  margin: 4px 0;
+  color: var(--muted);
+}
+.detail-punctuality .punct-headline {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+}
+.detail-punctuality .punct-pct {
+  font-size: 22px;
+}
+.detail-punctuality .punct-window:only-child {
+  text-align: left;
 }
 /* The build stamp closes the sidebar, set apart from the credits above it. */
 .attrib .build {
@@ -1671,11 +1713,24 @@ body.chrome-hidden .rail-resizer {
   color: var(--ink);
   font-size: 12px;
 }
-.live-trains-icon {
-  width: 9px;
-  height: 9px;
-  border: 2px solid currentColor;
-  border-radius: 50%;
+/* When only a strip of map remains, leave the navigation row clear. */
+@container (max-height: 160px) {
+  .maplibregl-ctrl-top-right:has(.live-trains) {
+    right: auto;
+    left: 8px;
+  }
+  .live-trains-toggle {
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+  }
+  .live-trains-toggle span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
 }
 .live-train-popup p {
   margin: 0;
@@ -1709,11 +1764,26 @@ body.chrome-hidden .rail-resizer {
   width: max-content;
   max-width: calc(100vw - 20px);
   padding: 0 5px;
-  background: rgba(255, 255, 255, 0.94);
-  color: #555;
+  /* Keep the tap area clear so routes remain visible under the credits. */
+  color: #41464a;
+  text-shadow:
+    0 0 2px white,
+    0 0 3px white,
+    0 0 4px white;
   font-family: 'Fira Sans', system-ui, sans-serif;
   font-size: 11px;
   line-height: 1.5;
+}
+.map-credits::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 50% -6px auto;
+  transform: translateY(-50%);
+  height: 1.6em;
+  background: rgb(255 255 255 / 75%);
+  filter: blur(4px);
 }
 .maplibregl-ctrl-bottom-right {
   padding-bottom: 28px;
@@ -1751,6 +1821,7 @@ body.chrome-hidden .rail-resizer {
   overscroll-behavior: contain;
   padding: 8px 10px;
   background: rgba(255, 255, 255, 0.94);
+  text-shadow: none;
   font-size: 12px;
 }
 .map-credits details:not([open]) .map-credits-sources {
@@ -1857,7 +1928,8 @@ body.chrome-hidden .rail-resizer {
   border-top: 1px solid var(--grey);
 }
 .pop-live-label {
-  font-size: 11px;
+  font-size: 14px;
+  font-weight: 500;
   color: var(--muted);
   margin: 0 0 4px;
 }
@@ -1866,8 +1938,12 @@ body.chrome-hidden .rail-resizer {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  padding: 2px 0;
-  font-size: 12px;
+  padding: 6px 0;
+  line-height: 1.3;
+  font-size: 13px;
+}
+.dep-row + .dep-row {
+  border-top: 1px solid var(--ground);
 }
 .dep-line {
   flex: 0 0 auto;
@@ -1881,18 +1957,20 @@ body.chrome-hidden .rail-resizer {
   text-align: center;
 }
 .dep-dest {
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .dep-track {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 26%;
+  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 11px;
 }
 .dep-time {
   flex: 0 0 auto;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 /* No confirmed live estimate yet - distinct from both "on time" and
@@ -2070,6 +2148,22 @@ body.chrome-hidden .rail-resizer {
 
 /* Comfortable targets on touch, where the pointer has no precision. */
 @media (pointer: coarse) {
+  /* The touch target already provides space around each disclosure label. */
+  .workspace-body summary,
+  .workspace-head summary,
+  .inspector-body summary {
+    align-content: center;
+  }
+  .attrib {
+    padding-block: 4px;
+  }
+  .meta-disclosure,
+  .legend-disclosure {
+    margin-top: 2px;
+  }
+  .pop-lines:has(.more-services) + .pop-live {
+    margin-top: 0;
+  }
   .pop-actions .pop-action {
     font-size: 13px;
   }
@@ -2078,6 +2172,8 @@ body.chrome-hidden .rail-resizer {
   .closure-row,
   .text-action,
   .closure-list summary,
+  .workspace-body summary,
+  .inspector-body summary,
   .more-services summary,
   .meta-disclosure > summary,
   .legend-disclosure > summary,
@@ -2088,6 +2184,7 @@ body.chrome-hidden .rail-resizer {
   .sheet-controls button,
   .tab,
   .chip,
+  .station-matches .line-row,
   .line-row,
   .plan-submit,
   .plan-refresh,
@@ -2404,18 +2501,19 @@ body.chrome-hidden .rail-resizer {
   gap: 4px 8px;
 }
 .itin-dur {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .itin-span {
-  flex: 1;
-  font-size: 12px;
-  color: var(--muted);
+  flex: 1 0 auto;
+  font-size: 16px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .itin-transfers {
-  font-size: 11px;
+  flex-basis: 100%;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -2439,7 +2537,8 @@ body.chrome-hidden .rail-resizer {
   align-items: center;
   gap: 3px;
   padding: 2px 5px;
-  font-size: 11px;
+  font-size: 12px;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   border: 1px solid var(--grey);
   border-radius: 2px;
@@ -2449,17 +2548,6 @@ body.chrome-hidden .rail-resizer {
 .itin-street.is-bike {
   border-color: var(--bike-colour);
   color: var(--bike-colour);
-}
-
-.glyph {
-  height: 11px;
-  width: auto;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-}
-.glyph circle {
-  fill: none;
 }
 
 .itin-note {
@@ -2487,7 +2575,7 @@ body.chrome-hidden .rail-resizer {
   padding-top: 8px;
 }
 .leg-time {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   padding-top: 2px;
@@ -2514,7 +2602,8 @@ body.chrome-hidden .rail-resizer {
 
 .leg-body {
   min-width: 0;
-  font-size: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .leg-title {
   display: flex;
@@ -2527,7 +2616,7 @@ body.chrome-hidden .rail-resizer {
 }
 .leg-sub {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   margin-top: 1px;
 }
 .leg-flags {
@@ -2538,7 +2627,7 @@ body.chrome-hidden .rail-resizer {
 }
 
 .flag {
-  font-size: 10px;
+  font-size: 12px;
   padding: 1px 4px;
   border-radius: 2px;
   background: var(--ground);
@@ -3158,4 +3247,80 @@ details.filter-disclosure > summary:focus-visible,
   color: #445267;
   font-size: 11px;
   font-weight: 500;
+}
+
+/* Tabler controls inherit MapLibre's state, bearing and disabled behaviour. */
+.maplibregl-ctrl button .maplibregl-ctrl-icon:has(svg) {
+  background-image: none !important;
+  display: grid;
+  place-items: center;
+}
+.maplibregl-ctrl-icon svg {
+  width: 20px;
+  height: 20px;
+}
+.itin-street svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.leg-place {
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.plan-trip-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.plan-trip-summary strong,
+.plan-trip-summary p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.journey-instructions {
+  margin: 2px 9px;
+  font-size: 12px;
+}
+.maplibregl-ctrl-geolocate-active .maplibregl-ctrl-icon:has(svg) {
+  color: var(--accent);
+}
+.leg-title > svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.plan-page svg,
+.itin-ticket-link svg {
+  vertical-align: middle;
+}
+.plan-trip-summary strong {
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.plan-trip-summary .plan-page {
+  flex: 1;
+  border-style: solid;
+}
+.journey-instructions summary {
+  padding: 8px 0;
+  font-size: 13px;
+  color: var(--accent);
+}
+.itin-evidence {
+  color: var(--muted);
+  margin: 4px 9px;
+  font-size: 13px;
+}
+
+.itin-strip .badge {
+  padding: 5px 6px;
+}
+.itin-strip .is-walk {
+  color: var(--ink);
+  background: var(--ground);
 }

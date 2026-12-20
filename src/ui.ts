@@ -4,6 +4,7 @@ import { MODES, MODE_SPECS, textOn, type Mode } from '../shared/lnvg.ts';
 import { matchingLines, refKey } from './search.ts';
 import { withOperatorAliases } from './logos.ts';
 import { t } from './strings.ts';
+import { icon } from './icons.ts';
 import type { LineRecord, Registry } from './main.ts';
 import {
   stationScoreName,
@@ -309,11 +310,10 @@ function sheetExpand(): HTMLElement {
 export function syncSheetHandle(mode: ChromeMode) {
   const s = t();
   if (expandEl) {
-    const expanded = mode === 'expanded';
-    const label = expanded ? s.reducePanel : s.expandReading;
-    expandEl.textContent = label;
-    expandEl.setAttribute('aria-label', label);
-    expandEl.setAttribute('aria-pressed', String(expanded));
+    if (mode === 'expanded' && document.activeElement === expandEl)
+      handleEl?.focus({ preventScroll: true });
+    expandEl.hidden = mode === 'expanded';
+    expandEl.textContent = s.expandReading;
   }
   syncSheetSummary();
   syncWorkspaceLayout();
@@ -327,9 +327,12 @@ export function syncSheetHandle(mode: ChromeMode) {
 function syncSheetSummary() {
   if (!handleEl) return;
   const s = t();
-  const summary = inspectorTitle ?? (opts.state.tab === 'plan' ? s.sheetPlan : s.panelPeek);
+  const { from, to } = opts.plannerHost.state;
+  const trip = from && to ? `${from.name} → ${to.name}` : s.sheetPlan;
+  const summary = inspectorTitle ?? (opts.state.tab === 'plan' ? trip : s.panelPeek);
   const folded = opts.state.chrome === 'peek' || opts.state.chrome === 'hidden';
-  const action = folded ? s.expandPanel : s.collapsePanel;
+  const action =
+    opts.state.chrome === 'expanded' ? s.halfSheet : folded ? s.expandPanel : s.minimizePanel;
   const text = handleEl.querySelector('.sheet-label');
   if (text) {
     text.replaceChildren();
@@ -462,7 +465,7 @@ function buildModes(): HTMLElement {
     <div class="legend-row"><span class="stopmark"><i class="wide"></i></span>${s.stopShared}</div>
     <div class="legend-row"><span class="stopmark"><i class="upper"></i><i class="lower"></i>
       </span>${s.stopSkipped}</div>`;
-  box.appendChild(legendDisclosure(legend, s.legend));
+  box.appendChild(legendDisclosure(legend, s.stopSymbols));
 
   modeBox = box;
   syncModes();
@@ -583,7 +586,7 @@ function buildClosures(): HTMLElement {
     <div class="legend-row"><span class="hazard single"></span>${s.closureLegendSingle}</div>
     <div class="legend-row"><span class="hazard minor"></span>${s.closureLegendMinor}</div>
     <div class="legend-row"><span class="hazard-bands"><i></i><i></i><i></i></span>${s.closureLegendBands}</div>`;
-  box.appendChild(legendDisclosure(legend, s.legend));
+  box.appendChild(legendDisclosure(legend, s.restrictionSymbols));
 
   closureDayEl = el('p', 'muted small');
   box.appendChild(closureDayEl);
@@ -879,6 +882,7 @@ function buildSidebar() {
   searchBox.append(input, results);
   searchBoxEl = searchBox;
 
+  let browseScroll = 0;
   let timer: number | undefined;
   const searchNow = () => {
     window.clearTimeout(timer);
@@ -889,6 +893,17 @@ function buildSidebar() {
     window.clearTimeout(timer);
     refreshSearch = () => {};
     results.replaceChildren();
+    const searching = input.value.trim().length >= 2;
+    if (searching && !localLines.isConnected) {
+      browseScroll = body.scrollTop;
+      localLines.open = false;
+      linesBox.replaceWith(localLines);
+      localLines.appendChild(linesBox);
+      body.scrollTop = 0;
+    } else if (!searching && localLines.isConnected) {
+      localLines.replaceWith(linesBox);
+      body.scrollTop = browseScroll;
+    }
     timer = window.setTimeout(searchNow, 120);
   };
   searchBox.onkeydown = (event) => {
@@ -940,6 +955,8 @@ function buildSidebar() {
   fillLines();
   linesBox.appendChild(lineList);
   exploreBody.appendChild(linesBox);
+  const localLines = el('details', 'local-lines');
+  localLines.appendChild(el('summary', '', s.linesInView));
 
   planRoot = el('div', 'plan-root');
   planRoot.id = 'panel-plan';
@@ -982,7 +999,7 @@ function buildFilters(): HTMLElement {
   const s = t();
   const details = el('details', 'filter-disclosure');
   const summary = el('summary');
-  summary.append(el('span', '', s.filters), el('span', 'filter-summary'));
+  summary.append(el('span', '', s.filters), el('span', 'filter-summary'), icon('chevron-down', 16));
   filterSummaryEl = summary.querySelector<HTMLElement>('.filter-summary');
 
   const content = el('div', 'filter-content');
@@ -994,7 +1011,7 @@ function buildFilters(): HTMLElement {
   // behind it, so opening the filters takes the sheet to reading size. They
   // exist to be used, and a switch the reader then has to hunt for is worse
   // than a sheet that is briefly taller than they asked for; the handle, a
-  // drag down and the Reduce button all bring it back.
+  // or a downward drag brings it back.
   details.addEventListener('toggle', () => {
     if (!details.open || opts.state.chrome === 'expanded') return;
     if (window.matchMedia('(max-width: 820px)').matches) opts.onSheetMode('expanded');
@@ -1032,7 +1049,7 @@ function syncFilterSummary() {
 
   if (!opts.state.closures) parts.push(s.closuresOff);
 
-  filterSummaryEl.textContent = parts.join(' \u00b7 ') || s.allFilters;
+  filterSummaryEl.textContent = parts.join(', ') || s.allFilters;
 }
 
 const REPO = 'https://github.com/jnslmk/openrailtransitmap';
@@ -1077,16 +1094,21 @@ function buildFooter(): HTMLElement {
   // The credits are the one place that is markup rather than text: links and
   // the build stamp, built from strings and constants this file owns.
   footer.innerHTML = `
-    <p class="meta">${s.lineCount(registry.counts.lines)}, ${s.stationCount(registry.counts.stations)}</p>
-    <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> contributors, ODbL<br>
-    <a href="${REPO}">Source on GitHub</a>
+    <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a> contributors, ODbL
     <span class="live-attrib" hidden>${s.liveAttribution}</span>
-    <span class="punct-attrib" hidden>${s.punctualityAttribution}</span>
-    <span class="closure-attrib" hidden>${s.closureAttribution}</span>
-    <span class="coach-attrib" hidden>${s.coachAttribution}</span>
-    <span class="logo-attrib" hidden>${s.logoAttribution}</span>
     <span class="routing-attrib" hidden>${s.planAttribution}</span>
-    ${buildStamp()}`;
+    <details><summary>${s.dataSources}</summary>
+      <span class="punct-attrib" hidden>${s.punctualityAttribution}</span>
+      <span class="closure-attrib" hidden>${s.closureAttribution}</span>
+      <span class="coach-attrib" hidden>${s.coachAttribution}</span>
+      <span class="logo-attrib" hidden>${s.logoAttribution}</span>
+      <a href="${import.meta.env.BASE_URL}TABLER-ICONS-LICENSE.txt">Tabler Icons (MIT)</a>
+    </details>
+    <details><summary>${s.buildDetails}</summary>
+      <p class="meta">${s.lineCount(registry.counts.lines)}, ${s.stationCount(registry.counts.stations)}</p>
+      ${buildStamp()}
+    </details>
+    <a href="${REPO}">Source on GitHub</a>`;
   liveAttribEl = footer.querySelector('.live-attrib');
   liveAttribEl!.hidden = !liveDataUsed;
   punctAttribEl = footer.querySelector('.punct-attrib');
@@ -1291,7 +1313,7 @@ function updateCoverage(row: HTMLElement) {
   if (station) {
     const name = score && stationScoreName(score, station);
     mark.textContent = !coverage
-      ? unavailable
+      ? ''
       : name && score
         ? s.stationShare(Math.round(score.stations[name].onTime * 100))
         : s.noStationScore;
@@ -1318,7 +1340,11 @@ function updateStationNote() {
         coverage.onTimeThresholdMin,
         s.punctualityWindow(coverage.window.months, formatMonth(coverage.window.to)),
       )
-    : '';
+    : coverage === undefined
+      ? coverageLoading
+        ? s.loadingPunctuality
+        : s.punctualityInDetails
+      : s.coverageUnknown;
 }
 
 export function setCoverageLoading() {
@@ -1361,7 +1387,8 @@ function lineRow(l: LineRecord, station?: string): HTMLElement {
   badge.style.color = textOn(l.colour);
   const mark = el('span', 'coverage');
   if (!station) mark.setAttribute('role', 'img');
-  const label = el('span', 'line-name', l.name || l.ref);
+  const name = l.ref && l.name?.startsWith(l.ref + ' ') ? l.name.slice(l.ref.length + 1) : l.name;
+  const label = el('span', 'line-name', name || l.ref);
   label.title = label.textContent!;
   row.append(badge, label, mark);
   syncLineControl(row);
@@ -1375,7 +1402,7 @@ function runSearch(query: string, container: HTMLElement) {
   const s = t();
   const lines = matchingLines(opts.registry.lines, q);
   const limit = 6;
-  container.appendChild(lineHeading(s.lines));
+  container.appendChild(lineHeading(`${s.lines} (${lines.length})`));
   if (!lines.length) container.appendChild(el('p', 'muted', s.noResults));
   for (const line of lines.slice(0, limit)) container.appendChild(lineRow(line));
   if (lines.length > limit) {
@@ -1399,7 +1426,9 @@ function runSearch(query: string, container: HTMLElement) {
     const heading = el(
       'h2',
       'station-heading',
-      nationwide ? s.stationsNationwide : s.stationsNearby,
+      nationwide
+        ? `${s.stationsNationwide}${stations ? ` (${stations.length})` : ''}`
+        : s.stationsNearby,
     );
     const previous = document.activeElement;
     const rows = (stations ?? []).map((st) => {
@@ -1409,8 +1438,8 @@ function runSearch(query: string, container: HTMLElement) {
       const name = el('span', 'line-name', st.name);
       const refs = [...new Set(st.lines.map((line) => line.ref).filter(Boolean))].slice(0, 4);
       const services = refs.join(', ');
-      name.title = services ? `${st.name} · ${services}` : st.name;
-      row.append(el('span', 'dot'), name);
+      name.title = services ? `${st.name}, ${services}` : st.name;
+      row.append(name);
       if (stations?.some((other) => other !== st && other.name === st.name)) {
         const location = `${st.at[1].toFixed(4)}°, ${st.at[0].toFixed(4)}°`;
         const sameRefs = stations.some(
@@ -1424,8 +1453,8 @@ function runSearch(query: string, container: HTMLElement) {
         const context = services && !sameRefs ? services : location;
         row.append(el('span', 'station-match-context muted', context));
         row.setAttribute('aria-label', `${st.name}, ${context}`);
-        if (services && sameRefs) row.title = `${services} · ${location}`;
-      }
+        if (services && sameRefs) row.title = `${services}, ${location}`;
+      } else if (services) row.append(el('span', 'station-match-context muted', services));
       return row;
     });
     const restore = (old: HTMLElement) =>
@@ -1499,16 +1528,14 @@ function openInspector(title: string, identity: HTMLElement[]): HTMLElement {
   const back = el('button', 'inspector-back');
   back.type = 'button';
   const chevron = el('span', 'back-chevron');
-  chevron.innerHTML =
-    '<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path d="m12 5-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  chevron.appendChild(icon('chevron-left'));
   back.append(chevron, el('span', '', s.back));
   back.onclick = () => inspectorClose?.();
 
   const row = el('div', 'detail-head');
   row.append(...identity);
   const close = el('button', 'close');
-  close.innerHTML =
-    '<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+  close.appendChild(icon('x'));
   close.type = 'button';
   close.title = s.close;
   close.setAttribute('aria-label', s.close);
@@ -1835,7 +1862,6 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
   const window = score?.sampled ?? meta.window;
   const head = el('div', 'punct-head');
   head.append(
-    el('h3', '', s.punctuality),
     el('span', 'punct-window', s.punctualityWindow(window.months, formatMonth(window.to))),
   );
   host.appendChild(head);
@@ -1850,8 +1876,15 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
   const pct = Math.round(aggregate.onTime * 100);
   const explanation = s.onTimeExplainer(meta.onTimeThresholdMin);
   const headline = el('div', 'punct-headline');
-  headline.append(el('span', 'punct-pct', `${pct}%`), el('span', 'punct-unit', explanation));
-  announce(`${inspectorTitle}. ${pct}% ${explanation}`);
+  headline.append(
+    el('span', 'punct-pct', s.stationShare(pct)),
+    el(
+      'span',
+      'punct-unit',
+      `${(aggregate.cancelRate * 100).toFixed(1)}% ${s.cancelled.toLowerCase()}`,
+    ),
+  );
+  announce(`${inspectorTitle}. ${s.stationShare(pct)}. ${explanation}`);
   const mins = (v: number) => s.minutesLate(formatMinutes(v, meta.bucketEdges));
   const facts = el('dl', 'detail-meta punct-facts');
   facts.append(
@@ -1860,7 +1893,7 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
     el('dt', '', s.oneInTen),
     el('dd', '', s.atLeast(mins(aggregate.p90))),
   );
-  host.append(headline, facts);
+  host.append(headline, el('p', 'punct-definition', explanation), facts);
   if (score.sampled) host.append(el('p', 'muted punct-sampled', s.sampledNote));
   const count = score.sampled ? s.sampledDepartures : s.scheduled;
   host.append(el('h4', 'punct-sub', count(aggregate.n)));
@@ -1880,7 +1913,9 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
     );
     legend.appendChild(item);
   }
-  host.append(bar, legend);
+  const breakdown = el('details', 'punct-breakdown');
+  breakdown.append(el('summary', '', s.delayBreakdown), bar, legend);
+  host.appendChild(breakdown);
   const stations = worstFirst(score);
   if (!stations.length) return;
   const target = host.dataset.station && stationScoreName(score, host.dataset.station);
@@ -1988,17 +2023,17 @@ export function renderClosurePanel(
 
   const s = t();
   const badge = el('span', `badge big hazard-badge effect-${closure.effect}`);
-  badge.innerHTML =
-    '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 19 18H1Z M10 8v4 M10 15v.1"/></svg>';
+  badge.appendChild(icon('alert-triangle'));
   const day = closure.day || closureDay;
   const status = planStatus(day, closure.end);
   const expired = status === 'past';
   const effect = s.closureEffect[closure.effect];
   const heading = expired ? s.pastPlan(effect) : effect;
   const title = el('div', 'detail-title', heading);
-  const body = openInspector(heading, [badge, title]);
+  const body = openInspector(closure.section || heading, [badge, title]);
   shownKey = key;
   body.appendChild(el('p', 'closure-section', closure.section));
+  body.appendChild(closureSpan(closure, day, status === 'current'));
   body.appendChild(el('p', 'snapshot', day ? s.closureAsOf(formatDate(day)) : s.undatedPlan));
   if (expired) body.appendChild(el('p', 'plan-expired', s.planExpired));
 
@@ -2036,15 +2071,8 @@ export function renderClosurePanel(
     );
     for (const l of matched) body.append(lineRow(l));
   } else if (!departures.length) {
-    body.append(
-      el(
-        'p',
-        'impact-detail',
-        'No confirmed train changes in this snapshot. Check the timetable for your departure.',
-      ),
-    );
+    body.append(el('p', 'impact-detail', s.noTrainChanges));
   }
-  body.appendChild(closureSpan(closure, day, status === 'current'));
   const rows: [string, string][] = [
     [s.closureWorks, closure.works || '\u2014'],
     [s.closureLine, closure.routes || '\u2014'],
@@ -2144,7 +2172,8 @@ function closureSpan(closure: ClosureRecord, day: string, current: boolean): HTM
 function closureLinks(closure: ClosureRecord): HTMLElement {
   const s = t();
   const box = el('div', 'closure-links');
-  box.appendChild(el('h4', 'punct-sub', s.closureOfficial));
+  const more = el('details');
+  more.append(el('summary', '', s.closureOfficial));
 
   const list = el('ul', 'closure-link-list');
   const link = (href: string, text: string) => {
@@ -2156,12 +2185,11 @@ function closureLinks(closure: ClosureRecord): HTMLElement {
     li.appendChild(a);
     return li;
   };
-  list.append(
-    link('https://strecken-info.de', s.closureRegister),
-    link(projectSearchUrl(closure), s.closureProjectSearch),
-  );
-  box.appendChild(list);
-  box.appendChild(el('p', 'muted small', s.closureProjectNote));
+  list.append(link('https://strecken-info.de', s.closureRegister));
+  const projects = el('ul', 'closure-link-list');
+  projects.append(link(projectSearchUrl(closure), s.closureProjectSearch));
+  more.append(projects, el('p', 'muted small', s.closureProjectNote));
+  box.append(list, more);
   return box;
 }
 
@@ -2176,8 +2204,15 @@ function closureLinks(closure: ClosureRecord): HTMLElement {
  */
 function closureHistory(closure: ClosureRecord): HTMLElement {
   const s = t();
-  const box = el('div', 'closure-history');
-  box.appendChild(el('h4', 'punct-sub', s.closureHistory));
+  const box = el('details', 'closure-history');
+  const revisions = Math.max(closure.extended, closure.moves.length);
+  box.appendChild(
+    el(
+      'summary',
+      '',
+      revisions ? `${s.closureHistory} (${s.closureExtended(revisions)})` : s.closureHistory,
+    ),
+  );
 
   if (!closure.since) {
     box.appendChild(el('p', 'muted small', s.closureNoHistory));
@@ -2196,9 +2231,6 @@ function closureHistory(closure: ClosureRecord): HTMLElement {
       list.appendChild(el('li', 'moved-later', s.closureMovedLater(formatDate(closure.firstEnd))));
     } else if (moved === 'earlier') {
       list.appendChild(el('li', '', s.closureMovedEarlier(formatDate(closure.firstEnd))));
-    }
-    if (closure.extended > 0) {
-      list.appendChild(el('li', '', s.closureExtended(closure.extended)));
     }
   }
   box.appendChild(list);
@@ -2386,7 +2418,11 @@ export function renderStationPanel(station: StationRecord, handlers: StationHand
   };
   actions.append(action('from', s.planDirectionsFrom), action('to', s.planDirectionsTo));
   body.appendChild(actions);
-  body.append(el('h3', 'pop-lines-label', s.servedBy), el('p', 'station-note'), services);
+  body.append(
+    el('h3', 'pop-lines-label', s.lineCount(station.lines.length)),
+    el('p', 'station-note'),
+    services,
+  );
   updateStationNote();
 
   // A station with no resolved stopId has no board to show, and a labelled

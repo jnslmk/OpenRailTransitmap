@@ -1,3 +1,4 @@
+import { icon } from './icons.ts';
 import maplibregl, {
   Map as MLMap,
   type GeoJSONSource,
@@ -339,7 +340,7 @@ async function main() {
     <details>
       <summary>Credits</summary>
       <div class="map-credits-sources">
-        <p>Basemap: <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a></p>
+        <p>Basemap: <a href="https://openfreemap.org/">OpenFreeMap</a>, <a href="https://openmaptiles.org/">OpenMapTiles</a></p>
         <p>Map rendering: <a href="https://maplibre.org/">MapLibre</a></p>
         <p>Contact: <a href="https://github.com/jnslmk/OpenRailTransitmap/issues">Project issue tracker</a></p>
       </div>
@@ -1231,7 +1232,7 @@ async function main() {
       if (!coords || coords.length < 2) continue;
       const kind = leg.transit ? 'transit' : BIKE_MODES.has(leg.mode) ? 'bike' : 'walk';
       const overlapOffset = leg.transit ? (offsets.get(index) ?? 0) : 0;
-      const label = leg.transit ? `${number} · ${leg.line || leg.mode}` : '';
+      const label = leg.transit ? `${number} ${leg.line || leg.mode}` : '';
       features.push({
         type: 'Feature',
         geometry: { type: 'LineString', coordinates: coords },
@@ -1568,7 +1569,7 @@ async function main() {
       },
       paint: { 'text-color': '#1a1a1a' },
     });
-    // Inline transit leg shields (e.g. "1 · S 3", "2 · ICE 572") along each leg.
+    // Inline transit leg shields (e.g. "1 S 3", "2 ICE 572") along each leg.
     map.addLayer({
       id: 'itinerary-leg-badges',
       type: 'symbol',
@@ -2286,7 +2287,7 @@ async function main() {
     closeBtn.type = 'button';
     closeBtn.className = 'bundle-picker-close';
     closeBtn.setAttribute('aria-label', t().close);
-    closeBtn.textContent = '×';
+    closeBtn.appendChild(icon('x'));
     closeBtn.onclick = () => closeBundlePicker();
     head.append(title, closeBtn);
 
@@ -3157,10 +3158,10 @@ function departureRow(d: Departure, colour: string | null): string {
     const time = d.scheduled ? formatTime(d.scheduled, d.tz) : '';
     return `
       <div class="dep-row cancelled">
+        <span class="dep-time">${time}</span>
         <span class="dep-line"${lineStyle}>${esc(d.line)}</span>
         <span class="dep-dest">${esc(d.headsign)}</span>
         ${track}
-        <span class="dep-time">${time}</span>
         <span class="dep-status">${s.cancelled}</span>
       </div>`;
   }
@@ -3180,10 +3181,10 @@ function departureRow(d: Departure, colour: string | null): string {
 
   return `
     <div class="dep-row${delayed ? ' delayed' : ''}">
+      <span class="dep-time">${timeHtml}</span>
       <span class="dep-line"${lineStyle}>${esc(d.line)}</span>
       <span class="dep-dest">${esc(d.headsign)}</span>
       ${track}
-      <span class="dep-time">${timeHtml}</span>
     </div>`;
 }
 

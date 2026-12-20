@@ -277,8 +277,7 @@ async function openStationFromSearch(page) {
   // Search is debounced and keeps the preceding result list until it renders.
   // Bind both the wait and click to this query's station, never a live first row.
   const result = page
-    .locator('#sidebar .results .line-row')
-    .filter({ has: page.locator('.dot') })
+    .locator('#sidebar .results .line-row[data-stop]')
     .filter({ has: page.getByText(name, { exact: true }) });
   await result.waitFor({ timeout: 15000 });
   await result.click();
@@ -699,10 +698,7 @@ async function run(page) {
     }
 
     await page.locator('#sidebar .search').first().fill(name);
-    const result = page
-      .locator('#sidebar .results .line-row')
-      .filter({ has: page.locator('.dot') })
-      .first();
+    const result = page.locator('#sidebar .results .line-row[data-stop]').first();
     await result.waitFor({ timeout: 15000 });
     await result.click();
     await page.waitForTimeout(250);
@@ -1184,6 +1180,8 @@ async function run(page) {
       await page.locator('#sidebar .results .line-row').first().waitFor({ timeout: 10000 });
 
       const rows = page.locator('#sidebar .line-list .line-row');
+      check(await rows.first().isHidden(), 'search folds the local list');
+      await page.click('.local-lines > summary');
       const target = rows.last();
       await target.scrollIntoViewIfNeeded();
 
@@ -1299,6 +1297,12 @@ async function run(page) {
       await page.click('.sheet-controls .sheet-expand');
       c = await chrome(page);
       check(c.expanded, 'Expand reads the sheet');
+      check(!(await shown(page, '.sheet-expand')), 'only one control returns to half height');
+      eq(
+        await page.locator('.sheet-label').textContent(),
+        'Half sheet',
+        'handle names the next height',
+      );
       eq(c.urlFold, 'expanded', 'and the fold lands in the URL');
       check(c.sidebar, 'the rail being what is read');
     },

@@ -415,17 +415,12 @@ async function journeyLegibility(page) {
           });
           await ready(page);
           await page.waitForSelector('.interchange-select');
-          if (surface === 'mobile') {
-            const jump = page.locator('.plan-jump');
-            check(await jump.isVisible(), 'journey count is visible above the phone form');
-            await jump.click();
-            check(
-              await page
-                .locator('#journey-results')
-                .evaluate((el) => document.activeElement === el),
-              'jump moves focus to the journeys',
-            );
-          }
+          check(await page.locator('.plan-edit').isVisible(), 'completed trip has an edit control');
+          check(await page.locator('.plan-form').isHidden(), 'results take priority over the form');
+          check(
+            await page.locator('.itin-strip .is-walk svg').first().isVisible(),
+            'walking icon appears in the route strip',
+          );
           await page.waitForFunction(
             () =>
               window.__map.queryRenderedFeatures({
@@ -662,6 +657,7 @@ async function journeyLegibility(page) {
         await ready(page);
         await page.waitForSelector('.itin');
         const initialRequests = planRequests;
+        await page.click('.plan-edit');
         await page.click('.plan-submit');
         await page.waitForSelector('.itin');
         eq(planRequests, initialRequests, 'ordinary submit reuses a fresh result');
@@ -743,13 +739,13 @@ async function journeyLegibility(page) {
         await refresh.click();
         await page.getByText('Could not reach the routing service', { exact: true }).waitFor();
         responseStatus = 200;
-        await refresh.click();
+        await page.click('.plan-retry');
         await page.waitForSelector('.itin');
         eq(planRequests, initialRequests + 5, 'refresh retries an errored search');
 
         await page.goto(`${BASE}?tab=plan`, { waitUntil: 'load' });
         await ready(page);
-        check(await refresh.isDisabled(), 'refresh requires both endpoints');
+        check(await refresh.isHidden(), 'refresh is absent without a journey');
         const slider = page.locator('.plan-range');
         const carry = page.locator('.plan-bike input[type="checkbox"]');
         await carry.check();
@@ -784,6 +780,9 @@ async function journeyLegibility(page) {
         waitUntil: 'load',
       });
       await ready(page);
+      await page.click('.plan-edit');
+      check(await page.locator('.plan-fare').isHidden(), 'trip options start folded');
+      await page.click('.plan-options > summary');
       await page.waitForSelector('.plan-fare', { timeout: 10000 });
       await page.waitForSelector('.itin');
       check(
@@ -819,7 +818,10 @@ async function journeyLegibility(page) {
       await page.waitForSelector('.itin');
       // Returning to All services can reuse the fresh first result; refresh
       // explicitly when this request-contract check needs to observe the API.
+      await page.click('.plan-submit');
       await page.getByRole('button', { name: 'Refresh routes', exact: true }).click();
+      await page.waitForSelector('.itin');
+      await page.click('.plan-edit');
       await settle(ANY);
       await page.waitForFunction(() => !!document.querySelector('.plan-form .chip'));
       eq(askedModes, ANY, 'All services hands the decision back to the chips');
@@ -859,6 +861,27 @@ async function journeyLegibility(page) {
         eq(askedTime, actualTime, 'leave now is replayed with its original absolute time');
         eq(await page.locator('.itin[aria-expanded="true"]').count(), 1, 'one exact journey opens');
 
+        responseStatus = 503;
+        await page.reload();
+        await page.locator('.plan-retry').waitFor();
+        responseStatus = 200;
+        await page.click('.plan-retry');
+        await page.locator('.itin[aria-expanded="true"]').filter({ hasText: 'ICE 686' }).waitFor();
+        eq(askedPage, 'fixture-later', 'retry keeps the shared page');
+        eq(askedTime, actualTime, 'retry keeps the original query time');
+        const expectedTime = await page.evaluate(
+          (time) =>
+            new Date(time).toLocaleString(navigator.language, {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            }),
+          actualTime,
+        );
+        check(
+          (await page.locator('.plan-trip-summary').innerText()).includes(expectedTime),
+          'shared trip shows its fixed date and time',
+        );
+
         laterBody = body;
         await page.reload();
         await page
@@ -871,6 +894,7 @@ async function journeyLegibility(page) {
         );
       } finally {
         responseBody = body;
+        responseStatus = 200;
         laterBody = null;
       }
     });
@@ -978,6 +1002,7 @@ async function run(page) {
     const n = await page.$$eval('.itin', (x) => x.length);
     check(n > 0, 'itineraries came back', `${n}`);
 
+    await page.click('.plan-edit');
     const readout = await page.$eval('.plan-readout', (x) => x.textContent);
     eq(readout, '45 min', 'the bike slider restored from the link');
 
@@ -985,7 +1010,7 @@ async function run(page) {
     // bike, and the itinerary says how long that is.
     const bike = await page.$('.itin-street.is-bike');
     check(!!bike, 'a bike leg is in the mode strip');
-    const notes = await page.$$eval('.itin-note', (x) => x.map((y) => y.textContent));
+    const notes = await page.$$eval('.itin-transfers', (x) => x.map((y) => y.textContent));
     check(
       notes.some((t) => /riding/.test(t)),
       'riding time is stated',
