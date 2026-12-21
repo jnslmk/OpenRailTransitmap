@@ -259,6 +259,17 @@ export function factorAt(stops: readonly [number, number][], zoom: number): numb
 export const spreadAt = (zoom: number): number => factorAt(BUNDLE_SPREAD_STOPS, zoom);
 
 /**
+ * The effective bundle spread MapLibre paints for a composite `line-offset`
+ * expression at `zoom`: evaluated at `floor(zoom)` and `floor(zoom) + 1`, then
+ * linearly interpolated across the integer zoom bucket.
+ */
+export function paintedSpreadAt(zoom: number): number {
+  const lower = Math.floor(zoom);
+  const fraction = zoom - lower;
+  return spreadAt(lower) * (1 - fraction) + spreadAt(lower + 1) * fraction;
+}
+
+/**
  * How much wider the white casing under the selected line is than the line
  * itself - the widest thing any route feature paints.
  */

@@ -77,6 +77,9 @@ test('overlapping long-distance connectors stay dimmed during zoom', () => {
   const combined = (alpha: number) => 1 - (1 - alpha) ** 8;
   assert.ok(Math.abs(combined(stroke.opacity) - 0.1) < 1e-8);
   assert.ok(Math.abs(combined(stroke.casingOpacity) - 0.08) < 1e-8);
+  const stroke155 = zoomStrokes([compact], 15.5, dimmed).get('longdistance')![0];
+  assert.ok(Math.abs(combined(stroke155.opacity) - 0.1) < 1e-8);
+  assert.ok(Math.abs(combined(stroke155.casingOpacity) - 0.08) < 1e-8);
   const operators = withOperator(view.operators, 'Other', false);
   const filtered = zoomStrokes([compact], 14, { ...dimmed, operators }).get('longdistance')![0];
   assert.equal(filtered.opacity, 0.1);

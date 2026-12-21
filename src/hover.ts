@@ -1,4 +1,4 @@
-import { BUNDLE_PITCH_PX, LD_COLLAPSE_END, spreadAt } from '../shared/lnvg.ts';
+import { BUNDLE_PITCH_PX, LD_COLLAPSE_END, paintedSpreadAt } from '../shared/lnvg.ts';
 
 /** The parts of a rendered MapLibre feature that hover hit-testing reads. */
 export interface HoverHit {
@@ -11,6 +11,8 @@ export interface StationHitOptions {
   stationLayers: readonly string[];
   point: { x: number; y: number };
   zoom: number;
+  /** Map rotation in degrees clockwise from north (defaults to 0). */
+  bearing?: number;
   hasRoute: boolean;
   project: (coordinates: [number, number]) => { x: number; y: number };
 }
@@ -40,14 +42,21 @@ export function isStationHit(feature: HoverHit, options: StationHitOptions): boo
   )
     return true;
   const anchor = options.project(feature.geometry.coordinates as [number, number]);
-  const span =
-    options.zoom < LD_COLLAPSE_END
-      ? Number(feature.properties.spanC ?? feature.properties.span ?? 1)
-      : Number(feature.properties.span ?? 1);
-  const half = (Math.max(0, span - 1) * BUNDLE_PITCH_PX * spreadAt(options.zoom)) / 2;
-  return (
-    Math.hypot(anchor.x - options.point.x, anchor.y - options.point.y) <= Math.max(18, half + 10)
-  );
+  const spread = paintedSpreadAt(options.zoom);
+  const compact = options.zoom < LD_COLLAPSE_END;
+  const span = compact
+    ? Number(feature.properties.spanC ?? feature.properties.span ?? 1)
+    : Number(feature.properties.span ?? 1);
+  const mid = compact
+    ? Number(feature.properties.midC ?? feature.properties.mid ?? 0)
+    : Number(feature.properties.mid ?? 0);
+  const bearing = Number(feature.properties.bearing ?? 0) - (options.bearing ?? 0);
+  const rad = (bearing * Math.PI) / 180;
+  const shift = mid * BUNDLE_PITCH_PX * spread;
+  const cx = anchor.x + shift * Math.cos(rad);
+  const cy = anchor.y + shift * Math.sin(rad);
+  const half = (Math.max(0, span - 1) * BUNDLE_PITCH_PX * spread) / 2;
+  return Math.hypot(cx - options.point.x, cy - options.point.y) <= Math.max(18, half + 10);
 }
 
 export function findStationHit<T extends HoverHit>(

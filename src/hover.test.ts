@@ -44,6 +44,48 @@ test('a stop label under a route only counts when the pointer is near its mark',
   assert.equal(isStationHit(label, { ...far, hasRoute: false }), true);
 });
 
+test('a stop label hit-test accounts for the bar mid offset along its bearing and map rotation', () => {
+  // At z14, spread = 1.55, BUNDLE_PITCH_PX ≈ 4.867 => mid = 6 shifts ~45.3 px.
+  const label = hit('stop-labels-r0', { name: 'Sternschanze', span: 2, mid: 6, bearing: 0 });
+  const atBar = {
+    ...baseOptions,
+    hasRoute: true,
+    project: () => ({ x: 100, y: 100 }),
+    point: { x: 145, y: 100 },
+  };
+  const atCenterline = {
+    ...baseOptions,
+    hasRoute: true,
+    project: () => ({ x: 100, y: 100 }),
+    point: { x: 100, y: 100 },
+  };
+  assert.equal(isStationHit(label, atBar), true);
+  assert.equal(isStationHit(label, atCenterline), false);
+
+  // With bar bearing 90 (south) and map bearing 90, screen angle is 0 (+x).
+  const southLabel = hit('stop-labels-r0', { name: 'Dammtor', span: 2, mid: 6, bearing: 90 });
+  assert.equal(isStationHit(southLabel, { ...atBar, bearing: 90 }), true);
+  assert.equal(isStationHit(southLabel, { ...atBar, point: { x: 100, y: 145 }, bearing: 0 }), true);
+  assert.equal(
+    isStationHit(southLabel, { ...atBar, point: { x: 100, y: 145 }, bearing: 90 }),
+    false,
+  );
+
+  // Compact frame uses midC below z16, expanded frame uses mid at z16+.
+  const splitLabel = hit('stop-labels-r0', {
+    name: 'Hbf',
+    span: 2,
+    spanC: 2,
+    mid: 6,
+    midC: 0,
+    bearing: 0,
+  });
+  assert.equal(isStationHit(splitLabel, { ...atCenterline, zoom: 14 }), true);
+  assert.equal(isStationHit(splitLabel, { ...atBar, zoom: 14 }), false);
+  assert.equal(isStationHit(splitLabel, { ...atBar, zoom: 16 }), true);
+  assert.equal(isStationHit(splitLabel, { ...atCenterline, zoom: 16 }), false);
+});
+
 test('station layers other than labels stay hits regardless of distance', () => {
   const mark = hit(
     'stop-marks-r0',

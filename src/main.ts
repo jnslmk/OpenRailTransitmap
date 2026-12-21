@@ -2546,6 +2546,7 @@ async function main() {
       stationLayers: STATION_LAYERS,
       point: e.point,
       zoom: map.getZoom(),
+      bearing: map.getBearing(),
       hasRoute,
       project: (coordinates) => map.project(coordinates),
     });
@@ -2693,6 +2694,7 @@ async function main() {
       closureLayers: CLOSURE_HIT_LAYER_IDS,
       point,
       zoom: map.getZoom(),
+      bearing: map.getBearing(),
       hasRoute,
       project: (coordinates) => map.project(coordinates),
     });
