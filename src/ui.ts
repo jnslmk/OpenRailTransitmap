@@ -159,8 +159,8 @@ let opts: ChromeOptions;
 let inspectorTitle: string | null = null;
 /** Where focus goes when the inspector closes: whatever opened it. */
 let returnFocus: HTMLElement | null = null;
-/** Scroll in both workspace regions survives a hidden drawer or sheet. */
-let workspaceScroll = { head: 0, body: 0 };
+/** Scroll in workspace regions survives a hidden drawer or sheet. */
+let workspaceScroll = { head: 0, body: 0, list: 0 };
 let workspaceVisible = false;
 let lastFocus: HTMLElement | null = null;
 /**
@@ -883,6 +883,7 @@ function buildSidebar() {
   searchBoxEl = searchBox;
 
   let browseScroll = 0;
+  let browseListScroll = 0;
   let timer: number | undefined;
   const searchNow = () => {
     window.clearTimeout(timer);
@@ -896,6 +897,7 @@ function buildSidebar() {
     const searching = input.value.trim().length >= 2;
     if (searching && !localLines.isConnected) {
       browseScroll = body.scrollTop;
+      browseListScroll = lineList?.scrollTop ?? 0;
       localLines.open = false;
       linesBox.replaceWith(localLines);
       localLines.appendChild(linesBox);
@@ -903,6 +905,7 @@ function buildSidebar() {
     } else if (!searching && localLines.isConnected) {
       localLines.replaceWith(linesBox);
       body.scrollTop = browseScroll;
+      if (lineList) lineList.scrollTop = browseListScroll;
     }
     timer = window.setTimeout(searchNow, 120);
   };
@@ -966,7 +969,7 @@ function buildSidebar() {
 
   body.append(exploreBody, planRoot, buildFooter());
   root.append(head, body);
-  for (const region of [head, body]) {
+  for (const region of [head, body, lineList]) {
     region.addEventListener('scroll', () => {
       if (root.getClientRects().length) rememberWorkspaceScroll();
     });
@@ -1604,6 +1607,7 @@ function rememberWorkspaceScroll() {
   workspaceScroll = {
     head: document.querySelector<HTMLElement>('.workspace-head')?.scrollTop ?? 0,
     body: document.querySelector<HTMLElement>('.workspace-body')?.scrollTop ?? 0,
+    list: lineList && !lineList.closest('.local-lines') ? lineList.scrollTop : workspaceScroll.list,
   };
 }
 
@@ -1624,6 +1628,7 @@ function syncWorkspaceLayout() {
     const body = sidebar.querySelector<HTMLElement>('.workspace-body');
     if (head) head.scrollTop = workspaceScroll.head;
     if (body) body.scrollTop = workspaceScroll.body;
+    if (lineList && !lineList.closest('.local-lines')) lineList.scrollTop = workspaceScroll.list;
   }
   workspaceVisible = visible;
 
