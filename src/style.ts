@@ -491,41 +491,56 @@ export function routeBadgeFilter(modes: readonly Mode[]): ExpressionSpecificatio
   ] as ExpressionSpecification;
 }
 
+/**
+ * Half-band steps supported by data-driven `match` offset tables (`text-offset`
+ * on badges and `icon-offset` on station bars). `±72` half-bands = `±36` bands,
+ * covering Germany's widest expanded corridors (50-58 lines, up to `±28.5`
+ * bands at Frankfurt Hbf / Munich Hbf) with headroom so outer features never
+ * fall through to `[0, 0]`.
+ */
+const HALF_BANDS = 72;
+
 // Symbol layout expressions use array literals, so quantise half-band slots and
 // zoom buckets. Text offsets are in ems and line placement uses the y axis.
+// Sample at the midpoint of each spreading zoom bucket (`z + 0.5` below z14,
+// where spread and text-size flatten) to halve the maximum drift between the
+// tile-baked layout offset and the continuously spreading route bands.
 const badgeOffsetFor = (collapsed: boolean | 'auto') =>
   [
     'step',
     ['zoom'],
     ['literal', [0, 0]],
-    ...Array.from({ length: 10 }, (_, i) => i + 9).flatMap((z) => [
-      z,
-      [
-        'match',
+    ...Array.from({ length: 10 }, (_, i) => i + 9).flatMap((z) => {
+      const sampleZ = z < 14 ? z + 0.5 : z;
+      const textSize = sampleZ < 13 ? 9 + (sampleZ - 9) * 0.75 : 12;
+      return [
+        z,
         [
-          'round',
+          'match',
           [
-            '*',
+            'round',
             [
-              'coalesce',
-              collapsed === true || (collapsed === 'auto' && z < LD_COLLAPSE_END)
-                ? ['coalesce', ['get', 'offsetC'], ['get', 'offset']]
-                : ['get', 'offset'],
-              0,
+              '*',
+              [
+                'coalesce',
+                collapsed === true || (collapsed === 'auto' && z < LD_COLLAPSE_END)
+                  ? ['coalesce', ['get', 'offsetC'], ['get', 'offset']]
+                  : ['get', 'offset'],
+                0,
+              ],
+              2,
             ],
-            2,
           ],
+          ...Array.from({ length: 2 * HALF_BANDS + 1 }, (_, i) => i - HALF_BANDS).flatMap(
+            (half) => [
+              half,
+              ['literal', [0, ((half / 2) * BUNDLE_PITCH_PX * spreadAt(sampleZ)) / textSize]],
+            ],
+          ),
+          ['literal', [0, 0]],
         ],
-        ...Array.from({ length: 97 }, (_, i) => i - 48).flatMap((half) => [
-          half,
-          [
-            'literal',
-            [0, ((half / 2) * BUNDLE_PITCH_PX * spreadAt(z)) / (z < 13 ? 9 + (z - 9) * 0.75 : 12)],
-          ],
-        ]),
-        ['literal', [0, 0]],
-      ],
-    ]),
+      ];
+    }),
   ] as ExpressionSpecification;
 
 /** Line-number badges: white text on a thick coloured halo reads as a chip. */
@@ -725,11 +740,10 @@ const spreadFactor: ExpressionSpecification = [
  * `icon-offset` is an `array<number, 2>` and expressions cannot build an array
  * from a computed value, so the only data-driven form available is a `match`
  * that picks between literals. Centre ordinals are always whole half-bands, so
- * the table is finite: half-band steps out to +/-24 bands covers every bundle
+ * the table is finite: half-band steps out to +/-36 bands covers every bundle
  * on the network with room to spare, and anything beyond it falls back to the
  * alignment rather than to a wrong band.
  */
-const HALF_BANDS = 48;
 const centreTable = (ratio: number, collapsed = false) => [
   'match',
   ['round', ['*', collapsed ? ['coalesce', ['get', 'midC'], ['get', 'mid']] : ['get', 'mid'], 2]],

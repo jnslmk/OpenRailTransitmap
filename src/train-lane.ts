@@ -1,5 +1,14 @@
 import type { Map, QueryRenderedFeaturesOptions } from 'maplibre-gl';
-import { BUNDLE_PITCH_PX, LD_COLLAPSE_END, spreadAt, type Mode } from '../shared/lnvg.ts';
+import { BUNDLE_PITCH_PX, LD_COLLAPSE_END, paintedSpreadAt, type Mode } from '../shared/lnvg.ts';
+
+/**
+ * Painted pixel offset for a route band at `zoom`, matching MapLibre's
+ * composite `line-offset` evaluation at `floor(zoom)` and `floor(zoom) + 1`.
+ */
+export function trainLaneOffsetPx(compact: number, full: number, zoom: number): number {
+  const slots = zoom >= LD_COLLAPSE_END ? full : compact;
+  return slots * BUNDLE_PITCH_PX * paintedSpreadAt(zoom);
+}
 
 function paintedPath(map: Map, path: GeoJSON.Position[], offset: number) {
   const points = path
@@ -54,8 +63,7 @@ export function trainLanePoint(
           : [];
     const compact = Number(properties.offsetC ?? properties.offset ?? 0);
     const full = Number(properties.offset ?? 0);
-    const slots = expanded ? full : compact;
-    const offset = layer.id.startsWith('taper-') ? 0 : slots * BUNDLE_PITCH_PX * spreadAt(zoom);
+    const offset = layer.id.startsWith('taper-') ? 0 : trainLaneOffsetPx(compact, full, zoom);
     for (const path of paths) {
       const painted = paintedPath(map, path, offset);
       for (let i = 1; i < painted.length; i++) {

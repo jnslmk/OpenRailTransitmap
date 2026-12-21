@@ -690,6 +690,23 @@ test('coincident dimmed corridor strokes composite to the target opacity', () =>
   assert.equal(opacity(12, {}), 0.1);
 });
 
+test('wide-corridor badges and stop marks beyond +/-24 bands do not snap to centerline', () => {
+  const badge = evaluate(layer('route-badges').layout!['text-offset']);
+  const centre = evaluate(layer('stop-marks-r0-x').layout!['icon-offset']);
+  const outerBadge = badge(16, { offset: 28.5 }) as [number, number];
+  const outerBadgeNeg = badge(16, { offset: -28.5 }) as [number, number];
+  const outerCentre = centre(16, { mid: 28.5 }) as [number, number];
+  const outerCentreNeg = centre(16, { mid: -28.5 }) as [number, number];
+  assert.ok(outerBadge[1] > 0, `expected outer badge y > 0, got ${outerBadge[1]}`);
+  assert.equal(outerBadge[1], -outerBadgeNeg[1]);
+  assert.ok(outerCentre[0] > 0, `expected outer stopmark x > 0, got ${outerCentre[0]}`);
+  assert.equal(outerCentre[0], -outerCentreNeg[0]);
+  // Below z14, badgeOffsetFor samples the midpoint (z + 0.5) of the spreading bucket.
+  const z13 = (badge(13, { offset: 4 }) as [number, number])[1];
+  const z14 = (badge(14, { offset: 4 }) as [number, number])[1];
+  assert.ok(z13 > 0 && z13 < z14, `expected z13 midpoint offset between 0 and z14, got ${z13}`);
+});
+
 test('offset route layers use miter joins to avoid round-join extrusion blobs', () => {
   for (const l of style.layers) {
     if (l.type !== 'line' || !l.paint?.['line-offset'] || !l.id.startsWith('route-')) continue;
