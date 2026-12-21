@@ -20,7 +20,6 @@ import type {
 } from 'maplibre-gl';
 import {
   BUNDLE_PITCH_PX,
-  LD_COLLAPSE_START,
   LD_COLLAPSE_END,
   BUNDLE_SPREAD_STOPS,
   HIGHLIGHT_FACTOR,
@@ -74,47 +73,42 @@ const scaled = (pt: number, multiplier = 1): ExpressionSpecification =>
  * A data expression inside the stop outputs is allowed; only `zoom` itself is
  * constrained to the top level.
  */
-const offsetStops = (frame: 'blend' | 'collapsed' | 'expanded'): ExpressionSpecification =>
+const offsetStops = (frame: 'collapsed' | 'expanded'): ExpressionSpecification =>
   [
     'interpolate',
     ['linear'],
     ['zoom'],
-    ...[...new Set([...BUNDLE_SPREAD_STOPS.map(([z]) => z), LD_COLLAPSE_START, LD_COLLAPSE_END])]
-      .sort((a, b) => a - b)
-      .flatMap((z) => [
-        z,
-        [
-          '*',
-          frame === 'expanded' || (frame === 'blend' && z >= LD_COLLAPSE_END)
-            ? ['get', 'offset']
-            : ['coalesce', ['get', 'offsetC'], ['get', 'offset']],
-          BUNDLE_PITCH_PX * spreadAt(z),
-        ],
-      ]),
+    ...BUNDLE_SPREAD_STOPS.flatMap(([z, spread]) => [
+      z,
+      [
+        '*',
+        frame === 'expanded'
+          ? ['get', 'offset']
+          : ['coalesce', ['get', 'offsetC'], ['get', 'offset']],
+        BUNDLE_PITCH_PX * spread,
+      ],
+    ]),
   ] as ExpressionSpecification;
 
 /**
- * Every band slides from the compact frame to the full one between
- * `LD_COLLAPSE_START` and `LD_COLLAPSE_END`. MapLibre does not evaluate that
- * per frame: a data-driven property is worked out at the whole zoom levels
- * either side of the view and blended linearly, so for a corridor of dozens of
- * long-distance lines the middle of the slide is a solid slab - the stripes
- * are wider than the gap the half-spread leaves between them. Long-distance
- * bands therefore are not slid: see `LD_EXPANDED_SUFFIX`.
+ * Every mode keeps its compact-frame slot up to `LD_COLLAPSE_END` and hands
+ * over to an expanded-frame copy there. MapLibre evaluates data-driven
+ * `line-offset` expressions at whole zoom levels and interpolates linearly
+ * between them, so blending `offsetC -> offset` on a single layer slides local
+ * bands across the corridor throughout z15–16 while stop marks, badges, and
+ * collapsed long-distance bands stay in the compact frame.
  */
-const bandOffset = offsetStops('blend');
 const collapsedBandOffset = offsetStops('collapsed');
 const expandedBandOffset = offsetStops('expanded');
 
 /**
- * Long-distance route layers come twice: the plain id draws the merged stripe
- * in the compact frame up to `LD_COLLAPSE_END`, and the copy with this suffix
- * draws every line in its own slot, fading in over the zoom range above it.
- * Cross-fading two fixed positions never overlaps stripes the way sliding
- * between them does.
+ * Route layers come in compact and expanded pairs: the plain id draws the
+ * compact frame up to `LD_COLLAPSE_END`, and the copy with this suffix draws
+ * the expanded frame from `LD_COLLAPSE_END` upward, matching stop marks and
+ * badges at every fractional zoom.
  */
 export const LD_EXPANDED_SUFFIX = '-x';
-export const hasExpandedCopy = (mode: Mode): boolean => mode === 'longdistance';
+export const hasExpandedCopy = (_mode: Mode): boolean => true;
 
 /**
  * Selection emphasis expressed as paint expressions rather than feature-state:
@@ -132,32 +126,16 @@ export function selectionOpacity(
 
 /** Correct compositing of coincident strokes using the tile's corridor count.
  * The count includes operators hidden by filters, so a partially filtered band
- * may appear fainter until zoom 14. */
+ * may appear fainter until the expanded copy takes over at `LD_COLLAPSE_END`. */
 export function collapsedOpacity(
   opacity: number | ExpressionSpecification,
 ): ExpressionSpecification {
-  const corrected: ExpressionSpecification = [
+  return [
     'case',
     ['>=', ['coalesce', ['get', 'ldCount'], 0], 3],
     ['-', 1, ['^', ['-', 1, opacity], ['/', 1, ['get', 'ldCount']]]],
     opacity,
   ];
-  return [
-    'interpolate',
-    ['linear'],
-    ['zoom'],
-    LD_COLLAPSE_START,
-    corrected,
-    LD_COLLAPSE_END,
-    opacity,
-  ];
-}
-
-/** The expanded copy of a long-distance layer, fading in as the merged stripe ends. */
-export function expandedOpacity(
-  opacity: number | ExpressionSpecification,
-): ExpressionSpecification {
-  return ['interpolate', ['linear'], ['zoom'], LD_COLLAPSE_START, 0, LD_COLLAPSE_END, opacity];
 }
 
 /** Visible for the selected line - used for the white lift-off casing. */
@@ -174,17 +152,10 @@ const INSTANT_LINE_PAINT = {
 const NOT_TAPER: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
 
 /** Match the taper geometry to the route layer's slot frame. */
-export function taperFrame(
-  mode: Mode,
-  frame: 'compact' | 'expanded' | 'emphasis',
-): ExpressionSpecification {
+export function taperFrame(mode: Mode, frame: 'compact' | 'expanded'): ExpressionSpecification {
   const match: ExpressionSpecification = ['==', ['get', 'mode'], mode];
   if (!hasExpandedCopy(mode)) return match;
-  const isFrame: ExpressionSpecification =
-    frame === 'emphasis'
-      ? ['==', ['get', 'emphasis'], true]
-      : ['in', ['get', 'frame'], ['literal', [frame, 'both']]];
-  return ['all', match, isFrame];
+  return ['all', match, ['in', ['get', 'frame'], ['literal', [frame, 'both']]]];
 }
 
 /**
@@ -269,7 +240,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
         // Miter joins avoid MapLibre's round/bevel line-offset extrusion blobs
         // at tight switch kinks and cut vertex triangulation work on wide bundles.
         layout,
-        paint: { ...basePaint, 'line-offset': split ? collapsedBandOffset : bandOffset },
+        paint: { ...basePaint, 'line-offset': collapsedBandOffset },
       },
       ...(split
         ? [
@@ -278,12 +249,11 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
               type: 'line',
               source: 'rail',
               'source-layer': 'routes',
-              minzoom: LD_COLLAPSE_START,
+              minzoom: Math.max(minzoom, LD_COLLAPSE_END),
               filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
               layout,
               paint: {
                 ...basePaint,
-                'line-opacity': expandedOpacity(0.85),
                 'line-offset': expandedBandOffset,
               },
             } satisfies LayerSpecification,
@@ -305,10 +275,10 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
               id: `taper-${mode}${LD_EXPANDED_SUFFIX}-casing`,
               type: 'line',
               source: 'smooth-tapers',
-              minzoom: Math.max(minzoom, LD_COLLAPSE_START),
+              minzoom: Math.max(minzoom, LD_COLLAPSE_END),
               filter: taperFrame(mode, 'expanded'),
               layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: { ...basePaint, 'line-opacity': expandedOpacity(0.85) },
+              paint: basePaint,
             } satisfies LayerSpecification,
           ]
         : []),
@@ -337,7 +307,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
         ...(split ? { maxzoom: LD_COLLAPSE_END } : {}),
         filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
         layout,
-        paint: { ...strokePaint, 'line-offset': split ? collapsedBandOffset : bandOffset },
+        paint: { ...strokePaint, 'line-offset': collapsedBandOffset },
       },
       ...(split
         ? [
@@ -346,12 +316,11 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
               type: 'line',
               source: 'rail',
               'source-layer': 'routes',
-              minzoom: Math.max(spec.minzoom, LD_COLLAPSE_START),
+              minzoom: Math.max(spec.minzoom, LD_COLLAPSE_END),
               filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
               layout,
               paint: {
                 ...strokePaint,
-                'line-opacity': expandedOpacity(1),
                 'line-offset': expandedBandOffset,
               },
             } satisfies LayerSpecification,
@@ -373,10 +342,10 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
               id: `taper-${mode}${LD_EXPANDED_SUFFIX}`,
               type: 'line',
               source: 'smooth-tapers',
-              minzoom: Math.max(spec.minzoom, LD_COLLAPSE_START),
+              minzoom: Math.max(spec.minzoom, LD_COLLAPSE_END),
               filter: taperFrame(mode, 'expanded'),
               layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: { ...strokePaint, 'line-opacity': expandedOpacity(1) },
+              paint: strokePaint,
             } satisfies LayerSpecification,
           ]
         : []),
@@ -407,7 +376,6 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
     const routeFilter: ExpressionSpecification = hover
       ? ['all', ['==', ['get', 'mode'], mode], NOT_TAPER]
       : none;
-    const taperFilter = hover ? taperFrame(mode, 'emphasis') : none;
     const opacity: number | ExpressionSpecification = hover
       ? ['case', ['boolean', ['feature-state', 'hover'], false], 1, 0]
       : 0;
@@ -431,46 +399,60 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
       'line-opacity': opacity,
       ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
     };
-    return [
-      {
-        id: `route-${mode}-${kind}-highlight`,
-        type: 'line',
-        source: 'rail',
-        'source-layer': 'routes',
-        minzoom: hover ? Math.max(spec.minzoom, HOVER_OVERLAY_MINZOOM) : spec.minzoom,
-        filter: routeFilter,
-        layout: offsetLayout,
-        paint: { ...highlightPaint, 'line-offset': bandOffset },
-      },
-      {
-        id: `taper-${mode}-${kind}-highlight`,
-        type: 'line',
-        source: 'smooth-tapers',
-        minzoom: hover ? Math.max(spec.minzoom, HOVER_OVERLAY_MINZOOM) : spec.minzoom,
-        filter: taperFilter,
-        layout,
-        paint: highlightPaint,
-      },
-      {
-        id: `route-${mode}-${kind}`,
-        type: 'line',
-        source: 'rail',
-        'source-layer': 'routes',
-        minzoom: hover ? Math.max(spec.minzoom, HOVER_OVERLAY_MINZOOM) : spec.minzoom,
-        filter: routeFilter,
-        layout: offsetLayout,
-        paint: { ...strokePaint, 'line-offset': bandOffset },
-      },
-      {
-        id: `taper-${mode}-${kind}`,
-        type: 'line',
-        source: 'smooth-tapers',
-        minzoom: hover ? Math.max(spec.minzoom, HOVER_OVERLAY_MINZOOM) : spec.minzoom,
-        filter: taperFilter,
-        layout,
-        paint: strokePaint,
-      },
-    ];
+    const baseMinzoom = hover ? Math.max(spec.minzoom, HOVER_OVERLAY_MINZOOM) : spec.minzoom;
+    const frameOverlay = (frame: 'compact' | 'expanded'): LayerSpecification[] => {
+      const compact = frame === 'compact';
+      const suffix = compact ? '' : LD_EXPANDED_SUFFIX;
+      const minzoom = compact ? baseMinzoom : Math.max(baseMinzoom, LD_COLLAPSE_END);
+      const zoomBounds = compact ? { maxzoom: LD_COLLAPSE_END } : {};
+      const offset = compact ? collapsedBandOffset : expandedBandOffset;
+      const taperFilter = hover ? taperFrame(mode, frame) : none;
+      return [
+        {
+          id: `route-${mode}${suffix}-${kind}-highlight`,
+          type: 'line',
+          source: 'rail',
+          'source-layer': 'routes',
+          minzoom,
+          ...zoomBounds,
+          filter: routeFilter,
+          layout: offsetLayout,
+          paint: { ...highlightPaint, 'line-offset': offset },
+        },
+        {
+          id: `taper-${mode}${suffix}-${kind}-highlight`,
+          type: 'line',
+          source: 'smooth-tapers',
+          minzoom,
+          ...zoomBounds,
+          filter: taperFilter,
+          layout,
+          paint: highlightPaint,
+        },
+        {
+          id: `route-${mode}${suffix}-${kind}`,
+          type: 'line',
+          source: 'rail',
+          'source-layer': 'routes',
+          minzoom,
+          ...zoomBounds,
+          filter: routeFilter,
+          layout: offsetLayout,
+          paint: { ...strokePaint, 'line-offset': offset },
+        },
+        {
+          id: `taper-${mode}${suffix}-${kind}`,
+          type: 'line',
+          source: 'smooth-tapers',
+          minzoom,
+          ...zoomBounds,
+          filter: taperFilter,
+          layout,
+          paint: strokePaint,
+        },
+      ];
+    };
+    return [...frameOverlay('compact'), ...frameOverlay('expanded')];
   };
 
   return [
@@ -863,8 +845,8 @@ const nameOffset = (rank: number): ExpressionSpecification => {
   for (const [z, size] of PILL_SIZE_STOPS) {
     if (z > full) stops.set(z, byLength(size, z < LD_COLLAPSE_END));
   }
-  if (full < LD_COLLAPSE_START) {
-    stops.set(LD_COLLAPSE_START, byLength(sizeAt(LD_COLLAPSE_START), true));
+  if (full < LD_COLLAPSE_END - 1) {
+    stops.set(LD_COLLAPSE_END - 1, byLength(sizeAt(LD_COLLAPSE_END - 1), true));
   }
   if (full < LD_COLLAPSE_END) {
     stops.set(LD_COLLAPSE_END, byLength(sizeAt(LD_COLLAPSE_END), false));

@@ -1,11 +1,5 @@
 import type { Map, QueryRenderedFeaturesOptions } from 'maplibre-gl';
-import {
-  BUNDLE_PITCH_PX,
-  LD_COLLAPSE_END,
-  LD_COLLAPSE_START,
-  spreadAt,
-  type Mode,
-} from '../shared/lnvg.ts';
+import { BUNDLE_PITCH_PX, LD_COLLAPSE_END, spreadAt, type Mode } from '../shared/lnvg.ts';
 
 function paintedPath(map: Map, path: GeoJSON.Position[], offset: number) {
   const points = path
@@ -33,10 +27,11 @@ export function trainLanePoint(
   mode: Mode,
 ): [number, number] | undefined {
   const zoom = map.getZoom();
-  const expanded = mode === 'longdistance' && zoom >= LD_COLLAPSE_END;
-  const layers = [`route-${mode}${expanded ? '-x' : ''}`, `taper-${mode}`].filter((id) =>
-    map.getLayer(id),
-  );
+  const expanded = zoom >= LD_COLLAPSE_END;
+  const layers = [
+    `route-${mode}${expanded ? '-x' : ''}`,
+    `taper-${mode}${expanded ? '-x' : ''}`,
+  ].filter((id) => map.getLayer(id));
   if (!layers.length) return;
   const target = map.project(at);
   const radius = 24;
@@ -59,12 +54,7 @@ export function trainLanePoint(
           : [];
     const compact = Number(properties.offsetC ?? properties.offset ?? 0);
     const full = Number(properties.offset ?? 0);
-    const blend = Math.min(
-      1,
-      Math.max(0, (zoom - LD_COLLAPSE_START) / (LD_COLLAPSE_END - LD_COLLAPSE_START)),
-    );
-    const slots =
-      mode === 'longdistance' ? (expanded ? full : compact) : compact + (full - compact) * blend;
+    const slots = expanded ? full : compact;
     const offset = layer.id.startsWith('taper-') ? 0 : slots * BUNDLE_PITCH_PX * spreadAt(zoom);
     for (const path of paths) {
       const painted = paintedPath(map, path, offset);
