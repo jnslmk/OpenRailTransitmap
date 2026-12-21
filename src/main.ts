@@ -9,20 +9,11 @@ import maplibregl, {
 import { Protocol } from 'pmtiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
-import {
-  LNVG,
-  MODES,
-  MODE_SPECS,
-  textOn,
-  LD_COLLAPSE_START,
-  LD_COLLAPSE_END,
-  type Mode,
-} from '../shared/lnvg.ts';
+import { LNVG, MODES, MODE_SPECS, textOn, LD_COLLAPSE_END, type Mode } from '../shared/lnvg.ts';
 import {
   buildStyle,
   selectionOpacity,
   collapsedOpacity,
-  expandedOpacity,
   hasExpandedCopy,
   taperFrame,
   LD_EXPANDED_SUFFIX,
@@ -478,9 +469,9 @@ async function main() {
         // The expanded copy has one stroke per line, so no correction applies.
         if (hasExpandedCopy(mode)) {
           const copy = `${id}${LD_EXPANDED_SUFFIX}`;
-          if (map.getLayer(copy)) setPaint(copy, 'line-opacity', expandedOpacity(strokeValue));
+          if (map.getLayer(copy)) setPaint(copy, 'line-opacity', strokeValue);
           if (map.getLayer(`${copy}-casing`)) {
-            setPaint(`${copy}-casing`, 'line-opacity', expandedOpacity(casingValue));
+            setPaint(`${copy}-casing`, 'line-opacity', casingValue);
           }
         }
       }
@@ -535,21 +526,23 @@ async function main() {
     for (const mode of MODES) {
       const visible = enabled && ids.length > 0 && state.modes.has(mode);
       for (const prefix of ['route', 'taper']) {
-        const base = `${prefix}-${mode}`;
-        const filter: ExpressionSpecification =
-          prefix === 'route'
-            ? ['all', ['==', ['get', 'mode'], mode], notTaper, focused]
-            : ['all', taperFrame(mode, 'emphasis'), focused];
-        for (const [suffix, opacity] of [
-          ['-focus-highlight', hl],
-          ['-focus', op],
-        ] as const) {
-          const id = `${base}${suffix}`;
-          if (!map.getLayer(id)) continue;
-          setLayout(id, 'visibility', visible ? 'visible' : 'none');
-          if (!visible) continue;
-          map.setFilter(id, filter, NO_VALIDATE);
-          setPaint(id, 'line-opacity', opacity);
+        for (const frame of ['compact', 'expanded'] as const) {
+          const base = `${prefix}-${mode}${frame === 'expanded' ? LD_EXPANDED_SUFFIX : ''}`;
+          const filter: ExpressionSpecification =
+            prefix === 'route'
+              ? ['all', ['==', ['get', 'mode'], mode], notTaper, focused]
+              : ['all', taperFrame(mode, frame), focused];
+          for (const [suffix, opacity] of [
+            ['-focus-highlight', hl],
+            ['-focus', op],
+          ] as const) {
+            const id = `${base}${suffix}`;
+            if (!map.getLayer(id)) continue;
+            setLayout(id, 'visibility', visible ? 'visible' : 'none');
+            if (!visible) continue;
+            map.setFilter(id, filter, NO_VALIDATE);
+            setPaint(id, 'line-opacity', opacity);
+          }
         }
       }
     }
@@ -583,11 +576,16 @@ async function main() {
     hoverWidthsOn = on;
     for (const mode of MODES) {
       for (const prefix of ['route', 'taper']) {
-        for (const suffix of ['-highlight', '']) {
-          const hover = `${prefix}-${mode}-hover${suffix}`;
-          if (!map.getLayer(hover)) continue;
-          const width = map.getPaintProperty(`${prefix}-${mode}-focus${suffix}`, 'line-width');
-          setPaint(hover, 'line-width', on ? width : 0);
+        for (const frameSuffix of ['', LD_EXPANDED_SUFFIX]) {
+          for (const suffix of ['-highlight', '']) {
+            const hover = `${prefix}-${mode}${frameSuffix}-hover${suffix}`;
+            if (!map.getLayer(hover)) continue;
+            const width = map.getPaintProperty(
+              `${prefix}-${mode}${frameSuffix}-focus${suffix}`,
+              'line-width',
+            );
+            setPaint(hover, 'line-width', on ? width : 0);
+          }
         }
       }
     }
@@ -922,8 +920,12 @@ async function main() {
         `taper-${mode}${LD_EXPANDED_SUFFIX}-casing`,
         `route-${mode}-hover`,
         `route-${mode}-hover-highlight`,
+        `route-${mode}${LD_EXPANDED_SUFFIX}-hover`,
+        `route-${mode}${LD_EXPANDED_SUFFIX}-hover-highlight`,
         `taper-${mode}-hover`,
         `taper-${mode}-hover-highlight`,
+        `taper-${mode}${LD_EXPANDED_SUFFIX}-hover`,
+        `taper-${mode}${LD_EXPANDED_SUFFIX}-hover-highlight`,
       ]) {
         if (map.getLayer(id)) setLayout(id, 'visibility', on ? 'visible' : 'none');
       }
@@ -1813,52 +1815,36 @@ async function main() {
   ): Curve[] {
     const mode = properties.mode as Mode;
     if (MODE_SPECS[mode] && zoom < MODE_SPECS[mode].minzoom) return [];
-    const draw = (
-      up: number,
-      down: number,
-      frame?: 'compact' | 'expanded' | 'emphasis' | 'both',
-      emphasis = false,
-    ): Curve[] => {
+    const draw = (up: number, down: number, frame: 'compact' | 'expanded' | 'both'): Curve[] => {
       const smooth = buildSmoothTaperCurve(coords, up, down, zoom, anchorA, anchorB);
       if (smooth.length < 2) return [];
       return [
         {
           type: 'Feature',
           geometry: { type: 'LineString', coordinates: smooth },
-          properties: frame
-            ? { ...properties, frame, emphasis, taperId: `${String(properties.taperId)}:${frame}` }
-            : properties,
+          properties: { ...properties, frame, taperId: `${String(properties.taperId)}:${frame}` },
         },
       ];
     };
     const [expandedUp, expandedDown, compactUp, compactDown] = offsets;
     const drawFrame = (
-      frame: 'blend' | 'compact' | 'expanded',
-      layer?: 'compact' | 'expanded' | 'emphasis' | 'both',
-      emphasis = false,
+      frame: 'compact' | 'expanded',
+      layer: 'compact' | 'expanded' | 'both' = frame,
     ) =>
       draw(
         taperOffsetAtZoom(compactUp, expandedUp, zoom, frame),
         taperOffsetAtZoom(compactDown, expandedDown, zoom, frame),
         layer,
-        emphasis,
       );
-    if (properties.mode !== 'longdistance') return drawFrame('blend');
     if (compactUp === expandedUp && compactDown === expandedDown) {
-      return drawFrame('compact', 'both', true);
+      return drawFrame('compact', 'both');
     }
-    const blend = zoom > LD_COLLAPSE_END - 1 && zoom < LD_COLLAPSE_END;
     // Keep both frames near the crossover. MapLibre swaps the parent layers
     // immediately on zoom, before the next GeoJSON worker update can land.
-    const prewarm = zoom >= LD_COLLAPSE_START - 1 && zoom <= LD_COLLAPSE_END + 1;
+    const prewarm = zoom >= LD_COLLAPSE_END - 1 && zoom <= LD_COLLAPSE_END + 1;
     return [
-      ...(zoom < LD_COLLAPSE_END || prewarm
-        ? drawFrame('compact', 'compact', zoom <= LD_COLLAPSE_END - 1)
-        : []),
-      ...(zoom >= LD_COLLAPSE_END || prewarm
-        ? drawFrame('expanded', 'expanded', zoom >= LD_COLLAPSE_END)
-        : []),
-      ...(blend ? drawFrame('blend', 'emphasis', true) : []),
+      ...(zoom < LD_COLLAPSE_END || prewarm ? drawFrame('compact') : []),
+      ...(zoom >= LD_COLLAPSE_END || prewarm ? drawFrame('expanded') : []),
     ];
   }
 

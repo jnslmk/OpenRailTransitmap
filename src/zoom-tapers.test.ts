@@ -37,21 +37,25 @@ test('live zoom respects hidden modes, operator filters and a quiet network', ()
   assert.equal(stroke.coords, tram.geometry.coordinates);
 });
 
-test('prewarmed long-distance curves only paint in the corresponding zoom frames', () => {
-  const frames = ['compact', 'expanded', 'emphasis'].map((f) => curve('longdistance', f));
-  const opacity = (z: number) =>
-    zoomStrokes(frames, z, view)
-      .get('longdistance')!
-      .map((s) => s.opacity);
-  assert.deepEqual(opacity(15), [1]);
-  assert.deepEqual(opacity(15.75), [1, 0.5]);
-  assert.deepEqual(opacity(16), [1]);
-  const selected = zoomStrokes(frames, 15.75, { ...view, selected: 'A' });
-  assert.equal(selected.size, 1);
-  const focus = selected.get('focus')!;
-  assert.equal(focus.length, 1);
-  assert.equal(focus[0].coords, frames[2].geometry.coordinates);
-  assert.equal(focus[0].outer, focus[0].width * HIGHLIGHT_FACTOR);
+test('prewarmed curves only paint in the corresponding zoom frames', () => {
+  for (const mode of ['longdistance', 'suburban'] as const) {
+    const frames = ['compact', 'expanded'].map((f) => curve(mode, f));
+    const coords = (z: number) =>
+      zoomStrokes(frames, z, view)
+        .get(mode)!
+        .map((s) => s.coords);
+    assert.deepEqual(coords(15), [frames[0].geometry.coordinates]);
+    assert.deepEqual(coords(15.75), [frames[0].geometry.coordinates]);
+    assert.deepEqual(coords(16), [frames[1].geometry.coordinates]);
+    const selectedCompact = zoomStrokes(frames, 15.75, { ...view, selected: 'A' });
+    assert.equal(selectedCompact.size, 1);
+    const focusCompact = selectedCompact.get('focus')!;
+    assert.equal(focusCompact.length, 1);
+    assert.equal(focusCompact[0].coords, frames[0].geometry.coordinates);
+    assert.equal(focusCompact[0].outer, focusCompact[0].width * HIGHLIGHT_FACTOR);
+    const selectedExpanded = zoomStrokes(frames, 16, { ...view, selected: 'A' });
+    assert.equal(selectedExpanded.get('focus')![0].coords, frames[1].geometry.coordinates);
+  }
 });
 
 test('switching back restores every taper width from its route without fading', () => {

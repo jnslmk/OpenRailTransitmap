@@ -7,14 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createExpression, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import {
-  LD_COLLAPSE_END,
-  LD_COLLAPSE_START,
-  LNVG,
-  MODES,
-  STOP_TIERS,
-  stopRank,
-} from '../shared/lnvg.ts';
+import { LD_COLLAPSE_END, LNVG, MODES, STOP_TIERS, stopRank } from '../shared/lnvg.ts';
 import {
   buildStyle,
   servedByModes,
@@ -107,22 +100,19 @@ test('hover layers are static, feature-state driven and undrawn until hovered', 
         const paint = layer(id).paint as Record<string, unknown>;
         assert.deepEqual(paint['line-opacity-transition'], { duration: 0 });
       }
-      for (const suffix of ['', '-highlight']) {
-        const hover = layer(`${prefix}-${mode}-hover${suffix}`);
-        assert.equal(hover.layout!['visibility'], 'visible');
-        assert.equal(hover.paint!['line-width'], 0);
-        assert.deepEqual(
-          hover.filter,
-          prefix === 'taper' && mode === 'longdistance'
-            ? ['all', ['==', ['get', 'mode'], mode], ['==', ['get', 'emphasis'], true]]
-            : layer(`${prefix}-${mode}`).filter,
-        );
-        assert.deepEqual(hover.paint!['line-opacity'], [
-          'case',
-          ['boolean', ['feature-state', 'hover'], false],
-          1,
-          0,
-        ]);
+      for (const frameSuffix of ['', '-x']) {
+        for (const suffix of ['', '-highlight']) {
+          const hover = layer(`${prefix}-${mode}${frameSuffix}-hover${suffix}`);
+          assert.equal(hover.layout!['visibility'], 'visible');
+          assert.equal(hover.paint!['line-width'], 0);
+          assert.deepEqual(hover.filter, layer(`${prefix}-${mode}${frameSuffix}`).filter);
+          assert.deepEqual(hover.paint!['line-opacity'], [
+            'case',
+            ['boolean', ['feature-state', 'hover'], false],
+            1,
+            0,
+          ]);
+        }
       }
     }
   }
@@ -623,16 +613,20 @@ test('route badge displacement follows the band slot and route seams use round c
   // The focus copies redraw the selected line with round caps while
   // the main layers switch to butt caps; they stay hidden until the app sets them.
   for (const mode of MODES) {
-    for (const id of [
-      `route-${mode}-focus`,
-      `route-${mode}-focus-highlight`,
-      `taper-${mode}-focus`,
-      `taper-${mode}-focus-highlight`,
-    ]) {
-      const focus = layer(id);
-      assert.equal(focus.layout!['line-cap'], 'round');
-      assert.equal(focus.layout!['visibility'], 'none');
-      assert.deepEqual(focus.filter, ['==', ['get', 'line'], '']);
+    for (const frameSuffix of ['', '-x']) {
+      for (const id of [
+        `route-${mode}${frameSuffix}-focus`,
+        `route-${mode}${frameSuffix}-focus-highlight`,
+        `taper-${mode}${frameSuffix}-focus`,
+        `taper-${mode}${frameSuffix}-focus-highlight`,
+      ]) {
+        const focus = layer(id);
+        assert.equal(focus.layout!['line-cap'], 'round');
+        assert.equal(focus.layout!['visibility'], 'none');
+        assert.deepEqual(focus.filter, ['==', ['get', 'line'], '']);
+        if (frameSuffix === '') assert.equal(focus.maxzoom, LD_COLLAPSE_END);
+        else assert.equal(focus.minzoom, LD_COLLAPSE_END);
+      }
     }
   }
 });
@@ -660,18 +654,24 @@ test('collapsed corridor offsets and station bars use the compact frame', () => 
     assert.equal(image(zoom, p), 'stop-pill-31');
     assert.equal(label(zoom, { span: 31, spanC: 3 }), label(zoom, { span: 31, spanC: 31 }));
   }
-  // The two frames are never slid between: the merged stripe stays compact
-  // until it ends, and the expanded copy is in its final place from the start.
-  assert.equal(band(15.75, p), band(15.75, { offset: 1 }));
-  assert.equal(bandX(15.75, p), bandX(15.75, { offset: 8 }));
-  for (const prefix of ['route', 'taper']) {
-    assert.equal(layer(`${prefix}-longdistance`).maxzoom, LD_COLLAPSE_END);
-    const expanded = layer(`${prefix}-longdistance-x`);
-    assert.equal(expanded.minzoom, LD_COLLAPSE_START);
-    const fadeIn = evaluate(expanded.paint!['line-opacity']);
-    assert.equal(fadeIn(LD_COLLAPSE_START, p), 0);
-    assert.equal(fadeIn((LD_COLLAPSE_START + LD_COLLAPSE_END) / 2, p), 0.5);
-    assert.equal(fadeIn(LD_COLLAPSE_END, p), 1);
+  // The two frames never slide or cross-fade across z15..16: every mode stays
+  // in the compact frame up to LD_COLLAPSE_END (matching stop marks and badges)
+  // and hands over cleanly to its expanded copy at LD_COLLAPSE_END.
+  for (const mode of MODES) {
+    const modeBand = evaluate(layer(`route-${mode}`).paint!['line-offset']);
+    const modeBandX = evaluate(layer(`route-${mode}-x`).paint!['line-offset']);
+    for (const zoom of [15, 15.25, 15.5, 15.75]) {
+      assert.equal(modeBand(zoom, p), modeBand(zoom, { offset: 1 }), `${mode} compact z${zoom}`);
+    }
+    for (const zoom of [16, 16.5, 17]) {
+      assert.equal(modeBandX(zoom, p), modeBandX(zoom, { offset: 8 }), `${mode} expanded z${zoom}`);
+    }
+    for (const prefix of ['route', 'taper']) {
+      assert.equal(layer(`${prefix}-${mode}`).maxzoom, LD_COLLAPSE_END, `${prefix}-${mode}`);
+      const expanded = layer(`${prefix}-${mode}-x`);
+      assert.equal(expanded.minzoom, LD_COLLAPSE_END, `${prefix}-${mode}-x`);
+      assert.equal(evaluate(expanded.paint!['line-opacity'])(LD_COLLAPSE_END, p), 1);
+    }
   }
   assert.deepEqual(badge(16, p), badge(16, { offset: 8 }));
   assert.ok(ROUTE_LAYER_IDS.includes('ld-count-badges'));
@@ -683,9 +683,10 @@ test('collapsed corridor offsets and station bars use the compact frame', () => 
 
 test('coincident dimmed corridor strokes composite to the target opacity', () => {
   const opacity = evaluate(collapsedOpacity(0.1));
-  const alpha = opacity(12, { ldCount: 31 }) as number;
-  assert.ok(Math.abs(1 - (1 - alpha) ** 31 - 0.1) < 1e-10);
-  assert.equal(opacity(16, { ldCount: 31 }), 0.1);
+  for (const zoom of [12, 15.5]) {
+    const alpha = opacity(zoom, { ldCount: 31 }) as number;
+    assert.ok(Math.abs(1 - (1 - alpha) ** 31 - 0.1) < 1e-10);
+  }
   assert.equal(opacity(12, {}), 0.1);
 });
 

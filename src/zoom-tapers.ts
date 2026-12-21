@@ -3,7 +3,6 @@ import {
   factorAt,
   HIGHLIGHT_FACTOR,
   LD_COLLAPSE_END,
-  LD_COLLAPSE_START,
   LINE_WEIGHT_STOPS,
   MODE_SPECS,
   MODES,
@@ -33,7 +32,7 @@ interface Stroke {
   casingOpacity: number;
 }
 
-/** Match the two long-distance layers and the separate selected-line overlay. */
+/** Match each mode's compact/expanded layers and the separate selected-line overlay. */
 export function zoomStrokes(features: Curve[], zoom: number, view: View) {
   const scale = factorAt(LINE_WEIGHT_STOPS, zoom) * PT_TO_PX;
   const groups = new Map<Pass, Stroke[]>();
@@ -45,20 +44,12 @@ export function zoomStrokes(features: Curve[], zoom: number, view: View) {
     const focus = selected && view.quiet === 1;
     const width = MODE_SPECS[mode].weightPt * scale;
     const expanded = p.frame === 'expanded';
-    if (focus) {
-      if (mode === 'longdistance' && !p.emphasis) continue;
-    } else if (p.frame === 'emphasis' || (p.frame === 'compact' && zoom >= LD_COLLAPSE_END)) {
+    const compact = p.frame === 'compact';
+    if ((compact && zoom >= LD_COLLAPSE_END) || (expanded && zoom < LD_COLLAPSE_END)) {
       continue;
     }
-    const fade =
-      !focus && expanded
-        ? Math.min(1, (zoom - LD_COLLAPSE_START) / (LD_COLLAPSE_END - LD_COLLAPSE_START))
-        : 1;
-    if (fade <= 0) continue;
     const dim = view.selected && !selected;
     const count = Number(p.ldCount);
-    // Match collapsedOpacity on the tiled bands. A composite paint expression
-    // interpolates between whole zooms, so the correction fades from 15 to 16.
     const merged =
       mode === 'longdistance' &&
       !focus &&
@@ -66,10 +57,9 @@ export function zoomStrokes(features: Curve[], zoom: number, view: View) {
       count >= 3 &&
       drawsEveryOperator(view.operators);
     const opacity = (base: number) => {
-      const alpha = base * fade * view.quiet;
+      const alpha = base * view.quiet;
       if (!merged || zoom >= LD_COLLAPSE_END) return alpha;
-      const corrected = 1 - (1 - alpha) ** (1 / count);
-      return alpha + (corrected - alpha) * Math.min(1, LD_COLLAPSE_END - zoom);
+      return 1 - (1 - alpha) ** (1 / count);
     };
     const pass = focus ? 'focus' : mode;
     const strokes = groups.get(pass) ?? [];
