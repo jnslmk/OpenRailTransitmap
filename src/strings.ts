@@ -30,7 +30,6 @@ export interface Strings {
   stationShare: (pct: number) => string;
   noStationScore: string;
   scheduled: (n: number) => string;
-  delayKey: string;
   atLeast: (delay: string) => string;
   pastPlan: (effect: string) => string;
   planExpired: string;
@@ -365,7 +364,6 @@ const STRINGS: Strings = {
   stationShare: (pct) => `${pct}% on time`,
   noStationScore: 'No station record',
   scheduled: (n) => `${n.toLocaleString('en')} scheduled departures`,
-  delayKey: 'Ran departures only; cancellations line-wide',
   atLeast: (delay) => `at least ${delay}`,
   pastPlan: (effect) => `Past plan: ${effect}`,
   planExpired: 'Planned end date passed. Check DB InfraGO.',

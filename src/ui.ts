@@ -2057,8 +2057,6 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
   sortGroup.append(worstBtn, routeBtn);
   secHead.appendChild(sortGroup);
 
-  const note = el('p', 'punct-stations-note', s.delayKey);
-
   const table = el('table', 'punct-stations');
   const header = table.createTHead().insertRow();
   const cols: [string, string?][] = [
@@ -2165,7 +2163,7 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
   routeBtn.onclick = () => applySort('route');
 
   renderRows(worstStations, true);
-  section.append(secHead, note, table);
+  section.append(secHead, table);
   host.appendChild(section);
 }
 
