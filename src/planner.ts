@@ -116,7 +116,7 @@ export function defaultPlannerState(): PlannerState {
     arriveBy: false,
     groups: new Set(MODE_GROUPS.map((g) => g.key)),
     fare: 'any',
-    bikeMinutes: 30,
+    bikeMinutes: 0,
     carriage: false,
     selected: null,
     sharedJourney: null,
@@ -153,6 +153,7 @@ let inFlight: AbortController | null = null;
 let focusedPart: JourneyFocus = null;
 let bahnCard: BahnCard = 'none';
 let optionsOpen = false;
+let bikeOpen = false;
 let formCollapsed = false;
 let punctualityData: PunctualityFile | null = null;
 
@@ -657,7 +658,9 @@ function buildForm(): HTMLElement {
   when.append(mode, at);
   box.appendChild(when);
 
-  // --- modes ---------------------------------------------------------------
+  // --- options & bike disclosures ------------------------------------------
+  const disclosures = el('div', 'plan-disclosures');
+
   const options = el('details', 'plan-options');
   options.open = optionsOpen;
   options.ontoggle = () => {
@@ -669,48 +672,67 @@ function buildForm(): HTMLElement {
       : state.fare === 'ticket'
         ? s.planFareTicket
         : s.planFareAny;
-  const modes =
-    state.fare === 'any' && state.groups.size
-      ? `, ${state.groups.size} mode${state.groups.size === 1 ? '' : 's'}`
-      : '';
-  const optionsSummary = el(
-    'summary',
-    '',
-    `${fareLabel}${modes}, ${s.planBahnCardOptions[bahnCard]}`,
+  const customModes =
+    state.fare === 'any' && state.groups.size > 0 && state.groups.size < MODE_GROUPS.length;
+  const modesPart = customModes
+    ? `, ${state.groups.size} mode${state.groups.size === 1 ? '' : 's'}`
+    : '';
+  const cardPart = bahnCard !== 'none' ? `, ${s.planBahnCardShort[bahnCard]}` : '';
+  const optionsActive = state.fare !== 'any' || customModes || bahnCard !== 'none';
+  options.classList.toggle('is-active', optionsActive);
+  const optionsSummary = el('summary', '');
+  optionsSummary.append(
+    el('span', 'plan-disclosure-label', s.planOptions),
+    document.createTextNode(' '),
+    el('span', 'plan-disclosure-summary', `${fareLabel}${modesPart}${cardPart}`),
   );
+  const optionsChevron = icon('chevron-down', 16);
+  optionsChevron.classList.add('plan-disclosure-chevron');
+  optionsSummary.appendChild(optionsChevron);
   options.appendChild(optionsSummary);
-  box.appendChild(options);
+
+  const optionsBody = el('div', 'plan-disclosure-body');
 
   /** A fare preset replaces the chips rather than constraining them: it is
    *  the answer to the same question, given more precisely. */
+  const fareField = el('label', 'plan-option-field');
+  fareField.appendChild(el('span', 'plan-option-label', s.planFare));
   const fare = el('select', 'select plan-fare');
   fare.appendChild(new Option(s.planFareAny, 'any'));
   fare.appendChild(new Option(s.planFareRegional, 'regional'));
   fare.appendChild(new Option(s.planFareTicket, 'ticket'));
   fare.value = state.fare;
-  fare.setAttribute('aria-label', s.planFare);
   fare.onchange = () => {
     state.fare = fare.value as FareFilter;
     host.persist();
     if (state.from && state.to) query();
     else redraw();
   };
-  options.appendChild(fare);
+  fareField.appendChild(fare);
+  optionsBody.appendChild(fareField);
 
+  const cardField = el('label', 'plan-option-field');
+  cardField.appendChild(el('span', 'plan-option-label', s.planBahnCard));
   const cardSelect = el('select', 'select plan-bahncard');
   for (const cardId of ['none', 'bc25', 'bc50', 'bc100'] as const) {
     cardSelect.appendChild(new Option(s.planBahnCardOptions[cardId], cardId));
   }
   cardSelect.value = bahnCard;
-  cardSelect.setAttribute('aria-label', s.planBahnCard);
   cardSelect.onchange = () => {
     bahnCard = cardSelect.value as BahnCard;
     saveBahnCard(bahnCard);
     redraw();
   };
-  options.appendChild(cardSelect);
+  cardField.appendChild(cardSelect);
+  optionsBody.appendChild(cardField);
 
+  const modesField = el('div', 'plan-option-field');
+  const modesHeading = el('span', 'plan-option-label', s.planModes);
+  modesHeading.id = 'plan-modes-label';
+  modesField.appendChild(modesHeading);
   const chips = el('div', 'row');
+  chips.setAttribute('role', 'group');
+  chips.setAttribute('aria-labelledby', modesHeading.id);
   for (const group of MODE_GROUPS) {
     const on = state.groups.has(group.key);
     const chip = el('button', `chip${on ? ' on' : ''}`, group.label);
@@ -725,14 +747,39 @@ function buildForm(): HTMLElement {
     };
     chips.appendChild(chip);
   }
-  options.appendChild(chips);
+  modesField.appendChild(chips);
   // Hidden rather than disabled: greyed-out chips would still claim a say the
   // preset has taken over, and hidden leaves their choice intact for "any".
-  chips.hidden = state.fare !== 'any';
+  modesField.hidden = state.fare !== 'any';
+  optionsBody.appendChild(modesField);
+  options.appendChild(optionsBody);
+  disclosures.appendChild(options);
 
   // --- bike ----------------------------------------------------------------
-  box.appendChild(el('h2', '', s.planBike));
-  const bike = el('div', 'plan-bike');
+  const bikeDisclosure = el('details', 'plan-bike-disclosure');
+  bikeDisclosure.open = bikeOpen;
+  bikeDisclosure.ontoggle = () => {
+    if (bikeDisclosure.isConnected) bikeOpen = bikeDisclosure.open;
+  };
+  const bikeSummary = el('summary', '');
+  const bikeLabel = el('span', 'plan-disclosure-label');
+  bikeLabel.append(icon('bike', 16), el('span', '', s.planBikeLabel));
+  const bikeSummaryText = el('span', 'plan-disclosure-summary');
+  const bikeChevron = icon('chevron-down', 16);
+  bikeChevron.classList.add('plan-disclosure-chevron');
+  bikeSummary.append(bikeLabel, document.createTextNode(' '), bikeSummaryText, bikeChevron);
+  const syncBikeSummary = () => {
+    const active = state.bikeMinutes > 0;
+    bikeDisclosure.classList.toggle('is-active', active);
+    bikeSummaryText.textContent = active
+      ? s.planBikeActiveSummary(state.bikeMinutes, state.carriage)
+      : s.planBikeOffSummary;
+  };
+  syncBikeSummary();
+  bikeDisclosure.appendChild(bikeSummary);
+
+  const bike = el('div', 'plan-disclosure-body plan-bike');
+  bike.appendChild(el('p', 'muted plan-bike-hint', s.planBikeHint));
 
   const row = el('div', 'plan-slider');
   const slider = el('input', 'plan-range');
@@ -763,6 +810,7 @@ function buildForm(): HTMLElement {
       state.carriage = carriageBox.checked = false;
       note.hidden = true;
     }
+    syncBikeSummary();
     host.persist();
     if (state.from && state.to) query();
   };
@@ -776,6 +824,7 @@ function buildForm(): HTMLElement {
   carriageBox.disabled = state.bikeMinutes === 0;
   carriageBox.onchange = () => {
     state.carriage = carriageBox.checked;
+    syncBikeSummary();
     host.persist();
     if (state.from && state.to) query();
     else redraw();
@@ -785,7 +834,9 @@ function buildForm(): HTMLElement {
   const note = el('p', 'muted', s.planCarriageNote);
   note.hidden = !state.carriage;
   bike.appendChild(note);
-  box.appendChild(bike);
+  bikeDisclosure.appendChild(bike);
+  disclosures.appendChild(bikeDisclosure);
+  box.appendChild(disclosures);
 
   // --- go ------------------------------------------------------------------
   const submit = el('button', 'plan-submit', s.planSubmit);

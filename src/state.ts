@@ -10,7 +10,7 @@
  *   ?show=timetable         the selected line's timetable rather than its punctuality
  *   ?day=2026-12-19         which day of it; absent meaning today
  *   ?ui=map|peek|expanded   sidebar hidden / folded / reading size
- *   ?tab=plan               the journey planner rather than the line index
+ *   ?tab=explore            the line index rather than the journey planner
  *   ?from= / ?to=           the planner's two ends (see `encodePlace`)
  *   ?at= / ?arrive=1        depart-at / arrive-by, absent meaning "leave now"
  *   ?pmodes=rail,bus        which modes the planner may use
@@ -174,10 +174,8 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
   plan.fare =
     q.get('fare') === 'ticket' ? 'ticket' : q.get('fare') === 'regional' ? 'regional' : 'any';
   // Read the raw string first, and only then convert. `Number(null)` is 0, and
-  // 0 is a legitimate value for both of these - "no bike" and "the first
-  // itinerary" - so converting before checking for absence silently turns every
-  // link without a `bike` parameter into a link that says the rider has no
-  // bike, which is the one setting this map exists to argue against.
+  // parsing before checking for absence would obscure whether the link asked
+  // for `bike=0` or omitted it.
   const bikeParam = q.get('bike');
   if (bikeParam !== null) {
     const bike = Number(bikeParam);
@@ -209,7 +207,7 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
           : q.get('ui') === 'expanded'
             ? 'expanded'
             : 'full',
-    tab: q.get('tab') === 'plan' ? 'plan' : 'explore',
+    tab: q.get('tab') === 'explore' ? 'explore' : 'plan',
     plan,
   };
 }
@@ -231,7 +229,7 @@ export function writeState(s: ViewState) {
   if (s.chrome === 'peek') q.set('ui', 'peek');
   if (s.chrome === 'expanded') q.set('ui', 'expanded');
 
-  if (s.tab === 'plan') q.set('tab', 'plan');
+  if (s.tab === 'explore') q.set('tab', 'explore');
   const p = s.plan;
   if (p.from) q.set('from', encodePlace(p.from));
   if (p.to) q.set('to', encodePlace(p.to));

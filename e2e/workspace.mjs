@@ -359,7 +359,7 @@ async function run(page) {
   );
 
   await testCase('a selected connection hides other stops and Back restores them', async () => {
-    await goto(page, '#12.70/52.2760/10.5320', '', PHONE);
+    await goto(page, '#12.70/52.2760/10.5320', '?tab=explore', PHONE);
     const stops = () =>
       page.evaluate(() => {
         const m = window.__map;
@@ -470,7 +470,11 @@ async function run(page) {
       const modes = ['longdistance', 'regional', 'suburban', 'subway', 'tram', 'coach'].filter(
         (mode) => mode !== line.mode,
       );
-      await goto(page, hash, `?${new URLSearchParams({ modes: modes.join(','), line: line.id })}`);
+      await goto(
+        page,
+        hash,
+        `?${new URLSearchParams({ tab: 'explore', modes: modes.join(','), line: line.id })}`,
+      );
       await assertNormalized('a disabled selected mode');
 
       await page.fill('#sidebar input[type="search"]', 'RB 47');
@@ -494,7 +498,7 @@ async function run(page) {
       await goto(page, hash, `?${new URLSearchParams({ line: 'unknown|line' })}`);
       await assertNormalized('an unknown selected line');
 
-      await goto(page, hash, `?${selectedQuery}`);
+      await goto(page, hash, `?${new URLSearchParams({ tab: 'explore', line: line.id })}`);
       await openFilters(page);
       const modeIndex = ['longdistance', 'regional', 'suburban', 'subway', 'tram', 'coach'].indexOf(
         line.mode,
@@ -513,11 +517,11 @@ async function run(page) {
   // --- the active-filter summary -------------------------------------------
 
   await testCase('the filter summary names the modes held back and resets', async () => {
-    await goto(page, BERLIN);
+    await goto(page, BERLIN, '?tab=explore');
     const clean = await filterSummary(page);
     check(!!clean, 'the collapsed disclosure carries a summary', String(clean));
 
-    await goto(page, BERLIN, '?modes=tram');
+    await goto(page, BERLIN, '?tab=explore&modes=tram');
     const restricted = await filterSummary(page);
     check(
       restricted !== clean,
@@ -547,7 +551,7 @@ async function run(page) {
   });
 
   await testCase('the filter summary counts the operators held back and resets', async () => {
-    await goto(page, BERLIN);
+    await goto(page, BERLIN, '?tab=explore');
     const clean = await filterSummary(page);
     await openFilters(page);
     const rows = await page.evaluate(
@@ -575,7 +579,7 @@ async function run(page) {
   });
 
   await testCase('the filter summary reflects the construction overlay', async () => {
-    await goto(page, BERLIN);
+    await goto(page, BERLIN, '?tab=explore');
     const clean = await filterSummary(page);
     await openFilters(page);
 
@@ -667,7 +671,7 @@ async function run(page) {
   });
 
   await testCase('a phone shows one content slot and Back hands it back', async () => {
-    await goto(page, BERLIN, '', PHONE);
+    await goto(page, BERLIN, '?tab=explore', PHONE);
     check(await shown(page, '#sidebar'), 'the rail is the slot to begin with');
     check(!(await shown(page, '#detail')), 'with no inspector on screen');
 
@@ -690,7 +694,7 @@ async function run(page) {
   });
 
   await testCase('station search opens the station in that same slot, not a popup', async () => {
-    await goto(page, BERLIN, '', PHONE);
+    await goto(page, BERLIN, '?tab=explore', PHONE);
     const name = await aStationName(page);
     if (!name) {
       check(true, 'no station in view to search for', '');
@@ -730,7 +734,7 @@ async function run(page) {
       };
       await page.route(stationIndex, holdStationIndex);
       try {
-        await goto(page, BERLIN);
+        await goto(page, BERLIN, '?tab=explore');
         const search = page.locator('#sidebar input[type="search"]');
         await search.fill('Berlin Hbf');
         await page.locator('.station-matches[data-loading]').waitFor();
@@ -959,7 +963,7 @@ async function run(page) {
   await testCase(
     'compact evidence survives map interaction, collapse and layout boundaries',
     async () => {
-      await goto(page, BERLIN, '', COMPACT);
+      await goto(page, BERLIN, '?tab=explore', COMPACT);
       await compactGeometry(page, '#sidebar');
       check(!(await chrome(page)).controls, 'compact desktop has no phone sheet controls');
       await page.locator('#sidebar .line-list .line-row').first().click();
@@ -1158,7 +1162,7 @@ async function run(page) {
 
   for (const viewport of [PHONE, COMPACT]) {
     await testCase(`Back restores browse context at ${viewport.width}px`, async () => {
-      await goto(page, BERLIN, '?modes=regional,tram', viewport);
+      await goto(page, BERLIN, '?tab=explore&modes=regional,tram', viewport);
       await openFilters(page);
       const n0 = await idleCount(page);
       await page.evaluate(() => {
@@ -1240,7 +1244,7 @@ async function run(page) {
     await testCase(
       `Back returns the planner with its raw text at ${viewport.width}px`,
       async () => {
-        await goto(page, BERLIN, '?tab=plan', viewport);
+        await goto(page, BERLIN, '', viewport);
         const from = page.locator('#sidebar .plan-places .plan-field').first().locator('input');
         await from.fill('Hannover Hbf raw');
         const raw = await from.inputValue();

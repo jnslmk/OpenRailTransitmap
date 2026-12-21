@@ -91,7 +91,7 @@ GitHub Pages and rebuilt nightly.
   back move by move — "2 Oct → 15 Nov, 44 days later", twice, "71 days longer
   than first planned" — and the stretch past the end date it was *first* given
   is hatched onto the bar. No snapshot of the current plan can tell you that.
-- **A journey planner with a bike in it.** A second sidebar tab: enter where you
+- **A journey planner with a bike in it.** The default sidebar tab: enter where you
   are and where you are going, and get itineraries over rail, bus, coach and
   ferry — with one control that is the point of the whole thing, *how far will
   you ride at each end?* Slide it from "no bike" to 90 minutes and the answer

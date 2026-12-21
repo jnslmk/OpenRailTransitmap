@@ -819,8 +819,8 @@ function tabBar(): HTMLElement {
   bar.setAttribute('role', 'tablist');
   (
     [
-      ['explore', s.tabExplore],
       ['plan', s.tabPlan],
+      ['explore', s.tabExplore],
     ] as [Tab, string][]
   ).forEach(([tab, label]) => {
     const on = opts.state.tab === tab;
@@ -833,7 +833,7 @@ function tabBar(): HTMLElement {
     b.setAttribute('aria-controls', `panel-${tab}`);
     b.tabIndex = on ? 0 : -1;
     b.onkeydown = (event) => {
-      const tabs: Tab[] = ['explore', 'plan'];
+      const tabs: Tab[] = ['plan', 'explore'];
       const index = tabs.indexOf(tab);
       let next: number;
       if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;

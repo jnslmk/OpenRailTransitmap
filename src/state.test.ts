@@ -43,7 +43,25 @@ test('a restored selection survives while its line remains visible', () => {
 
 test('bike carriage cannot be restored for a walking journey', () => {
   assert.equal(restored('?bike=0&carry=1').plan.carriage, false);
+  assert.equal(restored('?carry=1').plan.carriage, false);
   assert.equal(restored('?bike=90&carry=1').plan.carriage, true);
+});
+
+test('bike defaults to off and only non-default values are serialized in the URL', (t) => {
+  const replaceState = t.mock.fn((_state: unknown, _unused: string, _url: string) => {});
+  Object.defineProperty(globalThis, 'history', { configurable: true, value: { replaceState } });
+
+  const initial = restored('');
+  assert.equal(initial.plan.bikeMinutes, 0);
+  writeState(initial);
+  const initialUrl = new URL(replaceState.mock.calls[0].arguments[2], 'https://example.test');
+  assert.equal(initialUrl.searchParams.has('bike'), false);
+
+  const riding = restored('?bike=30');
+  assert.equal(riding.plan.bikeMinutes, 30);
+  writeState(riding);
+  const ridingUrl = new URL(replaceState.mock.calls[1].arguments[2], 'https://example.test');
+  assert.equal(ridingUrl.searchParams.get('bike'), '30');
 });
 
 test('bike URL values snap to the nearest supported slider step', () => {
@@ -84,4 +102,24 @@ test('a legacy or malformed journey link does not restore an unrelated itinerary
     assert.equal(plan.selected, null);
     assert.equal(plan.sharedJourney, 'legacy');
   }
+});
+
+test('plan mode is the default tab and only explore is serialized in the URL', (t) => {
+  const replaceState = t.mock.fn((_state: unknown, _unused: string, _url: string) => {});
+  Object.defineProperty(globalThis, 'history', { configurable: true, value: { replaceState } });
+
+  const initial = restored('');
+  assert.equal(initial.tab, 'plan');
+  writeState(initial);
+  const initialUrl = new URL(replaceState.mock.calls[0].arguments[2], 'https://example.test');
+  assert.equal(initialUrl.searchParams.has('tab'), false);
+
+  assert.equal(restored('?tab=plan').tab, 'plan');
+  assert.equal(restored('?tab=unknown').tab, 'plan');
+
+  const explore = restored('?tab=explore');
+  assert.equal(explore.tab, 'explore');
+  writeState(explore);
+  const exploreUrl = new URL(replaceState.mock.calls[1].arguments[2], 'https://example.test');
+  assert.equal(exploreUrl.searchParams.get('tab'), 'explore');
 });
