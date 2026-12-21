@@ -9,13 +9,17 @@ import type { LineRecord, Registry } from './main.ts';
 import {
   stationScoreName,
   worstFirst,
+  routeOrder,
   bands,
   formatMinutes,
+  formatOnTimePercent,
+  punctualityColour,
   lineDepartureSample,
   lineScore,
   type DepartureSample,
   type LineScore,
   type PunctualityFile,
+  type StationScore,
 } from './punctuality.ts';
 import type { ChromeMode, Evidence, Tab, ViewState } from './state.ts';
 import { stopTimetable } from './timetable-view.ts';
@@ -55,6 +59,8 @@ export interface ChromeOptions {
   onRestore: () => void;
   onSelect: (lineId: string, stationName?: string) => void;
   onLocateLine: (line: LineRecord) => Promise<boolean>;
+  onFocusStation: (line: LineRecord, stationName: string) => Promise<boolean>;
+  loadLineStations: (line: LineRecord) => Promise<{ name: string; at: [number, number] }[]>;
   onRetryScores: () => void;
   onOpenClosure: (record: ClosureRecord) => void;
   /** Fly to a station and open its inspector. */
@@ -1333,7 +1339,7 @@ function updateCoverage(row: HTMLElement) {
     mark.textContent = !coverage
       ? ''
       : name && score
-        ? s.stationShare(Math.round(score.stations[name].onTime * 100))
+        ? s.stationShare(formatOnTimePercent(score.stations[name].onTime))
         : s.noStationScore;
   } else {
     const sample = !score && lineDepartureSample(row.dataset.line!);
@@ -1519,7 +1525,11 @@ function runSearch(query: string, container: HTMLElement) {
  * should return to, but only when it lives outside the panel about to be
  * replaced: a close must never land on something the reader cannot see.
  */
-function openInspector(title: string, identity: HTMLElement[]): HTMLElement {
+function openInspector(
+  title: string,
+  identity: HTMLElement[],
+  extraHead?: HTMLElement[],
+): HTMLElement {
   const host = document.getElementById('detail')!;
   stopTimetable();
   const active = document.activeElement;
@@ -1560,7 +1570,7 @@ function openInspector(title: string, identity: HTMLElement[]): HTMLElement {
   close.onclick = () => inspectorClose?.();
   row.appendChild(close);
 
-  head.append(back, row);
+  head.append(back, row, ...(extraHead ?? []));
   const body = el('div', 'inspector-body');
   host.append(head, body);
   syncWorkspaceLayout();
@@ -1679,9 +1689,9 @@ function focusWorkspace() {
  * only wanted by the reader who is checking a claim rather than reading the
  * answer.
  */
-function metaDisclosure(rows: [string, string][]): HTMLElement {
+function metaDisclosure(rows: [string, string][], summaryLabel?: string): HTMLElement {
   const details = el('details', 'meta-disclosure');
-  details.appendChild(el('summary', '', t().details));
+  details.appendChild(el('summary', '', summaryLabel ?? t().details));
   const table = el('dl', 'detail-meta');
   for (const [k, v] of rows) table.append(el('dt', '', k), el('dd', '', v));
   details.appendChild(table);
@@ -1694,32 +1704,47 @@ function announce(text: string) {
 
 function updateLocator() {
   const box = document.querySelector<HTMLElement>('.line-location');
-  if (box) {
-    box.hidden = false;
-    const note = box.querySelector('span');
-    if (note) note.hidden = !inViewLines || inViewLines.has(box.dataset.line!);
+  if (!box) return;
+  box.hidden = false;
+  const note = box.querySelector<HTMLElement>('.line-location-status');
+  const inView = Boolean(inViewLines && inViewLines.has(box.dataset.line!));
+  box.dataset.inView = String(inView);
+  if (note && !note.dataset.flash) {
+    note.textContent = inView ? t().lineInView : t().lineOutsideShort;
   }
 }
 
 function lineLocator(line: LineRecord) {
   const box = el('div', 'line-location');
   box.dataset.line = line.id;
-  const note = el('span', '', t().lineOutside);
-  const locate = el('button', 'text-action', t().showLine);
+  const note = el('span', 'line-location-status', t().lineOutsideShort);
+  const locate = el('button', 'line-locate-btn');
+  locate.type = 'button';
+  const setLocateLabel = (label: string) => {
+    locate.replaceChildren(icon('current-location', 14), document.createTextNode(label));
+  };
+  setLocateLabel(t().showLine);
   locate.onclick = async () => {
     locate.disabled = true;
     try {
       if (await opts.onLocateLine(line)) {
-        note.textContent = t().lineOutside;
-        locate.textContent = t().showLine;
+        setLocateLabel(t().showLine);
+        note.dataset.flash = 'true';
+        note.textContent = t().centeredOnMap;
+        window.setTimeout(() => {
+          delete note.dataset.flash;
+          updateLocator();
+        }, 2000);
       } else {
         // A valid index can lack geometry for a particular service.
+        note.dataset.flash = 'true';
         note.textContent = t().locateFailed;
         locate.remove();
       }
     } catch {
+      note.dataset.flash = 'true';
       note.textContent = t().locateFailed;
-      locate.textContent = t().retry;
+      setLocateLabel(t().retry);
     } finally {
       locate.disabled = false;
     }
@@ -1728,6 +1753,8 @@ function lineLocator(line: LineRecord) {
   return box;
 }
 
+let openTimetableForStation: ((stationName: string) => void) | null = null;
+
 export function renderLinePanel(
   line: LineRecord | null,
   handlers: {
@@ -1735,11 +1762,12 @@ export function renderLinePanel(
     stationName?: string;
     onEvidence: (evidence: Evidence) => void;
     /** Fill the timetable panel. main.ts knows the stations; this only frames it. */
-    loadTimetable: (container: HTMLElement, line: LineRecord) => void;
+    loadTimetable: (container: HTMLElement, line: LineRecord, stationName?: string) => void;
   },
 ) {
   inspectorClose = handlers.onClose;
   if (!line) {
+    openTimetableForStation = null;
     closeInspector();
     return;
   }
@@ -1751,8 +1779,17 @@ export function renderLinePanel(
   const badge = el('span', 'badge big', line.ref);
   badge.style.background = line.colour;
   badge.style.color = textOn(line.colour);
-  const title = el('div', 'detail-title', line.name || line.ref);
-  const body = openInspector(`${line.ref} \u2014 ${line.name || line.ref}`, [badge, title]);
+  const titleGroup = el('div', 'detail-title-group');
+  const title = el('h2', 'detail-title', line.name || line.ref);
+  const subtitleParts = [s[line.mode]];
+  if (line.operator) subtitleParts.push(line.operator);
+  const subtitle = el('p', 'detail-subtitle', subtitleParts.join(', '));
+  titleGroup.append(title, subtitle);
+  const body = openInspector(
+    `${line.ref} \u2014 ${line.name || line.ref}`,
+    [badge, titleGroup],
+    [lineLocator(line)],
+  );
   shownKey = key;
 
   // Evidence before metadata: the reader came for how the line runs, not for
@@ -1760,27 +1797,29 @@ export function renderLinePanel(
   // empty, so "still loading" and "nothing to show" cannot read the same.
   const punct = el('div', 'detail-punctuality');
   punct.dataset.line = line.id;
-  punct.appendChild(el('p', 'muted small', s.loadingPunctuality));
+  punct.appendChild(el('p', 'muted', s.loadingPunctuality));
   if (handlers.stationName) punct.dataset.station = handlers.stationName;
   const timetable = el('div');
-  body.append(
-    lineLocator(line),
-    evidenceTabs({ punctuality: punct, timetable }, handlers.onEvidence, () =>
-      handlers.loadTimetable(timetable, line),
-    ),
-    punct,
-    timetable,
+  const tabs = evidenceTabs(
+    { punctuality: punct, timetable },
+    handlers.onEvidence,
+    (stationOverride) => handlers.loadTimetable(timetable, line, stationOverride),
   );
+  openTimetableForStation = tabs.showTimetableAt;
+  body.append(tabs.bar, punct, timetable);
   updateLocator();
   if (coverage !== undefined) setLinePunctuality(line.id, lineScore(coverage, line.id), coverage);
 
   body.appendChild(
-    metaDisclosure([
-      [s.modes, s[line.mode]],
-      [s.operator, line.operator || '\u2014'],
-      [s.network, line.network || '\u2014'],
-      [s.stations, String(line.stops)],
-    ]),
+    metaDisclosure(
+      [
+        [s.modes, s[line.mode]],
+        [s.operator, line.operator || '\u2014'],
+        [s.network, line.network || '\u2014'],
+        [s.stations, String(line.stops)],
+      ],
+      s.lineDetails,
+    ),
   );
 }
 
@@ -1792,8 +1831,8 @@ export function renderLinePanel(
 function evidenceTabs(
   panels: Record<Evidence, HTMLElement>,
   onEvidence: (evidence: Evidence) => void,
-  onTimetable: () => void,
-): HTMLElement {
+  onTimetable: (stationOverride?: string) => void,
+): { bar: HTMLElement; showTimetableAt: (stationName: string) => void } {
   const s = t();
   const bar = el('div', 'tabs evidence-tabs');
   bar.setAttribute('role', 'tablist');
@@ -1826,7 +1865,17 @@ function evidenceTabs(
     return b;
   });
   let asked = false;
-  function show(active: Evidence) {
+  function flushPendingStationFocus() {
+    const pending = panels.punctuality.querySelector<HTMLElement>('[data-pending-focus="true"]');
+    if (!pending) return;
+    delete pending.dataset.pendingFocus;
+    requestAnimationFrame(() => {
+      if (!pending.isConnected || panels.punctuality.hidden) return;
+      pending.scrollIntoView({ block: 'center' });
+      pending.focus({ preventScroll: true });
+    });
+  }
+  function show(active: Evidence, stationOverride?: string) {
     keys.forEach((key, i) => {
       const on = key === active;
       buttons[i].classList.toggle('on', on);
@@ -1834,13 +1883,28 @@ function evidenceTabs(
       buttons[i].tabIndex = on ? 0 : -1;
       panels[key].hidden = !on;
     });
-    if (active === 'timetable' && !asked) {
+    if (active === 'punctuality') flushPendingStationFocus();
+    if (active === 'timetable' && (!asked || stationOverride !== undefined)) {
       asked = true;
-      onTimetable();
+      onTimetable(stationOverride);
     }
   }
   show(opts.state.evidence);
-  return bar;
+  return {
+    bar,
+    showTimetableAt: (stationName: string) => {
+      show('timetable', stationName);
+      onEvidence('timetable');
+      buttons[1].focus({ preventScroll: true });
+    },
+  };
+}
+
+function formatDelayPhrase(value: number, edges: number[], atLeast = false): string {
+  const s = t();
+  if (value === 0) return s.onTimeZero;
+  const formatted = s.minutesLate(formatMinutes(value, edges));
+  return atLeast ? s.atLeast(formatted) : formatted;
 }
 
 /**
@@ -1870,6 +1934,7 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
     // A missing or unreadable score file is a fact about the panel, not
     // silence: an empty section reads as "nothing to report".
     const retry = el('button', 'text-action', s.retry);
+    retry.type = 'button';
     retry.onclick = () => {
       delete host.dataset.filled;
       host.replaceChildren(el('p', 'muted', s.loadingPunctuality));
@@ -1879,44 +1944,47 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
     announce(`${inspectorTitle}. ${s.punctualityUnavailable}`);
     return;
   }
-  const window = score?.sampled ?? meta.window;
+  const win = score?.sampled ?? meta.window;
+  const rangeText = s.punctualityRange(formatMonth(win.from), formatMonth(win.to));
   const head = el('div', 'punct-head');
-  head.append(
-    el('span', 'punct-window', s.punctualityWindow(window.months, formatMonth(window.to))),
-  );
-  host.appendChild(head);
 
   if (!score) {
-    host.appendChild(el('p', 'muted', s.noPunctuality));
+    head.append(el('span', 'punct-window', rangeText));
+    host.append(head, el('p', 'muted', s.noPunctuality));
     announce(`${inspectorTitle}. ${s.noPunctuality}`);
     return;
   }
 
   const { aggregate } = score;
-  const pct = Math.round(aggregate.onTime * 100);
-  const explanation = s.onTimeExplainer(meta.onTimeThresholdMin);
-  const headline = el('div', 'punct-headline');
-  headline.append(
-    el('span', 'punct-pct', s.stationShare(pct)),
+  head.append(
     el(
       'span',
-      'punct-unit',
-      `${(aggregate.cancelRate * 100).toFixed(1)}% ${s.cancelled.toLowerCase()}`,
+      'punct-window',
+      s.punctualityMetaLine(rangeText, aggregate.n, Boolean(score.sampled)),
     ),
   );
-  announce(`${inspectorTitle}. ${s.stationShare(pct)}. ${explanation}`);
-  const mins = (v: number) => s.minutesLate(formatMinutes(v, meta.bucketEdges));
-  const facts = el('dl', 'detail-meta punct-facts');
-  facts.append(
-    el('dt', '', s.typicalDelay),
-    el('dd', '', mins(aggregate.median)),
-    el('dt', '', s.oneInTen),
-    el('dd', '', s.atLeast(mins(aggregate.p90))),
+  const pct = formatOnTimePercent(aggregate.onTime);
+  const explanation = s.onTimeExplainer(meta.onTimeThresholdMin);
+
+  // Chunk 1: Primary verdict, inline 100% delay distribution bar, and typical/tail delays.
+  const summary = el('section', 'punct-summary');
+  const headline = el('div', 'punct-headline');
+  const primary = el('div', 'punct-headline-primary');
+  primary.append(
+    el('span', 'punct-pct', s.stationShare(pct)),
+    el('span', 'punct-denom', s.onTimeOfRan),
   );
-  host.append(headline, el('p', 'punct-definition', explanation), facts);
-  if (score.sampled) host.append(el('p', 'muted punct-sampled', s.sampledNote));
-  const count = score.sampled ? s.sampledDepartures : s.scheduled;
-  host.append(el('h4', 'punct-sub', count(aggregate.n)));
+  const cancelCls =
+    aggregate.cancelRate >= 0.02
+      ? 'punct-unit punct-cancel punct-cancel-elevated'
+      : 'punct-unit punct-cancel';
+  const cancelText = `${(aggregate.cancelRate * 100).toFixed(1)}% ${s.cancelled.toLowerCase()}`;
+  headline.append(primary, el('span', cancelCls, cancelText));
+  announce(
+    `${inspectorTitle}. ${s.stationShare(pct)} ${s.onTimeOfRan}. ${cancelText}. ${explanation}`,
+  );
+
+  const barWrap = el('div', 'punct-bar-wrap');
   const bar = el('div', 'punct-bands');
   bar.setAttribute('aria-hidden', 'true');
   const legend = el('div', 'punct-legend');
@@ -1926,56 +1994,179 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
     bar.appendChild(seg);
     const item = el('div', 'punct-legend-item');
     const share = band.share < 0.0005 ? '<0.1%' : `${(band.share * 100).toFixed(1)}%`;
-    item.append(
-      el('span', `punct-swatch punct-band-${band.key}`),
-      el('span', '', s.band[band.key]),
-      el('span', 'punct-value', share),
-    );
+    const swatch = el('span', `punct-swatch punct-band-${band.key}`);
+    swatch.setAttribute('aria-hidden', 'true');
+    item.append(swatch, el('span', '', s.band[band.key]), el('span', 'punct-value', share));
     legend.appendChild(item);
   }
   const breakdown = el('details', 'punct-breakdown');
-  breakdown.append(el('summary', '', s.delayBreakdown), bar, legend);
-  host.appendChild(breakdown);
-  const stations = worstFirst(score);
-  if (!stations.length) return;
+  breakdown.append(el('summary', '', s.delayBreakdown), legend);
+  barWrap.append(bar, breakdown);
+
+  const facts = el('dl', 'detail-meta punct-facts');
+  facts.append(
+    el('dt', '', s.typicalDelay),
+    el('dd', '', formatDelayPhrase(aggregate.median, meta.bucketEdges)),
+    el('dt', '', s.oneInTen),
+    el('dd', '', formatDelayPhrase(aggregate.p90, meta.bucketEdges, true)),
+  );
+
+  // Chunk 2: Compact 1-line disclosure for methodology, sampling caveat, and attribution.
+  const about = el('details', 'punct-about');
+  about.appendChild(
+    el('summary', '', s.aboutPunctuality(meta.onTimeThresholdMin, Boolean(score.sampled))),
+  );
+  const provenance = el('div', 'punct-provenance');
+  const count = score.sampled ? s.sampledDepartures : s.scheduled;
+  provenance.append(
+    el('p', 'punct-definition', explanation),
+    el('p', 'punct-provenance-count', count(aggregate.n)),
+  );
+  if (score.sampled) provenance.appendChild(el('p', 'muted punct-sampled', s.sampledNote));
+  provenance.appendChild(el('p', '', `${s.stationSwatchKey}.`));
+  const source = el('p', 'punct-source');
+  source.innerHTML = s.punctualityAttribution;
+  provenance.appendChild(source);
+  about.appendChild(provenance);
+
+  summary.append(head, headline, barWrap, facts, about);
+  host.append(summary);
+
+  const worstStations = worstFirst(score);
+  if (!worstStations.length) return;
+
+  const line = opts.byId.get(lineId);
   const target = host.dataset.station && stationScoreName(score, host.dataset.station);
+  const section = el('section', 'punct-stations-section');
+  const secHead = el('div', 'punct-stations-head');
+  secHead.appendChild(el('h3', '', s.stationsHeading));
+
+  type SortMode = 'worst' | 'route';
+  let sortMode: SortMode = 'worst';
+  let routeStopsCache: { name: string; at: [number, number] }[] | null = null;
+
+  const sortGroup = el('div', 'punct-sort');
+  sortGroup.setAttribute('role', 'group');
+  sortGroup.setAttribute('aria-label', s.sortStationsLabel);
+  const worstBtn = el('button', 'punct-sort-btn on', s.sortWorstFirst);
+  worstBtn.type = 'button';
+  worstBtn.setAttribute('aria-pressed', 'true');
+  const routeBtn = el('button', 'punct-sort-btn', s.sortRouteOrder);
+  routeBtn.type = 'button';
+  routeBtn.setAttribute('aria-pressed', 'false');
+  sortGroup.append(worstBtn, routeBtn);
+  secHead.appendChild(sortGroup);
+
+  const note = el('p', 'punct-stations-note', s.delayKey);
+
   const table = el('table', 'punct-stations');
-  const caption = table.createCaption();
-  caption.append(el('strong', '', s.byStation), el('span', '', s.delayKey));
   const header = table.createTHead().insertRow();
-  for (const label of [s.station, s.onTimeShare, s.typicalShort, s.p90Short]) {
+  const cols: [string, string?][] = [
+    [s.station],
+    [s.onTimeShare],
+    [s.typicalShort, s.typicalColLabel],
+    [s.p90Short, s.p90ColLabel],
+  ];
+  for (const [label, aria] of cols) {
     const th = el('th', '', label);
     th.scope = 'col';
+    if (aria) th.setAttribute('aria-label', aria);
     header.appendChild(th);
   }
-  const body = table.createTBody();
-  for (const [name, st] of stations) {
-    const row = body.insertRow();
-    const title = el('th', 'punct-station', name);
-    title.scope = 'row';
-    const stationCount = score.sampled ? s.sampledCount : s.departureCount;
-    title.appendChild(el('span', 'sample-size', stationCount(st.n)));
-    const share = el('td', 'punct-value', `${Math.round(st.onTime * 100)}%`);
-    const mark = el('span', 'punct-swatch');
-    mark.style.backgroundColor = punctualityColour(st.onTime);
-    share.prepend(mark);
-    row.append(
-      title,
-      share,
-      el('td', '', formatMinutes(st.median, meta.bucketEdges)),
-      el('td', '', formatMinutes(st.p90, meta.bucketEdges)),
-    );
-    if (name === target) {
-      row.setAttribute('aria-current', 'true');
-      row.tabIndex = -1;
-      requestAnimationFrame(() => {
-        if (!row.isConnected) return;
-        row.scrollIntoView({ block: 'center' });
-        row.focus({ preventScroll: true });
+  const tbody = table.createTBody();
+
+  function renderRows(rows: [string, StationScore][], focusTarget: boolean) {
+    tbody.innerHTML = '';
+    for (const [name, st] of rows) {
+      const row = tbody.insertRow();
+      const title = el('th', 'punct-station');
+      title.scope = 'row';
+      const titleRow = el('div', 'punct-station-cell');
+      const focusBtn = el('button', 'punct-station-btn');
+      focusBtn.type = 'button';
+      focusBtn.setAttribute('aria-label', s.focusStationOnMap(name));
+      focusBtn.title = s.focusStationOnMap(name);
+      focusBtn.append(
+        el('span', 'punct-station-name', name),
+        el('span', 'sample-size', st.n.toLocaleString('en')),
+      );
+      focusBtn.onclick = () => {
+        if (!line) return;
+        void opts.onFocusStation(line, name);
+      };
+      const ttBtn = el('button', 'punct-tt-btn');
+      ttBtn.type = 'button';
+      ttBtn.setAttribute('aria-label', s.stationTimetable(name));
+      ttBtn.title = s.stationTimetable(name);
+      ttBtn.appendChild(icon('chevron-right', 14));
+      ttBtn.onclick = () => openTimetableForStation?.(name);
+      titleRow.append(focusBtn, ttBtn);
+      title.appendChild(titleRow);
+
+      const share = el('td', 'punct-value');
+      const shareInner = el('span', 'punct-share-cell');
+      const mark = el('span', 'punct-swatch');
+      mark.setAttribute('aria-hidden', 'true');
+      mark.style.backgroundColor = punctualityColour(st.onTime);
+      const pctSpan = el('span', 'punct-pct-val', `${formatOnTimePercent(st.onTime)}%`);
+      shareInner.append(mark, pctSpan);
+      share.appendChild(shareInner);
+
+      row.append(
+        title,
+        share,
+        el('td', 'punct-min-cell', `${formatMinutes(st.median, meta!.bucketEdges)} min`),
+        el('td', 'punct-min-cell', `${formatMinutes(st.p90, meta!.bucketEdges)} min`),
+      );
+      if (name === target) {
+        row.setAttribute('aria-current', 'true');
+        row.tabIndex = -1;
+        if (focusTarget) {
+          if (host!.hidden) {
+            row.dataset.pendingFocus = 'true';
+          } else {
+            requestAnimationFrame(() => {
+              if (!row.isConnected || host!.hidden) return;
+              row.scrollIntoView({ block: 'center' });
+              row.focus({ preventScroll: true });
+            });
+          }
+        }
+      }
+    }
+  }
+
+  function applySort(next: SortMode) {
+    sortMode = next;
+    worstBtn.classList.toggle('on', sortMode === 'worst');
+    worstBtn.setAttribute('aria-pressed', String(sortMode === 'worst'));
+    routeBtn.classList.toggle('on', sortMode === 'route');
+    routeBtn.setAttribute('aria-pressed', String(sortMode === 'route'));
+    if (sortMode === 'worst') {
+      renderRows(worstStations, false);
+      return;
+    }
+    if (routeStopsCache) {
+      renderRows(routeOrder(score!, routeStopsCache, line?.name), false);
+      return;
+    }
+    renderRows(routeOrder(score!, [], line?.name), false);
+    if (line) {
+      void opts.loadLineStations(line).then((stops) => {
+        routeStopsCache = stops;
+        if (sortMode === 'route' && tbody.isConnected) {
+          renderRows(routeOrder(score!, stops, line.name), false);
+        }
       });
     }
   }
-  host.appendChild(table);
+
+  worstBtn.onclick = () => applySort('worst');
+  routeBtn.onclick = () => applySort('route');
+
+  renderRows(worstStations, true);
+  section.append(secHead, note, table);
+  host.appendChild(section);
 }
 
 function showDepartureSample(host: HTMLElement, sample: DepartureSample) {
@@ -2049,7 +2240,7 @@ export function renderClosurePanel(
   const expired = status === 'past';
   const effect = s.closureEffect[closure.effect];
   const heading = expired ? s.pastPlan(effect) : effect;
-  const title = el('div', 'detail-title', heading);
+  const title = el('h2', 'detail-title', heading);
   const body = openInspector(closure.section || heading, [badge, title]);
   shownKey = key;
   body.appendChild(el('p', 'closure-section', closure.section));
@@ -2317,18 +2508,6 @@ function formatMonth(ym: string): string {
   });
 }
 
-/**
- * On-time share to a colour, ramped over 50%-100%. LNVG red at the bottom -
- * the same attention colour the reference map gives its long-distance spines,
- * and the one the departure board already uses for a delay - through amber to
- * green.
- */
-function punctualityColour(onTime: number): string {
-  const scaled = Math.min(1, Math.max(0, (onTime - 0.5) / 0.5));
-  const hue = Math.round(scaled * 120); // 0 red -> 120 green
-  return `hsl(${hue} 70% 42%)`;
-}
-
 export function setStatus(message: string) {
   const node = document.getElementById('status');
   if (!node) return;
@@ -2412,7 +2591,7 @@ export function renderStationPanel(station: StationRecord, handlers: StationHand
   if (key === shownKey) return;
 
   const s = t();
-  const title = el('div', 'detail-title', station.name);
+  const title = el('h2', 'detail-title', station.name);
   const body = openInspector(station.name, [title]);
   shownKey = key;
 

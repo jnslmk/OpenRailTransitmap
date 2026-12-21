@@ -674,7 +674,7 @@ async function main() {
         state.evidence = evidence;
         persist();
       },
-      loadTimetable: (container, shown) => {
+      loadTimetable: (container, shown, stationOverride) => {
         // The anchor stop is picked from the station index, and a timetable
         // built from an index that has not arrived is cached as empty.
         void loadStationIndex().then(() => {
@@ -685,7 +685,7 @@ async function main() {
               .filter((st) => st.lines.includes(shown.id))
               .map((st) => ({ ...st, lineCount: st.lines.length })),
             everywhere: stationData,
-            stationName,
+            stationName: stationOverride ?? stationName,
             day: state.day,
             onDay: (day) => {
               state.day = day;
@@ -737,6 +737,49 @@ async function main() {
       duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 450,
     });
     return true;
+  }
+
+  async function focusLineStation(line: LineRecord, stationName: string): Promise<boolean> {
+    await loadStationIndex();
+    if (state.selected !== line.id) return false;
+    const norm = (n: string) =>
+      n
+        .trim()
+        .toLowerCase()
+        .replace(/\bhauptbahnhof\b/g, 'hbf');
+    const want = norm(stationName);
+    const onLine = stationData.filter((st) => st.lines.includes(line.id));
+    const match =
+      onLine.find((st) => norm(st.name) === want) ??
+      onLine.find((st) => {
+        const candidate = norm(st.name);
+        return candidate.length > 0 && (candidate.includes(want) || want.includes(candidate));
+      }) ??
+      stationData.find((st) => norm(st.name) === want);
+    if (!match) return locateLine(line);
+    if (state.chrome === 'expanded' && window.matchMedia('(max-width:820px)').matches) {
+      setChrome('full');
+      const app = document.getElementById('app')!;
+      await Promise.allSettled(app.getAnimations().map((animation) => animation.finished));
+      if (state.selected !== line.id) return false;
+      map.resize();
+    }
+    map.easeTo({
+      center: match.at,
+      zoom: Math.max(map.getZoom(), Math.max(14, MODE_SPECS[line.mode].minzoom)),
+      duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 450,
+    });
+    setStatus(match.name);
+    return true;
+  }
+
+  async function loadLineStations(
+    line: LineRecord,
+  ): Promise<{ name: string; at: [number, number] }[]> {
+    await loadStationIndex();
+    return stationData
+      .filter((st) => st.lines.includes(line.id))
+      .map((st) => ({ name: st.name, at: st.at }));
   }
 
   /**
@@ -2990,6 +3033,8 @@ async function main() {
       select(id, stationName);
     },
     onLocateLine: locateLine,
+    onFocusStation: focusLineStation,
+    loadLineStations,
     onRetryScores: () => refreshCoverage(true),
     onOpenClosure: showClosure,
     onOpenStation: (station) => openStation(station),

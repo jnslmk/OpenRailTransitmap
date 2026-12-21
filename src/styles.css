@@ -679,8 +679,7 @@ select.select:hover {
   clip-path: inset(50%);
 }
 
-.line-heading,
-.line-location {
+.line-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -689,6 +688,46 @@ select.select:hover {
   margin-bottom: 8px;
   font-size: 12px;
   color: var(--muted);
+}
+.line-location {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.line-location-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.line-location[data-in-view='true'] .line-location-status {
+  color: hsl(120 72% 28%);
+}
+.line-locate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border: 1px solid var(--grey);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.line-locate-btn:hover {
+  border-color: var(--accent);
+  background: var(--ground);
+}
+.line-locate-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 .line-heading h2 {
   margin: 0;
@@ -903,18 +942,20 @@ select.select:hover {
   display: none;
 }
 .punct-definition {
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.4;
-  margin: 4px 0;
+  margin: 0;
   color: var(--muted);
 }
 .detail-punctuality .punct-headline {
   flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 4px;
+  gap: 6px 10px;
 }
 .detail-punctuality .punct-pct {
   font-size: 22px;
+  line-height: 1.15;
 }
 .detail-punctuality .punct-window:only-child {
   text-align: left;
@@ -1002,11 +1043,27 @@ select.select:hover {
   align-items: center;
   gap: 8px;
 }
+.detail-title-group {
+  flex: 1;
+  min-width: 0;
+}
 .detail-title {
   flex: 1;
   min-width: 0;
-  font-weight: 500;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1.3;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.detail-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--muted);
   overflow-wrap: anywhere;
 }
 .close {
@@ -1067,16 +1124,38 @@ select.select:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 10px;
+  margin-top: 6px;
+}
+.punct-headline-primary {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 .punct-pct {
   font-size: 26px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.punct-denom {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.3;
+}
 .punct-unit {
   font-size: 13px;
   line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.punct-cancel-elevated {
+  color: hsl(4 72% 36%);
+  font-weight: 600;
+  background: hsl(4 75% 96%);
+  border: 1px solid hsl(4 55% 82%);
+  border-radius: 3px;
+  padding: 2px 6px;
+}
+.punct-bar-wrap {
+  margin-top: 10px;
 }
 
 /* The delay bands, as one bar the width of the whole timetable. Deliberately
@@ -1086,7 +1165,7 @@ select.select:hover {
 .punct-bands {
   display: flex;
   height: 10px;
-  margin: 6px 0 8px;
+  margin: 0 0 6px;
   border-radius: 2px;
   overflow: hidden;
   background: var(--grey);
@@ -1099,29 +1178,68 @@ select.select:hover {
 
 /* Green through amber to red, matching the per-station ramp, with cancelled
    pulled out of the scale entirely - it is a different kind of failure, not a
-   worse degree of lateness. */
+   worse degree of lateness. Calibrated to clear WCAG 1.4.11 (>= 3:1) on both
+   #ffffff and #f2f2f2. */
 .punct-band-punctual {
-  background: hsl(120 70% 38%);
+  background: hsl(120 72% 33%);
 }
 .punct-band-slight {
-  background: hsl(88 60% 45%);
+  background: hsl(88 65% 33%);
 }
 .punct-band-late {
-  background: hsl(38 85% 50%);
+  background: hsl(36 88% 37%);
 }
 .punct-band-severe {
-  background: hsl(4 75% 50%);
+  background: hsl(4 75% 44%);
 }
 .punct-band-cancelled {
-  background: repeating-linear-gradient(45deg, #8a8a8a, #8a8a8a 2px, #b5b5b5 2px, #b5b5b5 4px);
+  background: repeating-linear-gradient(45deg, #666666, #666666 2px, #949494 2px, #949494 4px);
 }
 
 .punct-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 5px 14px;
-  margin-bottom: 10px;
+  margin: 4px 0 8px;
   font-size: 12px;
+}
+.punct-about {
+  margin-top: 8px;
+}
+.punct-about > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+  padding-block: 2px;
+}
+.punct-about > summary:hover {
+  color: var(--ink);
+}
+.punct-provenance {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--grey);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.punct-provenance p {
+  margin: 0;
+}
+.punct-provenance-count {
+  font-weight: 500;
+  color: var(--ink);
+}
+.punct-source {
+  font-size: 11px;
+  line-height: 1.35;
+}
+.punct-source a {
+  color: var(--accent);
 }
 .punct-legend-item {
   display: flex;
@@ -1665,16 +1783,63 @@ tr:last-child > .tt-rail::before {
 }
 
 .punct-facts {
-  margin: 8px 0;
+  margin: 10px 0 0;
   grid-template-columns: auto 1fr;
   font-size: 13px;
 }
-.punct-sub,
-.punct-stations caption {
+.punct-sub {
   margin: 14px 0 6px;
   font-size: 13px;
   font-weight: 500;
   text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.punct-stations-section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--grey);
+}
+.punct-stations-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.punct-stations-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.punct-sort {
+  display: inline-flex;
+  border: 1px solid var(--grey);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--ground);
+}
+.punct-sort-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 7px;
+  cursor: pointer;
+}
+.punct-sort-btn + .punct-sort-btn {
+  border-left: 1px solid var(--grey);
+}
+.punct-sort-btn.on {
+  background: var(--panel);
+  color: var(--ink);
+}
+.punct-stations-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
 }
 .punct-stations {
   border-collapse: collapse;
@@ -1682,28 +1847,69 @@ tr:last-child > .tt-rail::before {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.punct-stations caption span,
 .sample-size {
   display: block;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 400;
-  margin-top: 3px;
-  line-height: 1.3;
+  margin-top: 1px;
+  line-height: 1.25;
 }
 .punct-stations th,
 .punct-stations td {
   border-bottom: 1px solid var(--grey);
   text-align: right;
-  padding: 6px 3px;
+  padding: 4px 3px;
   white-space: nowrap;
   font-weight: 400;
+  vertical-align: middle;
 }
 .punct-stations th:first-child {
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
   padding-left: 0;
+}
+.punct-station-cell {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.punct-station-btn {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+.punct-station-btn:hover .punct-station-name {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.punct-station-name {
+  display: block;
+  line-height: 1.25;
+}
+.punct-tt-btn {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--muted);
+  padding: 0;
+  cursor: pointer;
+}
+.punct-tt-btn:hover {
+  background: var(--ground);
+  color: var(--accent);
 }
 .punct-stations thead th {
   position: sticky;
@@ -1712,18 +1918,47 @@ tr:last-child > .tt-rail::before {
   background: var(--panel);
   box-shadow: inset 0 -1px var(--grey);
   color: var(--muted);
+  padding-block: 6px;
 }
 .punct-stations tr[aria-current] {
   background: var(--ground);
 }
+.punct-share-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+.punct-pct-val {
+  display: inline-block;
+  min-width: 4ch;
+  text-align: right;
+}
 .punct-stations .punct-swatch {
   display: inline-block;
-  margin-right: 4px;
+  vertical-align: middle;
 }
 .punct-value,
 .punct-stations .punct-value {
   font-variant-numeric: tabular-nums;
   font-weight: 500;
+}
+@media (pointer: coarse) {
+  .line-locate-btn,
+  .punct-sort-btn {
+    min-height: 36px;
+    padding-inline: 10px;
+  }
+  .punct-station-btn {
+    min-height: 44px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .punct-tt-btn {
+    width: 36px;
+    height: 36px;
+  }
 }
 
 .attrib .punct-attrib {
@@ -2105,11 +2340,15 @@ body.chrome-hidden .rail-resizer {
   }
   .inspector-head {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
   }
   .inspector-head .detail-head {
     min-width: 0;
     flex: 1;
+  }
+  .inspector-head .line-location {
+    flex: 1 0 100%;
   }
   .inspector-head .inspector-back {
     flex: none;

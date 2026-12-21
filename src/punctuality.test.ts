@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import departureSamples from '../data/punctuality-samples.json' with { type: 'json' };
 import {
   bands,
+  formatOnTimePercent,
   lineDepartureSample,
   lineScore,
+  punctualityColour,
+  routeOrder,
   stationScoreName,
   type LineScore,
   type PunctualityFile,
@@ -129,4 +132,46 @@ test('sampled estimates only fill lines the record does not score', () => {
   assert.deepEqual(merged.lines.b.sampled, recorded.window);
   assert.equal(withSampled(recorded, null), recorded);
   assert.equal(withSampled(recorded, file({ b: score(3) }, 5)), recorded);
+});
+
+test('formatOnTimePercent never displays 100% when late departures exist', () => {
+  assert.equal(formatOnTimePercent(1), 100);
+  assert.equal(formatOnTimePercent(0.999), 99);
+  assert.equal(formatOnTimePercent(0.995), 99);
+  assert.equal(formatOnTimePercent(0.989), 99);
+  assert.equal(formatOnTimePercent(0.984), 98);
+  assert.equal(formatOnTimePercent(0), 0);
+});
+
+test('punctualityColour stays within WCAG 1.4.11 lightness bounds across the ramp', () => {
+  assert.equal(punctualityColour(1), 'hsl(120 72% 33%)');
+  assert.equal(punctualityColour(0.75), 'hsl(60 72% 32%)');
+  assert.equal(punctualityColour(0.5), 'hsl(0 72% 33%)');
+});
+
+test('routeOrder chains stations geographically from the named terminus and falls back alphabetically', () => {
+  const multi: LineScore = {
+    aggregate: { ...sample, cancelRate: 0 },
+    hist: [100, 0, 0, 0],
+    stations: {
+      Radeklint: sample,
+      Ackerstraße: sample,
+      'Helmstedter Straße': sample,
+      Rathaus: sample,
+    },
+  };
+  const stops = [
+    { name: 'Helmstedter Straße', at: [10.55, 52.25] as [number, number] },
+    { name: 'Ackerstraße', at: [10.54, 52.255] as [number, number] },
+    { name: 'Rathaus', at: [10.525, 52.264] as [number, number] },
+    { name: 'Radeklint', at: [10.515, 52.266] as [number, number] },
+  ];
+  assert.deepEqual(
+    routeOrder(multi, stops, 'Helmstedter Straße – Radeklint').map(([n]) => n),
+    ['Helmstedter Straße', 'Ackerstraße', 'Rathaus', 'Radeklint'],
+  );
+  assert.deepEqual(
+    routeOrder(multi, [], 'Helmstedter Straße – Radeklint').map(([n]) => n),
+    ['Ackerstraße', 'Helmstedter Straße', 'Radeklint', 'Rathaus'],
+  );
 });

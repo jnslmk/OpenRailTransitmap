@@ -176,6 +176,101 @@ export function worstFirst(score: LineScore): [string, StationScore][] {
   );
 }
 
+/**
+ * Format an on-time share (0..1) as an integer percentage without ever
+ * displaying 100% when any late departures were recorded.
+ */
+export function formatOnTimePercent(onTime: number): number {
+  if (onTime >= 1) return 100;
+  if (onTime <= 0) return 0;
+  return Math.min(99, Math.round(onTime * 100));
+}
+
+/**
+ * On-time share to a colour, ramped over 50%-100%. Lightness is calibrated so
+ * every swatch across red -> amber -> green clears WCAG 1.4.11 (>= 3:1) against
+ * both #ffffff panel surfaces and #f2f2f2 ground highlights.
+ */
+export function punctualityColour(onTime: number): string {
+  const scaled = Math.min(1, Math.max(0, (onTime - 0.5) / 0.5));
+  const hue = Math.round(scaled * 120); // 0 red -> 120 green
+  const lightness = hue >= 45 && hue <= 95 ? 32 : 33;
+  return `hsl(${hue} 72% ${lightness}%)`;
+}
+
+/**
+ * Order a line's scored stations geographically along the corridor using a
+ * nearest-neighbor chain seeded at the terminus named first in `lineName` (when
+ * coordinates are available), falling back to German alphabetical order.
+ */
+export function routeOrder(
+  score: LineScore,
+  stops: readonly { name: string; at: [number, number] }[] = [],
+  lineName = '',
+): [string, StationScore][] {
+  const entries = Object.entries(score.stations);
+  if (entries.length <= 1) return entries;
+
+  const coords = new Map<string, [number, number]>();
+  for (const st of stops) {
+    const matched = stationScoreName(score, st.name);
+    if (matched && !coords.has(matched)) coords.set(matched, st.at);
+  }
+
+  if (coords.size < 2) {
+    return entries.sort(([an], [bn]) => an.localeCompare(bn, 'de'));
+  }
+
+  const dist2 = (a: [number, number], b: [number, number]) => {
+    const dx = (a[0] - b[0]) * Math.cos((((a[1] + b[1]) / 2) * Math.PI) / 180);
+    const dy = a[1] - b[1];
+    return dx * dx + dy * dy;
+  };
+
+  const positioned = entries.filter(([name]) => coords.has(name));
+  const unpositioned = entries
+    .filter(([name]) => !coords.has(name))
+    .sort(([an], [bn]) => an.localeCompare(bn, 'de'));
+
+  // Pick a starting terminus: prefer the first endpoint named in `lineName`
+  // (e.g. "Helmstedter Straße – Radeklint"), without splitting hyphenated stop names.
+  const firstEnd = lineName.split(/(?:\s*[–—]\s*|\s+-\s+)/)[0]?.trim();
+  let startName = firstEnd ? stationScoreName(score, firstEnd) : undefined;
+  if (!startName || !coords.has(startName)) {
+    startName = positioned.slice().sort(([an], [bn]) => {
+      const a = coords.get(an)!;
+      const b = coords.get(bn)!;
+      return a[0] - b[0] || a[1] - b[1];
+    })[0][0];
+  }
+
+  const remaining = new Map(positioned);
+  const ordered: [string, StationScore][] = [];
+  let currentName = startName;
+  while (remaining.size) {
+    const stScore = remaining.get(currentName);
+    if (stScore) {
+      ordered.push([currentName, stScore]);
+      remaining.delete(currentName);
+    }
+    if (!remaining.size) break;
+    const curAt = coords.get(currentName)!;
+    let bestName = '';
+    let bestDist = Infinity;
+    for (const [candName] of remaining) {
+      const d = dist2(curAt, coords.get(candName)!);
+      if (d < bestDist) {
+        bestDist = d;
+        bestName = candName;
+      }
+    }
+    if (!bestName) break;
+    currentName = bestName;
+  }
+
+  return [...ordered, ...unpositioned];
+}
+
 export interface Band {
   key: 'punctual' | 'slight' | 'late' | 'severe' | 'cancelled';
   /** Share of all scheduled departures, 0..1. */

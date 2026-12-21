@@ -13,7 +13,9 @@ export interface Strings {
   moreMatches: (n: number) => string;
   showFiltered: string;
   showLine: string;
-  lineOutside: string;
+  lineInView: string;
+  lineOutsideShort: string;
+  centeredOnMap: string;
   locateFailed: string;
   retry: string;
   coverage: string;
@@ -76,6 +78,7 @@ export interface Strings {
   operatorsAllOff: string;
   closuresOff: string;
   details: string;
+  lineDetails: string;
   loadingPunctuality: string;
   punctualityInDetails: string;
   uicRef: string;
@@ -104,20 +107,31 @@ export interface Strings {
   liveAttribution: string;
   punctuality: string;
   onTimeShare: string;
+  onTimeOfRan: string;
+  aboutPunctuality: (threshold: number, sampled: boolean) => string;
   typicalDelay: string;
   oneInTen: string;
   typicalShort: string;
   p90Short: string;
-  byStation: string;
+  typicalColLabel: string;
+  p90ColLabel: string;
+  stationsHeading: string;
+  sortStationsLabel: string;
+  sortWorstFirst: string;
+  sortRouteOrder: string;
+  focusStationOnMap: (name: string) => string;
+  stationTimetable: (name: string) => string;
+  stationSwatchKey: string;
   noPunctuality: string;
   punctualityAttribution: string;
   band: Record<'punctual' | 'slight' | 'late' | 'severe' | 'cancelled', string>;
   punctualityWindow: (months: number, to: string) => string;
+  punctualityRange: (from: string, to: string) => string;
+  punctualityMetaLine: (range: string, n: number, sampled: boolean) => string;
   onTimeExplainer: (threshold: number) => string;
-  departureCount: (n: number) => string;
+  onTimeZero: string;
   sampledNote: string;
   sampledDepartures: (n: number) => string;
-  sampledCount: (n: number) => string;
   sampleCoverage: string;
   samplePunctuality: string;
   sampleOnTime: (threshold: number) => string;
@@ -329,11 +343,13 @@ const STRINGS: Strings = {
   stationsNearby: 'Stations in loaded map tiles',
   stationsNationwide: 'Stations nationwide',
   loadingStations: 'Searching stations…',
-  stationSearchHint: 'No matching stations here. Move the map or zoom in to search more stops.',
+  stationSearchHint: 'No stops here. Pan or zoom in.',
   moreMatches: (n) => `Show ${n} more`,
   showFiltered: 'Enable and show',
   showLine: 'Show on map',
-  lineOutside: 'This line is outside the map view or hidden at this zoom level',
+  lineInView: 'In map view',
+  lineOutsideShort: 'Outside map view',
+  centeredOnMap: 'Centered on map',
   locateFailed: 'Route location unavailable',
   retry: 'Retry',
   coverage: 'Punctuality available',
@@ -342,18 +358,17 @@ const STRINGS: Strings = {
   delayBreakdown: 'Delay breakdown',
   possibleReasons: 'Possible reasons',
   anotherDay: 'Try another day above.',
-  noTrainChanges: 'No train changes confirmed in this plan. Check your timetable.',
+  noTrainChanges: 'No train changes confirmed. Check timetable.',
   coverageUnknown: 'Punctuality data unavailable',
   stationScore: (threshold, period) =>
-    `Under ${threshold} min late at this station, excluding cancellations. ${period}.`,
+    `Under ${threshold} min late, excl. cancellations (${period}).`,
   stationShare: (pct) => `${pct}% on time`,
   noStationScore: 'No station record',
   scheduled: (n) => `${n.toLocaleString('en')} scheduled departures`,
-  delayKey:
-    'Delays are for departures that ran. One in ten departures was at least as late as the last column shows.',
+  delayKey: 'Ran departures only; cancellations line-wide',
   atLeast: (delay) => `at least ${delay}`,
   pastPlan: (effect) => `Past plan: ${effect}`,
-  planExpired: 'The planned end date has passed. Check DB InfraGO for current restrictions.',
+  planExpired: 'Planned end date passed. Check DB InfraGO.',
   undatedPlan: 'Construction plan date unavailable',
   operatorOnly: (n) => `Only ${n} operator${n === 1 ? '' : 's'}`,
   planResults: (n) => `Show ${n} journey${n === 1 ? '' : 's'}`,
@@ -400,13 +415,14 @@ const STRINGS: Strings = {
   operatorsAllOff: 'All operators off',
   closuresOff: 'Closures off',
   details: 'Details',
+  lineDetails: 'Line details',
   loadingPunctuality: 'Loading punctuality…',
   punctualityInDetails: 'Punctuality in details',
   uicRef: 'UIC',
   stopRef: 'Stop ID',
   // Said instead of going quiet: a score file that failed to load is a fact
   // about the panel, and an empty section reads as "nothing to say".
-  punctualityUnavailable: 'Punctuality record unavailable',
+  punctualityUnavailable: 'Punctuality unavailable. Check connection and retry.',
   fullscreen: 'Fullscreen',
   exitFullscreen: 'Exit fullscreen',
   locate: 'Show my location',
@@ -425,17 +441,22 @@ const STRINGS: Strings = {
   departuresUnavailable: 'Departures unavailable right now',
   noDepartures: 'No departures found',
   cancelled: 'Cancelled',
-  scheduledOnly: 'No live estimate available. Scheduled time shown.',
+  scheduledOnly: 'Scheduled time (no live data)',
   platform: (n: string) => `Pl. ${n}`,
   liveAttribution: 'Departures via <a href="https://transitous.org">Transitous</a>',
   punctuality: 'Punctuality',
   onTimeShare: 'On time',
+  onTimeOfRan: 'of departures that ran',
+  aboutPunctuality: (threshold, sampled) =>
+    sampled ? `Under ${threshold} min, sampled (source)` : `Under ${threshold} min (source)`,
   // Median, not mean: on this distribution the mean is worse than the trip
   // about 70% of riders actually get.
   typicalDelay: 'Typical delay',
   oneInTen: '1 in 10 departures',
   typicalShort: 'Typical',
   p90Short: '1 in 10',
+  typicalColLabel: 'Typical delay in minutes',
+  p90ColLabel: '1 in 10 departures delay in minutes',
   band: {
     punctual: 'To the minute',
     slight: '1–5 min',
@@ -443,27 +464,32 @@ const STRINGS: Strings = {
     severe: '16 min or more',
     cancelled: 'Cancelled',
   },
-  byStation: 'Stations with the lowest punctuality first',
+  stationsHeading: 'By station',
+  sortStationsLabel: 'Station order',
+  sortWorstFirst: 'Worst first',
+  sortRouteOrder: 'Route order',
+  focusStationOnMap: (name) => `Show ${name} on map`,
+  stationTimetable: (name) => `View timetable from ${name}`,
+  stationSwatchKey: 'Swatch: green ≥95%, amber ~75%, red ≤50%',
   noPunctuality: 'No punctuality record for this line',
   punctualityAttribution:
     'Punctuality: <a href="https://huggingface.co/datasets/piebro/deutsche-bahn-data">Deutsche Bahn open data</a> (CC BY 4.0), long-distance lines: <a href="https://gtfs.de/">DELFI e.V. via gtfs.de</a> (CC BY 4.0), estimates: <a href="https://gtfs.de/de/realtime/">gtfs.de live data</a> (CC BY-SA 4.0) via <a href="https://mirror.traines.eu/">mirror.traines.eu</a>',
   punctualityWindow: (months, to) => `${months} month${months === 1 ? '' : 's'} to ${to}`,
+  punctualityRange: (from, to) => (from === to ? to : `${from} – ${to}`),
+  punctualityMetaLine: (range, n, sampled) =>
+    `${range} (${n.toLocaleString('en')} ${sampled ? 'sampled' : 'scheduled'})`,
   onTimeExplainer: (threshold) => `Under ${threshold} min late, excluding cancellations.`,
-  // The interface is English, so its numbers are grouped and pointed the
-  // English way even though every name in them is German.
-  departureCount: (n) => `${n.toLocaleString('en')} scheduled`,
-  sampledNote:
-    'Estimated from live delay predictions on every fifth day, not from recorded departure times.',
+  onTimeZero: 'On time (0 min)',
+  sampledNote: 'Estimated from live predictions every 5th day.',
   sampledDepartures: (n) => `${n.toLocaleString('en')} sampled departures`,
-  sampledCount: (n) => `${n.toLocaleString('en')} sampled`,
   sampleCoverage: 'Short punctuality sample available',
   samplePunctuality: 'Punctuality sample',
-  sampleOnTime: (threshold) => `of departure predictions were under ${threshold} minutes late`,
+  sampleOnTime: (threshold) => `under ${threshold} min late`,
   sampleMedianDelay: 'Median predicted delay',
   sampleP90Delay: '90th percentile predicted delay',
   samplePredictionCount: (predicted) => `${predicted.toLocaleString('en')} departure predictions`,
   samplePredictionCoverage: (predicted, scheduled) =>
-    `${predicted.toLocaleString('en')} of ${scheduled.toLocaleString('en')} scheduled departures had a prediction (${(predicted / scheduled).toLocaleString('en', { style: 'percent', maximumFractionDigits: 1 })}).`,
+    `${predicted.toLocaleString('en')} / ${scheduled.toLocaleString('en')} predicted (${(predicted / scheduled).toLocaleString('en', { style: 'percent', maximumFractionDigits: 1 })})`,
   sampleAttribution: {
     flixbus:
       'Archived predictions from <a href="https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1">FlixBus France</a> (ODbL) via <a href="https://mirror.traines.eu/flixbus-gtfs-rt/">mirror.traines.eu</a>.',
@@ -478,8 +504,7 @@ const STRINGS: Strings = {
   timetableEmpty: (ref, day) => `No ${ref} departures found for ${day}.`,
   // Both are ordinary, and the feed does not say which: claiming "does not
   // run" would be wrong for a line it files under another number.
-  timetableEmptyHint:
-    'It may not run that day, the timetable for that date may not be published yet, or the source may list it under another number.',
+  timetableEmptyHint: 'May not run this day, not published yet, or listed under another number.',
   timetableWeek: 'Day',
   timetableDate: 'Choose a date',
   timetableToday: 'Today',
@@ -510,8 +535,8 @@ const STRINGS: Strings = {
   timetableWait: (arrival, mins) => `arrives ${arrival}, waits ${mins} min`,
   timetableSource: (stops, live) =>
     live
-      ? `Scheduled times for services calling at ${stops}, with live delays for trains running now or within three hours. Timetable via Transitous.`
-      : `Scheduled times, without live delays, for services calling at ${stops}. Timetable via Transitous.`,
+      ? `Scheduled for ${stops}, with live delays within 3 h (Transitous).`
+      : `Scheduled for ${stops}, no live delays (Transitous).`,
   timetableLate: (mins) => `${mins} min late`,
   timetableOnTime: 'On time',
   timetableExpected: 'expected',
@@ -555,7 +580,7 @@ const STRINGS: Strings = {
   closureAttribution:
     'Construction: <a href="https://strecken-info.de">DB InfraGO strecken.info</a>',
   closureLegendSingle: 'One track only (zoom 6+)',
-  closureLegendBands: 'Thicker the longer it runs: days, weeks, months',
+  closureLegendBands: 'Thicker = longer (days, weeks, months)',
   closureSpan: (days) =>
     days < 14
       ? `${days} day${days === 1 ? '' : 's'}`
@@ -584,8 +609,7 @@ const STRINGS: Strings = {
   closureProjectSearch: 'Search DB construction projects',
   // Said rather than implied. DB publishes project pages, not possessions, and
   // its search matches the prose on them - so this is a lead, not a citation.
-  closureProjectNote:
-    'Search DB InfraGO projects near this place. Results may include unrelated works.',
+  closureProjectNote: 'DB InfraGO projects nearby (may include unrelated works).',
   closureRegister: 'DB InfraGO strecken.info',
   coachAttribution: 'Coach: <a href="https://global.flixbus.com">FlixMobility Tech GmbH</a>',
   // The marks are trademarks of the companies they name; the map shows them to
@@ -647,30 +671,27 @@ const STRINGS: Strings = {
     return `Up to ${mins} each end${carriage ? ', on board' : ''}`;
   },
   // The control is named by what it decides, not by the parameter it sets.
-  planBikeQuestion: 'How far will you ride at each end?',
+  planBikeQuestion: 'Max cycling time at each end',
   planBikeNone: 'No bike',
   planBikeMinutes: (n) =>
     n >= 60 ? `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}` : `${n} min`,
   planCarriage: 'Take the bike on board',
   // Said plainly, because turning this on can empty the results for a reason
   // that is nothing to do with the journey - see docs/spike-transitous.md.
-  planCarriageNote:
-    'Most German timetables do not say whether bikes are allowed. ' +
-    'This filter excludes those services, so you may see fewer results.',
+  planCarriageNote: 'Most timetables omit bike rules, so this filter hides many services.',
   planSubmit: 'Find routes',
   planRefresh: 'Refresh routes',
   planLoading: 'Finding routes…',
   planFailed: 'Could not reach the routing service',
-  planSharedUnavailable: 'We couldn’t verify the shared journey. Current results are shown below.',
-  planSharedEmpty:
-    'We couldn’t verify the shared journey. No routes were found. Try refreshing routes.',
+  planSharedUnavailable: 'Could not verify shared journey. Current results shown.',
+  planSharedEmpty: 'Could not verify shared journey. Try refreshing.',
   planNothing: 'No journeys found',
-  planNeedBoth: 'Choose where you are starting and where you are going',
+  planNeedBoth: 'Choose origin and destination',
   planEarlier: 'Earlier',
   planLater: 'Later',
   planTransfers: (n) => (n === 0 ? 'direct' : n === 1 ? '1 change' : `${n} changes`),
   planNoTransitChanges: 'No transit changes',
-  planPriceCheckOperator: 'Check the fare with the operator',
+  planPriceCheckOperator: 'Check operator for fare',
   planRiding: (mins) => `${mins} riding`,
   planWholeWayBike: 'Cycle the whole way',
   planWholeWayWalk: 'Walk the whole way',
@@ -689,8 +710,7 @@ const STRINGS: Strings = {
   planArrival: 'Arrive',
   planDeparture: 'Depart',
   planTimeUnknown: 'Time not published',
-  planJourneyColours:
-    'Journey leg colours differ from official line colours. Select a leg or change on the map or in the list.',
+  planJourneyColours: 'Leg colours differ from line colours. Select a leg or change to inspect.',
   planAlternative: (dur: string) => `Alt, ${dur}`,
   planStart: 'Start',
   planDTicketBadge: 'D-Ticket',
@@ -702,20 +722,20 @@ const STRINGS: Strings = {
   planPriceEst: (price, cardLabel) =>
     cardLabel ? `Est. ~${price} (${cardLabel})` : `Est. ~${price}`,
   planPriceEstFree: (cardLabel) => `€0 (${cardLabel})`,
-  planPriceEstNote: 'Distance-based DB Flexpreis estimate; check bahn.de for live Sparpreis.',
+  planPriceEstNote: 'DB Flexpreis estimate; check bahn.de for Sparpreis.',
   planPriceCheck: 'Live price on bahn.de',
   planPriceCheckFlix: 'Live price on FlixBus',
   planBuyTicketBahn: 'Buy ticket on bahn.de',
   planBuyTicketFlix: 'Buy ticket on FlixBus',
   planReliability: 'Connection reliability',
-  planReliabilityOnTime: (threshold) => `likely on time (under ${threshold} min late)`,
+  planReliabilityOnTime: (threshold) => `likely on time (<${threshold} min)`,
   planAllTransfersCatch: (pct) => `Catching all connections: ${pct}%`,
-  planTransferCatch: (pct, mins) => `${pct}% likely to catch (${mins} min transfer)`,
-  planTransferUnknown: (mins) => `${mins} min transfer, reliability unavailable`,
+  planTransferCatch: (pct, mins) => `${pct}% catch chance (${mins} min)`,
+  planTransferUnknown: (mins) => `${mins} min transfer (no data)`,
   planLegOnTime: (pct) => `${pct}% on time`,
-  planReliabilityPartial: (scored, total) => `Based on ${scored} of ${total} transit legs`,
-  planReliabilityUnavailable: 'No historical data for these services',
-  planReliabilityAdjustedNote: 'Adjusted for time of day and day of week from DB network patterns',
+  planReliabilityPartial: (scored, total) => `${scored} of ${total} legs scored`,
+  planReliabilityUnavailable: 'No reliability data',
+  planReliabilityAdjustedNote: 'Adjusted by time of day and weekday',
   planTimeOfDay: {
     night: 'Night (00–05)',
     morning: 'Morning peak (06–09)',
