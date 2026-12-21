@@ -142,9 +142,12 @@ async function goto(page, hash, query = '') {
   // The first idle is the one that counts what is in view; before it the legend
   // is still showing national totals.
   await settle(page, 0);
-  // The modes and operators live behind a native disclosure now, and a closed
-  // one renders neither: a row read as invisible would make every count a lie.
-  // Opening it is one real action on the summary, which is what a reader does.
+  // The modes and operators live behind a native disclosure on Explore, and a
+  // closed one renders neither: a row read as invisible would make every count
+  // a lie. Switch to Explore and open it the way a reader does.
+  if (await page.evaluate(() => !!document.getElementById('panel-explore')?.hidden)) {
+    await page.click('#tab-explore');
+  }
   if (!(await page.evaluate(() => !!document.querySelector('details.filter-disclosure')?.open))) {
     await page.click('details.filter-disclosure > summary');
   }

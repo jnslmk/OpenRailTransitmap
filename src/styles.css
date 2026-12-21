@@ -446,12 +446,26 @@ h2 {
 .search,
 .select {
   width: 100%;
-  padding: 8px 10px;
+  min-height: 36px;
+  padding: 7px 10px;
   border: 1px solid var(--grey);
   border-radius: 4px;
   font: inherit;
-  background: #fff;
+  line-height: 1.25;
+  background: var(--panel);
   color: var(--ink);
+}
+select.select {
+  appearance: none;
+  padding-right: 32px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b6b6b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6 -6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px 16px;
+  cursor: pointer;
+}
+select.select:hover {
+  border-color: var(--accent);
 }
 .search:focus,
 .select:focus {
@@ -870,7 +884,6 @@ h2 {
   color: var(--accent);
 }
 .local-lines > summary,
-.plan-options summary,
 .punct-breakdown summary,
 .closure-links summary,
 .closure-history summary,
@@ -888,9 +901,6 @@ h2 {
 }
 .local-lines .line-heading h2 {
   display: none;
-}
-.plan-options[open] > * + * {
-  margin-top: 8px;
 }
 .punct-definition {
   font-size: 13px;
@@ -2450,8 +2460,12 @@ body.chrome-hidden .rail-resizer {
   display: flex;
   gap: 6px;
 }
+.plan-at .select {
+  padding-inline: 8px;
+  font-size: 13px;
+}
 .plan-date {
-  flex: 1.4;
+  flex: 1.15;
   min-width: 0;
 }
 .plan-time {
@@ -2459,10 +2473,99 @@ body.chrome-hidden .rail-resizer {
   min-width: 0;
 }
 
-.plan-bike {
+.plan-disclosures {
+  margin-inline: -12px;
+  border-top: 1px solid var(--grey);
+  border-bottom: 1px solid var(--grey);
+}
+.plan-disclosures > details + details {
+  border-top: 1px solid var(--grey);
+}
+.plan-disclosures > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 12px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.12s ease;
+}
+.plan-disclosures > details > summary::-webkit-details-marker {
+  display: none;
+}
+.plan-disclosures > details > summary:hover {
+  background: color-mix(in srgb, var(--ground) 65%, var(--panel));
+}
+.plan-disclosure-label {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.plan-disclosure-label > svg {
+  flex: none;
+  color: var(--muted);
+}
+.plan-disclosure-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.plan-disclosures > details.is-active .plan-disclosure-summary,
+.plan-disclosures > details.is-active .plan-disclosure-label > svg {
+  color: var(--accent);
+  font-weight: 500;
+}
+.plan-disclosure-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+.plan-disclosures > details[open] > summary .plan-disclosure-chevron {
+  transform: rotate(180deg);
+}
+.plan-disclosure-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid color-mix(in srgb, var(--grey) 65%, var(--panel));
+  background: color-mix(in srgb, var(--ground) 45%, var(--panel));
+}
+.plan-option-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.plan-option-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.plan-options .row {
+  gap: 4px;
+}
+.plan-options .chip {
+  padding: 4px 7px;
+}
+
+.plan-bike {
+  gap: 8px;
+}
+.plan-bike-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
 }
 .plan-slider {
   display: flex;
@@ -2484,13 +2587,14 @@ body.chrome-hidden .rail-resizer {
 }
 
 .plan-submit {
+  min-height: 38px;
   padding: 9px 12px;
   font: inherit;
   font-weight: 500;
   color: #fff;
   background: var(--accent);
   border: 0;
-  border-radius: 3px;
+  border-radius: 4px;
   cursor: pointer;
 }
 
@@ -2498,6 +2602,13 @@ body.chrome-hidden .rail-resizer {
   background: var(--grey);
   color: color-mix(in srgb, var(--muted) 75%, var(--ink));
   cursor: default;
+}
+
+@media (pointer: coarse) {
+  .plan-disclosures > details > summary,
+  .plan-submit {
+    min-height: 44px;
+  }
 }
 
 /* --- results -------------------------------------------------------------- */
@@ -2741,9 +2852,6 @@ body.chrome-hidden .rail-resizer {
 .itin-fare.is-dticket {
   background: rgba(0, 158, 115, 0.14);
   color: #006b4e;
-}
-.plan-bahncard {
-  margin-top: 6px;
 }
 .itin-ticket {
   display: flex;
@@ -3102,6 +3210,7 @@ body.chrome-hidden .rail-resizer {
 
 /* Inset focus stays visible inside clipped map and disclosure surfaces. */
 details.filter-disclosure > summary:focus-visible,
+.plan-disclosures > details > summary:focus-visible,
 .maplibregl-canvas:focus-visible,
 .map-credits summary:focus-visible,
 .map-credits a:focus-visible,

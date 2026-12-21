@@ -185,7 +185,7 @@ async function autocomplete(page) {
       );
     };
     try {
-      await page.goto(`${BASE}?tab=plan`, { waitUntil: 'load' });
+      await page.goto(BASE, { waitUntil: 'load' });
       await ready(page);
       const controls = await page.$$eval('.plan-field input', (inputs) =>
         inputs.map((input) => ({
@@ -234,7 +234,7 @@ async function autocomplete(page) {
       );
 
       // Start with no committed destination so selecting origin does not plan.
-      await page.goto(`${BASE}?tab=plan`, { waitUntil: 'load' });
+      await page.goto(BASE, { waitUntil: 'load' });
       await ready(page);
       await page.fill(from, 'Braunsch');
       await active(from, 'Braunschweig Hbf');
@@ -618,7 +618,7 @@ async function journeyLegibility(page) {
             'changing itinerary resets focused-leg state',
           );
           eq(await page.locator('.interchange').count(), 0, 'single transit journey has no change');
-          await page.locator('.tab').first().click();
+          await page.locator('#tab-explore').click();
           const restored = await page.evaluate(() => ({
             opacity: window.__map.getPaintProperty('route-regional', 'line-opacity'),
             tram: window.__map.getLayoutProperty('route-tram', 'visibility'),
@@ -633,7 +633,7 @@ async function journeyLegibility(page) {
             restored.filters.every((filter) => filter.at(-1) === true),
             'Explore restores station filters',
           );
-          await page.locator('.tab').nth(1).click();
+          await page.locator('#tab-plan').click();
           await page.locator('.itin').nth(1).click();
           eq(
             await page.evaluate(() =>
@@ -743,18 +743,12 @@ async function journeyLegibility(page) {
         await page.waitForSelector('.itin');
         eq(planRequests, initialRequests + 5, 'refresh retries an errored search');
 
-        await page.goto(`${BASE}?tab=plan`, { waitUntil: 'load' });
+        await page.goto(BASE, { waitUntil: 'load' });
         await ready(page);
         check(await refresh.isHidden(), 'refresh is absent without a journey');
+        await page.click('.plan-bike-disclosure > summary');
         const slider = page.locator('.plan-range');
         const carry = page.locator('.plan-bike input[type="checkbox"]');
-        await carry.check();
-        await slider.press('Home');
-        check(
-          (await carry.isDisabled()) && !(await carry.isChecked()),
-          'No bike clears and disables carriage immediately',
-        );
-        check(!new URL(page.url()).searchParams.has('carry'), 'walking link omits carriage');
         await slider.press('End');
         eq(
           await slider.getAttribute('aria-valuetext'),
@@ -762,6 +756,13 @@ async function journeyLegibility(page) {
           '90 minutes has a single interpretation',
         );
         check(await carry.isEnabled(), 'cycling enables carriage without needing endpoints');
+        await carry.check();
+        await slider.press('Home');
+        check(
+          (await carry.isDisabled()) && !(await carry.isChecked()),
+          'No bike clears and disables carriage immediately',
+        );
+        check(!new URL(page.url()).searchParams.has('carry'), 'walking link omits carriage');
       },
     );
     releaseRefresh?.();
@@ -916,13 +917,16 @@ async function run(page) {
     const tabs = await page.$$eval('.tab', (n) => n.map((x) => x.textContent));
     check(tabs.includes('Plan'), 'a Plan tab exists', JSON.stringify(tabs));
 
-    const modes = await page.$$eval('.toggle .label', (n) => n.map((x) => x.textContent));
-    check(modes.includes('Long-distance coach'), 'coach has a legend row', JSON.stringify(modes));
-
-    await page.click('.tab:nth-child(2)');
     await page.waitForSelector('.plan-form', { timeout: 10000 });
     const chips = await page.$$eval('.plan-form .chip', (n) => n.map((x) => x.textContent));
     check(chips.includes('Coach'), 'coach can be routed on', JSON.stringify(chips));
+
+    await page.click('#tab-explore');
+    const modes = await page.$$eval('.toggle .label', (n) => n.map((x) => x.textContent));
+    check(modes.includes('Long-distance coach'), 'coach has a legend row', JSON.stringify(modes));
+
+    await page.click('#tab-plan');
+    await page.waitForSelector('.plan-form', { timeout: 10000 });
   });
 
   await testCase('typing a place name offers places to start from', async () => {
@@ -1003,6 +1007,7 @@ async function run(page) {
     check(n > 0, 'itineraries came back', `${n}`);
 
     await page.click('.plan-edit');
+    await page.click('.plan-bike-disclosure > summary');
     const readout = await page.$eval('.plan-readout', (x) => x.textContent);
     eq(readout, '45 min', 'the bike slider restored from the link');
 
@@ -1050,19 +1055,21 @@ async function run(page) {
   await testCase('the plan survives being shared', async () => {
     const url = page.url();
     const q = new URL(url).searchParams;
-    eq(q.get('tab'), 'plan', 'the tab is in the URL');
+    eq(q.get('tab'), null, 'the default Plan tab is omitted from the URL');
     check(!!q.get('from') && !!q.get('to'), 'both ends are in the URL', url);
     check(q.get('journey') !== null, 'the drawn itinerary is in the URL', url);
   });
 
-  await testCase('a fresh visit plans with a bike, not without one', async () => {
-    // Regression: `Number(null)` is 0 and 0 is a valid slider step, so reading
-    // an absent `bike` parameter as a number turned every plain visit into
-    // "no bike" - silently disabling the one thing this planner is for.
-    await page.goto(`${BASE}?tab=plan`, { waitUntil: 'load' });
+  await testCase('a fresh visit defaults to no bike behind a collapsed disclosure', async () => {
+    await page.goto(BASE, { waitUntil: 'load' });
     await ready(page);
+    const open = await page.$eval('.plan-bike-disclosure', (d) => d.open);
+    eq(open, false, 'the bike controls start collapsed');
+    const summary = await page.$eval('.plan-bike-disclosure > summary', (s) => s.textContent);
+    check(/off/i.test(summary ?? ''), 'the summary says bike is off', summary ?? '');
+    await page.click('.plan-bike-disclosure > summary');
     const readout = await page.$eval('.plan-readout', (x) => x.textContent);
-    eq(readout, '30 min', 'the bike slider defaults to riding, not to walking');
+    eq(readout, 'No bike', 'the bike slider defaults to no bike');
   });
 }
 

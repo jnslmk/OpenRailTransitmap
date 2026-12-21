@@ -243,7 +243,12 @@ export interface Strings {
     bc50: string;
     bc100: string;
   };
+  planOptions: string;
   planBike: string;
+  planBikeLabel: string;
+  planBikeHint: string;
+  planBikeOffSummary: string;
+  planBikeActiveSummary: (n: number, carriage: boolean) => string;
   planBikeQuestion: string;
   planBikeNone: string;
   planBikeMinutes: (n: number) => string;
@@ -632,7 +637,15 @@ const STRINGS: Strings = {
     bc50: 'BC50',
     bc100: 'BC100',
   },
+  planOptions: 'Options',
   planBike: 'Bike at each end',
+  planBikeLabel: 'Bike',
+  planBikeHint: 'Cycle to or from stations instead of only walking.',
+  planBikeOffSummary: 'Off',
+  planBikeActiveSummary: (n, carriage) => {
+    const mins = n >= 60 ? `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}` : `${n} min`;
+    return `Up to ${mins} each end${carriage ? ', on board' : ''}`;
+  },
   // The control is named by what it decides, not by the parameter it sets.
   planBikeQuestion: 'How far will you ride at each end?',
   planBikeNone: 'No bike',

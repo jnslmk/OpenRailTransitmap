@@ -1723,7 +1723,9 @@ async function scenarioInteractions(profileName, base, { runs }) {
   const th = THRESHOLDS[profileName];
   const phone = PROFILES[profileName].touch;
   const reps = Math.max(8, runs);
-  const h = await openApp(profileName, base, hashFor(CITIES.hannover, 11));
+  const h = await openApp(profileName, base, hashFor(CITIES.hannover, 11), {
+    query: '?tab=explore',
+  });
   const { page } = h;
   const click = async (sel) => (phone ? page.tap(sel) : page.click(sel));
   const S = (name, samples, extra) => summarizeActs(name, profileName, samples, th, extra);
@@ -1887,7 +1889,9 @@ async function scenarioInteractions(profileName, base, { runs }) {
       m = [];
     // Health check with the user's real motion preference: the map must survive opening a station.
     {
-      const probe = await openApp(profileName, base, hashFor(CITIES.hannover, 11));
+      const probe = await openApp(profileName, base, hashFor(CITIES.hannover, 11), {
+        query: '?tab=explore',
+      });
       await probe.page.fill('input.search', 'hannover');
       await probe.page
         .waitForSelector('.station-matches .line-row[data-stop]', { timeout: 5000 })
