@@ -1835,12 +1835,6 @@ tr:last-child > .tt-rail::before {
   background: var(--panel);
   color: var(--ink);
 }
-.punct-stations-note {
-  margin: 0 0 8px;
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--muted);
-}
 .punct-stations {
   border-collapse: collapse;
   width: 100%;
