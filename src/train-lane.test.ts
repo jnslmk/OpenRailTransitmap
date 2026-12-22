@@ -151,3 +151,18 @@ test('the first render after moveend drops the grid once, and idle never does', 
   query();
   assert.equal(fake.queries, 3, 'no extra drop remains after the first render');
 });
+
+test('the initial grid is dropped on the first render even without a prior moveend event', () => {
+  const fake = fakeMap([{ lat: 0.01, line: 'a' }]);
+  const map = asMap(fake);
+  const query = () => trainLanePoint(map, [0, 0], 'regional', 'a');
+
+  query();
+  assert.equal(fake.queries, 1);
+  fake.emit('render');
+  query();
+  assert.equal(fake.queries, 2, 'handles a first query triggered inside moveend');
+  fake.emit('render');
+  query();
+  assert.equal(fake.queries, 2, 'drops only once until the next moveend');
+});

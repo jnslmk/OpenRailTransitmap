@@ -70,7 +70,8 @@ function cacheFor(map: MapLibre): globalThis.Map<Mode, Grid> {
     // `moveend` fires before MapLibre updates its tile managers, and tiles
     // restored from its memory cache fire no `sourcedata` event. Drop once on
     // the first `render` after `moveend`, not on `idle` (train repaints trigger it).
-    let dropNextRender = false;
+    // Start armed in case the first query runs inside an in-progress `moveend`.
+    let dropNextRender = true;
     map.on('moveend', () => {
       dropNextRender = true;
     });
