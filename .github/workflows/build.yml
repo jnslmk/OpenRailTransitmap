@@ -3,9 +3,12 @@ name: Build and deploy map
 on:
   push:
     branches: [main]
-  schedule:
-    # Nightly, after Geofabrik publishes the day's extracts.
-    - cron: '0 4 * * *'
+  # Nightly: closures.yml is what is scheduled, osm.yml follows it and this
+  # follows that, so the map is built after the day's log and extract are.
+  workflow_run:
+    workflows: [Refresh OSM extract]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       region:
@@ -39,6 +42,11 @@ permissions:
 
 jobs:
   build:
+    # `branches: [main]` above is the upstream run's head branch, which a fork
+    # may also call main: follow only runs of this repository.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     permissions:
@@ -86,6 +94,7 @@ jobs:
           HASH: >-
             ${{ hashFiles('pipeline/**', '!pipeline/**/*.test.ts', '!pipeline/fixtures/**',
             'shared/**', 'config/**', 'package-lock.json', '.github/workflows/build.yml',
+            '.github/actions/osm-extract/action.yml',
             'data/overrides.yaml', 'data/stop-ids.json', 'data/punctuality.json',
             'data/operator-logos.json') }}
 
@@ -123,39 +132,15 @@ jobs:
         if: steps.plan.outputs.build == 'true'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool tippecanoe
 
-      # What osmium takes out of the source is kept, not the source: 100 MB
-      # against 4.6 GB. Its stamp lets fetch.sh ask Geofabrik for the source only
-      # if it is newer.
-      - name: Restore the OSM extract
-        id: extract
+      # Already done by osm.yml on a nightly run, which leaves this to restore
+      # it; `refresh` then only asks Geofabrik whether that is still the newest.
+      - name: Get the OSM extract
         if: steps.plan.outputs.build == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/osm-extract
         with:
-          path: .work/extract
-          key: extract-${{ hashFiles('config/regions.yaml', 'pipeline/extract.sh', 'pipeline/region.sh') }}-${{ github.run_id }}
-          restore-keys: extract-${{ hashFiles('config/regions.yaml', 'pipeline/extract.sh', 'pipeline/region.sh') }}-
-
-      - name: Fetch and extract OSM
-        id: osm
-        if: >-
-          steps.plan.outputs.build == 'true' &&
-          (steps.extract.outputs.cache-matched-key == '' ||
-          github.event_name == 'schedule' ||
-          (github.event_name == 'workflow_dispatch' && inputs.refresh_osm == true))
-        run: |
-          bash pipeline/fetch.sh
-          if compgen -G '.work/*-latest.osm.pbf' > /dev/null; then
-            echo "fresh=true" >> "$GITHUB_OUTPUT"
-          fi
-          bash pipeline/extract.sh
-          rm -f .work/*-latest.osm.pbf
-
-      - name: Save the OSM extract
-        if: steps.osm.outputs.fresh == 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .work/extract
-          key: ${{ steps.extract.outputs.cache-primary-key }}
+          refresh: >-
+            ${{ github.event_name == 'workflow_run' ||
+            (github.event_name == 'workflow_dispatch' && inputs.refresh_osm) }}
 
       # The coach feed is 32 MB and republished about weekly, so it is cached
       # by day rather than fetched on every run. `coach.ts` reuses a copy under

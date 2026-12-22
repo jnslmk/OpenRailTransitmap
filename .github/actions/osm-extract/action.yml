@@ -1,0 +1,44 @@
+name: Get the OSM extract
+description: >-
+  Restore what osmium last took out of the Geofabrik source, and take it out
+  again if there is nothing to restore or a newer source was asked for and
+  exists.
+
+inputs:
+  refresh:
+    description: '"true" to ask Geofabrik for something newer than the cached extract'
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # What osmium takes out of the source is kept, not the source: 100 MB
+    # against 4.6 GB. Its stamp lets fetch.sh ask Geofabrik for the source only
+    # if it is newer.
+    - name: Restore the OSM extract
+      id: extract
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .work/extract
+        key: extract-${{ hashFiles('config/regions.yaml', 'pipeline/extract.sh', 'pipeline/region.sh') }}-${{ github.run_id }}
+        restore-keys: extract-${{ hashFiles('config/regions.yaml', 'pipeline/extract.sh', 'pipeline/region.sh') }}-
+
+    - name: Fetch and extract OSM
+      id: osm
+      if: inputs.refresh == 'true' || steps.extract.outputs.cache-matched-key == ''
+      shell: bash
+      run: |
+        command -v osmium > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool; }
+        bash pipeline/fetch.sh
+        if compgen -G '.work/*-latest.osm.pbf' > /dev/null; then
+          echo "fresh=true" >> "$GITHUB_OUTPUT"
+        fi
+        bash pipeline/extract.sh
+        rm -f .work/*-latest.osm.pbf
+
+    - name: Save the OSM extract
+      if: steps.osm.outputs.fresh == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .work/extract
+        key: ${{ steps.extract.outputs.cache-primary-key }}
