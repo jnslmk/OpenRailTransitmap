@@ -276,9 +276,15 @@ does not start with everything the branch already has.
 ## How it runs
 
 ```
-.github/workflows/closures.yml   03:30 UTC  --log   -> data/closure-log/, on the closure-log branch
-.github/workflows/build.yml      04:00 UTC          -> the map
+.github/workflows/closures.yml   02:47 UTC  --log   -> data/closure-log/, on the closure-log branch
+.github/workflows/osm.yml        after that         -> the OSM extract, cached
+.github/workflows/build.yml      after that         -> the map
 ```
+
+Each of the last two starts when the one before has finished, whether or not it
+succeeded: GitHub starts scheduled runs hours late at times, so two schedules
+would not keep their order. A log run that does not succeed opens an issue, or
+comments on the open one.
 
 Two jobs because they need different permissions and different windows. The log
 job is the only thing in this repository that writes to the repository, and it

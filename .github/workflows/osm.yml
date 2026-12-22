@@ -1,0 +1,31 @@
+name: Refresh OSM extract
+
+# The slow part of the nightly - 4.6 GB from Geofabrik through osmium - outside
+# the `pages` group, so that no push waits behind it to deploy. build.yml runs
+# when this has finished, however it finished: it fetches for itself what this
+# could not.
+
+on:
+  workflow_run:
+    workflows: [Log construction closures]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: osm-extract
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/osm-extract
+        with:
+          refresh: true

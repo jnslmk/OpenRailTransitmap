@@ -35,10 +35,11 @@ It prints each scenario against its threshold and writes JSON next to the run. I
 
 ## The build
 
-- **A code-only push reuses the last data build.** `build.yml` keys it on everything the data is made from in the repository. The nightly run and manual runs always rebuild, and so does a push that finds only a build older than 36 hours. A build that had to do without one of its upstreams (`pipeline/check-data.ts`) is deployed but not kept.
+- **A code-only push reuses the last data build.** `build.yml` keys it on everything the data is made from in the repository. The nightly run and manual builds always rebuild, and so does a push that finds only a build older than 36 hours. A build that had to do without one of its upstreams (`pipeline/check-data.ts`) is deployed but not kept.
 - **Merged tracks are cached** (`pipeline/lib/corridor-cache.ts`), keyed on every coordinate that goes in and on the source of `corridor.ts` and `track.ts`. If the algorithm grows another module, add it to the key. This was 148 s of a 197 s data build in CI; delete `.work/cache` to time it.
 - **CI keeps the osmium extract, not the source** (about 100 MB against 4.6 GB). `extract/source-stamp` carries the source's date, so `fetch.sh` downloads only something newer.
 - **The source is filtered twice, not five times** (`pipeline/extract.sh`).
+- **The nightly refreshes the extract outside the `pages` group** (`osm.yml`), so a push does not wait for it to deploy.
 - **Workflows cache `node_modules`** (`.github/actions/npm-install`), keyed on OS, architecture, `ImageOS`, Node version and `package-lock.json`; `npm ci` runs only on a miss. Used by `ci.yml`, `build.yml` and `closures.yml`. Verified on GitHub Actions: exact hit on `ci.yml` run `51109488201` (33 MB restored in 1.3 s, `npm ci` skipped vs 48.9 s on the cold `main` run `51099524752`).
 
 ## What is left
