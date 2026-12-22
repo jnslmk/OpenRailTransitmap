@@ -6,7 +6,7 @@ import maplibregl, {
   type ExpressionSpecification,
   type VectorTileSource,
 } from 'maplibre-gl';
-import { Protocol } from 'pmtiles';
+import { railTilePrefetch } from './rail-tile-prefetch.ts';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import { LNVG, MODES, MODE_SPECS, textOn, LD_COLLAPSE_END, type Mode } from '../shared/lnvg.ts';
@@ -150,7 +150,8 @@ export interface Registry {
 }
 
 async function main() {
-  maplibregl.addProtocol('pmtiles', new Protocol().tile);
+  const railTiles = railTilePrefetch(`pmtiles://${BASE}tiles/rail.pmtiles`);
+  maplibregl.addProtocol('pmtiles', railTiles.tile);
   // MapLibre parses every tile on one worker unless told otherwise, and this
   // style asks a lot of each tile: a national view is a few seconds of
   // single-threaded parsing with the other cores idle. Leave the main thread
@@ -219,6 +220,7 @@ async function main() {
     fadeDuration: 100,
     attributionControl: false,
   });
+  railTiles.attach(map);
   mapCreated = true;
 
   // Paint and layout changes skip the validator for the reason `NO_VALIDATE`
