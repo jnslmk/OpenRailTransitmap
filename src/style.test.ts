@@ -87,6 +87,23 @@ test('hover layers start above the zoom where tiles are expensive, and only if t
   );
 });
 
+test('focus and hover each batch the two sources separately for highlights and strokes', () => {
+  for (const kind of ['focus', 'hover']) {
+    const passes: string[] = [];
+    for (const layer of style.layers) {
+      if (layer.type !== 'line' || !layer.id.includes(`-${kind}`)) continue;
+      const pass = layer.source + (layer.id.endsWith('-highlight') ? '-highlight' : '');
+      if (passes.at(-1) !== pass) passes.push(pass);
+    }
+    assert.deepEqual(passes, [
+      'rail-highlight',
+      'smooth-tapers-highlight',
+      'rail',
+      'smooth-tapers',
+    ]);
+  }
+});
+
 // A hover must not touch a filter or a layout property, either of which
 // re-parses every rail tile; it works through feature-state on these layers.
 test('hover layers are static, feature-state driven and undrawn until hovered', () => {

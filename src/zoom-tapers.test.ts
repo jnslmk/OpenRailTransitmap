@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { type Mode, MODES, HIGHLIGHT_FACTOR } from '../shared/lnvg.ts';
+import { type Mode, MODES, HIGHLIGHT_FACTOR, paintedSpreadAt } from '../shared/lnvg.ts';
 import { allOperators, withOperator } from './operators.ts';
 import { buildStyle } from './style.ts';
-import { zoomStrokes } from './zoom-tapers.ts';
+import type { Map as RailMap } from 'maplibre-gl';
+import { buildSmoothTaperCurve, toMercatorPx, type LngLat } from './tapers.ts';
+import { zoomStrokes, zoomGeometry, zoomTapers } from './zoom-tapers.ts';
 
 const view = { modes: new Set(MODES), selected: null, quiet: 1, operators: allOperators() };
 function curve(mode: Mode, frame?: string): GeoJSON.Feature<GeoJSON.LineString> {
@@ -84,4 +86,54 @@ test('overlapping long-distance connectors stay dimmed during zoom', () => {
   const filtered = zoomStrokes([compact], 14, { ...dimmed, operators }).get('longdistance')![0];
   assert.equal(filtered.opacity, 0.1);
   assert.equal(filtered.casingOpacity, 0.08);
+});
+
+test('buffered curves reproduce every settled point and stay attached through fractional zoom', () => {
+  const track: LngLat[] = [
+    [7, 51.45],
+    [7.0007, 51.4502],
+    [7.002, 51.4501],
+  ];
+  const start = 12;
+  const curve = buildSmoothTaperCurve(track, -2, 1, start);
+  const points = zoomGeometry(track, curve, start);
+  for (const zoom of [10.5, start, 13.75]) {
+    const exact = buildSmoothTaperCurve(track, -2, 1, zoom);
+    for (let i = 0; i < curve.length; i++) {
+      if (zoom !== start && i !== 0 && i !== curve.length - 1) continue;
+      const expected = toMercatorPx(i === curve.length - 1 ? exact.at(-1)! : exact[i], zoom);
+      for (const axis of [0, 1]) {
+        const j = 4 * i + axis;
+        const actual = points[j] * 2 ** (zoom - start) + points[j + 2] * paintedSpreadAt(zoom);
+        assert.ok(Math.abs(actual - expected[axis]) < 1e-6);
+      }
+    }
+  }
+});
+
+test('the preview groups hidden layers once and restores the original paint order', () => {
+  const order = buildStyle({ base: '/' }).layers.map((l) => l.id);
+  const original = [...order];
+  let moves = 0;
+  const map = {
+    on() {},
+    getLayersOrder: () => order,
+    getZoom: () => 12,
+    getPaintProperty: () => 2,
+    setPaintProperty() {},
+    moveLayer(id: string, before?: string) {
+      moves++;
+      order.splice(order.indexOf(id), 1);
+      order.splice(before ? order.indexOf(before) : order.length, 0, id);
+    },
+  };
+  const preview = zoomTapers(map as unknown as RailMap, () => view);
+  const curves = [curve('regional')];
+  preview.show(curves);
+  const count = original.filter((id) => id.startsWith('taper-')).length;
+  assert.ok(order.slice(-count).every((id) => id.startsWith('taper-')));
+  preview.show(curves);
+  assert.equal(moves, count);
+  preview.show(null);
+  assert.deepEqual(order, original);
 });
