@@ -715,13 +715,36 @@ test('wide-corridor badges and stop marks beyond +/-24 bands do not snap to cent
   const outerCentre = centre(16, { mid: 28.5 }) as [number, number];
   const outerCentreNeg = centre(16, { mid: -28.5 }) as [number, number];
   assert.ok(outerBadge[1] > 0, `expected outer badge y > 0, got ${outerBadge[1]}`);
-  assert.equal(outerBadge[1], -outerBadgeNeg[1]);
+  assert.ok(Math.abs(outerBadge[1] + outerBadgeNeg[1]) < 1e-9);
   assert.ok(outerCentre[0] > 0, `expected outer stopmark x > 0, got ${outerCentre[0]}`);
-  assert.equal(outerCentre[0], -outerCentreNeg[0]);
+  assert.ok(Math.abs(outerCentre[0] + outerCentreNeg[0]) < 1e-9);
   // Below z14, badgeOffsetFor samples the midpoint (z + 0.5) of the spreading bucket.
   const z13 = (badge(13, { offset: 4 }) as [number, number])[1];
   const z14 = (badge(14, { offset: 4 }) as [number, number])[1];
   assert.ok(z13 > 0 && z13 < z14, `expected z13 midpoint offset between 0 and z14, got ${z13}`);
+});
+
+test('badge and station bar offsets stay proportional to the slot past 36 bands', () => {
+  // Munich has bars 41 bands from the alignment, which a finite table of
+  // half-bands once sent back to the centre line.
+  const badge = evaluate(layer('route-badges').layout!['text-offset']);
+  const centre = evaluate(layer('stop-marks-r0-x').layout!['icon-offset']);
+  for (const zoom of [13, 16]) {
+    const unit = [
+      (badge(zoom, { offset: 1 }) as [number, number])[1],
+      (centre(zoom, { mid: 1 }) as [number, number])[0],
+    ];
+    for (const slot of [-41, -0.5, 0, 0.5, 36.5, 41]) {
+      const [, y] = badge(zoom, { offset: slot }) as [number, number];
+      const [x] = centre(zoom, { mid: slot }) as [number, number];
+      assert.ok(Math.abs(y - slot * unit[0]) < 1e-9, `badge ${slot} at z${zoom}: ${y}`);
+      assert.ok(Math.abs(x - slot * unit[1]) < 1e-9, `bar ${slot} at z${zoom}: ${x}`);
+    }
+  }
+});
+
+test('the offsets are two stops each, not a table per slot', () => {
+  assert.ok(JSON.stringify(style.layers).length < 250_000);
 });
 
 test('offset route layers use miter joins to avoid round-join extrusion blobs', () => {
