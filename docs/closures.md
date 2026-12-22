@@ -284,7 +284,8 @@ does not start with everything the branch already has.
 Each of the last two starts when the one before has finished, whether or not it
 succeeded: GitHub starts scheduled runs hours late at times, so two schedules
 would not keep their order. A log run that does not succeed opens an issue, or
-comments on the open one.
+comments on the open one. A log run started by hand is followed by the two
+others too, so it also rebuilds and deploys the map.
 
 Two jobs because they need different permissions and different windows. The log
 job is the only thing in this repository that writes to the repository, and it
