@@ -88,7 +88,7 @@ async function testCase(name, fn) {
 /** Read every legend row, keyed by mode. Absent rows read as invisible. */
 async function legend(page) {
   const raw = await page.evaluate((labels) => {
-    const panel = [...document.querySelectorAll('#sidebar .panel')].find(
+    const panel = [...document.querySelectorAll('.filter-content .panel')].find(
       (p) => p.querySelector('h2')?.textContent === 'Modes',
     );
     if (!panel) return null;
@@ -142,15 +142,16 @@ async function goto(page, hash, query = '') {
   // The first idle is the one that counts what is in view; before it the legend
   // is still showing national totals.
   await settle(page, 0);
-  // The modes and operators live behind a native disclosure on Explore, and a
+  // The modes and operators live behind map disclosures, and a
   // closed one renders neither: a row read as invisible would make every count
   // a lie. Switch to Explore and open it the way a reader does.
   if (await page.evaluate(() => !!document.getElementById('panel-explore')?.hidden)) {
-    await page.click('#tab-explore');
+    await page.click('.map-search .search');
   }
   if (!(await page.evaluate(() => !!document.querySelector('details.filter-disclosure')?.open))) {
     await page.click('details.filter-disclosure > summary');
   }
+  await page.click('.legend-operators > summary');
 }
 
 /** Jump to a view without a reload, so filter state survives. */
@@ -169,7 +170,7 @@ async function toggle(page, mode) {
   const n = await idleCount(page);
   await page.evaluate(
     ([labels, m]) => {
-      const panel = [...document.querySelectorAll('#sidebar .panel')].find(
+      const panel = [...document.querySelectorAll('.filter-content .panel')].find(
         (p) => p.querySelector('h2')?.textContent === 'Modes',
       );
       const row = [...panel.querySelectorAll('label.toggle')].find(
@@ -217,7 +218,7 @@ async function proof(page, name) {
  */
 const operators = (page) =>
   page.evaluate(() => {
-    const panel = [...document.querySelectorAll('#sidebar .panel')].find(
+    const panel = [...document.querySelectorAll('.filter-content .panel')].find(
       (p) => p.querySelector('h2')?.textContent === 'Operators',
     );
     if (!panel) throw new Error('operator panel not found');
@@ -491,7 +492,7 @@ async function run(page) {
     await goto(page, VIEWS.berlin);
     const n = await idleCount(page);
     await page.evaluate((labels) => {
-      const panel = [...document.querySelectorAll('#sidebar .panel')].find(
+      const panel = [...document.querySelectorAll('.filter-content .panel')].find(
         (p) => p.querySelector('h2')?.textContent === 'Modes',
       );
       const row = [...panel.querySelectorAll('label.toggle')].find(

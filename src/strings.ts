@@ -217,7 +217,6 @@ export interface Strings {
   buildStamp: (commit: string, when: string) => string;
 
   // --- journey planner ------------------------------------------------------
-  tabExplore: string;
   tabPlan: string;
   planFrom: string;
   planTo: string;
@@ -336,7 +335,7 @@ export interface Strings {
 }
 
 const STRINGS: Strings = {
-  search: 'Search for a line or station…',
+  search: 'Line or station…',
   linesInView: 'Lines in view',
   noResults: 'No matching lines',
   stationsNearby: 'Stations in loaded map tiles',
@@ -399,14 +398,14 @@ const STRINGS: Strings = {
   resizeHintHidden: 'Drag right to show the panel',
   minimizePanel: 'Minimize',
   expandPanel: 'Expand panel',
-  panelPeek: 'Search, filters and lines',
+  panelPeek: 'Lines in view',
   sheetPlan: 'Journey planner',
   back: 'Back',
   // The sheet-size buttons say what they will do to the sheet, not which state
   // it is in: one expands to reading size, the other brings it back to working.
   expandReading: 'Expand',
   halfSheet: 'Half sheet',
-  filters: 'Filters',
+  filters: 'Layers & legend',
   allFilters: 'All modes & operators, works on',
   modesOff: (names) => `${names} off`,
   operatorsOff: (n) => `${n} operator${n === 1 ? '' : 's'} off`,
@@ -620,7 +619,6 @@ const STRINGS: Strings = {
   // separator when the build has a commit but no readable date behind it.
   buildStamp: (commit, when) => (when ? `Build ${commit}, ${when}` : `Build ${commit}`),
 
-  tabExplore: 'Explore',
   tabPlan: 'Plan',
   planFrom: 'From',
   planTo: 'To',

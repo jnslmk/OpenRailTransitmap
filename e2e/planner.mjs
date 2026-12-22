@@ -618,7 +618,7 @@ async function journeyLegibility(page) {
             'changing itinerary resets focused-leg state',
           );
           eq(await page.locator('.interchange').count(), 0, 'single transit journey has no change');
-          await page.locator('#tab-explore').click();
+          await page.locator('.map-search .search').click();
           const restored = await page.evaluate(() => ({
             opacity: window.__map.getPaintProperty('route-regional', 'line-opacity'),
             tram: window.__map.getLayoutProperty('route-tram', 'visibility'),
@@ -633,7 +633,7 @@ async function journeyLegibility(page) {
             restored.filters.every((filter) => filter.at(-1) === true),
             'Explore restores station filters',
           );
-          await page.locator('#tab-plan').click();
+          await page.locator('.open-plan').click();
           await page.locator('.itin').nth(1).click();
           eq(
             await page.evaluate(() =>
@@ -909,23 +909,22 @@ async function journeyLegibility(page) {
 async function run(page) {
   let navigatorLanguage = '';
 
-  await testCase('the sidebar offers a Plan tab, and coach as a mode', async () => {
+  await testCase('the map offers Plan and coach as a mode', async () => {
     await page.goto(BASE, { waitUntil: 'load' });
     await ready(page);
     navigatorLanguage = await page.evaluate(() => navigator.language);
 
-    const tabs = await page.$$eval('.tab', (n) => n.map((x) => x.textContent));
-    check(tabs.includes('Plan'), 'a Plan tab exists', JSON.stringify(tabs));
+    check(await page.locator('.open-plan').isVisible(), 'Plan is available beside search');
 
     await page.waitForSelector('.plan-form', { timeout: 10000 });
     const chips = await page.$$eval('.plan-form .chip', (n) => n.map((x) => x.textContent));
     check(chips.includes('Coach'), 'coach can be routed on', JSON.stringify(chips));
 
-    await page.click('#tab-explore');
+    await page.click('.map-search .search');
     const modes = await page.$$eval('.toggle .label', (n) => n.map((x) => x.textContent));
     check(modes.includes('Long-distance coach'), 'coach has a legend row', JSON.stringify(modes));
 
-    await page.click('#tab-plan');
+    await page.click('.open-plan');
     await page.waitForSelector('.plan-form', { timeout: 10000 });
   });
 
