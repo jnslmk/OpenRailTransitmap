@@ -1,3 +1,4 @@
+import { noticeInstant } from './timetable.ts';
 /**
  * The Plan panel: two places, a time, some chips, a bike slider, and a list of
  * ways to get there.
@@ -1592,4 +1593,15 @@ export function focusPlannerPart(focus: JourneyFocus): void {
       )
       ?.scrollIntoView({ block: 'nearest' });
   }
+}
+
+export function planAlternative(from: Place, to: Place, day: string, departure: string) {
+  const time = noticeInstant(day, departure);
+  if (!host || !Number.isFinite(time.getTime())) return;
+  formCollapsed = false;
+  Object.assign(host.state, { from, to, time, arriveBy: false });
+  fieldText.from = from.name;
+  fieldText.to = to.name;
+  host.persist();
+  query();
 }

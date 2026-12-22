@@ -103,6 +103,13 @@ function offsetAt(at: number): number {
   return wall - Math.floor(at / 60000) * 60000;
 }
 
+// A construction notice supplies German wall time regardless of browser location.
+export function noticeInstant(day: string, departure: string) {
+  const utc = Date.parse(day + 'T' + departure + ':00Z');
+  const at = utc - offsetAt(utc);
+  return new Date(utc - offsetAt(at));
+}
+
 export function addDays(day: string, n: number): string {
   return new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 }

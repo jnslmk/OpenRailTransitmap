@@ -70,6 +70,7 @@ import {
 } from './ui.ts';
 import {
   setPlannerPlace,
+  planAlternative,
   setPlannerPunctuality,
   restorePlannerResult,
   selectPlannerItinerary,
@@ -95,6 +96,8 @@ import { LIVE_TRAIN_CAPSULES, mountLiveTrains } from './live-trains.ts';
 import { trainBadgeLookup } from './train-line-style.ts';
 import { loadPunctuality } from './punctuality.ts';
 import { loadLogos } from './logos.ts';
+import { readDiversions } from '../shared/construction.ts';
+import { servicePlan } from './service-plans.ts';
 import { drawConstruction, type Departure as ConstructionDeparture } from './construction.ts';
 import { parseClosure, formatDate, type ClosureRecord } from './closures.ts';
 import { findStationHit, resolveStationOrClosure, stopNameOf } from './hover.ts';
@@ -157,10 +160,15 @@ async function main() {
 
   // Asked for before anything else so the request is already in flight while
   // the bundle finishes evaluating; see where it is awaited.
+  const timetableRequest = fetch(BASE + 'diversions.json', { signal: AbortSignal.timeout(8000) })
+    .then(async (r) => readDiversions(r.ok ? await r.json() : null))
+    .catch(() => readDiversions(null));
+  let timetable: ReturnType<typeof readDiversions> | undefined;
   const registryRequest = fetch(`${BASE}lines.json`).then((r) => r.json() as Promise<Registry>);
 
   const initial = { center: [9.73, 52.63] as [number, number], zoom: 7 };
   const state: ViewState = readState(initial);
+  const requestedPlan = new URLSearchParams(location.search).get('diversion');
   // Before the map is constructed, so it measures the final container size.
   applyChromeClasses();
 
@@ -1177,7 +1185,7 @@ async function main() {
     for (const f of map.queryRenderedFeatures({ layers })) {
       const id = String(f.properties.id);
       if (!records.has(id))
-        records.set(id, parseClosure(f.properties, f.geometry.type === 'Point'));
+        records.set(id, parseClosure(f.properties, f.geometry.type === 'Point', timetable));
     }
     setVisibleClosures(
       [...records.values()].sort((a, b) => a.section.localeCompare(b.section, 'de')),
@@ -2559,7 +2567,7 @@ async function main() {
     const closure = hits.find((f) => CLOSURE_HIT_LAYER_IDS.includes(f.layer.id));
     if (closure) {
       closeBundlePicker();
-      showClosure(parseClosure(closure.properties, closure.geometry.type === 'Point'));
+      showClosure(parseClosure(closure.properties, closure.geometry.type === 'Point', timetable));
       return;
     }
 
@@ -2741,12 +2749,35 @@ async function main() {
     state.selected = null;
     shownStation = null;
     shownClosure = record.id;
+    if (!timetable && !record.notices.length && record.effect === 'closed' && !record.point) {
+      void timetableRequest.then((index) => {
+        const notices = index
+          .get(record.day + '/' + record.id)
+          ?.filter((n) => record.serviceIds.includes(n.line));
+        if (notices?.length && shownClosure === record.id) showClosure({ ...record, notices });
+      });
+    }
     supersedeDepartures();
     if (hadSelection) applySelection();
     const departures: ConstructionDeparture[] = record.notices.flatMap((train) => {
       const line = byId.get(train.line);
       return line ? [{ train, line }] : [];
     });
+    const plan = servicePlan(record);
+    departures.sort((a, b) => a.train.departure.localeCompare(b.train.departure));
+    function alternatives({ train }: ConstructionDeparture) {
+      if (!train.endpoints) return;
+      const place = (index: 0 | 1): Place => {
+        const [lon, lat] = index === 0 ? train.usual[0] : train.usual.at(-1)!;
+        return { name: train.endpoints![index], lon, lat, area: '', kind: 'PLACE', stopId: null };
+      };
+      closeClosure();
+      state.tab = 'plan';
+      liveTrains.sync();
+      renderChrome.rerender();
+      setChrome('full');
+      planAlternative(place(0), place(1), record.day, train.departure);
+    }
     function onTrace(chosen: ConstructionDeparture | null) {
       const returnFocus =
         document.activeElement instanceof HTMLElement &&
@@ -2755,7 +2786,14 @@ async function main() {
         );
       clearTrace?.();
       clearTrace = null;
-      renderClosurePanel(record, { onClose: closeClosure, departures, chosen, onTrace });
+      renderClosurePanel(record, {
+        onClose: closeClosure,
+        departures,
+        chosen,
+        onTrace,
+        alternatives,
+        plan,
+      });
       revealSheet();
       if (returnFocus) {
         document
@@ -2764,7 +2802,7 @@ async function main() {
           )
           ?.focus({ preventScroll: true });
       }
-      if (departures.length) {
+      if (departures.length || plan?.diversion) {
         clearTrace = drawConstruction(
           map,
           departures,
@@ -2773,11 +2811,20 @@ async function main() {
           import.meta.env.DEV && record.id === 'demo'
             ? 'Fictional example'
             : formatDate(record.day) || 'Undated notice',
+          chosen ? undefined : plan?.diversion,
+          record.id,
         );
         applyRouteEmphasis();
       }
     }
-    onTrace(initial === undefined ? null : (departures[initial] ?? null));
+    const automatic = departures.find((d) => d.train.inferred);
+    onTrace(
+      initial === undefined
+        ? plan?.diversion
+          ? null
+          : (automatic ?? null)
+        : (departures[initial] ?? null),
+    );
     persist();
   }
 
@@ -3059,9 +3106,36 @@ async function main() {
     applySelection();
   });
 
+  void timetableRequest.then((index) => {
+    timetable = index;
+    if (index.size && map.loaded()) countClosures();
+  });
   map.on('load', () => {
     scheduleSmoothTapers();
     readClosureDay();
+    // A project link can open only a matching restriction in the loaded snapshot.
+    if (requestedPlan && state.closures && !state.selected && state.tab === 'explore') {
+      void map.once('idle', () => {
+        if (
+          shownClosure ||
+          shownStation ||
+          state.selected ||
+          !state.closures ||
+          state.tab !== 'explore'
+        )
+          return;
+        for (const f of map.querySourceFeatures('rail', { sourceLayer: 'closures' })) {
+          const record = parseClosure(f.properties, f.geometry.type === 'Point', timetable);
+          if (
+            servicePlan(record)?.id === requestedPlan ||
+            (record.id === requestedPlan && record.effect === 'closed')
+          ) {
+            showClosure(record);
+            break;
+          }
+        }
+      });
+    }
     document.body.classList.add('ready');
     if (import.meta.env.DEV && location.pathname === '/construction-demo' && state.closures) {
       void import('./construction-demo.ts').then(({ demoRecord, addDemoWorks }) => {

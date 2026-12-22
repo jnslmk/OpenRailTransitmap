@@ -1,3 +1,4 @@
+import { importDiversions, type Work } from './diversions.ts';
 import { sharedLines, type TrainNotice } from '../shared/construction.ts';
 import { collapsedSlots } from './lib/collapsed-slots.ts';
 /**
@@ -62,7 +63,8 @@ import { buildRailGraph, nearestNode, routeBetween, metres, type RailWay } from 
 import {
   readLog,
   replayLog,
-  windowsOn,
+  hoursOn,
+  clockSpans,
   SNAPSHOT_PATH,
   EFFECT_RANK,
   type Closure,
@@ -275,16 +277,6 @@ interface OsmFeature {
   properties?: Record<string, string> | null;
 }
 
-/** The clock window in effect on `day`, as `03:00-04:00`, or '' for all day. */
-function hoursOn(closure: Closure, day: string): string {
-  const spans = windowsOn(closure, day)
-    .map((w) => `${w.fromTime.slice(0, 5)}\u2013${w.toTime.slice(0, 5)}`)
-    // "00:00-00:00" is how the feed writes a possession that does not stop at
-    // a clock time; saying so is worse than saying nothing.
-    .filter((s) => s !== '00:00\u201300:00');
-  return [...new Set(spans)].join(', ');
-}
-
 /**
  * Closure features for the tiles.
  *
@@ -302,6 +294,7 @@ function hoursOn(closure: Closure, day: string): string {
  */
 async function writeClosures(railWays: RailWay[], lines: Map<string, Line>): Promise<void> {
   if (!existsSync(SNAPSHOT_PATH)) {
+    writeFileSync('public/diversions.json', '{}');
     console.log('==> no closure snapshot in .work - skipping the closure layer');
     await writeFeatures(`${OUT}/closures.geojsonl`, []);
     return;
@@ -329,6 +322,7 @@ async function writeClosures(railWays: RailWay[], lines: Map<string, Line>): Pro
     }
   }
   const out: unknown[] = [];
+  const works: Work[] = [];
   let points = 0,
     routed = 0,
     unmatched = 0;
@@ -367,6 +361,8 @@ async function writeClosures(railWays: RailWay[], lines: Map<string, Line>): Pro
       }
       geometry = { type: 'LineString', coordinates: path.coords };
       overlaps = sharedLines(path.wayIds, services);
+      if (c.effect === 'closed' && overlaps.length && !snapshot.notices?.[c.id]?.length)
+        works.push({ closure: c, path, lines: overlaps });
       routed++;
     }
 
@@ -407,6 +403,20 @@ async function writeClosures(railWays: RailWay[], lines: Map<string, Line>): Pro
         days: spanDays(begin, end),
         band: bandOf(spanDays(begin, end)),
         hours: hoursOn(c, snapshot.day),
+        // Only publish positive windows for this restriction. Missing dates are unknown.
+        ...(end > snapshot.day
+          ? {
+              futureHours: JSON.stringify(
+                Array.from({ length: 13 }, (_, i) =>
+                  new Date(Date.parse(snapshot.day) + (i + 1) * 86400000)
+                    .toISOString()
+                    .slice(0, 10),
+                )
+                  .filter((day) => day <= end && clockSpans(c, day).length)
+                  .map((day) => [day, hoursOn(c, day)]),
+              ),
+            }
+          : {}),
         since: logged?.since ?? '',
         firstEnd: logged ? logged.firstEnd.slice(0, 10) : '',
         extended: logged?.revisions ?? 0,
@@ -415,6 +425,12 @@ async function writeClosures(railWays: RailWay[], lines: Map<string, Line>): Pro
     });
   }
 
+  const inferred = importDiversions(snapshot.day, lines, works, railWays);
+  // The paths may span hundreds of kilometres. Avoid repeating them in every tile.
+  writeFileSync(
+    'public/diversions.json',
+    JSON.stringify({ day: snapshot.day, notices: Object.fromEntries(inferred) }),
+  );
   await writeFeatures(`${OUT}/closures.geojsonl`, out);
   console.log(
     `==> ${out.length} closure features for ${snapshot.day}: ` +

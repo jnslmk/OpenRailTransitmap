@@ -1716,6 +1716,8 @@ function basemapLayers(): LayerSpecification[] {
 }
 
 /** Geographic anchors at regional scale; station names take over on zooming in. */
+export const cityLabelFilter = cityVisible(['get', 'population'], ['==', ['get', 'place'], 'city']);
+
 function cityLayer(): SymbolLayerSpecification {
   return {
     id: 'city-labels',
@@ -1723,7 +1725,7 @@ function cityLayer(): SymbolLayerSpecification {
     source: 'places',
     minzoom: 5,
     maxzoom: 12,
-    filter: cityVisible(['get', 'population'], ['==', ['get', 'place'], 'city']),
+    filter: cityLabelFilter,
     layout: {
       'text-field': ['get', 'name'],
       'text-font': FONT_BOLD,
