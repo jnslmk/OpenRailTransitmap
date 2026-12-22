@@ -32,7 +32,7 @@ permissions: {}
 
 jobs:
   log:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: write
@@ -60,7 +60,7 @@ jobs:
   alert:
     needs: log
     if: always() && needs.log.result != 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       issues: write
