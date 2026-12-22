@@ -20,15 +20,19 @@ import {
   type TrainRuns,
 } from './train-positions.ts';
 
+type ShownTrain = TrainPosition & { lineRef?: string };
+
 export const LIVE_TRAIN_CAPSULES = 'live-train-points';
 const CAPSULE_ANCHOR = 'live-train-anchor';
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 const MIN_ZOOM = STOP_TIER_BY_RANK[0].mark;
-// Transitous returns additional transport classes through z11.
-const FULL_FEED_ZOOM = 11;
+// Transitous uses these zoom thresholds to include each class.
+const FEED_ZOOM = { longdistance: 4, regional: 7, suburban: 8, tram: 10 } as const;
+const CITY_ZOOM = 11;
+const MAX_CAPSULES = 60;
 const REFRESH_MS = 60_000;
 const MAX_AGE_MS = 120_000;
-const MIN_REQUEST_GAP_MS = 10_000;
+const MIN_REQUEST_GAP_MS = 2_000;
 const MAX_WIDTH = 0.6;
 const MAX_HEIGHT = 0.35;
 
@@ -87,7 +91,7 @@ function addTrainGlyphs(map: MapLibreMap) {
 function boundsLimit(zoom: number): [width: number, height: number] {
   // Keep the city-scale footprint cap at close zooms. At wider zooms the
   // feed itself returns fewer transport classes.
-  const scale = 2 ** Math.max(0, FULL_FEED_ZOOM - zoom);
+  const scale = 2 ** Math.max(0, CITY_ZOOM - zoom);
   return [MAX_WIDTH * scale, MAX_HEIGHT * scale];
 }
 
@@ -132,10 +136,10 @@ function addLayers(map: MapLibreMap) {
     source: LIVE_TRAIN_CAPSULES,
     filter: visiblePart('anchor'),
     paint: {
-      'circle-radius': 2.5,
-      'circle-color': ['get', 'colour'],
+      'circle-radius': ['case', ['get', 'scheduled'], 2.5, 3.5],
+      'circle-color': ['case', ['get', 'scheduled'], '#fff', ['get', 'colour']],
       'circle-stroke-width': 1.5,
-      'circle-stroke-color': '#fff',
+      'circle-stroke-color': ['case', ['get', 'scheduled'], ['get', 'colour'], '#fff'],
     },
   });
   map.addLayer({
@@ -190,13 +194,14 @@ export function mountLiveTrains(
   let runs: TrainRuns | undefined;
   let cachedBounds: TrainBounds | undefined;
   let cachedZoom = -Infinity;
+  let cachedPrecision = 0;
   let loadedAt = 0;
   let attemptedAt = -Infinity;
   let failed = false;
   let request: { controller: AbortController; bounds: TrainBounds } | undefined;
   let refreshTimer: number | undefined;
   let paintTimer: number | undefined;
-  let positions: TrainPosition[] = [];
+  let positions: ShownTrain[] = [];
   let labelOffsets = new Map<string, [number, number]>();
   let opened: { popup: Popup; ids: ReadonlySet<string>; signature: string } | undefined;
   const measure = document.createElement('canvas').getContext('2d')!;
@@ -213,12 +218,12 @@ export function mountLiveTrains(
   }
 
   function feedZoom(): number {
-    const zoom = Math.floor(map.getZoom());
-    // Some lines serve only early stop tiers. Ask for their class as soon as
-    // the map can draw the line, even if Transitous enables that class later.
-    if (zoom === 7 && modes.has('suburban')) return 8;
-    if (zoom === 6 && modes.has('regional')) return 7;
-    return Math.min(FULL_FEED_ZOOM, zoom);
+    const zoom = map.getZoom();
+    return Math.max(
+      ...TRAIN_MODES.filter((mode) => modes.has(mode) && zoom >= MODE_SPECS[mode].minzoom).map(
+        (mode) => FEED_ZOOM[mode],
+      ),
+    );
   }
 
   function eligible(bounds: TrainBounds): boolean {
@@ -238,51 +243,57 @@ export function mountLiveTrains(
 
   function paint(next: TrainPosition[]) {
     if (!ready || (!positions.length && !next.length)) return;
-    positions = [];
+    const shown: ShownTrain[] = [];
     const markerFeatures: GeoJSON.Feature[] = [];
     const capsules = new Map<
       string,
       {
         at: [number, number];
-        attached: boolean;
         properties: {
           trainId: string;
           lineId: string;
           colour: string;
           ref: string;
           minZoom: number;
+          scheduled: boolean;
         };
       }
     >();
     const zoom = map.getZoom();
-    const visible = next.flatMap((train) => {
+    const candidates = next.filter((train) => zoom >= MODE_SPECS[train.mode].minzoom);
+    // Give live vehicles first choice of the limited space for full labels.
+    candidates.sort((a, b) => Number(b.realTime) - Number(a.realTime));
+    for (const train of candidates) {
       const badge = badgeFor(train);
-      return badge && zoom >= badge.minZoom ? [{ train, badge }] : [];
-    });
-    // A scheduled copy of a live service can have a different feed trip ID.
-    const hasLiveTrams = visible.some(({ train }) => train.mode === 'tram' && train.realTime);
-    for (const { train, badge } of visible) {
-      if (hasLiveTrams && !train.realTime) continue;
-      positions.push(train);
-      const lane = badge.lineId && trainLanePoint(map, train.at, badge.lineId, train.mode);
-      capsules.set(train.id, {
-        at: lane || train.at,
-        attached: !!lane,
-        properties: {
-          trainId: train.id,
-          colour: lane ? badge.colour : NEUTRAL_TRAIN_COLOUR,
-          lineId: (lane && badge.lineId) || '',
-          ref: train.realTime ? badge.ref : `${badge.ref} Scheduled`,
-          minZoom: badge.minZoom,
-        },
+      if (!badge) continue;
+      const matched = badge.lineId && trainLanePoint(map, train.at, train.mode, badge.lineId);
+      const at = matched || trainLanePoint(map, train.at, train.mode);
+      if (!at) continue;
+      shown.push({ ...train, lineRef: matched ? badge.ref : undefined });
+      const ref =
+        train.mode === 'longdistance' || (badge.lineId && !matched) ? train.label : badge.ref;
+      const properties = {
+        trainId: train.id,
+        colour: matched ? badge.colour : NEUTRAL_TRAIN_COLOUR,
+        lineId: (matched && badge.lineId) || '',
+        ref: train.realTime ? ref : `${ref} Scheduled`,
+        minZoom: MODE_SPECS[train.mode].minzoom,
+        scheduled: !train.realTime,
+      };
+      markerFeatures.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: at },
+        properties: { ...properties, part: 'anchor' },
       });
+      if (zoom >= badge.minZoom && capsules.size < MAX_CAPSULES) {
+        capsules.set(train.id, { at, properties: { ...properties, minZoom: badge.minZoom } });
+      }
     }
     const labels = [...capsules].map(
       ([
         id,
         {
           at,
-          attached,
           properties: { ref },
         },
       ]) => {
@@ -290,7 +301,7 @@ export function mountLiveTrains(
         return {
           id,
           at: [x, y] as [number, number],
-          attached,
+          attached: true,
           width: Math.max(32, Math.ceil(measure.measureText(ref).width) + 31),
         };
       },
@@ -313,24 +324,14 @@ export function mountLiveTrains(
       controls,
     );
     labelOffsets = new Map(placements.map(({ id, offset }) => [id, offset]));
-    for (const { at, attached, properties } of capsules.values()) {
-      if (!attached) continue;
-      markerFeatures.push({
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: at },
-        properties: { ...properties, part: 'anchor' },
-      });
-    }
-    for (const { id, center, attached } of placements) {
+    for (const { id, center } of placements) {
       const { at, properties } = capsules.get(id)!;
       const [x, y] = center;
-      if (attached) {
-        markerFeatures.push({
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates: [at, map.unproject(center).toArray()] },
-          properties: { ...properties, part: 'leader' },
-        });
-      }
+      markerFeatures.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: [at, map.unproject(center).toArray()] },
+        properties: { ...properties, part: 'leader' },
+      });
       markerFeatures.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: map.unproject([x, y + CAPSULE_RISE]).toArray() },
@@ -342,6 +343,8 @@ export function mountLiveTrains(
         },
       });
     }
+    if (!positions.length && !shown.length) return;
+    positions = shown;
     map.getSource<GeoJSONSource>(LIVE_TRAIN_CAPSULES)?.setData({
       type: 'FeatureCollection',
       features: markerFeatures,
@@ -361,17 +364,36 @@ export function mountLiveTrains(
       return;
     }
     const now = Date.now();
-    if (runs && cachedBounds && surrounds(cachedBounds, bounds) && now - loadedAt < MAX_AGE_MS) {
-      paint(trainPositions(runs, now, modes, bounds));
-      if (failed) say('Update unavailable. Showing the last estimate.');
-      else if (positions.some((position) => !position.realTime))
-        say('Scheduled trams use timetable estimates.', false);
-      else if (positions.length) say('Estimates from live stop times', false);
-      else say('No vehicle estimates here.');
+    if (runs && cachedBounds && now - loadedAt < MAX_AGE_MS) {
+      // Keep the part of the last result still on screen during a pan.
+      const overlap: TrainBounds = [
+        Math.max(bounds[0], cachedBounds[0]),
+        Math.max(bounds[1], cachedBounds[1]),
+        Math.min(bounds[2], cachedBounds[2]),
+        Math.min(bounds[3], cachedBounds[3]),
+      ];
+      const hasOverlap = overlap[0] <= overlap[2] && overlap[1] <= overlap[3];
+      paint(hasOverlap ? trainPositions(runs, now, modes, overlap) : []);
     } else {
       paint([]);
-      say(failed ? 'Vehicle positions unavailable. Retrying…' : 'Loading vehicle positions…');
     }
+    if (failed)
+      say(
+        positions.length
+          ? 'Update unavailable. Showing the last estimate.'
+          : 'Vehicle positions unavailable. Retrying…',
+      );
+    else if (positions.some((position) => !position.realTime))
+      say('Hollow dots use timetable estimates.');
+    else if (positions.length) say('Estimates from live stop times', false);
+    else if (
+      cachedBounds &&
+      surrounds(cachedBounds, bounds) &&
+      cachedZoom >= feedZoom() &&
+      now - loadedAt < MAX_AGE_MS
+    )
+      say('No vehicle estimates here.');
+    else say('Loading vehicle positions…');
   }
 
   function scheduleRefresh(delay: number) {
@@ -384,7 +406,12 @@ export function mountLiveTrains(
     if (!eligible(bounds) || request || map.isMoving()) return;
     const now = Date.now();
     const zoom = feedZoom();
-    const covered = cachedZoom >= zoom && cachedBounds && surrounds(cachedBounds, bounds);
+    const precision = map.getZoom() < 11 ? 4 : 5;
+    const covered =
+      cachedZoom >= zoom &&
+      cachedPrecision >= precision &&
+      cachedBounds &&
+      surrounds(cachedBounds, bounds);
     const wait = (covered || failed ? REFRESH_MS : MIN_REQUEST_GAP_MS) - (now - attemptedAt);
     if (wait > 0) {
       scheduleRefresh(wait);
@@ -399,11 +426,18 @@ export function mountLiveTrains(
     request = flight;
     const timeout = window.setTimeout(() => flight.controller.abort(), 15_000);
     try {
-      const result = await fetchTrainRuns(flight.bounds, zoom, now, flight.controller.signal);
+      const result = await fetchTrainRuns(
+        flight.bounds,
+        zoom,
+        precision,
+        now,
+        flight.controller.signal,
+      );
       if (request !== flight) return;
       runs = result;
       cachedBounds = flight.bounds;
       cachedZoom = zoom;
+      cachedPrecision = precision;
       loadedAt = now;
       failed = false;
     } catch {
@@ -413,8 +447,7 @@ export function mountLiveTrains(
       if (request === flight) {
         request = undefined;
         if (!map.isMoving()) render();
-        if (!failed && feedZoom() > zoom) scheduleRefresh(MIN_REQUEST_GAP_MS - (Date.now() - now));
-        else scheduleRefresh(REFRESH_MS - (Date.now() - now));
+        scheduleRefresh(failed ? REFRESH_MS - (Date.now() - now) : 0);
       }
     }
   }
@@ -436,7 +469,7 @@ export function mountLiveTrains(
     opened?.popup.remove();
     render();
     if (!canRender) return;
-    scheduleRefresh(250);
+    scheduleRefresh(0);
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     paintTimer = window.setInterval(
       () => {
@@ -444,7 +477,7 @@ export function mountLiveTrains(
         // estimates once for the resulting view instead of competing with input.
         if (!map.isMoving()) render();
       },
-      reducedMotion ? 5_000 : 1_000,
+      reducedMotion ? 5_000 : 2_000,
     );
   }
 
@@ -488,7 +521,7 @@ export function mountLiveTrains(
     return `${prefix} ${time}`;
   }
 
-  function describe(train: TrainPosition): HTMLElement {
+  function describe(train: ShownTrain): HTMLElement {
     const row = document.createElement('li');
     const title = document.createElement('strong');
     title.textContent = train.label;
@@ -498,7 +531,13 @@ export function mountLiveTrains(
     const timing = document.createElement('p');
     const description = train.realTime ? 'Estimate from live stop times' : 'Timetable estimate';
     timing.textContent = `${description}. ${timeLabel(train)}.`;
-    row.append(title, location, timing);
+    row.append(title);
+    if (train.lineRef && train.lineRef !== train.label) {
+      const line = document.createElement('p');
+      line.textContent = `Line ${train.lineRef}`;
+      row.append(line);
+    }
+    row.append(location, timing);
     return row;
   }
 
@@ -510,7 +549,17 @@ export function mountLiveTrains(
       return;
     }
     const signature = JSON.stringify(
-      trains.map((t) => [t.id, t.label, t.kind, t.realTime, t.from, t.to, t.nextTime, t.timezone]),
+      trains.map((t) => [
+        t.id,
+        t.label,
+        t.lineRef,
+        t.kind,
+        t.realTime,
+        t.from,
+        t.to,
+        t.nextTime,
+        t.timezone,
+      ]),
     );
     if (signature === opened.signature) return;
     opened.signature = signature;

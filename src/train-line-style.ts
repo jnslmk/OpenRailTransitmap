@@ -36,6 +36,8 @@ const STATION_RADIUS_M = 250;
 export const NEUTRAL_TRAIN_COLOUR = '#334155';
 const stopKey = (id: string | undefined) => id?.replace(/_G$/, '') ?? '';
 const shortRef = (label: string) => label.replace(/\s*\([^()]+\)\s*$/, '').trim();
+const intercityProduct = (ref: string) =>
+  /^(ICE|ECE|IC|EC|RJX?|TGV|NJ|EN)(?=\s*\d|$)/i.exec(ref)?.[1].toUpperCase();
 
 export function trainBadgeLookup(lines: MapLine[], stations: MapStop[]) {
   const linesByStopId = new Map<string, Set<string>>();
@@ -52,6 +54,7 @@ export function trainBadgeLookup(lines: MapLine[], stations: MapStop[]) {
     }
   }
   const linesByRef = new Map<string, MapLine[]>();
+  const intercityByProduct = new Map<string, MapLine[]>();
   const stopZoomByLine = new Map<string, number>();
   for (const line of lines) {
     const stops = stopsByLine.get(line.id);
@@ -71,6 +74,12 @@ export function trainBadgeLookup(lines: MapLine[], stations: MapStop[]) {
     const group = linesByRef.get(key);
     if (group) group.push(line);
     else linesByRef.set(key, [line]);
+    const product = line.mode === 'longdistance' ? intercityProduct(line.ref) : undefined;
+    if (product && refKey(line.ref) !== refKey(product)) {
+      const group = intercityByProduct.get(product);
+      if (group) group.push(line);
+      else intercityByProduct.set(product, [line]);
+    }
   }
 
   function serves(id: string, { stopId, at }: FeedStop): boolean {
@@ -83,15 +92,23 @@ export function trainBadgeLookup(lines: MapLine[], stations: MapStop[]) {
 
   return function badgeFor(train: TrainPosition): TrainBadge {
     const ref = shortRef(train.label);
-    // ICE/IC display names are usually train numbers. Even a numeric collision
-    // with a published ICE/IC line is insufficient evidence of that line.
-    const candidates = /^(?:ICE|IC|EC|RJX?|TGV|NJ|EN)\s*\d/i.test(ref)
-      ? []
-      : (linesByRef.get(`${train.mode}:${refKey(ref)}`) ?? []);
-    const matches = candidates.filter(
-      (line) => serves(line.id, train.fromStop) && serves(line.id, train.toStop),
-    );
-    const line = matches.length === 1 ? matches[0] : undefined;
+    const matchesStops = (line: MapLine) =>
+      serves(line.id, train.fromStop) && serves(line.id, train.toStop);
+    const forRef = (candidate: string) => linesByRef.get(`${train.mode}:${refKey(candidate)}`);
+    const product = train.mode === 'longdistance' ? intercityProduct(ref) : undefined;
+    const route = train.routeShortName?.trim();
+    // ICE/IC-style display numbers identify runs. If the feed provides no
+    // usable line reference, look for a unique line of the product serving both stops.
+    const named =
+      route && (!product || refKey(route) !== refKey(product)) ? forRef(route) : undefined;
+    const candidates = (
+      named ??
+      (product
+        ? intercityByProduct.get(product)
+        : forRef(ref.replace(/^FlixTrain\s+(?=FLX\s*\d)/i, ''))) ??
+      []
+    ).filter(matchesStops);
+    const line = candidates.length === 1 ? candidates[0] : undefined;
     return {
       ref: line?.ref ?? ref,
       colour: normaliseColour(line?.colour) ?? NEUTRAL_TRAIN_COLOUR,
