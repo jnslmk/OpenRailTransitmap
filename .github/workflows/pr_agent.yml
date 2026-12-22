@@ -63,10 +63,9 @@ jobs:
     steps:
       - name: PR Agent
         # The image itself, by digest: the action at any commit only says
-        # `FROM pragent/pr-agent:github_action`, a tag that moves. This is
-        # v0.51.0 (tag 0.51.0-github_action). Dependabot does not follow
-        # docker:// references, so bump it by hand.
-        uses: docker://pragent/pr-agent@sha256:94c7134dc1d6addde4e3d62738d6076996e3cf0ef561fc5e15eb72d46667e2dd
+        # `FROM pragent/pr-agent:github_action`, a tag that moves. The tag here
+        # names the version, for Renovate; the digest decides what runs.
+        uses: docker://pragent/pr-agent:0.51.0-github_action@sha256:94c7134dc1d6addde4e3d62738d6076996e3cf0ef561fc5e15eb72d46667e2dd
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # `pr-review` is a LiteLLM gateway alias for GPT-6.1 Sol. The model and
