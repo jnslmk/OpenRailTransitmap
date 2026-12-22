@@ -167,6 +167,24 @@ struck through and says so. The run's heading says how late it is at the next
 stop it has not left. Only trains running now or within three hours are asked
 about; anything else reads as planned.
 
+### Comparing journeys
+A search answers with a list, every row closed; the first is drawn on the map and
+marked in the list by a light accent tint. A row is read top down: the day when
+it is not the searched one, clock times and duration, a bar on the clock axis
+shared by all rows, then the time there is to change (walking is part of the
+gap, not the headline) with the catch chance or on-time share at the right.
+Bars carry the journey-leg colours; a narrow bar shows the service number alone.
+A score is shown only when the data covers it, in green, amber or red with the
+words that say what it is.
+
+An open row shows the route first, then connection reliability, then price and
+booking. Each change states the time available, both platforms, the walk, and
+offers the next connection if missed, fetched only on request.
+
+On a touch phone the form folds as soon as both places are chosen. The map keeps
+the location button, and the compass only while turned; zoom and full screen sit
+in the legend panel. Desktop keeps every map control.
+
 ### Journey legibility
 In Plan, a selected journey is the foreground: keep its white casing, quiet the
 network routes, and hide network station marks while retaining active mode,

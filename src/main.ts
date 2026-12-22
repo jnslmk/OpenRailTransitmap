@@ -349,6 +349,14 @@ async function main() {
     // the status toast live outside the map container and would be hidden.
     map.addControl(new maplibregl.FullscreenControl({ container: document.body }), 'bottom-right');
   }
+  // A phone shows the compass only while there is something for it to undo.
+  const markTurned = () => {
+    map
+      .getContainer()
+      .classList.toggle('map-turned', map.getBearing() !== 0 || map.getPitch() !== 0);
+  };
+  map.on('rotate', markTurned);
+  map.on('pitch', markTurned);
   // Debugging only: the zoom thresholds this map is built out of - stop tiers,
   // the bar changeover, closure tiers - can only be adjusted by someone who can
   // see the zoom while adjusting them.
@@ -3208,6 +3216,10 @@ async function main() {
     onToggleClosures: (on) => {
       state.closures = on;
       applyClosures();
+    },
+    onZoom: (step) => {
+      if (step > 0) map.zoomIn();
+      else map.zoomOut();
     },
     onSheetMode: (mode) => setChrome(mode),
     onRestore: () => setHidden(false),

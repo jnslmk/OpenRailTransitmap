@@ -229,6 +229,8 @@ export interface Strings {
   planOrigin: string;
   planDestination: string;
   planEditTrip: string;
+  planEdit: string;
+  planRefreshShort: string;
   planTryAgain: string;
   planRouteInstructions: string;
   planBikeSummary: (n: number) => string;
@@ -315,8 +317,19 @@ export interface Strings {
   planReliability: string;
   planReliabilityOnTime: (threshold: number) => string;
   planAllTransfersCatch: (pct: number) => string;
-  planTransferCatch: (pct: number, mins: number) => string;
-  planTransferUnknown: (mins: number) => string;
+  planCatchIt: (pct: number) => string;
+  fullScreen: string;
+  planCatchUnknown: string;
+  planRowCatch: (pcts: number[]) => string;
+  planDirect: string;
+  planToChange: (mins: number, station: string) => string;
+  planToChangeEach: (mins: number[]) => string;
+  planChangeGone: string;
+  planIfMissed: string;
+  planMissedNone: string;
+  planMissedNext: (line: string, time: string, track: string | null) => string;
+  planMissedArrives: (time: string, later: number) => string;
+  planMissedChanges: (n: number) => string;
   planLegOnTime: (pct: number) => string;
   planReliabilityPartial: (scored: number, total: number) => string;
   planReliabilityUnavailable: string;
@@ -631,6 +644,8 @@ const STRINGS: Strings = {
   planOrigin: 'Origin',
   planDestination: 'Destination',
   planEditTrip: 'Edit trip',
+  planEdit: 'Edit',
+  planRefreshShort: 'Refresh',
   planTryAgain: 'Try again',
   planRouteInstructions: 'How to read the route',
   planBikeSummary: (n) => `Bike ${n} min each end`,
@@ -726,8 +741,21 @@ const STRINGS: Strings = {
   planReliability: 'Connection reliability',
   planReliabilityOnTime: (threshold) => `likely on time (<${threshold} min)`,
   planAllTransfersCatch: (pct) => `Catching all connections: ${pct}%`,
-  planTransferCatch: (pct, mins) => `${pct}% catch chance (${mins} min)`,
-  planTransferUnknown: (mins) => `${mins} min transfer (no data)`,
+  fullScreen: 'Full screen',
+  planCatchIt: (pct) => `${pct}% chance to catch it`,
+  planCatchUnknown: 'No estimate for catching it',
+  planRowCatch: (pcts) => `${pcts.map((p) => `${p}%`).join(' and ')} catch`,
+  planDirect: 'Direct',
+  planToChange: (mins, station) => `${mins} min to change at ${station}`,
+  planToChangeEach: (mins) =>
+    `${mins.slice(0, -1).join(', ')} and ${mins[mins.length - 1]} min to change`,
+  planChangeGone: 'Onward service leaves before you arrive',
+  planIfMissed: 'If you miss it',
+  planMissedNone: 'No later connection found.',
+  planMissedNext: (line, time, track) => `${line} at ${time}${track ? `, Pl. ${track}` : ''}.`,
+  planMissedArrives: (time, later) =>
+    later > 0 ? `Arrives ${time}, ${later} min later.` : `Arrives ${time}, no later.`,
+  planMissedChanges: (n) => (n === 1 ? '1 change.' : `${n} changes.`),
   planLegOnTime: (pct) => `${pct}% on time`,
   planReliabilityPartial: (scored, total) => `${scored} of ${total} legs scored`,
   planReliabilityUnavailable: 'No reliability data',

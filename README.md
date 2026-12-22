@@ -101,7 +101,16 @@ GitHub Pages and rebuilt nightly.
   specific station names and addresses retain their own matches. Up/Down arrows
   move the highlighted suggestion, and Enter selects it directly—even if the
   search is still loading. The selected field stays focused after Enter, so
-  typing can continue without clicking it again.
+  typing can continue without clicking it again. On a phone, choosing the second
+  place instead puts the keyboard away and folds the form, so the journeys show
+  under the map at once.
+  Journeys are listed closed, as bars on one shared clock, so a wait shows as a
+  gap. Each row says how long there is to change and, where punctuality data
+  covers it, the chance of catching every change or how often a direct service
+  is on time. A journey that leaves on another day than the one searched says
+  which. An open journey reads route first, then reliability and price. **If you
+  miss it**, on a change, asks for the next connection from that station; it is
+  one request, sent only when pressed.
   Ordinary searches reuse identical queries for two minutes after a successful
   response, with at most 24 cached results. **Refresh routes** explicitly asks
   for new journeys even within that window, including after empty results or an
@@ -164,7 +173,9 @@ GitHub Pages and rebuilt nightly.
   Panel visibility and phone sheet size are URL state (`?ui=map`, `?ui=peek`,
   `?ui=expanded`).
 - **Own location**, with an accuracy circle and continuous tracking, and a
-  compass that puts the map back to north after an accidental twist.
+  compass that puts the map back to north after an accidental twist. A touch
+  phone leaves zooming to the pinch and shows the compass only while the map is
+  turned; zoom and full screen buttons are under **Layers & legend**.
 - **A minimal OpenFreeMap vector basemap underneath**, tuned to the light-grey
   ground so the rail bands dominate, with classic dashed railway tracks beneath
   the routes and muted street names at high zoom (so a tram stop can be placed
