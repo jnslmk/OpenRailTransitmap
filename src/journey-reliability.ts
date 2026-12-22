@@ -12,7 +12,8 @@
  * long-tail histogram — never from a Gaussian approximation.
  */
 
-import type { Itinerary, Leg } from './routing.ts';
+import longDistanceStations from '../data/long-distance-stations.json' with { type: 'json' };
+import type { Itinerary, Leg, LegPlace } from './routing.ts';
 import { journeyView } from './itinerary.ts';
 import {
   stationScoreName,
@@ -207,6 +208,27 @@ function normaliseRef(raw: string): string {
     .replace(/\s*\([^()]*\)\s*$/, '')
     .replace(/\s+/g, '')
     .toLowerCase();
+}
+
+/** Platforms lie this close to their station; neighbouring stations lie further. */
+const STATION_RADIUS_KM = 0.5;
+
+/**
+ * The long-distance delay record's name for the station a leg stops at, found
+ * by position because feeds spell one station too many ways to match by name.
+ */
+export function longDistanceStationAt({ lat, lon }: Pick<LegPlace, 'lat' | 'lon'>): string | null {
+  const east = 111.32 * Math.cos((lat * Math.PI) / 180);
+  let best: string | null = null;
+  let bestKm = STATION_RADIUS_KM;
+  for (const [name, at] of Object.entries(longDistanceStations)) {
+    const km = Math.hypot((at[0] - lon) * east, (at[1] - lat) * 111.32);
+    if (km <= bestKm) {
+      best = name;
+      bestKm = km;
+    }
+  }
+  return best;
 }
 
 interface ScoredLine {
@@ -423,10 +445,12 @@ function matchLeg(
   threshold: number,
 ): MatchedLine | null {
   const normRef = normaliseRef(leg.line);
-  const fromName = leg.from.name.trim();
-  const toName = leg.to.name.trim();
+  let fromName = leg.from.name.trim();
+  let toName = leg.to.name.trim();
 
   if (LONG_DISTANCE_MODES.has(leg.mode)) {
+    fromName = longDistanceStationAt(leg.from) ?? fromName;
+    toName = longDistanceStationAt(leg.to) ?? toName;
     const ldEntries = entries.filter((e) => e.mode === 'longdistance');
     if (!allLoaded(ldEntries)) return null;
     const direct = matchByRefAndStations(ldEntries, normRef, fromName, toName);

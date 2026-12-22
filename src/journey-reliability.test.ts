@@ -7,9 +7,12 @@ import {
   scoresNeeded,
   timeOfDayBand,
   berlinDayOfWeek,
+  longDistanceStationAt,
 } from './journey-reliability.ts';
 import type { Itinerary, Leg, LegPlace } from './routing.ts';
 import type { LineScore, PunctualityFile } from './punctuality.ts';
+import punctualityData from '../data/punctuality.json' with { type: 'json' };
+import stationPositions from '../data/long-distance-stations.json' with { type: 'json' };
 
 const EDGES = [...Array.from({ length: 21 }, (_, i) => i), 21, 31, 46, 61, 91];
 
@@ -609,4 +612,87 @@ test('names the scores a journey needs, and waits for all of them', () => {
   assert.deepEqual(matched(s1, ['suburban|gvh|s 1', 'suburban|vrr|s1']), ['suburban|gvh|s 1']);
   assert.deepEqual(matched(ice, ['longdistance||ic 56']), []);
   assert.equal(matched(ice, ['longdistance||ic 56', 'longdistance||ice 10']).length, 2);
+});
+
+// Names and positions as Transitous returned them.
+const FEED_STOPS: [name: string, lat: number, lon: number, recorded: string][] = [
+  ['Mannheim, Hauptbahnhof', 49.4791, 8.4699, 'Mannheim Hbf'],
+  ['Braunschweig, Hauptbahnhof', 52.2522, 10.5403, 'Braunschweig Hbf'],
+  ['Freiburg Hauptbahnhof', 47.9979, 7.8414, 'Freiburg (Breisgau) Hbf'],
+  ['Freiburg (Brsg) Hbf', 47.9978, 7.8411, 'Freiburg (Breisgau) Hbf'],
+  ['Fulda Bahnhof', 50.5549, 9.6842, 'Fulda'],
+  ['Frankfurt (M) Hbf', 50.1071, 8.6638, 'Frankfurt (Main) Hbf'],
+  ['Frankfurt (Oder), Bahnhof', 52.3364, 14.5465, 'Frankfurt (Oder)'],
+  [
+    'Frankfurt (Main) Flughafen Regionalbahnhof',
+    50.0512,
+    8.5713,
+    'Frankfurt (Main) Flughafen Regionalbahnhof',
+  ],
+  ['Frankfurt Flughafen Fernb', 50.0532, 8.5701, 'Frankfurt am Main Flughafen Fernbahnhof'],
+  ['Ostbahnhof', 48.1274, 11.6048, 'München Ost'],
+];
+
+test('finds the recorded station at a feed stop however the feed spells it', () => {
+  for (const [name, lat, lon, recorded] of FEED_STOPS) {
+    assert.equal(longDistanceStationAt({ lat, lon }), recorded, name);
+  }
+  // Basel SBB and a point between Mannheim and Frankfurt are no recorded station.
+  assert.equal(longDistanceStationAt({ lat: 47.5476, lon: 7.5896 }), null);
+  assert.equal(longDistanceStationAt({ lat: 49.8, lon: 8.55 }), null);
+});
+
+test('places every long-distance station the delay record scores', () => {
+  const recorded = new Set(
+    Object.entries(punctualityData.lines)
+      .filter(([id]) => id.startsWith('longdistance|'))
+      .flatMap(([, line]) => Object.keys(line.stations)),
+  );
+  const missing = [...recorded].filter((name) => !Object.hasOwn(stationPositions, name));
+  // A newly recorded station waits for the next position build; many mean it was skipped.
+  assert.ok(
+    missing.length <= recorded.size / 50,
+    `run build:long-distance-stations: ${missing.join()}`,
+  );
+});
+
+test('scores a long-distance leg by stop position, never by a look-alike name', () => {
+  const sample = { onTime: 0.6, median: 4, p90: 20, n: 100 };
+  const score: LineScore = {
+    aggregate: { ...sample, cancelRate: 0 },
+    hist: makeHist([
+      [0, 60],
+      [10, 40],
+    ]),
+    stations: { 'Mannheim Hbf': sample, 'Freiburg (Breisgau) Hbf': sample },
+  };
+  const punctuality = makePunctuality({ 'longdistance||ice 12': score });
+  const at = (name: string, lat: number, lon: number): LegPlace => ({
+    ...makePlace(name, new Date('2026-01-14T10:00:00Z')),
+    lat,
+    lon,
+  });
+  const ice = (from: LegPlace, to: LegPlace): Itinerary => {
+    const leg = makeLeg({
+      mode: 'HIGHSPEED_RAIL',
+      line: 'ICE 1279',
+      from: from.name,
+      to: to.name,
+      start: new Date('2026-01-14T10:00:00Z'),
+      end: new Date('2026-01-14T11:30:00Z'),
+    });
+    return makeItinerary([{ ...leg, from, to }]);
+  };
+  const mannheim = at('Mannheim, Hauptbahnhof', 49.4791, 8.4699);
+
+  const [leg] = assessItineraryReliability(
+    ice(mannheim, at('Freiburg Hauptbahnhof', 47.9979, 7.8414)),
+    punctuality,
+  ).legs;
+  assert.equal(leg.fromStation, 'Mannheim Hbf');
+  assert.equal(leg.toStation, 'Freiburg (Breisgau) Hbf');
+
+  // Same words, another town: no station there, and the name alone is not enough.
+  const elsewhere = at('Freiburg Hauptbahnhof', 53.82, 9.29);
+  assert.equal(assessItineraryReliability(ice(mannheim, elsewhere), punctuality).scoredLegs, 0);
 });

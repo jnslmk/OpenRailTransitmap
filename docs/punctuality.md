@@ -25,6 +25,7 @@ stations is needed.
 | Per-line station lists (the join key) | `pipeline/build.ts` → `data/line-stations.json` |
 | Which timetable line each long-distance train runs as | `pipeline/train-lines.ts` → `data/train-lines.json` |
 | Recorded scores (rail) | `pipeline/punctuality.ts` → `data/punctuality.json` |
+| Positions of the long-distance stations, to match journey legs | `pipeline/long-distance-stations.ts` → `data/long-distance-stations.json` |
 | Sampled estimates (tram, U-Bahn, operators outside DB's record) | `pipeline/punctuality-local.ts` → `data/punctuality-local.json` |
 | Short departure prediction samples (selected coach and tram routes) | `data/punctuality-samples.json` |
 | Tests | `pipeline/punctuality*.test.ts`, `pipeline/train-lines.test.ts`, `src/punctuality.test.ts` |
@@ -361,6 +362,10 @@ it into `public/`. A human refreshes them.
    `pipeline/train-lines.ts`, run `npm run build:train-lines`.
 2. When a new month of DB data lands: `npm run build:punctuality` (about 15
    minutes). `PUNCTUALITY_MONTHS=1` shortens the window for a development run.
+   Then `npm run build:long-distance-stations`, so that a newly recorded station
+   gets a position. The journey planner matches a long-distance leg by where it
+   stops, within 500 m, because Transitous merges feeds that spell one station
+   many ways; names are only the fallback.
 3. Then `npm run build:punctuality-local`, which takes its window from step 2.
    The first run downloads about 60 GB and takes some five hours; it resumes
    where it stopped, and `PUNCTUALITY_LOCAL_BATCH=n` bounds one run to n days.

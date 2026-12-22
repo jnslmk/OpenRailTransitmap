@@ -12,6 +12,7 @@
     "resolve:stop-ids": "tsx pipeline/stop-ids.ts",
     "build:fonts": "tsx pipeline/fonts.ts",
     "build:train-lines": "tsx pipeline/train-lines.ts",
+    "build:long-distance-stations": "tsx pipeline/long-distance-stations.ts",
     "build:punctuality": "tsx pipeline/punctuality.ts",
     "build:punctuality-local": "tsx pipeline/punctuality-local.ts",
     "build:closures": "tsx pipeline/closures.ts",
