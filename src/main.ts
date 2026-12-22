@@ -214,6 +214,9 @@ async function main() {
     // actually is, beside the mark that stands for its lines.
     maxZoom: 18,
     minZoom: 4,
+    // This also controls how often MapLibre recalculates symbol placement.
+    // Keep newly eligible labels responsive as the zoom crosses their thresholds.
+    fadeDuration: 100,
     attributionControl: false,
   });
   mapCreated = true;
