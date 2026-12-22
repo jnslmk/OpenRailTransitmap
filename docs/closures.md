@@ -257,14 +257,15 @@ fetch.
 
 ### Cost
 
-The seed is 13,340 events, 4.6 MB (380 KB gzipped). After that only changes are
-appended: roughly 150 new restrictions and a few dozen revisions a day, about
-50 KB, which is what an append-only text file is good at storing in git.
+The seed was 13,340 events, 4.6 MB (380 KB gzipped). After that only changes are
+appended, which came to 39 MB by December 2026. Text like this compresses well in
+git, but GitHub refuses a file over 100 MB, so the log will have to be split by
+year before it gets there.
 
 ## How it runs
 
 ```
-.github/workflows/closures.yml   03:30 UTC  --log   -> data/closure-log.jsonl, committed
+.github/workflows/closures.yml   03:30 UTC  --log   -> data/closure-log.jsonl, on the closure-log branch
 .github/workflows/build.yml      04:00 UTC          -> the map
 ```
 
@@ -276,14 +277,17 @@ before the possession starts; the build reads one day, because the map says what
 is shut *now* and a week of lookahead drawn on the same lines would say something
 else while looking identical.
 
-The log job's push is normally what triggers the build, so the map is drawn from
-the same reading of the plan the log just recorded. `build.yml`'s own 04:00
-schedule stays as the fallback for a day on which nothing changed.
+The log lives on a branch of its own, `closure-log`, which holds that one file:
+`main` is protected and takes pull requests only. `pipeline/closure-log.sh` reads
+and writes it. The log job starts from the branch and pushes its additions back
+on top of exactly what it read; the build job only reads. The copy on `main` is
+the seed the branch was started from, and gets no newer.
 
 Locally:
 
 ```bash
 npm run build:closures    # .work/build/closures.json, what the build draws
+npm run pull:closure-log  # data/closure-log.jsonl as the last daily run left it
 npm run log:closures      # append to data/closure-log.jsonl
 ```
 
