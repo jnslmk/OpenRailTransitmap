@@ -7,8 +7,8 @@ public/tiles/
 public/fonts/
 public/logos/
 public/lines.json
-public/punctuality.json
-public/punctuality-local.json
+public/punctuality/
+public/line-stations/
 public/operator-logos.json
 public/places.geojson
 public/line-bounds.json

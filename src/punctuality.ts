@@ -2,10 +2,12 @@
  * The seam through which the app reads punctuality scores, the same way
  * live.ts is the seam for live departures.
  *
- * Unlike departures, this is not live: the scores are a static file built by
- * pipeline/punctuality.ts from Deutsche Bahn's published delay record and
- * shipped next to lines.json. The map can load independently of the scores.
+ * Unlike departures, this is not live: the scores are static files built by
+ * pipeline/punctuality.ts from Deutsche Bahn's published delay record, and split
+ * by pipeline/publish.ts into an index of what is scored and a file per line.
+ * The map can load independently of the scores.
  */
+import { lineFile } from '../shared/line-file.ts';
 import departureSamples from '../data/punctuality-samples.json' with { type: 'json' };
 
 export type TimeOfDayBand = 'night' | 'morning' | 'midday' | 'afternoon' | 'evening';
@@ -55,12 +57,21 @@ export interface PunctualityFile {
   onTimeThresholdMin: number;
   /** Lower bound of each histogram bucket; the last one is open-ended. */
   bucketEdges: number[];
+  /** The scores at hand. In the app these arrive line by line; see `loadScores`. */
   lines: Record<string, LineScore>;
+  /**
+   * Every scored line, with its number of observed departures, whether or not
+   * its score has been loaded. Absent where `lines` is already complete.
+   */
+  counts?: Record<string, number>;
   /** Optional network-wide Berlin-local time-of-day breakdown. */
   byTimeOfDay?: Partial<Record<TimeOfDayBand, StationScore>>;
   /** Optional network-wide Berlin-local day-of-week breakdown (keys: '0'..'6', 0=Mon..6=Sun). */
   byDayOfWeek?: Record<string, StationScore>;
 }
+
+/** `punctuality/index.json`: everything but the scores themselves. */
+export type PunctualityIndex = Omit<PunctualityFile, 'lines'> & { counts: Record<string, number> };
 
 let pending: Promise<PunctualityFile | null> | null = null;
 
@@ -70,18 +81,81 @@ let pending: Promise<PunctualityFile | null> | null = null;
  */
 export function loadPunctuality(base: string, retry = false): Promise<PunctualityFile | null> {
   if (retry) pending = null;
-  pending ??= Promise.all([
-    fetchScores(`${base}punctuality.json`),
-    fetchScores(`${base}punctuality-local.json`),
-  ]).then(([recorded, sampled]) => recorded && withSampled(recorded, sampled));
+  pending ??= fetchJson(`${base}punctuality/index.json`).then((data) => {
+    const index = data as PunctualityIndex | null;
+    if (!index?.counts || !index.window || !Array.isArray(index.bucketEdges)) return null;
+    return { ...index, lines: {} };
+  });
   return pending;
 }
 
-function fetchScores(url: string): Promise<PunctualityFile | null> {
+/**
+ * Fetch the index ahead of need. Nobody is there to retry a failure, so it is
+ * forgotten and the first panel that wants a score asks again.
+ */
+export async function prefetchPunctuality(base: string): Promise<void> {
+  const request = loadPunctuality(base);
+  if ((await request) === null && pending === request) pending = null;
+}
+
+function fetchJson(url: string): Promise<unknown> {
   return fetch(url, { signal: AbortSignal.timeout(15000) })
-    .then((r) => (r.ok ? (r.json() as Promise<PunctualityFile>) : null))
-    .then((file) => (file?.lines && file.window && Array.isArray(file.bucketEdges) ? file : null))
+    .then((r) => (r.ok ? (r.json() as Promise<unknown>) : null))
     .catch(() => null);
+}
+
+/** Requests in progress, so that two panels wanting one line share its request. */
+const loading = new WeakMap<PunctualityFile, Map<string, Promise<void>>>();
+
+function once(file: PunctualityFile, key: string, load: () => Promise<void>): Promise<void> {
+  let requests = loading.get(file);
+  if (!requests) loading.set(file, (requests = new Map<string, Promise<void>>()));
+  let request = requests.get(key);
+  if (!request) {
+    // Forgotten when done: what arrived is in `lines`, what failed may be retried.
+    request = load().finally(() => requests.delete(key));
+    requests.set(key, request);
+  }
+  return request;
+}
+
+/**
+ * Load the scores of these lines into `file`. Lines without a score are
+ * ignored; one that could not be loaded stays unloaded (`isScoreMissing`).
+ */
+export async function loadScores(
+  base: string,
+  file: PunctualityFile,
+  lineIds: Iterable<string>,
+): Promise<void> {
+  const wanted = new Set<string>();
+  for (const id of lineIds) {
+    const scored = scoredLine(file, id);
+    if (scored !== null && !Object.hasOwn(file.lines, scored)) wanted.add(scored);
+  }
+  await Promise.all(
+    [...wanted].map((id) =>
+      once(file, id, async () => {
+        const data = (await fetchJson(`${base}punctuality/${lineFile(id)}`)) as {
+          line: string;
+          score: LineScore;
+        } | null;
+        if (data?.line === id && data.score) file.lines[id] = data.score;
+      }),
+    ),
+  );
+}
+
+/** Load every long-distance score, which come in one file; see pipeline/publish.ts. */
+export async function loadLongDistanceScores(base: string, file: PunctualityFile): Promise<void> {
+  const complete = Object.keys(file.counts ?? {}).every(
+    (id) => !id.startsWith('longdistance|') || Object.hasOwn(file.lines, id),
+  );
+  if (complete) return;
+  await once(file, 'longdistance.json', async () => {
+    const data = await fetchJson(`${base}punctuality/longdistance.json`);
+    if (data) Object.assign(file.lines, data);
+  });
 }
 
 const samples = departureSamples as Readonly<Record<string, DepartureSample>>;
@@ -113,29 +187,44 @@ export function withSampled(
 }
 
 /**
- * Look up a line's punctuality score. Tries the exact line id first; for
- * long-distance lines (whose OSM `network` is omitted from the canonical id),
- * falls back to matching `longdistance|*|<ref>` in pre-built punctuality files.
+ * The key a line is scored under, or null if it is not. The exact line id comes
+ * first; for long-distance lines (whose OSM `network` is omitted from the
+ * canonical id), falls back to matching `longdistance|*|<ref>` in pre-built
+ * punctuality files.
  */
+export function scoredLine(
+  file: PunctualityFile | null | undefined,
+  lineId: string,
+): string | null {
+  if (!file) return null;
+  const scored: Record<string, unknown> = file.counts ?? file.lines;
+  if (Object.hasOwn(scored, lineId)) return lineId;
+  if (!lineId.startsWith('longdistance|')) return null;
+  const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
+  const wantRef = norm(lineId.split('|')[2] ?? '');
+  if (!wantRef) return null;
+  const count = (id: string) => file.counts?.[id] ?? file.lines[id].aggregate.n;
+  let best: string | null = null;
+  for (const id of Object.keys(scored)) {
+    if (!id.startsWith('longdistance|') || norm(id.split('|')[2] ?? '') !== wantRef) continue;
+    if (best === null || count(id) > count(best)) best = id;
+  }
+  return best;
+}
+
+/** A line's punctuality score: null if it has none, or none that is loaded. */
 export function lineScore(
   file: PunctualityFile | null | undefined,
   lineId: string,
 ): LineScore | null {
-  if (!file) return null;
-  if (Object.hasOwn(file.lines, lineId)) return file.lines[lineId];
-  if (lineId.startsWith('longdistance|')) {
-    const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '');
-    const wantRef = norm(lineId.split('|')[2] ?? '');
-    if (!wantRef) return null;
-    let best: LineScore | null = null;
-    for (const [k, score] of Object.entries(file.lines)) {
-      if (!k.startsWith('longdistance|')) continue;
-      if (norm(k.split('|')[2] ?? '') !== wantRef) continue;
-      if (!best || score.aggregate.n > best.aggregate.n) best = score;
-    }
-    return best;
-  }
-  return null;
+  const id = scoredLine(file, lineId);
+  return id === null ? null : (file!.lines[id] ?? null);
+}
+
+/** Whether a line has a score that is not loaded (yet, or because that failed). */
+export function isScoreMissing(file: PunctualityFile | null | undefined, lineId: string): boolean {
+  const id = scoredLine(file, lineId);
+  return id !== null && !Object.hasOwn(file!.lines, id);
 }
 
 /** DB usually abbreviates the full OSM station name. Never infer a partial match. */

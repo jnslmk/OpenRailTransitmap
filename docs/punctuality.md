@@ -28,10 +28,10 @@ stations is needed.
 | Sampled estimates (tram, U-Bahn, operators outside DB's record) | `pipeline/punctuality-local.ts` → `data/punctuality-local.json` |
 | Short departure prediction samples (selected coach and tram routes) | `data/punctuality-samples.json` |
 | Tests | `pipeline/punctuality*.test.ts`, `pipeline/train-lines.test.ts`, `src/punctuality.test.ts` |
-| Client lookup | `src/punctuality.ts` (recorded scores win over rolling estimates; the inspector can also use bundled short samples) |
+| Client lookup | `src/punctuality.ts` (an index of scored lines, then one file per line; recorded scores win over rolling estimates; the inspector can also use bundled short samples) |
 | Rendering | `src/main.ts:refreshCoverage` supplies the list and inspector through `src/ui.ts:setCoverage` |
 | Refresh | see [Refreshing](#refreshing) |
-| Publish | `npm run publish:data` (CI step "Publish committed data to the site") |
+| Publish | `npm run publish:data` (`pipeline/publish.ts`; CI step "Publish committed data to the site"): merges both score files and splits them into `public/punctuality/` |
 
 ## Data source
 

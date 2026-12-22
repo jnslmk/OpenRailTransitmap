@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createServer, type RequestListener } from 'node:http';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -163,6 +171,46 @@ test('falls back to cached DEST with a warning on HTTP error or timeout, and fai
         assert.match(timeoutFallback.stderr, /falling back to cached/);
         assert.equal(readFileSync(dest, 'utf8'), 'cached-pbf-bytes');
         assert.deepEqual(readdirSync(workDir), ['germany-latest.osm.pbf']);
+      },
+    );
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test('an extract stands in for the source it was made from', async () => {
+  const workDir = mkdtempSync(join(tmpdir(), 'ortm-fetch-stamp-'));
+  const made = new Date('2024-01-01T00:00:00Z');
+  let status = 304;
+  let since: string | undefined;
+  try {
+    mkdirSync(join(workDir, 'extract'));
+    const stamp = join(workDir, 'extract/source-stamp');
+    writeFileSync(stamp, 'germany\n');
+    utimesSync(stamp, made, made);
+    await withServer(
+      (req, res) => {
+        since = req.headers['if-modified-since'];
+        res.writeHead(status);
+        res.end(status === 200 ? 'pbf' : undefined);
+      },
+      async (baseUrl) => {
+        const env = { WORK_DIR: workDir, FETCH_URL: `${baseUrl}/x.osm.pbf` };
+        // Unchanged upstream, or upstream down: carry on with the extract.
+        for (status of [304, 503]) {
+          const kept = await runFetch(env);
+          assert.equal(kept.code, 0, kept.stderr);
+          assert.equal(since, made.toUTCString());
+          assert.deepEqual(readdirSync(workDir), ['extract']);
+        }
+        // Another region's extract stands in for nothing.
+        const other = await runFetch({ ...env, REGION: 'niedersachsen' });
+        assert.notEqual(other.code, 0);
+        assert.equal(since, undefined);
+
+        status = 200;
+        assert.equal((await runFetch(env)).code, 0);
+        assert.deepEqual(readdirSync(workDir), ['extract', 'germany-latest.osm.pbf']);
       },
     );
   } finally {

@@ -14,9 +14,9 @@ import {
 } from './lib/railpath.ts';
 import type { TrainNotice } from '../shared/construction.ts';
 
-const feeds = ['fv', 'rv'] as const;
+export const feeds = ['fv', 'rv'] as const;
 type Feed = (typeof feeds)[number];
-const archive = (feed: Feed, day: string) =>
+export const archive = (feed: Feed, day: string) =>
   `${process.env.WORK_DIR ?? '.work'}/build/${feed}-${day}.zip`;
 
 export async function fetchRailTimetables(day: string) {

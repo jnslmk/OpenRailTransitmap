@@ -377,20 +377,26 @@ class StopIndex {
   readonly stops = new Map<string, Stop>();
   private readonly seen = new Map<string, string>();
 
-  constructor(
-    private readonly line: Stop[],
-    private readonly everywhere: Pick<Stop, 'name' | 'at'>[],
-  ) {}
+  constructor(private readonly line: Stop[]) {}
 
-  /** `Hauptbahnhof` to a whole name, from whichever of the three sources knows one. */
+  /** `Hauptbahnhof` to a whole name, if the feed's own name for it is one. */
   private label(stop: Stop, feedName: string): string {
-    if (!GENERIC_NAME.test(stop.name)) return tidyName(stop.name);
-    if (feedName && !GENERIC_NAME.test(feedName)) return tidyName(feedName);
-    const word = ` ${tidyName(stop.name)}`.toLowerCase();
-    const whole = this.everywhere.find(
-      (s) => metres(s.at, stop.at) < SAME_STOP_M && tidyName(s.name).toLowerCase().endsWith(word),
-    );
-    return tidyName(whole?.name ?? stop.name);
+    const whole = GENERIC_NAME.test(stop.name) && feedName && !GENERIC_NAME.test(feedName);
+    return tidyName(whole ? feedName : stop.name);
+  }
+
+  /** Name whatever is still only a `Hauptbahnhof` after a station beside it. */
+  async nameGeneric(everywhere: () => Promise<Pick<Stop, 'name' | 'at'>[]>): Promise<void> {
+    const generic = [...this.stops.values()].filter((stop) => GENERIC_NAME.test(stop.name));
+    if (!generic.length) return;
+    const stations = await everywhere();
+    for (const stop of generic) {
+      const word = ` ${stop.name}`.toLowerCase();
+      const whole = stations.find(
+        (s) => metres(s.at, stop.at) < SAME_STOP_M && tidyName(s.name).toLowerCase().endsWith(word),
+      );
+      if (whole) this.stops.set(stop.key, { ...stop, name: tidyName(whole.name) });
+    }
   }
 
   onLine(key: string) {
@@ -583,18 +589,18 @@ export function mainOrigin(direction: Direction): string {
 
 /**
  * Read a line's day. `stations` are the map's stops on the line; `everywhere`
- * is every stop the map knows, used only to name the ones it does not draw on
- * this line.
+ * gets every stop the map knows, and is only called for a stop that neither the
+ * line nor the feed has a whole name for: that list is large.
  */
 export async function fetchTimetable(
   line: TimetableLine,
   stations: TimetableStation[],
-  everywhere: Pick<Stop, 'name' | 'at'>[],
+  everywhere: () => Promise<Pick<Stop, 'name' | 'at'>[]>,
   day: string,
   signal: AbortSignal,
 ): Promise<DayTimetable> {
   const groups = groupStations(stations);
-  const index = new StopIndex(groups, everywhere);
+  const index = new StopIndex(groups);
   const from = dayStart(day);
   const to = dayStart(addDays(day, 1));
   const seconds = (to - from) / 1000 + 2 * SLACK_S;
@@ -648,6 +654,7 @@ export async function fetchTimetable(
   }
   // Every stop refusing is an outage; some refusing is a smaller answer.
   if (!runs.size && failure) throw failure;
+  await index.nameGeneric(everywhere);
 
   const name = (d: Direction) => index.stops.get(d.ends[0])?.name ?? '';
   return {
@@ -673,7 +680,7 @@ export function forgetTimetable(line: TimetableLine, day: string) {
 export async function loadTimetable(
   line: TimetableLine,
   stations: TimetableStation[],
-  everywhere: Pick<Stop, 'name' | 'at'>[],
+  everywhere: () => Promise<Pick<Stop, 'name' | 'at'>[]>,
   day: string,
   signal: AbortSignal,
 ): Promise<DayTimetable> {

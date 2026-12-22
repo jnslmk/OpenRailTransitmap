@@ -40,7 +40,7 @@ import {
 export interface TimetableHost {
   line: TimetableLine & { colour: string };
   stations: TimetableStation[];
-  everywhere: { name: string; at: [number, number] }[];
+  everywhere: () => Promise<{ name: string; at: [number, number] }[]>;
   /** The station the line was opened from, whose departures are then the ones wanted. */
   stationName?: string;
   day: string | null;

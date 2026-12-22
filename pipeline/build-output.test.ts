@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { MODE_SPECS, markTileZoom } from '../shared/lnvg.ts';
+import { lineFile } from '../shared/line-file.ts';
 
 type Point = [number, number];
 type Feature = {
@@ -99,6 +100,12 @@ function build(
         .split('\n')
         .filter(Boolean)
         .map((line) => JSON.parse(line) as Feature);
+    const lineStations = new Map(
+      readdirSync(`${dir}/public/line-stations`).map((f) => [
+        f,
+        JSON.parse(read(`public/line-stations/${f}`)) as unknown,
+      ]),
+    );
     return {
       routes: features('.work/build/routes.geojsonl'),
       restrictions: features('.work/build/closures.geojsonl').map((f) =>
@@ -121,6 +128,11 @@ function build(
           lines: { id: string; name: string; operator: string; colour: string }[];
         }
       ).lines,
+      stopsOf: (line: string) =>
+        lineStations.get(lineFile(line)) as {
+          line: string;
+          stations: { id: string; name: string; at: number[]; stopId: string; lineCount: number }[];
+        },
       buckets: Object.fromEntries(
         readdirSync(`${dir}/.work/build`)
           .filter((f) => /^stations-z\d+\.geojsonl$/.test(f))
@@ -198,6 +210,20 @@ test('writes served stations in ranked order and their zoom buckets', () => {
     result.stations.map((s) => s.id),
     ['n1', 'n5', 'n2', 'n3'],
   );
+  for (const { id } of result.lines) {
+    assert.deepEqual(result.stopsOf(id), {
+      line: id,
+      stations: result.stations
+        .filter((s) => s.lines.includes(id))
+        .map(({ id, name, at, stopId, lines }) => ({
+          id,
+          name,
+          at,
+          stopId,
+          lineCount: lines.length,
+        })),
+    });
+  }
   assert.deepEqual(result.stations[3], {
     id: 'n3',
     name: 'C',

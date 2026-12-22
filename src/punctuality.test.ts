@@ -4,8 +4,12 @@ import departureSamples from '../data/punctuality-samples.json' with { type: 'js
 import {
   bands,
   formatOnTimePercent,
+  isScoreMissing,
   lineDepartureSample,
   lineScore,
+  loadLongDistanceScores,
+  loadPunctuality,
+  loadScores,
   punctualityColour,
   routeOrder,
   stationScoreName,
@@ -13,6 +17,7 @@ import {
   type PunctualityFile,
   withSampled,
 } from './punctuality.ts';
+import { lineFile } from '../shared/line-file.ts';
 
 const sample = { onTime: 0.8, median: 2, p90: 8, n: 30000 };
 const line: LineScore = {
@@ -174,4 +179,49 @@ test('routeOrder chains stations geographically from the named terminus and fall
     routeOrder(multi, [], 'Helmstedter Straße – Radeklint').map(([n]) => n),
     ['Ackerstraße', 'Helmstedter Straße', 'Radeklint', 'Rathaus'],
   );
+});
+
+test('scores are loaded line by line, once, and a failure can be retried', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => (globalThis.fetch = real));
+  const re1 = 'regional|gvh|re 1';
+  const ice = 'longdistance||ice 12';
+  const index = {
+    generated: '2026-12-16',
+    source: 'test',
+    attribution: 'test',
+    window: { from: '2025-12', to: '2026-11', months: 12 },
+    bucketEdges: [0, 6],
+    onTimeThresholdMin: 6,
+    counts: { [re1]: 5, 'longdistance|db|ice 12': 1, [ice]: 9 },
+  };
+  let down = true;
+  const asked: string[] = [];
+  globalThis.fetch = ((url: string) => {
+    asked.push(url);
+    const body: unknown = {
+      '/punctuality/index.json': index,
+      [`/punctuality/${lineFile(re1)}`]: down ? undefined : { line: re1, score: line },
+      '/punctuality/longdistance.json': { 'longdistance|db|ice 12': line, [ice]: line },
+    }[url];
+    return Promise.resolve(new Response(JSON.stringify(body), { status: body ? 200 : 404 }));
+  }) as typeof fetch;
+
+  const file = (await loadPunctuality('/', true))!;
+  assert.equal(lineScore(file, re1), null);
+  assert.ok(isScoreMissing(file, re1));
+  assert.ok(!isScoreMissing(file, 'tram|gvh|16'), 'an unscored line is not a missing score');
+
+  await loadScores('/', file, [re1, 'tram|gvh|16']);
+  assert.ok(isScoreMissing(file, re1), 'a failed request leaves the score missing');
+  down = false;
+  await Promise.all([loadScores('/', file, [re1]), loadScores('/', file, [re1])]);
+  assert.deepEqual(lineScore(file, re1), line);
+  await loadScores('/', file, [re1]);
+  assert.equal(asked.length, 3, 'one failure, one shared request, none for what is there');
+
+  await loadLongDistanceScores('/', file);
+  assert.ok(!isScoreMissing(file, ice));
+  await loadLongDistanceScores('/', file);
+  assert.equal(asked.length, 4);
 });

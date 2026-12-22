@@ -6,7 +6,10 @@ public/fonts/
 public/logos/
 public/lines.json
 public/line-bounds.json
-public/punctuality.json
+public/punctuality/
+public/line-stations/
+public/stations.json
+public/diversions.json
 public/operator-logos.json
 data/
 
