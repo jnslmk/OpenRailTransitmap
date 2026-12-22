@@ -796,8 +796,13 @@ async function reconcileLog(): Promise<void> {
 const invoked = process.argv[1]?.endsWith('closures.ts');
 if (invoked) {
   const job = process.argv.includes('--log') ? reconcileLog() : snapshot();
-  job.catch((err: unknown) => {
-    console.error(err);
-    process.exit(1);
-  });
+  // Exit explicitly: all output is written synchronously, and a connection an
+  // upstream never closes once kept a finished CI step running for 17 minutes.
+  job.then(
+    () => process.exit(0),
+    (err: unknown) => {
+      console.error(err);
+      process.exit(1);
+    },
+  );
 }
