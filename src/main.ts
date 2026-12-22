@@ -7,6 +7,16 @@ import maplibregl, {
   type VectorTileSource,
 } from 'maplibre-gl';
 import { railTilePrefetch } from './rail-tile-prefetch.ts';
+import {
+  STATION_DETAILS_FILE,
+  STATION_SEARCH_FILE,
+  compareStations,
+  decodeStationSearch,
+  joinStationDetails,
+  type StationDetailsFile,
+  type StationIndexEntry,
+  type StationSearchFile,
+} from '../shared/station-index.ts';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import { LNVG, MODES, MODE_SPECS, textOn, LD_COLLAPSE_END, type Mode } from '../shared/lnvg.ts';
@@ -25,6 +35,7 @@ import {
   HOVER_OVERLAY_MINZOOM,
   STOP_MARK_LAYERS,
   CLOSURE_LAYER_IDS,
+  CLOSURE_MINZOOM,
   CLOSURE_HIT_LAYER_IDS,
   FONT_MEDIUM,
   FONT_BOLD,
@@ -193,24 +204,68 @@ async function main() {
   if (normalizeSelection(state, byId)) writeState(state);
 
   // Load the nationwide index when a feature needs it. Ordinary map visits
-  // can read stations from their tiles.
+  // can read stations from their tiles. It comes in two files (see
+  // shared/station-index.ts): a search has what it shows after the first.
+  let searchData: StationIndexEntry[] = [];
   let stationData: StationIndexEntry[] = [];
   let trainBadgeFor: ReturnType<typeof trainBadgeLookup> | undefined;
   let stationIndex = new Map<string, StationIndexEntry>();
   let mapCreated = false;
+  let searchReady = false;
+  type StationSearch = { file: StationSearchFile; rows: StationIndexEntry[] };
+  let searchLoad: Promise<StationSearch | undefined> | null = null;
   let stationsLoad: Promise<void> | null = null;
-  let stationsReady = false;
-  function loadStationIndex(): Promise<void> {
-    stationsLoad ??= fetch(`${BASE}stations.json`, { signal: AbortSignal.timeout(15000) })
-      .then((r) => (r.ok ? (r.json() as Promise<StationIndexEntry[]>) : []))
-      .catch(() => [] as StationIndexEntry[])
-      .then((data) => {
-        stationData = data;
-        trainBadgeFor = undefined;
-        stationIndex = new Map(data.map((st) => [st.id, st]));
-        stationsReady = true;
-        if (mapCreated && !drawsEveryOperator(state.operators)) applyStationFilters();
+
+  async function stationFile<T>(name: string, cache?: RequestCache): Promise<T> {
+    const response = await fetch(`${BASE}${name}`, { signal: AbortSignal.timeout(15000), cache });
+    if (!response.ok) throw new Error(`${name}: ${response.status}`);
+    return (await response.json()) as T;
+  }
+
+  // A failed request is forgotten, so that the next one to need it asks again.
+  function loadStationSearch(cache?: RequestCache): Promise<StationSearch | undefined> {
+    searchLoad ??= stationFile<StationSearchFile>(STATION_SEARCH_FILE, cache)
+      .then((file) => {
+        const rows = decodeStationSearch(file);
+        searchData = rows;
+        return { file, rows };
+      })
+      .catch(() => {
+        searchLoad = null;
+        return undefined;
+      })
+      .finally(() => {
+        searchReady = true;
       });
+    return searchLoad;
+  }
+
+  async function readStationIndex(): Promise<StationIndexEntry[] | undefined> {
+    // The two files can be of different builds if one was cached before a
+    // deploy. Asked for again past the cache, they are not.
+    for (const cache of [undefined, 'reload'] as const) {
+      const [search, details] = await Promise.all([
+        loadStationSearch(cache),
+        stationFile<StationDetailsFile>(STATION_DETAILS_FILE, cache).catch(() => undefined),
+      ]);
+      if (!search || !details) return;
+      const joined = joinStationDetails(search.file, search.rows, details);
+      if (joined) return joined.sort(compareStations);
+      searchLoad = null;
+    }
+  }
+
+  function loadStationIndex(): Promise<void> {
+    stationsLoad ??= readStationIndex().then((data) => {
+      if (!data) {
+        stationsLoad = null;
+        return;
+      }
+      stationData = data;
+      trainBadgeFor = undefined;
+      stationIndex = new Map(data.map((st) => [st.id, st]));
+      if (mapCreated && !drawsEveryOperator(state.operators)) applyStationFilters();
+    });
     return stationsLoad;
   }
   if (!drawsEveryOperator(state.operators)) await loadStationIndex();
@@ -896,6 +951,14 @@ async function main() {
    * one of the three can own the column, and closing has to know which.
    */
   let shownStation: StationRecord | null = null;
+  let stationRequest = 0;
+  /** The whole record of a search result made before the index was complete. */
+  function completeStation(partial: StationRecord): StationRecord {
+    const found = stationData.find(
+      (st) => st.name === partial.name && st.at[0] === partial.at[0] && st.at[1] === partial.at[1],
+    );
+    return found ? indexedStation(found, byId) : { ...partial, partial: false };
+  }
   let returnStation: { station: StationRecord; services: StationServicePosition } | null = null;
 
   /**
@@ -951,6 +1014,11 @@ async function main() {
   let stationOperatorMemo: { key: string; size: number; filter: unknown } | null = null;
   function stationOperatorFilter(): unknown {
     if (drawsEveryOperator(state.operators)) return true;
+    // Which stations an operator serves is only known from the index. Until it
+    // is in, every station stays: the only other way, naming every visible line
+    // in every station layer, held the map for seconds. `loadStationIndex`
+    // applies the filters again when it arrives.
+    if (!stationData.length) return true;
     const key = operatorKey(state.operators);
     if (
       stationOperatorMemo &&
@@ -959,13 +1027,14 @@ async function main() {
     ) {
       return stationOperatorMemo.filter;
     }
-    const visibleLines = registry.lines.filter((line) =>
-      operatorShown(state.operators, line.operator),
+    const shownLines = new Set(
+      registry.lines
+        .filter((line) => operatorShown(state.operators, line.operator))
+        .map((line) => line.id),
     );
-    const shownLines = new Set(visibleLines.map((line) => line.id));
     let filter: unknown;
-    if (!visibleLines.length) filter = false;
-    else if (stationData.length) {
+    if (!shownLines.size) filter = false;
+    else {
       // List whichever side is shorter. The filter is copied to every station
       // layer and then to every worker, and a literal naming ten thousand
       // stations is most of what an operator toggle used to cost.
@@ -979,15 +1048,6 @@ async function main() {
         shown.length <= hidden.length
           ? ['in', id, ['literal', shown]]
           : ['!', ['in', id, ['literal', hidden]]];
-    } else {
-      filter = [
-        'any',
-        ...visibleLines.map((line) => [
-          'in',
-          `,${line.id},`,
-          ['concat', ',', ['to-string', ['get', 'lines']], ','],
-        ]),
-      ];
     }
     stationOperatorMemo = { key, size: stationData.length, filter };
     return filter;
@@ -2984,6 +3044,7 @@ async function main() {
     const [hit] = map.querySourceFeatures('rail', {
       sourceLayer: 'stations',
       filter: ['==', ['get', 'id'], id],
+      validate: false,
     });
     if (!hit) return stationRecord(props, mark, byId);
     return stationRecord(
@@ -3002,6 +3063,7 @@ async function main() {
    * the peek, so the panel it just built is one tap from being read.
    */
   function openStation(station: StationRecord) {
+    stationRequest++;
     refreshCoverage();
     hideHoverTip();
     returnStation = null;
@@ -3038,6 +3100,7 @@ async function main() {
   }
 
   function closeStation() {
+    stationRequest++;
     if (!shownStation) return;
     shownStation = null;
     supersedeDepartures();
@@ -3212,10 +3275,28 @@ async function main() {
     loadLineStations,
     onRetryScores: () => refreshCoverage(true),
     onOpenClosure: showClosure,
-    onOpenStation: (station) => openStation(station),
-    loadSearchStations: loadStationIndex,
-    searchStations: (q) => (stationsReady ? searchStations(map, q, byId, stationData) : null),
-    nationwideStations: () => stationData.length > 0,
+    onOpenStation: (station) => {
+      if (!station.partial) return openStation(station);
+      // A result clicked before the ids arrived: open it once they have, unless
+      // the reader has picked something else meanwhile.
+      const request = ++stationRequest;
+      const before = [state.selected, state.tab, shownStation, shownClosure];
+      void loadStationIndex().then(() => {
+        const now = [state.selected, state.tab, shownStation, shownClosure];
+        if (request !== stationRequest || now.some((value, i) => value !== before[i])) return;
+        openStation(completeStation(station));
+      });
+    },
+    // What a result shows first, then the rest, which opening one needs.
+    loadSearchStations: () =>
+      loadStationSearch().then(() => {
+        void loadStationIndex();
+      }),
+    searchStations: (q) =>
+      searchReady
+        ? searchStations(map, q, byId, stationData.length ? stationData : searchData)
+        : null,
+    nationwideStations: () => searchData.length > 0,
   });
 
   // The operator marks, alongside the map rather than before it: the panel is
@@ -3243,6 +3324,9 @@ async function main() {
     readClosureDay();
     // A project link can open only a matching restriction in the loaded snapshot.
     if (requestedPlan && state.closures && !state.selected && state.tab === 'explore') {
+      // Below the closure layers' first zoom the tiles hold no closures to
+      // match, and the reader would see nothing of the one found.
+      if (map.getZoom() < CLOSURE_MINZOOM) map.jumpTo({ zoom: CLOSURE_MINZOOM });
       void map.once('idle', () => {
         if (
           shownClosure ||
@@ -3296,7 +3380,10 @@ async function main() {
   function readClosureDay() {
     let attempts = 0;
     const read = () => {
-      const [feature] = map.querySourceFeatures('rail', { sourceLayer: 'closures' });
+      // The tiles of the zooms that draw no closures carry only their day.
+      const [feature] = ['closures', 'closuredays'].flatMap((sourceLayer) =>
+        map.querySourceFeatures('rail', { sourceLayer }),
+      );
       const day = feature?.properties?.day as unknown;
       if (typeof day === 'string' && day) {
         setClosureDay(day);
@@ -3314,16 +3401,6 @@ async function main() {
 
   // Exposed for automated visual checks.
   (window as unknown as { __map: MLMap }).__map = map;
-}
-
-interface StationIndexEntry {
-  id: string;
-  name: string;
-  at: [number, number];
-  lines: string[];
-  uicRef: string;
-  stopId: string;
-  rank: number;
 }
 
 function indexedStation(st: StationIndexEntry, byId: Map<string, LineRecord>): StationRecord {
@@ -3345,10 +3422,15 @@ function searchStations(
   const q = stationSearchKey(query);
   if (q.length < 2) return [];
   const records = new Map<string, StationRecord & { rank: number }>();
-  for (const st of index) {
-    if (!stationSearchKey(st.name).includes(q)) continue;
-    records.set(st.id || st.name, { ...indexedStation(st, byId), rank: st.rank });
-  }
+  index.forEach((st, row) => {
+    if (!stationSearchKey(st.name).includes(q)) return;
+    // Rows from the search file alone have no id yet.
+    records.set(st.id || `row ${row}`, {
+      ...indexedStation(st, byId),
+      partial: !st.id,
+      rank: st.rank,
+    });
+  });
   // Old deployments or a failed index request can still search loaded tiles.
   const features =
     index.length || !map.getSource('rail')

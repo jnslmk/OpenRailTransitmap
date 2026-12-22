@@ -741,7 +741,7 @@ async function run(page) {
   await testCase(
     'Explore finds Berlin Hbf and opens the first result from the keyboard',
     async () => {
-      const stationIndex = '**/stations.json';
+      const stationIndex = '**/stations-search.json';
       let release;
       const held = new Promise((resolve) => {
         release = resolve;

@@ -44,7 +44,8 @@ jobs:
         public/fonts
         public/logos
         public/line-stations
-        public/stations.json
+        public/stations-search.json
+        public/stations-details.json
         public/line-bounds.json
         public/diversions.json
         public/places.geojson
@@ -53,12 +54,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-
-      - run: npm ci
+      - uses: ./.github/actions/npm-install
 
       # Block scalar because the command contains ": ", which would otherwise
       # terminate the YAML value early.
