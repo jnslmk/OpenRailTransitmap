@@ -40,6 +40,14 @@ import {
 import { chainWays, type Coord } from './lib/track.ts';
 import { cachedCorridors } from './lib/corridor-cache.ts';
 import { writeLineFiles } from './lib/line-files.ts';
+import { closureDayMarks } from './lib/closure-days.ts';
+import {
+  STATION_DETAILS_FILE,
+  STATION_SEARCH_FILE,
+  compareStations,
+  encodeStations,
+  type StationIndexEntry,
+} from '../shared/station-index.ts';
 import {
   chainLengthM,
   dampTransientBumps,
@@ -298,6 +306,7 @@ async function writeClosures(railWays: RailWay[], lines: Map<string, Line>): Pro
     writeFileSync('public/diversions.json', '{}');
     console.log('==> no closure snapshot in .work - skipping the closure layer');
     await writeFeatures(`${OUT}/closures.geojsonl`, []);
+    await writeFeatures(`${OUT}/closuredays.geojsonl`, []);
     return;
   }
 
@@ -323,6 +332,7 @@ async function writeClosures(railWays: RailWay[], lines: Map<string, Line>): Pro
     }
   }
   const out: unknown[] = [];
+  const places: [number, number][] = [];
   const works: Work[] = [];
   let points = 0,
     routed = 0,
@@ -339,7 +349,8 @@ async function writeClosures(railWays: RailWay[], lines: Map<string, Line>): Pro
     const to: Coord = [c.to.lon, c.to.lat];
     const isPoint = metres(from, to) < POINT_CLOSURE_M;
 
-    let geometry: unknown;
+    let geometry:
+      { type: 'Point'; coordinates: Coord } | { type: 'LineString'; coordinates: Coord[] };
     let overlaps: string[] = [];
     if (isPoint) {
       // A point still has to be *on* the network we drew. Without that check a
@@ -367,6 +378,7 @@ async function writeClosures(railWays: RailWay[], lines: Map<string, Line>): Pro
       routed++;
     }
 
+    places.push(geometry.type === 'Point' ? geometry.coordinates : geometry.coordinates[0]);
     const logged = history.get(c.id);
     const begin = c.begin.slice(0, 10);
     const end = c.end.slice(0, 10);
@@ -433,6 +445,7 @@ async function writeClosures(railWays: RailWay[], lines: Map<string, Line>): Pro
     JSON.stringify({ day: snapshot.day, notices: Object.fromEntries(inferred) }),
   );
   await writeFeatures(`${OUT}/closures.geojsonl`, out);
+  await writeFeatures(`${OUT}/closuredays.geojsonl`, closureDayMarks(places, snapshot.day));
   console.log(
     `==> ${out.length} closure features for ${snapshot.day}: ` +
       `${routed} on the network, ${points} at a single operating point, ` +
@@ -1631,23 +1644,23 @@ async function main() {
   await writeFeatures(`${OUT}/routes.geojsonl`, features);
   writeFileSync('public/line-bounds.json', JSON.stringify(lineBounds(features)));
   const servedStations = stationFeatures.filter((f) => f.properties.lineCount > 0);
-  const stationIndex = servedStations
-    .sort(
-      (a, b) =>
-        a.properties.rank - b.properties.rank ||
-        b.properties.lineCount - a.properties.lineCount ||
-        a.properties.id.localeCompare(b.properties.id),
-    )
+  const stationIndex: StationIndexEntry[] = servedStations
     .map((f) => ({
       id: f.properties.id,
       name: f.properties.name,
-      at: f.geometry.coordinates.map((value) => Math.round(value * 100000) / 100000),
+      at: f.geometry.coordinates.map((value) => Math.round(value * 100000) / 100000) as [
+        number,
+        number,
+      ],
       lines: f.properties.lines.split(','),
       uicRef: f.properties.uic_ref,
       stopId: f.properties.stopId,
       rank: f.properties.rank,
-    }));
-  writeFileSync('public/stations.json', JSON.stringify(stationIndex));
+    }))
+    .sort(compareStations);
+  const stationFiles = encodeStations(stationIndex);
+  writeFileSync(`public/${STATION_SEARCH_FILE}`, JSON.stringify(stationFiles.search));
+  writeFileSync(`public/${STATION_DETAILS_FILE}`, JSON.stringify(stationFiles.details));
   // The same stations by line: an open line needs a few dozen of the 17,000.
   // Every line gets a file, so that a missing one is always a failed request.
   const stopsByLine = new Map<string, object[]>([...lines.keys()].map((id) => [id, []]));

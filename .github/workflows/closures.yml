@@ -3,7 +3,7 @@ name: Log construction closures
 # The archive job. DB InfraGO's strecken.info serves the construction plan as it
 # stands right now and nothing before it, and nobody publishes a history of it
 # (docs/closures.md, "Looking for a historical source") - so this reads the plan
-# once a day and appends what changed to data/closure-log.jsonl. Miss a day and
+# once a day and appends what changed to data/closure-log/. Miss a day and
 # that day's plan is simply gone, which is why this is its own scheduled job
 # rather than a step of the nightly map build.
 #
@@ -37,12 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-
-      - run: npm ci
+      - uses: ./.github/actions/npm-install
 
       - name: Take up the log where the last run left it
         run: bash pipeline/closure-log.sh pull

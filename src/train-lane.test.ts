@@ -20,40 +20,102 @@ test('trainLaneOffsetPx matches MapLibre integer-zoom composite interpolation an
   assert.ok(Math.abs(trainLaneOffsetPx(1, 5, 16) - 5 * spreadAt(16) * BUNDLE_PITCH_PX) < 1e-10);
 });
 
-test('unmatched vehicles require a nearby drawn route of their mode', () => {
-  function project([lon, lat]: [number, number]) {
-    const x = lon * 100;
-    const y = lat * 100;
-    return {
-      x,
-      y,
-      equals: (p: { x: number; y: number }) => x === p.x && y === p.y,
-      dist: (p: { x: number; y: number }) => Math.hypot(x - p.x, y - p.y),
-    };
-  }
-  let latitude = 0.01;
-  const map = {
+type Point = { x: number; y: number };
+function project([lon, lat]: [number, number]) {
+  const x = lon * 100;
+  const y = lat * 100;
+  return {
+    x,
+    y,
+    equals: (p: Point) => x === p.x && y === p.y,
+    dist: (p: Point) => Math.hypot(x - p.x, y - p.y),
+  };
+}
+
+/** A map drawing horizontal bands, at 100 px per degree, that counts its queries. */
+function fakeMap(bands: { lat: number; line: string }[]) {
+  const listeners = new Map<string, ((event: { sourceId?: string }) => void)[]>();
+  const fake = {
+    queries: 0,
+    bands,
+    emit(type: string, event: { sourceId?: string } = {}) {
+      for (const listener of listeners.get(type) ?? []) listener(event);
+    },
+    on(type: string, listener: (event: { sourceId?: string }) => void) {
+      listeners.set(type, [...(listeners.get(type) ?? []), listener]);
+    },
     getZoom: () => 7,
+    getCanvas: () => ({ clientWidth: 800, clientHeight: 600 }),
     getLayer: (id: string) => id === 'route-regional',
     project,
     unproject: ([x, y]: [number, number]) => ({ toArray: () => [x / 100, y / 100] }),
-    queryRenderedFeatures: () => [
-      {
+    queryRenderedFeatures: (_box: unknown, options: { filter?: unknown; validate?: boolean }) => {
+      // A filter makes MapLibre serialise the whole style to validate it.
+      assert.equal(options.filter, undefined);
+      assert.equal(options.validate, false);
+      fake.queries++;
+      return fake.bands.map(({ lat, line }) => ({
         geometry: {
           type: 'LineString',
           coordinates: [
-            [-1, latitude],
-            [1, latitude],
+            [-1, lat],
+            [1, lat],
           ],
         },
         layer: { id: 'route-regional' },
-        properties: {},
-      },
-    ],
-  } as unknown as MapLibreMap;
+        properties: { line },
+      }));
+    },
+  };
+  return fake;
+}
+const asMap = (fake: ReturnType<typeof fakeMap>) => fake as unknown as MapLibreMap;
 
-  assert.deepEqual(trainLanePoint(map, [0, 0], 'regional'), [0, 0.01]);
+test('unmatched vehicles require a nearby drawn route of their mode', () => {
+  const fake = fakeMap([{ lat: 0.01, line: 'a' }]);
+  const map = asMap(fake);
+  assert.deepEqual(trainLanePoint(map, [0, 0], 'regional'), { at: [0, 0.01], matched: false });
   assert.equal(trainLanePoint(map, [0, 0], 'suburban'), undefined);
-  latitude = 0.1; // Within 24 pixels, but over 10 km away at this scale.
+  fake.bands = [{ lat: 0.1, line: 'a' }]; // Within 24 pixels, but over 10 km away at this scale.
+  fake.emit('move');
   assert.equal(trainLanePoint(map, [0, 0], 'regional'), undefined);
+});
+
+test('a band of the line wins over a nearer one, which alone identifies nothing', () => {
+  const map = asMap(
+    fakeMap([
+      { lat: 0.002, line: 'other' },
+      { lat: -0.008, line: 'mine' },
+    ]),
+  );
+  const at: [number, number] = [0, 0];
+  assert.deepEqual(trainLanePoint(map, at, 'regional', 'mine'), { at: [0, -0.008], matched: true });
+  assert.deepEqual(trainLanePoint(map, at, 'regional', 'gone'), { at: [0, 0.002], matched: false });
+  assert.deepEqual(trainLanePoint(map, at, 'regional'), { at: [0, 0.002], matched: false });
+});
+
+test('bands are queried once per view, until the view, the style or a band source changes', () => {
+  const fake = fakeMap([{ lat: 0.01, line: 'a' }]);
+  const map = asMap(fake);
+  const query = () => trainLanePoint(map, [0, 0], 'regional', 'a');
+  query();
+  query();
+  assert.equal(fake.queries, 1);
+  fake.emit('sourcedata', { sourceId: 'openmaptiles' });
+  fake.emit('sourcedata', { sourceId: 'live-train-points' });
+  query();
+  assert.equal(fake.queries, 1, 'other sources do not move a band');
+  let seen = fake.queries;
+  for (const [type, event] of [
+    ['move', {}],
+    ['resize', {}],
+    ['styledata', {}],
+    ['sourcedata', { sourceId: 'rail' }],
+    ['sourcedata', { sourceId: 'smooth-tapers' }],
+  ] as const) {
+    fake.emit(type, event);
+    query();
+    query();
+    assert.equal(fake.queries, ++seen, `${type} ${'sourceId' in event ? event.sourceId : ''}`);
+  }
 });

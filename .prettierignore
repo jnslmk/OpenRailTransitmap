@@ -8,7 +8,8 @@ public/lines.json
 public/line-bounds.json
 public/punctuality/
 public/line-stations/
-public/stations.json
+public/stations-search.json
+public/stations-details.json
 public/diversions.json
 public/operator-logos.json
 data/

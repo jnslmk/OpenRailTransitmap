@@ -266,9 +266,9 @@ export function mountLiveTrains(
     for (const train of candidates) {
       const badge = badgeFor(train);
       if (!badge) continue;
-      const matched = badge.lineId && trainLanePoint(map, train.at, train.mode, badge.lineId);
-      const at = matched || trainLanePoint(map, train.at, train.mode);
-      if (!at) continue;
+      const lane = trainLanePoint(map, train.at, train.mode, badge.lineId ?? undefined);
+      if (!lane) continue;
+      const { at, matched } = lane;
       shown.push({ ...train, lineRef: matched ? badge.ref : undefined });
       const ref =
         train.mode === 'longdistance' || (badge.lineId && !matched) ? train.label : badge.ref;

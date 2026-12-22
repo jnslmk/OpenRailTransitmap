@@ -126,7 +126,11 @@ fi
 # outcome than a night without the construction overlay.
 if [[ -s "$BUILD/closures.geojsonl" ]]; then
   echo "==> building the closure layer ($(wc -l < "$BUILD/closures.geojsonl") features)"
-  line_pass closures 4 13 closures:"$BUILD/closures.geojsonl"
+  line_pass closures 6 13 closures:"$BUILD/closures.geojsonl"
+  # Below z6, where nothing draws them, only the day of the plan is kept: a
+  # point per z5 tile (pipeline/lib/closure-days.ts), in a layer no style names.
+  # -r1 keeps tippecanoe from thinning points out of the low zooms.
+  line_pass closuredays 4 5 closuredays:"$BUILD/closuredays.geojsonl" -r1
 else
   echo "==> no closure features - building without the closure layer"
 fi

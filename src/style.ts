@@ -505,13 +505,15 @@ export function routeBadgeFilter(modes: readonly Mode[]): ExpressionSpecificatio
 }
 
 /**
- * Half-band steps supported by data-driven `match` offset tables (`text-offset`
- * on badges and `icon-offset` on station bars). `±72` half-bands = `±36` bands,
- * covering Germany's widest expanded corridors (50-58 lines, up to `±28.5`
- * bands at Frankfurt Hbf / Munich Hbf) with headroom so outer features never
- * fall through to `[0, 0]`.
+ * Outer stop of the data-driven offset expressions (`text-offset` on badges and
+ * `icon-offset` on station bars). Both offsets are linear in the slot, so one
+ * `interpolate` with a stop at each end gives every slot between them exactly;
+ * beyond the ends MapLibre holds the end value. The stops are far outside any
+ * corridor (the widest drawn mark sits about 41 bands out), so nothing reaches
+ * them. A table with one entry per half-band said the same thing in a style
+ * three and a half times the size.
  */
-const HALF_BANDS = 72;
+const HALF_BANDS = 1000;
 
 // Symbol layout expressions use array literals, so quantise half-band slots and
 // zoom buckets. Text offsets are in ems and line placement uses the y axis.
@@ -529,7 +531,8 @@ const badgeOffsetFor = (collapsed: boolean | 'auto') =>
       return [
         z,
         [
-          'match',
+          'interpolate',
+          ['linear'],
           [
             'round',
             [
@@ -544,13 +547,10 @@ const badgeOffsetFor = (collapsed: boolean | 'auto') =>
               2,
             ],
           ],
-          ...Array.from({ length: 2 * HALF_BANDS + 1 }, (_, i) => i - HALF_BANDS).flatMap(
-            (half) => [
-              half,
-              ['literal', [0, ((half / 2) * BUNDLE_PITCH_PX * spreadAt(sampleZ)) / textSize]],
-            ],
-          ),
-          ['literal', [0, 0]],
+          ...[-HALF_BANDS, HALF_BANDS].flatMap((half) => [
+            half,
+            ['literal', [0, ((half / 2) * BUNDLE_PITCH_PX * spreadAt(sampleZ)) / textSize]],
+          ]),
         ],
       ];
     }),
@@ -751,20 +751,18 @@ const spreadFactor: ExpressionSpecification = [
  * The bar's centre, in image pixels along its own long axis.
  *
  * `icon-offset` is an `array<number, 2>` and expressions cannot build an array
- * from a computed value, so the only data-driven form available is a `match`
- * that picks between literals. Centre ordinals are always whole half-bands, so
- * the table is finite: half-band steps out to +/-36 bands covers every bundle
- * on the network with room to spare, and anything beyond it falls back to the
- * alignment rather than to a wrong band.
+ * from a computed value, but `interpolate` can blend two literal ones. The
+ * offset is linear in the centre ordinal, so a literal at each end of the range
+ * is the whole table (see `HALF_BANDS`).
  */
 const centreTable = (ratio: number, collapsed = false) => [
-  'match',
+  'interpolate',
+  ['linear'],
   ['round', ['*', collapsed ? ['coalesce', ['get', 'midC'], ['get', 'mid']] : ['get', 'mid'], 2]],
-  ...Array.from({ length: 2 * HALF_BANDS + 1 }, (_, i) => i - HALF_BANDS).flatMap((half) => [
+  ...[-HALF_BANDS, HALF_BANDS].flatMap((half) => [
     half,
     ['literal', [(half / 2) * PILL_PITCH * ratio, 0]],
   ]),
-  ['literal', [0, 0]],
 ];
 
 /**
@@ -1253,6 +1251,9 @@ function stationLayers(): LayerSpecification[] {
 // the rendered bundle's extent or orientation, so an offset can cover a lane.
 // ---------------------------------------------------------------------------
 
+/** The first zoom that draws a closure, and the first whose tiles hold them. */
+export const CLOSURE_MINZOOM = 6;
+
 /**
  * The three families the overlay draws, each with its own mark.
  *
@@ -1270,8 +1271,8 @@ function stationLayers(): LayerSpecification[] {
  * be about somewhere.
  */
 export const CLOSURE_TIERS = {
-  closed: { effects: ['closed'], minzoom: 6, weight: 1, half: false },
-  single: { effects: ['single-track'], minzoom: 6, weight: 1, half: true },
+  closed: { effects: ['closed'], minzoom: CLOSURE_MINZOOM, weight: 1, half: false },
+  single: { effects: ['single-track'], minzoom: CLOSURE_MINZOOM, weight: 1, half: true },
   minor: { effects: ['diverted', 'slower', 'other'], minzoom: 10, weight: 0.48, half: false },
 } as const;
 

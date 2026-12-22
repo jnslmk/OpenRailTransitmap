@@ -89,6 +89,8 @@ export interface StationRecord {
   stopId: string;
   at: [number, number];
   lines: LineRecord[];
+  /** A search result made before the station ids arrived; it cannot be opened as it is. */
+  partial?: boolean;
 }
 
 /**
@@ -1013,6 +1015,8 @@ function buildLegend(searchBox: HTMLElement): HTMLDetailsElement {
     summary.focus({ preventScroll: true });
   });
   searchBox.addEventListener('focusin', () => {
+    // So that the stations are here by the time a name has been typed.
+    void opts.loadSearchStations();
     details.open = false;
   });
   syncFilterSummary();
@@ -1459,7 +1463,8 @@ function runSearch(query: string, container: HTMLElement) {
     const previous = document.activeElement;
     const rows = (stations ?? []).map((st) => {
       const row = el('button', 'line-row');
-      row.dataset.stop = st.id || st.name;
+      // Not the id: rows drawn before the ids arrive must be found again after.
+      row.dataset.stop = `${st.name}@${st.at.join()}`;
       row.onclick = () => opts.onOpenStation(st);
       const name = el('span', 'line-name', st.name);
       const refs = [...new Set(st.lines.map((line) => line.ref).filter(Boolean))].slice(0, 4);

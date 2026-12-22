@@ -37,7 +37,14 @@
  * window can only ever see it once it has already started.
  */
 
-import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
+import {
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+  appendFileSync,
+  existsSync,
+} from 'node:fs';
 import { toWgs84 } from './lib/mercator.ts';
 import type { ClosureDirection, ClosureEffect, EndMove } from '../shared/closures.ts';
 
@@ -52,8 +59,12 @@ const DATA = 'data';
 const BASE_URL = 'https://strecken-info.de/api';
 const WS_URL = 'wss://strecken-info.de/api/websocket';
 
-/** Where the history lives. Append-only, one JSON event per line. */
-export const LOG_PATH = `${DATA}/closure-log.jsonl`;
+/**
+ * Where the history lives: append-only, one JSON event per line, in one file per
+ * month (`2026-12.jsonl`) named after the day the events were logged. In name
+ * order the files are the log. See pipeline/closure-log.sh.
+ */
+export const LOG_DIR = `${DATA}/closure-log`;
 /** The map's copy, written into the build directory rather than committed. */
 export const SNAPSHOT_PATH = `${OUT}/closures.json`;
 
@@ -517,12 +528,28 @@ export type ClosureEvent =
 /** The fields a `revised` event watches. Everything else is descriptive. */
 const TRACKED = ['effect', 'direction', 'works', 'begin', 'end'] as const;
 
-export function readLog(path = LOG_PATH): ClosureEvent[] {
-  if (!existsSync(path)) return [];
-  return readFileSync(path, 'utf8')
-    .split('\n')
-    .filter((l) => l.trim())
-    .map((l) => JSON.parse(l) as ClosureEvent);
+export function readLog(dir = LOG_DIR): ClosureEvent[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => name.endsWith('.jsonl'))
+    .sort()
+    .flatMap((name) =>
+      readFileSync(`${dir}/${name}`, 'utf8')
+        .split('\n')
+        .filter((l) => l.trim())
+        .map((l) => JSON.parse(l) as ClosureEvent),
+    );
+}
+
+/** Add events to the month each was logged in. */
+export function appendLog(events: ClosureEvent[], dir = LOG_DIR): void {
+  mkdirSync(dir, { recursive: true });
+  const months = new Map<string, string>();
+  for (const event of events) {
+    const month = event.t.slice(0, 7);
+    months.set(month, (months.get(month) ?? '') + JSON.stringify(event) + '\n');
+  }
+  for (const [month, lines] of months) appendFileSync(`${dir}/${month}.jsonl`, lines);
 }
 
 export interface LoggedClosure {
@@ -737,7 +764,7 @@ async function snapshot(): Promise<void> {
   console.log(`==> ${closures.length} restrictions in effect on ${day} (${closed} full closures)`);
 }
 
-/** Bring `data/closure-log.jsonl` up to date with a fresh reading of the plan. */
+/** Bring `data/closure-log/` up to date with a fresh reading of the plan. */
 async function reconcileLog(): Promise<void> {
   const today = berlinDate();
   const window = { from: today, to: berlinDate(LOG_HORIZON_DAYS) };
@@ -756,8 +783,7 @@ async function reconcileLog(): Promise<void> {
     return;
   }
 
-  mkdirSync(DATA, { recursive: true });
-  appendFileSync(LOG_PATH, events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  appendLog(events);
 
   const tally = events.reduce<Record<string, number>>((acc, e) => {
     acc[e.e] = (acc[e.e] ?? 0) + 1;

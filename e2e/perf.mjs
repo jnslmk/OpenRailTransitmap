@@ -663,52 +663,89 @@ const CACHE_DIR = path.join(OUT, 'basemap-cache');
 fs.mkdirSync(OUT, { recursive: true });
 fs.mkdirSync(CACHE_DIR, { recursive: true });
 
-export async function installRoutes(ctx, profileName, { netThrottle = false } = {}) {
+/** The pinned basemap's answer to `url`, recorded on first use; null when it cannot be had. */
+async function basemapAnswer(url, netThrottle) {
   const wait = netThrottle ? 150 : 40;
-  await ctx.route(/^https:\/\/tiles\.openfreemap\.org\//, async (route) => {
-    const url = route.request().url();
-    const key = path.join(CACHE_DIR, Buffer.from(url).toString('base64url').slice(-120));
-    let rec;
-    if (fs.existsSync(key + '.bin')) {
+  const key = path.join(CACHE_DIR, Buffer.from(url).toString('base64url').slice(-120));
+  let rec;
+  if (fs.existsSync(key + '.bin')) {
+    rec = {
+      body: fs.readFileSync(key + '.bin'),
+      type: fs.readFileSync(key + '.type', 'utf8'),
+      status: Number(fs.readFileSync(key + '.status', 'utf8')),
+    };
+  } else {
+    try {
+      const res = await fetch(url);
+      const body = Buffer.from(await res.arrayBuffer());
       rec = {
-        body: fs.readFileSync(key + '.bin'),
-        type: fs.readFileSync(key + '.type', 'utf8'),
-        status: Number(fs.readFileSync(key + '.status', 'utf8')),
+        body,
+        type: res.headers.get('content-type') ?? 'application/octet-stream',
+        status: res.status,
       };
-    } else {
-      try {
-        const res = await fetch(url);
-        const body = Buffer.from(await res.arrayBuffer());
-        rec = {
-          body,
-          type: res.headers.get('content-type') ?? 'application/octet-stream',
-          status: res.status,
-        };
-        if (res.status === 200 || res.status === 204 || res.status === 404) {
-          fs.writeFileSync(key + '.bin', body);
-          fs.writeFileSync(key + '.type', rec.type);
-          fs.writeFileSync(key + '.status', String(rec.status));
-        }
-      } catch {
-        return route.abort();
+      if (res.status === 200 || res.status === 204 || res.status === 404) {
+        fs.writeFileSync(key + '.bin', body);
+        fs.writeFileSync(key + '.type', rec.type);
+        fs.writeFileSync(key + '.status', String(rec.status));
       }
+    } catch {
+      return null;
     }
-    // synthetic latency (+ transfer time when the network profile is throttled)
-    await sleep(wait + (netThrottle ? (rec.body.length / NET.downloadThroughput) * 1000 : 0));
-    await route
-      .fulfill({
-        status: rec.status,
-        body: rec.body,
-        headers: {
-          'content-type': rec.type,
-          'access-control-allow-origin': '*',
-          'cache-control': 'max-age=600',
-          ...(rec.body[0] === 0x1f && rec.body[1] === 0x8b ? { 'content-encoding': 'gzip' } : {}),
-        },
-      })
-      .catch(() => {});
+  }
+  // synthetic latency (+ transfer time when the network profile is throttled)
+  await sleep(wait + (netThrottle ? (rec.body.length / NET.downloadThroughput) * 1000 : 0));
+  return {
+    status: rec.status,
+    body: rec.body,
+    headers: {
+      'content-type': rec.type,
+      'access-control-allow-origin': '*',
+      'cache-control': 'max-age=600',
+      ...(rec.body[0] === 0x1f && rec.body[1] === 0x8b ? { 'content-encoding': 'gzip' } : {}),
+    },
+  };
+}
+
+export async function installRoutes(ctx, profileName, { netThrottle = false } = {}) {
+  await ctx.route(/^https:\/\/tiles\.openfreemap\.org\//, async (route) => {
+    const answer = await basemapAnswer(route.request().url(), netThrottle);
+    if (!answer) return route.abort();
+    await route.fulfill(answer).catch(() => {});
   });
   await installTransitous(ctx);
+}
+
+/**
+ * The same pinned answers for a warm load. `context.route` turns the browser's
+ * HTTP cache off, so a "warm" load through it fetched everything again; CDP
+ * interception of the two outside hosts leaves the cache on for the site
+ * itself. It reaches the map's workers too.
+ */
+async function installCachingRoutes(cdp) {
+  cdp.on('Fetch.requestPaused', async ({ requestId, request }) => {
+    const answer = request.url.startsWith('https://api.transitous.org/')
+      ? await transitousAnswer(request.url)
+      : await basemapAnswer(request.url, false);
+    await (
+      answer
+        ? cdp.send('Fetch.fulfillRequest', {
+            requestId,
+            responseCode: answer.status,
+            responseHeaders: Object.entries(answer.headers).map(([name, value]) => ({
+              name,
+              value,
+            })),
+            body: Buffer.from(answer.body).toString('base64'),
+          })
+        : cdp.send('Fetch.failRequest', { requestId, errorReason: 'Failed' })
+    ).catch(() => {});
+  });
+  await cdp.send('Fetch.enable', {
+    patterns: [
+      { urlPattern: 'https://tiles.openfreemap.org/*' },
+      { urlPattern: 'https://api.transitous.org/*' },
+    ],
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -728,6 +765,8 @@ export async function loadOnce(profileName, base, view, { warmCtx, netThrottle }
   else h = await newPage(profileName, { netThrottle });
   const { page, context, requests } = h;
   if (!warmCtx) await installRoutes(context, profileName, { netThrottle });
+  // Going to the address already shown only moves the hash: no load at all.
+  if (warmCtx) await page.goto('about:blank');
   requests.clear();
   const url = base + view.hash;
   const t0 = Date.now();
@@ -943,7 +982,7 @@ async function scenarioColdLoad(profileName, base, { runs, views }) {
     if (viewKey === 'default' || viewKey === 'hannover') {
       const warmSamples = [];
       const h = await newPage(profileName, { netThrottle: false });
-      await installRoutes(h.context, profileName);
+      await installCachingRoutes(h.cdp);
       await loadOnce(profileName, base, view, { warmCtx: h });
       for (let i = 0; i < Math.min(3, runs); i++)
         warmSamples.push(await loadOnce(profileName, base, view, { warmCtx: h }));
@@ -1085,44 +1124,38 @@ const PLACES = [
   areas: [{ name: 'Hannover', adminLevel: 8, default: true }],
   country: 'DE',
 }));
+async function transitousAnswer(url) {
+  const u = new URL(url);
+  await sleep(60); // typical API latency, not throttled: this is not what is being measured
+  const json = (value, status = 200) => ({
+    status,
+    body: JSON.stringify(value),
+    headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' },
+  });
+  if (u.pathname.endsWith('/geocode')) return json(PLACES);
+  if (u.pathname.endsWith('/reverse-geocode')) return json(PLACES.slice(0, 1));
+  if (u.pathname.endsWith('/plan')) return json(planFixture());
+  if (u.pathname.endsWith('/stoptimes')) {
+    const mk = (i) => ({
+      routeShortName: ['RE 2', 'RB 41', 'ICE 12', 'S 1', 'RE 70', 'RB 33'][i % 6],
+      routeColor: '',
+      headsign: 'Somewhere ' + i,
+      mode: 'REGIONAL_RAIL',
+      realTime: i % 2 === 0,
+      place: {
+        scheduledDeparture: new Date(Date.now() + i * 600000).toISOString(),
+        departure: new Date(Date.now() + i * 600000 + (i % 3) * 120000).toISOString(),
+        track: String(1 + i),
+        tz: 'Europe/Berlin',
+      },
+    });
+    return json({ stopTimes: Array.from({ length: 6 }, (_, i) => mk(i)) });
+  }
+  return json({}, 404);
+}
 async function installTransitous(ctx) {
   await ctx.route(/^https:\/\/api\.transitous\.org\//, async (route) => {
-    const u = new URL(route.request().url());
-    await sleep(60); // typical API latency, not throttled: this is not what is being measured
-    if (u.pathname.endsWith('/geocode'))
-      return route
-        .fulfill({ json: PLACES, headers: { 'access-control-allow-origin': '*' } })
-        .catch(() => {});
-    if (u.pathname.endsWith('/reverse-geocode'))
-      return route
-        .fulfill({ json: PLACES.slice(0, 1), headers: { 'access-control-allow-origin': '*' } })
-        .catch(() => {});
-    if (u.pathname.endsWith('/plan'))
-      return route
-        .fulfill({ json: planFixture(), headers: { 'access-control-allow-origin': '*' } })
-        .catch(() => {});
-    if (u.pathname.endsWith('/stoptimes')) {
-      const mk = (i) => ({
-        routeShortName: ['RE 2', 'RB 41', 'ICE 12', 'S 1', 'RE 70', 'RB 33'][i % 6],
-        routeColor: '',
-        headsign: 'Somewhere ' + i,
-        mode: 'REGIONAL_RAIL',
-        realTime: i % 2 === 0,
-        place: {
-          scheduledDeparture: new Date(Date.now() + i * 600000).toISOString(),
-          departure: new Date(Date.now() + i * 600000 + (i % 3) * 120000).toISOString(),
-          track: String(1 + i),
-          tz: 'Europe/Berlin',
-        },
-      });
-      return route
-        .fulfill({
-          json: { stopTimes: Array.from({ length: 6 }, (_, i) => mk(i)) },
-          headers: { 'access-control-allow-origin': '*' },
-        })
-        .catch(() => {});
-    }
-    return route.fulfill({ status: 404, body: '{}' }).catch(() => {});
+    await route.fulfill(await transitousAnswer(route.request().url())).catch(() => {});
   });
 }
 
@@ -2151,7 +2184,14 @@ async function scenarioPlanner(h, profileName, th, reps, click) {
     s3 = [],
     s4 = [],
     s5 = [];
+  // Results fold the form away behind "Edit trip".
+  const showForm = async () => {
+    const edit = page.locator('.plan-edit:visible').first();
+    if (await edit.count()) await edit.click();
+    await page.waitForSelector(from);
+  };
   for (let i = 0; i < reps; i++) {
+    await showForm();
     // type an endpoint -> suggestions
     await page.fill(from, '');
     await page.focus(from);
@@ -2220,6 +2260,7 @@ async function scenarioPlanner(h, profileName, th, reps, click) {
           ),
         );
     // swap
+    await showForm();
     s5.push(await act(h, () => page.click('.plan-swap'), null, { map: true }));
   }
   S('plan:type-endpoint (suggestions)', s1);

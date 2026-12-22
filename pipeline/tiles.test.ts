@@ -17,7 +17,7 @@ import {
   bandReachPx,
   tileBufferUnits,
 } from '../shared/lnvg.ts';
-import { buildStyle } from '../src/style.ts';
+import { CLOSURE_MINZOOM, buildStyle } from '../src/style.ts';
 
 const tilesSh = readFileSync('pipeline/tiles.sh', 'utf8');
 
@@ -157,4 +157,17 @@ test('a mode is in the tiles of every zoom it is drawn at, and no other', () => 
       );
     }
   }
+});
+
+test('closures are tiled from the zoom they are drawn at, and their day below it', () => {
+  assert.match(tilesSh, new RegExp(`line_pass closures ${CLOSURE_MINZOOM} 13 `));
+  assert.match(tilesSh, new RegExp(`line_pass closuredays 4 ${CLOSURE_MINZOOM - 1} .* -r1`));
+  for (const layer of buildStyle({ base: '/' }).layers) {
+    if (!('source-layer' in layer)) continue;
+    assert.notEqual(layer['source-layer'], 'closuredays', layer.id);
+    if (layer['source-layer'] === 'closures') {
+      assert.ok((layer.minzoom ?? 0) >= CLOSURE_MINZOOM, `${layer.id} draws below its tiles`);
+    }
+  }
+  assert.match(readFileSync('src/main.ts', 'utf8'), /\['closures', 'closuredays'\]/);
 });

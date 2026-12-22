@@ -6,6 +6,15 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { MODE_SPECS, markTileZoom } from '../shared/lnvg.ts';
+import {
+  STATION_DETAILS_FILE,
+  STATION_SEARCH_FILE,
+  compareStations,
+  decodeStationSearch,
+  joinStationDetails,
+  type StationDetailsFile,
+  type StationSearchFile,
+} from '../shared/station-index.ts';
 import { lineFile } from '../shared/line-file.ts';
 
 type Point = [number, number];
@@ -50,6 +59,13 @@ const relation = (id: number, ref: string, ways: number[], stops: number[] = [])
   `r${id} Ttype=route,route=train,ref=${ref} M${[...ways.map((w) => `w${w}@`), ...stops.map((s) => `n${s}@stop`)].join(',')}`;
 const tramRelation = (id: number, ref: string, ways: number[], stops: number[] = [], extra = '') =>
   `r${id} Ttype=route,route=tram,ref=${ref}${extra} M${[...ways.map((w) => `w${w}@`), ...stops.map((s) => `n${s}@stop`)].join(',')}`;
+/** The station index as the app reads it once both files are in. */
+function readStations(read: (file: string) => string) {
+  const search = JSON.parse(read(`public/${STATION_SEARCH_FILE}`)) as StationSearchFile;
+  const details = JSON.parse(read(`public/${STATION_DETAILS_FILE}`)) as StationDetailsFile;
+  return joinStationDetails(search, decodeStationSearch(search), details)!.sort(compareStations);
+}
+
 function build(
   routes: string[],
   ways: ReturnType<typeof way>[],
@@ -114,15 +130,7 @@ function build(
       marks: readdirSync(`${dir}/.work/build`)
         .filter((f) => /^stopmarks-z\d+\.geojsonl$/.test(f))
         .flatMap((f) => features(`.work/build/${f}`)),
-      stations: JSON.parse(read('public/stations.json')) as {
-        id: string;
-        name: string;
-        at: number[];
-        lines: string[];
-        uicRef: string;
-        stopId: string;
-        rank: number;
-      }[],
+      stations: readStations(read),
       lines: (
         JSON.parse(read('data/lines.json')) as {
           lines: { id: string; name: string; operator: string; colour: string }[];
