@@ -1374,6 +1374,12 @@ function reliabilityPanel(
   box.appendChild(head);
 
   const { overall } = reliability;
+  // The journey's own figures fold in the planned change times; once those have
+  // moved, only what each leg usually does still holds.
+  if (changesMoved) {
+    box.appendChild(el('p', 'muted', s.planCatchRetimed));
+    return box;
+  }
   if (overall.onTime === null) {
     box.appendChild(el('p', 'muted', s.planReliabilityUnavailable));
     return box;
@@ -1387,7 +1393,7 @@ function reliabilityPanel(
   );
   box.appendChild(headline);
 
-  if (overall.allTransfersCatchProbability !== null && !changesMoved) {
+  if (overall.allTransfersCatchProbability !== null) {
     const catchPct = Math.round(overall.allTransfersCatchProbability * 100);
     const catchSummary = el('div', 'itin-rel-transfers');
     const dot = el('span', 'punct-swatch');
