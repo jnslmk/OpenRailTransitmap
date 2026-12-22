@@ -35,7 +35,7 @@ exclusive capability or proven superiority over another product.
 
 ## Operating Context
 
-Users explore a shared map and switch between Explore and Plan in the sidebar.
+Users explore a shared map and switch between browsing and planning with the floating search field and Plan button.
 They inspect lines and stops, filter the current view, review service-quality
 information, or select journey endpoints. URLs preserve map position, filters,
 selection, panel visibility, and journey state for sharing and returning later.

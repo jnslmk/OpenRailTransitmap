@@ -159,7 +159,7 @@ async function openFilters(page) {
 /** Mode rows as label/checked, or null when the panel is missing. */
 const modeRows = (page) =>
   page.evaluate(() => {
-    const panel = [...document.querySelectorAll('#sidebar .panel')].find(
+    const panel = [...document.querySelectorAll('.filter-content .panel')].find(
       (p) => p.querySelector('h2')?.textContent === 'Modes',
     );
     if (!panel) return null;
@@ -172,7 +172,7 @@ const modeRows = (page) =>
 /** The mode checkboxes alone, in panel order. */
 const modeState = (page) =>
   page.evaluate(() => {
-    const panel = [...document.querySelectorAll('#sidebar .panel')].find(
+    const panel = [...document.querySelectorAll('.filter-content .panel')].find(
       (p) => p.querySelector('h2')?.textContent === 'Modes',
     );
     return panel ? [...panel.querySelectorAll('label.toggle input')].map((b) => b.checked) : [];
@@ -273,7 +273,7 @@ const aStationName = (page) =>
 async function openStationFromSearch(page) {
   const name = await aStationName(page);
   if (!name) return null;
-  await page.locator('#sidebar .search').first().fill(name);
+  await page.locator('.map-search .search').first().fill(name);
   // Search is debounced and keeps the preceding result list until it renders.
   // Bind both the wait and click to this query's station, never a live first row.
   const result = page
@@ -382,7 +382,7 @@ async function run(page) {
       'other connections have stops here too',
     );
 
-    await page.fill('#sidebar input[type="search"]', 'RB47');
+    await page.fill('.map-search input[type="search"]', 'RB47');
     await page.locator('#sidebar .results .line-row').filter({ hasText: 'Braunschweig' }).click();
     await settle(page);
     const selected = await stops();
@@ -477,7 +477,7 @@ async function run(page) {
       );
       await assertNormalized('a disabled selected mode');
 
-      await page.fill('#sidebar input[type="search"]', 'RB 47');
+      await page.fill('.map-search input[type="search"]', 'RB 47');
       const match = page.locator(`.results [data-line="${line.id}"]`);
       await match.locator('.enable-line').waitFor();
       await match.press('Enter');
@@ -504,7 +504,7 @@ async function run(page) {
         line.mode,
       );
       await page
-        .locator('#sidebar .filter-content .panel')
+        .locator('.filter-content .panel')
         .filter({ has: page.locator('h2', { hasText: 'Modes' }) })
         .locator('label.toggle input')
         .nth(modeIndex)
@@ -513,6 +513,24 @@ async function run(page) {
       await assertNormalized('switching the selected mode off');
     },
   );
+
+  for (const viewport of [PHONE, DESKTOP]) {
+    await testCase(`Map legend works during planning at ${viewport.width}px`, async () => {
+      await goto(page, BERLIN, '?tab=plan', viewport);
+      const from = page.locator('.plan-places .plan-field input').first();
+      await from.fill('Hannover Hbf');
+      await openFilters(page);
+      await page.click('.legend-operators > summary');
+      check(await shown(page, '.legend-operators .master'), 'operator controls are available');
+      await page.keyboard.press('Escape');
+      check(!(await filterOpen(page)), 'Escape closes the legend');
+      eq(await from.inputValue(), 'Hannover Hbf', 'the planner draft survives');
+      await page.click('.map-search .search');
+      check(await shown(page, '#panel-explore'), 'search opens browsing');
+      await page.click('.open-plan');
+      eq(await from.inputValue(), 'Hannover Hbf', 'Plan restores the draft');
+    });
+  }
 
   // --- the active-filter summary -------------------------------------------
 
@@ -541,7 +559,7 @@ async function run(page) {
     await openFilters(page);
     const n = await idleCount(page);
     await page.evaluate(() => {
-      const panel = [...document.querySelectorAll('#sidebar .panel')].find(
+      const panel = [...document.querySelectorAll('.filter-content .panel')].find(
         (p) => p.querySelector('h2')?.textContent === 'Modes',
       );
       for (const box of panel.querySelectorAll('label.toggle input')) if (!box.checked) box.click();
@@ -555,7 +573,7 @@ async function run(page) {
     const clean = await filterSummary(page);
     await openFilters(page);
     const rows = await page.evaluate(
-      () => document.querySelectorAll('#sidebar .operator-list label.toggle').length,
+      () => document.querySelectorAll('.filter-content .operator-list label.toggle').length,
     );
     if (!rows) {
       check(true, 'no operators in view to restrict', '');
@@ -564,7 +582,7 @@ async function run(page) {
 
     const n = await idleCount(page);
     await page.evaluate(() =>
-      document.querySelector('#sidebar .operator-list label.toggle input').click(),
+      document.querySelector('.filter-content .operator-list label.toggle input').click(),
     );
     await settle(page, n);
     const one = await filterSummary(page);
@@ -587,7 +605,7 @@ async function run(page) {
     const clicked = await page.evaluate(() => {
       // The third panel of the filter toolbar: neither the modes nor the
       // operators, which are the other two.
-      const panel = [...document.querySelectorAll('#sidebar .filter-content .panel')].find((p) => {
+      const panel = [...document.querySelectorAll('.filter-content .panel')].find((p) => {
         const h = p.querySelector('h2')?.textContent;
         return !!h && h !== 'Modes' && h !== 'Operators';
       });
@@ -607,7 +625,7 @@ async function run(page) {
 
     const n2 = await idleCount(page);
     await page.evaluate(() => {
-      const panel = [...document.querySelectorAll('#sidebar .filter-content .panel')].find((p) => {
+      const panel = [...document.querySelectorAll('.filter-content .panel')].find((p) => {
         const h = p.querySelector('h2')?.textContent;
         return !!h && h !== 'Modes' && h !== 'Operators';
       });
@@ -701,7 +719,7 @@ async function run(page) {
       return;
     }
 
-    await page.locator('#sidebar .search').first().fill(name);
+    await page.locator('.map-search .search').first().fill(name);
     const result = page.locator('#sidebar .results .line-row[data-stop]').first();
     await result.waitFor({ timeout: 15000 });
     await result.click();
@@ -735,7 +753,7 @@ async function run(page) {
       await page.route(stationIndex, holdStationIndex);
       try {
         await goto(page, BERLIN, '?tab=explore');
-        const search = page.locator('#sidebar input[type="search"]');
+        const search = page.locator('.map-search input[type="search"]');
         await search.fill('Berlin Hbf');
         await page.locator('.station-matches[data-loading]').waitFor();
         await search.press('ArrowDown');
@@ -783,7 +801,7 @@ async function run(page) {
       await goto(page, BERLIN, `?${query}`, PHONE);
       const field = (i) =>
         page.locator('#sidebar .plan-places .plan-field').nth(i).locator('input');
-      const selectedTab = () => page.getByRole('tab', { selected: true }).allTextContents();
+      const planning = () => page.locator('.open-plan').getAttribute('aria-pressed');
       const settings = () =>
         page.evaluate(() => ({
           when: document.querySelector('.plan-when select').value,
@@ -801,8 +819,8 @@ async function run(page) {
       // confirmed place until the rider deliberately chooses a replacement.
       await field(1).fill('Hannover Hbf raw');
 
-      await page.getByRole('tab', { name: 'Explore', exact: true }).click();
-      eq((await selectedTab()).join(', '), 'Explore', 'Explore is selected before the handoff');
+      await page.locator('.map-search .search').click();
+      eq(await planning(), 'false', 'Explore is selected before the handoff');
       const origin = await openStationFromSearch(page);
       check(!!origin, 'the loaded station can be opened from search');
       if (!origin) return;
@@ -814,7 +832,7 @@ async function run(page) {
 
       check(!(await shown(page, '#detail')), 'Directions-from relinquishes the inspector slot');
       check(await shown(page, '#sidebar .plan-form'), 'Directions-from reveals the planner');
-      eq((await selectedTab()).join(', '), 'Plan', 'Plan is the selected accessible tab');
+      eq(await planning(), 'true', 'Plan is the active view');
       eq(await field(0).inputValue(), origin, 'the origin is the station selected from search');
       eq(
         await field(1).inputValue(),
@@ -845,7 +863,7 @@ async function run(page) {
       // then exercises the already-active tab without station-bar hit guesses.
       await page.setViewportSize(DESKTOP);
       await settle(page, -1);
-      await page.getByRole('tab', { name: 'Explore', exact: true }).click();
+      await page.locator('.map-search .search').click();
       const nextStation = await openStationFromSearch(page);
       check(!!nextStation, 'a loaded station can be opened for the destination');
       if (!nextStation) return;
@@ -864,11 +882,7 @@ async function run(page) {
           await shown(page, '#sidebar .plan-form'),
           `desktop Directions-${direction} reveals the planner beside evidence`,
         );
-        eq(
-          (await selectedTab()).join(', '),
-          'Plan',
-          `desktop Directions-${direction} selects the accessible Plan tab`,
-        );
+        eq(await planning(), 'true', `desktop Directions-${direction} selects Plan`);
         eq(
           await page.locator('#detail .detail-title').textContent(),
           nextStation,
@@ -888,7 +902,7 @@ async function run(page) {
       const confirmedOrigin = await page.evaluate(() =>
         new URLSearchParams(location.search).get('from'),
       );
-      eq((await selectedTab()).join(', '), 'Plan', 'Plan is already selected before Directions-to');
+      eq(await planning(), 'true', 'Plan is already selected before Directions-to');
       await page.setViewportSize(PHONE);
       await page.waitForTimeout(300);
       check(await shown(page, '#detail'), 'the station inspector takes the phone slot again');
@@ -905,11 +919,7 @@ async function run(page) {
         await shown(page, '#sidebar .plan-form'),
         'the already-active planner becomes visible again',
       );
-      eq(
-        (await selectedTab()).join(', '),
-        'Plan',
-        'Plan remains the selected accessible tab after handoff',
-      );
+      eq(await planning(), 'true', 'Plan remains the active view after handoff');
       eq(
         await field(0).inputValue(),
         nextStation,
@@ -1123,7 +1133,7 @@ async function run(page) {
     const field = (i) => page.locator('#sidebar .plan-places .plan-field').nth(i).locator('input');
     await field(1).fill('Hannover Hbf raw');
     for (const [i, direction] of ['from', 'to'].entries()) {
-      await page.getByRole('tab', { name: 'Explore', exact: true }).click();
+      await page.locator('.map-search .search').click();
       const station = await openStationFromSearch(page);
       check(!!station, `a real station is available for Directions-${direction}`);
       if (!station) return;
@@ -1135,8 +1145,8 @@ async function run(page) {
         `Directions-${direction} hands the drawer to the visible planner`,
       );
       eq(
-        (await page.getByRole('tab', { selected: true }).allTextContents()).join(', '),
-        'Plan',
+        await page.locator('.open-plan').getAttribute('aria-pressed'),
+        'true',
         `Directions-${direction} selects Plan`,
       );
       eq(await field(i).inputValue(), station, `Directions-${direction} fills its endpoint`);
@@ -1166,7 +1176,7 @@ async function run(page) {
       await openFilters(page);
       const n0 = await idleCount(page);
       await page.evaluate(() => {
-        const panel = [...document.querySelectorAll('#sidebar .panel')].find(
+        const panel = [...document.querySelectorAll('.filter-content .panel')].find(
           (p) => p.querySelector('h2')?.textContent === 'Modes',
         );
         const box = [...panel.querySelectorAll('label.toggle')].find(
@@ -1180,7 +1190,7 @@ async function run(page) {
       const query = await page.evaluate(
         () => document.querySelector('#sidebar .line-list .line-row .line-name')?.textContent ?? '',
       );
-      await page.locator('#sidebar .search').first().fill(query.slice(0, 4));
+      await page.locator('.map-search .search').first().fill(query.slice(0, 4));
       await page.locator('#sidebar .results .line-row').first().waitFor({ timeout: 10000 });
 
       const rows = page.locator('#sidebar .line-list .line-row');
@@ -1191,7 +1201,7 @@ async function run(page) {
 
       const modesBefore = await modeState(page);
       const before = await page.evaluate(() => ({
-        query: document.querySelector('#sidebar .search').value,
+        query: document.querySelector('.map-search .search').value,
         scroll: document.querySelector('.workspace-body')?.scrollTop ?? 0,
         open: !!document.querySelector('details.filter-disclosure')?.open,
       }));
@@ -1207,7 +1217,7 @@ async function run(page) {
 
       const modesAfter = await modeState(page);
       const after = await page.evaluate(() => ({
-        query: document.querySelector('#sidebar .search').value,
+        query: document.querySelector('.map-search .search').value,
         scroll: document.querySelector('.workspace-body')?.scrollTop ?? 0,
         open: !!document.querySelector('details.filter-disclosure')?.open,
         line: new URLSearchParams(location.search).get('line'),
@@ -1232,7 +1242,7 @@ async function run(page) {
         'the scroll position came back',
         `${before.scroll} -> ${after.scroll}`,
       );
-      check(after.open, 'the disclosure is still open');
+      eq(after.open, before.open, 'Back preserves legend visibility');
       eq(after.line, null, 'and the selection left the URL');
       check(after.focusVisible, 'Back returns focus to a visible workspace control');
     });

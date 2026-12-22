@@ -169,7 +169,7 @@ let inspectorTitle: string | null = null;
 /** Where focus goes when the inspector closes: whatever opened it. */
 let returnFocus: HTMLElement | null = null;
 /** Scroll in workspace regions survives a hidden drawer or sheet. */
-let workspaceScroll = { head: 0, body: 0, list: 0 };
+let workspaceScroll = { body: 0, list: 0 };
 let workspaceVisible = false;
 let lastFocus: HTMLElement | null = null;
 /**
@@ -698,7 +698,7 @@ export function setOperatorLogos(logos: Map<string, string>) {
 function buildOperators(): HTMLElement {
   const s = t();
   const box = el('div', 'panel');
-  box.appendChild(el('h2', '', s.operators));
+  box.appendChild(el('h2', 'sr-only', s.operators));
 
   const master = el('label', 'toggle master');
   const cb = el('input');
@@ -829,69 +829,19 @@ function syncOperators() {
 
 let exploreBody: HTMLElement | null = null;
 let planRoot: HTMLElement | null = null;
-let searchBoxEl: HTMLElement | null = null;
-let filterDisclosure: HTMLDetailsElement | null = null;
+let planButton: HTMLButtonElement;
 let filterSummaryEl: HTMLElement | null = null;
 
-function tabBar(): HTMLElement {
-  const s = t();
-  const bar = el('div', 'tabs');
-  bar.setAttribute('role', 'tablist');
-  (
-    [
-      ['plan', s.tabPlan],
-      ['explore', s.tabExplore],
-    ] as [Tab, string][]
-  ).forEach(([tab, label]) => {
-    const on = opts.state.tab === tab;
-    const b = el('button', `tab${on ? ' on' : ''}`, label);
-    b.type = 'button';
-    b.dataset.tab = tab;
-    b.setAttribute('role', 'tab');
-    b.setAttribute('aria-selected', String(on));
-    b.id = `tab-${tab}`;
-    b.setAttribute('aria-controls', `panel-${tab}`);
-    b.tabIndex = on ? 0 : -1;
-    b.onkeydown = (event) => {
-      const tabs: Tab[] = ['plan', 'explore'];
-      const index = tabs.indexOf(tab);
-      let next: number;
-      if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
-      else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
-      else if (event.key === 'Home') next = 0;
-      else if (event.key === 'End') next = tabs.length - 1;
-      else return;
-      event.preventDefault();
-      opts.onTab(tabs[next]);
-      document.getElementById(`tab-${tabs[next]}`)?.focus();
-    };
-    b.onclick = () => opts.onTab(tab);
-    bar.appendChild(b);
-  });
-  return bar;
-}
-
-/**
- * Build the workspace once.
- *
- * Explore and Plan are two bodies inside one shell, both mounted and only one
- * shown: the planner's half-typed journey and result list are as much the
- * reader's work as a search query is, and rebuilding either on a tab switch
- * would throw them away. The head - tabs, search, filters - is shared, and the
- * filter summary is what keeps a restriction visible when the disclosure that
- * set it is closed.
- */
+// Keep both bodies mounted so switching preserves searches and unfinished trips.
 function buildSidebar() {
   const s = t();
   const root = document.getElementById('sidebar')!;
   root.innerHTML = '';
 
-  const head = el('div', 'workspace-head');
-  head.appendChild(el('h1', 'sr-only', 'OpenRailTransitmap'));
-  head.appendChild(tabBar());
+  root.appendChild(el('h1', 'sr-only', 'OpenRailTransitmap'));
 
   // --- search ---------------------------------------------------------------
-  const searchBox = el('div', 'panel');
+  const searchBox = document.querySelector<HTMLElement>('.map-search')!;
   const input = el('input', 'search');
   input.type = 'search';
   input.placeholder = s.search;
@@ -899,8 +849,27 @@ function buildSidebar() {
   const results = el('div', 'results');
   results.setAttribute('role', 'group');
   results.setAttribute('aria-label', s.search);
-  searchBox.append(input, results);
-  searchBoxEl = searchBox;
+  results.id = 'search-results';
+  input.setAttribute('aria-controls', results.id);
+  planButton = el('button', 'open-plan', s.tabPlan);
+  planButton.type = 'button';
+  planButton.setAttribute('aria-controls', 'panel-plan');
+  planButton.prepend(icon('navigation', 17));
+  searchBox.append(input, planButton);
+  searchBox.hidden = false;
+
+  function showWorkspace(tab: Tab) {
+    if (!root.getClientRects().length && inspectorClose) {
+      const active = document.activeElement;
+      inspectorClose();
+      if (active instanceof HTMLElement) active.focus({ preventScroll: true });
+    }
+    if (opts.state.chrome === 'peek') opts.onSheetMode('full');
+    if (opts.state.tab !== tab) opts.onTab(tab);
+  }
+  input.onfocus = () => showWorkspace('explore');
+  input.onclick = () => showWorkspace('explore');
+  planButton.onclick = () => showWorkspace('plan');
 
   let browseScroll = 0;
   let browseListScroll = 0;
@@ -929,7 +898,7 @@ function buildSidebar() {
     }
     timer = window.setTimeout(searchNow, 120);
   };
-  searchBox.onkeydown = (event) => {
+  const navigateResults = (event: KeyboardEvent) => {
     if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
     const enter = event.key === 'Enter' && event.target === input;
     const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
@@ -963,33 +932,33 @@ function buildSidebar() {
     }
   };
 
-  head.append(searchBox, buildFilters(head));
+  input.onkeydown = navigateResults;
+  results.onkeydown = navigateResults;
+  searchBox.after(buildLegend(searchBox));
 
   // --- body -----------------------------------------------------------------
   const body = el('div', 'workspace-body');
 
   exploreBody = el('div', 'explore-body');
   exploreBody.id = 'panel-explore';
-  exploreBody.setAttribute('role', 'tabpanel');
-  exploreBody.setAttribute('aria-labelledby', 'tab-explore');
+
   const linesBox = el('div', 'panel');
   linesBox.appendChild(lineHeading(s.linesInView));
   lineList = el('div', 'line-list');
   fillLines();
   linesBox.appendChild(lineList);
-  exploreBody.appendChild(linesBox);
+  exploreBody.append(results, linesBox);
   const localLines = el('details', 'local-lines');
   localLines.appendChild(el('summary', '', s.linesInView));
 
   planRoot = el('div', 'plan-root');
   planRoot.id = 'panel-plan';
-  planRoot.setAttribute('role', 'tabpanel');
-  planRoot.setAttribute('aria-labelledby', 'tab-plan');
+
   renderPlanner(planRoot, opts.plannerHost);
 
   body.append(exploreBody, planRoot, buildFooter());
-  root.append(head, body);
-  for (const region of [head, body, lineList]) {
+  root.appendChild(body);
+  for (const region of [body, lineList]) {
     region.addEventListener('scroll', () => {
       if (root.getClientRects().length) rememberWorkspaceScroll();
     });
@@ -1000,61 +969,51 @@ function buildSidebar() {
 /** Show the half of the workspace the state names; the other is left mounted. */
 function syncTab() {
   const plan = opts.state.tab === 'plan';
-  document.querySelectorAll<HTMLButtonElement>('#sidebar .tabs .tab').forEach((button) => {
-    const on = button.dataset.tab === opts.state.tab;
-    button.classList.toggle('on', on);
-    button.setAttribute('aria-selected', String(on));
-    button.tabIndex = on ? 0 : -1;
-  });
+  planButton.setAttribute('aria-pressed', String(plan));
   if (exploreBody) exploreBody.hidden = plan;
   if (planRoot) planRoot.hidden = !plan;
-  if (searchBoxEl) searchBoxEl.hidden = plan;
-  if (filterDisclosure) filterDisclosure.hidden = plan;
 }
 
-/**
- * The filter toolbar: one summary line that always states what is being held
- * back, and a native disclosure holding the switches themselves. Closed by
- * default, so the browse list is the first thing under the search box rather
- * than a wall of modes and operators the reader has not asked about.
- */
-function buildFilters(head: HTMLElement): HTMLElement {
+/** Map layers stay available while planning or inspecting a selection. */
+function buildLegend(searchBox: HTMLElement): HTMLDetailsElement {
   const s = t();
   const details = el('details', 'filter-disclosure');
   const summary = el('summary');
-  summary.append(el('span', '', s.filters), el('span', 'filter-summary'), icon('chevron-down', 16));
+  summary.title = s.filters;
+  summary.append(
+    el('span', 'legend-key'),
+    el('span', 'legend-title', s.filters),
+    el('span', 'filter-summary'),
+    icon('chevron-down', 16),
+  );
   filterSummaryEl = summary.querySelector<HTMLElement>('.filter-summary');
 
   const content = el('div', 'filter-content');
-  content.append(buildModes(), buildClosures(), buildOperators());
+  const operators = el('details', 'legend-operators');
+  operators.append(el('summary', '', s.operators), buildOperators());
+  content.append(buildModes(), buildClosures(), operators);
   details.append(summary, content);
-  filterDisclosure = details;
 
-  let previousScroll = 0;
-  const revealFilters = () => {
-    if (!details.open || !head.clientHeight || details.hidden) return;
-    const heading = summary.getBoundingClientRect();
-    const viewport = head.getBoundingClientRect();
-    if (heading.bottom + 44 > viewport.bottom) {
-      head.scrollTop += heading.top - viewport.top;
-    }
-  };
-  const resize = new ResizeObserver(revealFilters);
-  summary.addEventListener('click', () => {
-    if (!details.open) previousScroll = head.scrollTop;
-  });
-  details.addEventListener('toggle', () => {
-    if (details.open) {
-      if (opts.state.chrome !== 'expanded' && window.matchMedia('(max-width: 820px)').matches)
-        opts.onSheetMode('expanded');
-      revealFilters();
-      resize.observe(head);
-    } else {
-      resize.disconnect();
-      head.scrollTop = previousScroll;
-    }
-  });
+  content.addEventListener(
+    'click',
+    (event) => {
+      if (event.target instanceof Element && event.target.closest('.closure-row')) {
+        details.open = false;
+      }
+    },
+    true,
+  );
 
+  // Close the overlay before Escape reaches a selection underneath it.
+  document.addEventListener('keydown', (event) => {
+    if (!details.open || event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    details.open = false;
+    summary.focus({ preventScroll: true });
+  });
+  searchBox.addEventListener('focusin', () => {
+    details.open = false;
+  });
   syncFilterSummary();
   return details;
 }
@@ -1088,6 +1047,8 @@ function syncFilterSummary() {
   if (!opts.state.closures) parts.push(s.closuresOff);
 
   filterSummaryEl.textContent = parts.join(', ') || s.allFilters;
+  filterSummaryEl.classList.toggle('sr-only', !parts.length);
+  filterSummaryEl.title = filterSummaryEl.textContent;
 }
 
 const REPO = 'https://github.com/jnslmk/openrailtransitmap';
@@ -1629,7 +1590,6 @@ function closeInspector() {
 
 function rememberWorkspaceScroll() {
   workspaceScroll = {
-    head: document.querySelector<HTMLElement>('.workspace-head')?.scrollTop ?? 0,
     body: document.querySelector<HTMLElement>('.workspace-body')?.scrollTop ?? 0,
     list: lineList && !lineList.closest('.local-lines') ? lineList.scrollTop : workspaceScroll.list,
   };
@@ -1643,14 +1603,13 @@ function syncWorkspaceLayout() {
   const map = document.getElementById('map')!;
   const sheet = app.querySelector<HTMLElement>('.sheet-controls')!;
   const phone = window.matchMedia('(max-width: 820px) and (min-height: 501px)').matches;
-  if (phone && app.firstElementChild !== map) app.prepend(map, sheet);
-  else if (!phone && app.firstElementChild !== sidebar)
-    app.prepend(sidebar, app.querySelector('.rail-resizer')!, map, sheet);
+  const tools = app.querySelector<HTMLElement>('.map-tools')!;
+  if (phone && tools.nextElementSibling !== map) tools.after(map, sheet);
+  else if (!phone && tools.nextElementSibling !== sidebar)
+    tools.after(sidebar, app.querySelector('.rail-resizer')!, map, sheet);
   const visible = sidebar.getClientRects().length > 0;
   if (visible && !workspaceVisible) {
-    const head = sidebar.querySelector<HTMLElement>('.workspace-head');
     const body = sidebar.querySelector<HTMLElement>('.workspace-body');
-    if (head) head.scrollTop = workspaceScroll.head;
     if (body) body.scrollTop = workspaceScroll.body;
     if (lineList && !lineList.closest('.local-lines')) lineList.scrollTop = workspaceScroll.list;
   }

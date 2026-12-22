@@ -1802,7 +1802,8 @@ async function scenarioInteractions(profileName, base, { runs }) {
   // 4. operator toggle + "all operators" master
   await guard('4. operator toggle + "all operato', async () => {
     const s = [];
-    const labels = await page.$$('.filter-content .panel:nth-child(3) .toggle');
+    await click('.legend-operators > summary');
+    const labels = await page.$$('.legend-operators .toggle');
     for (let i = 0; i < reps; i++) {
       const l = labels[1 + (i % Math.max(1, labels.length - 1))];
       s.push(await act(h, () => (phone ? l.tap() : l.click()), null, { map: true }));
@@ -2021,7 +2022,7 @@ async function scenarioInteractions(profileName, base, { runs }) {
       s.push(
         await act(
           h,
-          () => click('#tab-plan'),
+          () => click('.open-plan'),
           () => !document.getElementById('panel-plan').hidden,
           { map: true },
         ),
@@ -2029,7 +2030,7 @@ async function scenarioInteractions(profileName, base, { runs }) {
       s.push(
         await act(
           h,
-          () => click('#tab-explore'),
+          () => click('.map-search .search'),
           () => !document.getElementById('panel-explore').hidden,
           { map: true },
         ),
@@ -2139,7 +2140,7 @@ async function scenarioInteractions(profileName, base, { runs }) {
 
 async function scenarioPlanner(h, profileName, th, reps, click) {
   const { page } = h;
-  await click('#tab-plan');
+  await click('.open-plan');
   await sleep(300);
   const S = (name, samples) => summarizeActs(name, profileName, samples, th);
   const from = '.plan-field input[name="from"]';
@@ -2226,7 +2227,7 @@ async function scenarioPlanner(h, profileName, th, reps, click) {
   S('plan:route-request→results', s3);
   S('plan:select-itinerary', s4);
   S('plan:swap', s5);
-  await click('#tab-explore');
+  await click('.map-search .search');
 }
 
 // ---------------------------------------------------------------------------
