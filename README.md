@@ -419,6 +419,7 @@ rather than nightly and a pass costs ~0.9 GB of range requests:
 npm run build:train-lines       # once per timetable year; commit data/train-lines.json
 npm run build:punctuality       # ~15 min; commit the data/punctuality.json it writes
 PUNCTUALITY_MONTHS=1 npm run build:punctuality   # one month, for development
+npm run build:long-distance-stations             # afterwards; commit data/long-distance-stations.json
 npm run build:punctuality-local # hours, ~60 GB; commit data/punctuality-local.json
 ```
 
