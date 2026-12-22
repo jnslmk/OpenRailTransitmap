@@ -3164,7 +3164,6 @@ body.chrome-hidden .map-tools {
   border-right: 1px solid var(--panel);
   font-size: 11px;
   line-height: 20px;
-  text-overflow: ellipsis;
 }
 /* A narrow bar says the number alone; the full name is in the open journey. */
 .itin-short {
@@ -3176,6 +3175,8 @@ body.chrome-hidden .map-tools {
   }
   .itin-short {
     display: inline;
+    font-size: 10px;
+    letter-spacing: -0.02em;
   }
 }
 /* A short walk is only its dotted stub. */
