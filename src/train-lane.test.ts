@@ -119,3 +119,35 @@ test('bands are queried once per view, until the view, the style or a band sourc
     assert.equal(fake.queries, ++seen, `${type} ${'sourceId' in event ? event.sourceId : ''}`);
   }
 });
+
+test('the first render after moveend drops the grid once, and idle never does', () => {
+  const fake = fakeMap([{ lat: 0.01, line: 'a' }]);
+  const map = asMap(fake);
+  const query = () => trainLanePoint(map, [0, 0], 'regional', 'a');
+
+  query();
+  assert.equal(fake.queries, 1);
+
+  fake.emit('moveend');
+  query();
+  assert.equal(fake.queries, 1, 'moveend alone waits for the first render');
+
+  fake.emit('render');
+  query();
+  assert.equal(fake.queries, 2, 'first render after moveend drops any pre-update grid');
+
+  fake.emit('render');
+  fake.emit('render');
+  fake.emit('idle');
+  query();
+  assert.equal(fake.queries, 2, 'subsequent renders and idle keep the cache');
+
+  fake.emit('moveend');
+  fake.emit('moveend');
+  fake.emit('render');
+  query();
+  assert.equal(fake.queries, 3, 'back-to-back moveends collapse into one drop');
+  fake.emit('render');
+  query();
+  assert.equal(fake.queries, 3, 'no extra drop remains after the first render');
+});

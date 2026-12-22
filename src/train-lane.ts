@@ -67,6 +67,18 @@ function cacheFor(map: MapLibre): globalThis.Map<Mode, Grid> {
     map.on('sourcedata', (event: { sourceId?: string }) => {
       if (BAND_SOURCES.has(event.sourceId ?? '')) drop();
     });
+    // `moveend` fires before MapLibre updates its tile managers, and tiles
+    // restored from its memory cache fire no `sourcedata` event. Drop once on
+    // the first `render` after `moveend`, not on `idle` (train repaints trigger it).
+    let dropNextRender = false;
+    map.on('moveend', () => {
+      dropNextRender = true;
+    });
+    map.on('render', () => {
+      if (!dropNextRender) return;
+      dropNextRender = false;
+      drop();
+    });
   }
   return grids;
 }
