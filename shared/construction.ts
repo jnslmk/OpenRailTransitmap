@@ -5,8 +5,12 @@ export interface TrainNotice {
   line: string;
   departure: string;
   source: string;
+  inferred?: boolean;
   usual: Position[];
+  endpoints?: [string, string];
+  calls?: { name: string; time: string; extra: number; live?: number }[];
   change:
+    | { kind: 'bus'; path?: Position[] }
     | { kind: 'slower'; minutes: number }
     | { kind: 'cancelled' }
     | {
@@ -34,25 +38,47 @@ function point(p: unknown): p is Position {
 function route(p: unknown) {
   return Array.isArray(p) && p.length >= 2 && p.every(point);
 }
-function nonempty(value: unknown) {
+function nonempty(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
 export function readNotices(raw: unknown): TrainNotice[] {
-  if (typeof raw !== 'string') return [];
   try {
-    const rows: unknown = JSON.parse(raw);
+    const rows: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!Array.isArray(rows)) return [];
     return rows.filter((n: unknown): n is TrainNotice => {
       if (!record(n) || typeof n.departure !== 'string' || !record(n.change)) return false;
       if (
         !nonempty(n?.line) ||
         !nonempty(n.source) ||
+        (n.inferred !== undefined && typeof n.inferred !== 'boolean') ||
         !/^([01]\d|2[0-3]):[0-5]\d$/.test(n.departure) ||
         !route(n.usual)
       )
         return false;
+      if (
+        n.endpoints !== undefined &&
+        (!Array.isArray(n.endpoints) || n.endpoints.length !== 2 || !n.endpoints.every(nonempty))
+      )
+        return false;
+      if (
+        n.calls !== undefined &&
+        (!Array.isArray(n.calls) ||
+          !n.calls.every(
+            (v: unknown) =>
+              record(v) &&
+              nonempty(v.name) &&
+              typeof v.time === 'string' &&
+              /^([01]\d|2[0-3]):[0-5]\d$/.test(v.time) &&
+              typeof v.extra === 'number' &&
+              Number.isInteger(v.extra) &&
+              v.extra >= 0 &&
+              (v.live === undefined || Number.isInteger(v.live)),
+          ))
+      )
+        return false;
       const c = n.change;
+      if (c.kind === 'bus') return c.path === undefined || route(c.path);
       if (c?.kind === 'cancelled') return true;
       if (c?.kind === 'slower')
         return typeof c.minutes === 'number' && Number.isInteger(c.minutes) && c.minutes > 0;
@@ -74,4 +100,22 @@ export function readNotices(raw: unknown): TrainNotice[] {
 // can otherwise acquire the same warning despite using different infrastructure.
 export function sharedLines(ways: string[], index: ReadonlyMap<string, string[]>) {
   return [...new Set(ways.flatMap((id) => index.get(id) ?? []))].sort();
+}
+
+// A stale sidecar must not turn yesterday's timetable into today's notice.
+export function readDiversions(value: unknown) {
+  const index = new Map<string, TrainNotice[]>();
+  if (!record(value) || !nonempty(value.day) || !record(value.notices)) return index;
+  for (const [id, rows] of Object.entries(value.notices)) {
+    const notices = readNotices(rows).filter(
+      (n) =>
+        n.inferred === true &&
+        n.endpoints &&
+        n.change.kind === 'rerouted' &&
+        n.change.via &&
+        n.change.path,
+    );
+    if (notices.length) index.set(value.day + '/' + id, notices);
+  }
+  return index;
 }

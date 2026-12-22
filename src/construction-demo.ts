@@ -1,4 +1,5 @@
 // Development only. No trip or path below is operational information.
+import { addDays } from './timetable.ts';
 import { parseClosure } from './closures.ts';
 import type { TrainNotice, Position } from '../shared/construction.ts';
 const usual: Position[] = [
@@ -28,10 +29,16 @@ const path: Position[] = [
   usual.at(-1)!,
 ];
 const source = 'Fictional train notice. Illustrative route only.';
+const day = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
 const notices: TrainNotice[] = [
   {
     line: 'regional|gvh;nrw-tarif;vrb;westfalentarif|re60',
     departure: '08:06',
+    calls: [
+      { name: 'Wunstorf', time: '08:06', extra: 0, live: 0 },
+      { name: 'Seelze', time: '08:18', extra: 4, live: 2 },
+      { name: 'Hannover Hbf', time: '08:32', extra: 8 },
+    ],
     change: { kind: 'slower', minutes: 8 },
     source,
     usual,
@@ -50,14 +57,31 @@ const notices: TrainNotice[] = [
     source,
     usual,
   },
+  {
+    line: 'suburban|großraum-verkehr hannover;nrw-tarif;westfalentarif|s1',
+    departure: '08:42',
+    change: {
+      kind: 'bus',
+      path: [usual[0], [9.49, 52.44], [9.56, 52.43], [9.61, 52.42], [9.68, 52.415], usual.at(-1)!],
+    },
+    source,
+    usual,
+  },
 ];
+for (const train of notices) train.endpoints = ['Wunstorf', 'Hannover Hbf'];
 export const demoRecord = parseClosure(
   {
     id: 'demo',
-    section: 'Example only — Wunstorf to Hannover Hbf',
-    day: '2026-12-17',
-    begin: '2026-12-17',
-    end: '2026-12-17',
+    section: 'Wunstorf → Hannover Hbf · Fictional example',
+    day,
+    begin: day,
+    end: addDays(day, 7),
+    futureHours: JSON.stringify(
+      Array.from({ length: 7 }, (_, i) => [
+        addDays(day, i + 1),
+        i === 0 ? '22:00–05:00' : '09:00–16:00',
+      ]),
+    ),
     hours: '08:00–12:00',
     effect: 'single-track',
     notices: JSON.stringify(notices),

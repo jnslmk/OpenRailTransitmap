@@ -12,6 +12,7 @@ public/punctuality-local.json
 public/operator-logos.json
 public/places.geojson
 public/line-bounds.json
+public/diversions.json
 public/stations.json
 
 # implement-review run ledgers

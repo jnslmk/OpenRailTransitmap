@@ -3793,3 +3793,166 @@ details.filter-disclosure > summary:focus-visible,
   color: var(--ink);
   background: var(--ground);
 }
+
+.work-clock,
+.impact-info {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.work-clock {
+  margin-top: 10px;
+}
+.work-track {
+  position: relative;
+  height: 8px;
+  margin: 9px 0 4px;
+  background: #dedede;
+  border-radius: 4px;
+}
+.work-track span,
+.work-track i {
+  position: absolute;
+  height: 100%;
+  background: repeating-linear-gradient(120deg, #ffd34a 0 6px, #292929 6px 11px);
+}
+.work-track i {
+  height: 16px;
+  top: -4px;
+  width: 3px;
+  background: var(--accent);
+  outline: 1px solid white;
+}
+.work-check summary,
+.work-days button {
+  color: var(--accent);
+  cursor: pointer;
+  padding: 9px 0;
+  font-weight: 600;
+}
+.work-days,
+.impact-head,
+.impact-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.work-days button {
+  font: inherit;
+  background: white;
+  border: 1px solid var(--grey);
+  border-radius: 4px;
+  padding: 8px;
+  min-height: 44px;
+}
+.work-clock input {
+  display: block;
+  width: 100%;
+  accent-color: var(--accent);
+  margin: 8px 0;
+  min-height: 32px;
+}
+.train-impacts {
+  margin: 0 0 14px;
+}
+.impact-head {
+  min-height: 42px;
+  font-size: 13px;
+}
+.impact-info {
+  padding: 10px 10px 0;
+  background: #f5f7fa;
+}
+.impact-key {
+  justify-content: flex-start;
+  gap: 18px;
+  font-weight: 600;
+}
+.impact-key span::before {
+  content: '';
+  display: inline-block;
+  width: 28px;
+  border-top: 4px solid var(--route);
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.impact-key .usual::before {
+  border-top: 4px dashed #626973;
+}
+.impact-key .bus::before {
+  border-top-style: dotted;
+}
+.impact-calls {
+  width: 100%;
+  font-size: 12px;
+  border-collapse: collapse;
+}
+.impact-calls :is(th, td) {
+  text-align: left;
+  padding: 6px 3px;
+  border-bottom: 1px solid var(--grey);
+}
+.impact-calls td:nth-child(3) {
+  font-weight: bold;
+  white-space: nowrap;
+}
+.impact-row strong {
+  overflow-wrap: anywhere;
+}
+.bus-impact strong::before,
+.construction-tag.bus-impact::before {
+  content: '';
+  display: inline-block;
+  vertical-align: middle;
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  background: center / contain no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%231a1a1a' stroke-width='1.7'%3E%3Crect x='3' y='2' width='14' height='14' rx='3'/%3E%3Cpath d='M3 10H17M6 16v3m8-3v3M6 13h2m4 0h2M4 5h12'/%3E%3C/svg%3E");
+}
+.service-plan {
+  font-size: 14px;
+  line-height: 1.4;
+  padding: 0 10px 10px;
+  background: #f4f6f7;
+  border-left: 3px solid var(--route, var(--grey));
+  margin: 6px 0 14px;
+}
+.service-plan .impact-head {
+  font-size: 15px;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.service-plan p {
+  margin: 7px 0;
+}
+.service-plan .impact-key {
+  font-size: 13px;
+}
+.service-plan-link,
+.service-plan a {
+  color: var(--accent);
+  font-size: 13px;
+}
+.service-extra {
+  color: var(--route);
+  white-space: nowrap;
+}
+.diversion-city {
+  pointer-events: none;
+  background: white;
+  border: 1px solid #006c60;
+  border-radius: 4px;
+  padding: 2px 5px;
+  font: 600 12px system-ui;
+  color: #16473e;
+}
+.impact-row:has(.train-endpoints) {
+  grid-template-columns: 58px 42px minmax(0, 1fr);
+  row-gap: 3px;
+  font-size: 13px;
+}
+.train-endpoints {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

@@ -25,6 +25,7 @@ import type { ChromeMode, Evidence, Tab, ViewState } from './state.ts';
 import { stopTimetable } from './timetable-view.ts';
 import { renderPlanner, type PlannerHost } from './planner.ts';
 import {
+  workIntervals,
   endMoved,
   formatDate,
   planStatus,
@@ -32,6 +33,8 @@ import {
   projectSearchUrl,
   type ClosureRecord,
 } from './closures.ts';
+import { addDays, berlinDate, isDay } from './timetable.ts';
+import { servicePlan, type ServicePlan } from './service-plans.ts';
 import { impactText, impactDetail, type Departure } from './construction.ts';
 import { MAX_MOVES, spanDays } from '../shared/closures.ts';
 import {
@@ -548,6 +551,17 @@ function fillClosures() {
       el('span', '', record.section),
       el('span', 'muted', t().closureEffect[record.effect]),
     );
+    const plan = servicePlan(record);
+    if (plan)
+      row.append(
+        el(
+          'strong',
+          'service-plan-link',
+          plan.diversion ? 'Diversion · ' + plan.title : 'Replacement service',
+        ),
+      );
+    if (!plan && record.notices.some((n) => n.inferred))
+      row.append(el('strong', 'service-plan-link', 'Possible diversion'));
     row.onclick = () => opts.onOpenClosure(record);
     if (returnFocus?.dataset.closure === record.id) returnFocus = row;
     return row;
@@ -2205,18 +2219,90 @@ function showDepartureSample(host: HTMLElement, sample: DepartureSample) {
 // Closure detail panel
 // ---------------------------------------------------------------------------
 
-/**
- * The panel for one construction closure, in the same slot as the line panel -
- * only one of the two can be the answer to "what did I just click".
- *
- * It leads with the effect rather than with the works, because "Line closed" is
- * the fact a reader is after and "Points renewal" is why. Effect and span are
- * the evidence; the works, the line and the hours are metadata, folded away
- * behind the same disclosure the other panels use. The history section only
- * appears once the log has something to say: on a closure first seen today
- * there is nothing to report but the fact that we started watching, and a row
- * reading "Rescheduled 0 times" would dress that up as a finding.
- */
+function workClock(record: ClosureRecord, day: string, departure?: string) {
+  const box = el('div', 'work-clock');
+  const label = el('strong');
+  const track = el('div', 'work-track');
+  const input = el('input');
+  input.type = 'range';
+  input.min = '0';
+  input.max = '1439';
+  input.setAttribute('aria-label', 'Check planned work at a time');
+  const output = el('output');
+  const controls = el('details', 'work-check');
+  controls.append(el('summary', '', 'Check another date or time'));
+  const date = el('input', 'select');
+  date.type = 'date';
+  date.value = day;
+  date.setAttribute('aria-label', 'Work date');
+  const today = berlinDate(Date.now());
+  const choices = el('div', 'work-days');
+  const weekend = addDays(today, 5 - ((new Date(today).getUTCDay() + 6) % 7));
+  for (const [name, value] of [
+    ['Today', today],
+    ['Tomorrow', addDays(today, 1)],
+    ['Sat', weekend],
+    ['Sun', addDays(weekend, 1)],
+  ]) {
+    const b = el('button', '', name);
+    b.title = formatDate(value);
+    b.onclick = () => {
+      date.value = value;
+      render();
+    };
+    choices.append(b);
+  }
+  const [h, m] = (departure || record.hours.slice(0, 5) || '12:00').split(':').map(Number);
+  input.value = String(h * 60 + m);
+  const render = () => {
+    if (!date.value) date.value = day;
+    const hours = date.value === day ? record.hours : record.futureHours?.get(date.value);
+    const intervals = hours === undefined ? [] : workIntervals(hours);
+    label.textContent =
+      formatDate(date.value) +
+      ' · ' +
+      (intervals.length ? hours || 'All day' : 'Hours unavailable');
+    track.replaceChildren();
+    for (const [start, end] of intervals) {
+      const bar = el('span');
+      bar.style.left = start / 14.4 + '%';
+      bar.style.width = (end - start) / 14.4 + '%';
+      track.append(bar);
+    }
+    const min = Number(input.value);
+    const cursor = el('i');
+    cursor.style.left = min / 14.4 + '%';
+    track.append(cursor);
+    const time =
+      String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0');
+    input.setAttribute('aria-valuetext', time);
+    output.textContent =
+      time +
+      ' · ' +
+      (!intervals.length
+        ? 'No schedule for this date'
+        : intervals.some(([a, b]) => min >= a && min < b)
+          ? 'Inside work window'
+          : 'Outside work window');
+  };
+  date.onchange = render;
+  input.oninput = render;
+  render();
+  controls.append(
+    choices,
+    date,
+    input,
+    output,
+    el(
+      'p',
+      'snapshot',
+      'Berlin time · Only this restriction. Train notices stay on ' + formatDate(day) + '.',
+    ),
+  );
+  box.append(label, track, controls);
+  return box;
+}
+
 export function renderClosurePanel(
   closure: ClosureRecord,
   handlers: {
@@ -2224,10 +2310,12 @@ export function renderClosurePanel(
     departures: Departure[];
     onTrace: (d: Departure | null) => void;
     chosen: Departure | null;
+    alternatives: (d: Departure) => void;
+    plan?: ServicePlan;
   },
 ) {
   inspectorClose = handlers.onClose;
-  const key = `closure:${closure.id}:${handlers.chosen ? handlers.departures.indexOf(handlers.chosen) : -1}`;
+  const key = `closure:${closure.id}:${handlers.departures.length}:${handlers.chosen ? handlers.departures.indexOf(handlers.chosen) : -1}`;
   if (key === shownKey) return;
 
   const s = t();
@@ -2242,44 +2330,151 @@ export function renderClosurePanel(
   const body = openInspector(closure.section || heading, [badge, title]);
   shownKey = key;
   body.appendChild(el('p', 'closure-section', closure.section));
-  body.appendChild(closureSpan(closure, day, status === 'current'));
-  body.appendChild(el('p', 'snapshot', day ? s.closureAsOf(formatDate(day)) : s.undatedPlan));
+  if (isDay(day)) body.append(workClock(closure, day, handlers.chosen?.train.departure));
   if (expired) body.appendChild(el('p', 'plan-expired', s.planExpired));
-
-  const { departures, chosen, onTrace } = handlers;
+  const { departures, chosen, onTrace, plan } = handlers;
+  if (plan && !chosen) {
+    const card = el('section', 'service-plan');
+    const heading = el('div', 'impact-head');
+    heading.append(el('strong', '', plan.title));
+    const route = plan.diversion;
+    if (route) {
+      card.style.setProperty('--route', route.colour);
+      heading.append(el('strong', 'service-extra', '≈ +' + route.minutes + ' min'));
+    }
+    card.append(heading);
+    if (route) {
+      const key = el('div', 'impact-key');
+      key.append(el('span', 'usual', 'Usual route'), el('span', 'rerouted', 'Diversion'));
+      card.append(
+        key,
+        el(
+          'p',
+          '',
+          'Long-distance trains run via ' +
+            route.stops
+              .slice(1, -1)
+              .map((s) => s.name)
+              .join(' and ') +
+            '.',
+        ),
+        el(
+          'p',
+          'snapshot',
+          'Approximate rail paths and planned extra time. Individual trains may differ.',
+        ),
+      );
+    }
+    card.append(el('p', '', plan.replacement));
+    const link = el('a', '', plan.source + ' ↗');
+    link.href = plan.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    card.append(link);
+    body.append(card);
+  }
   if (departures.length) {
     const list = el('div', 'train-impacts');
-    const overview = el('button', 'impact-overview', 'All departures');
+    const inferred = departures.some((d) => d.train.inferred);
+    const overview = el('button', 'impact-overview', inferred ? 'Overview' : 'All departures');
     overview.onclick = () => onTrace(null);
-    if (chosen) list.append(overview);
-    else list.append(el('h3', '', 'Changes by departure'));
-    for (const d of chosen ? [chosen, ...departures.filter((d) => d !== chosen)] : departures) {
+    const head = el('div', 'impact-head');
+    head.append(el('strong', '', (inferred ? 'Timetable · ' : 'Departures · ') + formatDate(day)));
+    if (chosen) head.append(overview);
+    list.append(head);
+    if (inferred)
+      list.append(
+        el(
+          'p',
+          'snapshot',
+          'Possible diversions inferred from scheduled stops and paths. Sample departures only.',
+        ),
+      );
+    for (const d of departures) {
       const row = el('button', 'impact-row');
+      row.classList.toggle('bus-impact', d.train.change.kind === 'bus');
       const badge = el('span', 'badge', d.line.ref);
       badge.style.background = d.line.colour;
       badge.style.color = textOn(d.line.colour);
       row.setAttribute('aria-pressed', String(chosen === d));
       row.append(badge, el('span', '', d.train.departure), el('strong', '', impactText(d.train)));
+      if (d.train.inferred)
+        row.append(el('span', 'train-endpoints', d.train.endpoints?.join(' → ')));
       row.onclick = () => onTrace(d);
       list.append(row);
-      if (chosen === d)
-        list.append(
-          el('p', 'impact-detail', impactDetail(d.train)),
-          el('p', 'snapshot', d.train.source),
+    }
+    if (chosen) {
+      const { train, line } = chosen;
+      const detail = el('div', 'impact-info');
+      detail.setAttribute('aria-live', 'polite');
+      detail.style.setProperty('--route', line.colour);
+      if (train.change.kind === 'rerouted' || train.change.kind === 'bus') {
+        const key = el('div', 'impact-key');
+        key.append(el('span', 'usual', 'Usual route'));
+        if (train.change.path)
+          key.append(el('span', train.change.kind, train.change.kind === 'bus' ? 'Bus' : 'Detour'));
+        detail.append(key);
+      }
+      detail.append(el('p', 'impact-detail', impactDetail(train)));
+      if (train.calls?.length && train.change.kind !== 'cancelled') {
+        const table = el('table', 'impact-calls');
+        const header = table.createTHead().insertRow();
+        for (const name of ['Time', 'Stop', 'Planned extra', 'Live delay'])
+          header.append(el('th', '', name));
+        const rows = table.createTBody();
+        for (const c of train.calls) {
+          const row = rows.insertRow();
+          for (const value of [
+            c.time,
+            c.name,
+            '+' + c.extra + ' min',
+            c.live === undefined ? '—' : (c.live > 0 ? '+' : '') + c.live + ' min',
+          ])
+            row.insertCell().textContent = value;
+        }
+        detail.append(
+          table,
+          el('p', 'snapshot', 'Live delay is relative to the revised schedule. — unavailable.'),
         );
+      }
+      if (train.inferred) {
+        const source = el('a', 'snapshot', train.source + ' ↗');
+        source.href = 'https://gtfs.de/en/feeds/';
+        source.target = '_blank';
+        source.rel = 'noopener noreferrer';
+        const licence = el('a', 'snapshot', 'CC BY 4.0 · adapted');
+        licence.href = 'https://creativecommons.org/licenses/by/4.0/';
+        licence.target = '_blank';
+        licence.rel = 'noopener noreferrer';
+        detail.append(source, el('br'), licence, el('br'));
+      } else detail.append(el('p', 'snapshot', train.source));
+      if (train.endpoints && isDay(closure.day)) {
+        const button = el('button', 'impact-overview', 'Find alternatives →');
+        button.onclick = () => handlers.alternatives(chosen);
+        detail.append(button);
+      }
+      list.append(detail);
     }
     body.append(list);
   }
+  body.appendChild(closureSpan(closure, day, status === 'current'));
+  body.appendChild(el('p', 'snapshot', day ? s.closureAsOf(formatDate(day)) : s.undatedPlan));
   const matched = opts.registry.lines.filter(
     (l) => closure.serviceIds.includes(l.id) && !departures.some((d) => d.line.id === l.id),
   );
   if (matched.length) {
     body.append(
       el('h3', '', 'Lines sharing track'),
-      el('p', 'snapshot', 'Train changes unknown. Select a line to check its timetable.'),
+      el(
+        'p',
+        'snapshot',
+        plan || departures.length
+          ? 'Check individual departures in the timetable.'
+          : 'Train changes unknown. Select a line to check its timetable.',
+      ),
     );
     for (const l of matched) body.append(lineRow(l));
-  } else if (!departures.length) {
+  } else if (!departures.length && !plan) {
     body.append(el('p', 'impact-detail', s.noTrainChanges));
   }
   const rows: [string, string][] = [

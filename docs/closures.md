@@ -291,6 +291,34 @@ Both need network. Neither is required: with no `.work/build/closures.json` the
 build writes an empty closure layer, `tiles.sh` omits the layer entirely, and the
 app draws no overlay and shows no construction credit.
 
+## Automatic timetable comparisons
+
+The nightly closure snapshot downloads the nationwide long-distance and
+regional rail archives with shapes from [GTFS.de](https://gtfs.de/en/feeds/).
+The two downloads fail independently. The offline data build reads only
+archives named for its snapshot date, applies service calendars and date
+exceptions and rebuilds `public/diversions.json`. The client checks the date,
+closure ID and shared line before using this file. Explicit notices take
+precedence. No per-project configuration is needed for these comparisons.
+
+[The importer](../pipeline/diversions.ts) only considers mapped full closures
+with a shared rail way. It compares normalised service references within each
+rail category. A trip must leave the line, call at a station more than 3 km
+away and return to it within the work window. The mapped line between those
+calls must traverse the closed section. The scheduled path is cut from the
+trip shape by distance. Its endpoints and via calls must match and it must
+bypass the interior of the closed section. Both paths are simplified.
+
+The map samples the earliest qualifying trip per line and endpoint pair.
+These are possible diversions. A permanent branch, a timetable revision or
+a stale OSM route can also explain the difference. Direct trains with no
+off-line call, trips crossing midnight, incomplete geometry, planned buses
+and cancellations are outside the automatic detector. It assigns no delay
+minutes. Published notices may add that information independently.
+
+Derived timetable and shape data © DELFI e.V., GTFS.de and OpenStreetMap
+contributors, adapted under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ## What the map does with it
 
 - **Closed and single-track from zoom 6**, everything else from zoom 10. Two
@@ -310,7 +338,30 @@ app draws no overlay and shows no construction credit.
   its day. The current DB InfraGO importer provides none. Only a notice
   supplies a departure, source, usual route and change. An unknown diversion
   path leaves only the dashed usual route. The local development path
-  `/construction-demo` uses fictional notices.
+  `/construction-demo` uses fictional notices. Optional calls pair revised
+  scheduled times with planned extra minutes and, when available, a separate
+  delay against that schedule. A missing live value is unknown. A replacement
+  bus needs a published path to appear on the map. A pair of endpoint names
+  identifies the first and last usual-route coordinates for journey planning.
+- **Published service plans** in [service-plans.ts](../src/service-plans.ts)
+  connect reviewed operator notices to exact closure IDs, VzG route numbers
+  and dates. They apply to the snapshot date. They never generate train
+  numbers, departure times or live delay estimates. The initial coverage is
+  [Hannover–Berlin](https://www.deutschebahn.com/de/presse/pressestart_zentrales_uebersicht/Hannover-Berlin-Verbesserungen-beim-Verkehrskonzept-ab-Mitte-Dezember--14097488)
+  and the [Elleringhauser Tunnel](https://www.nwl-info.de/newsroom/neuer-jahresfahrplan-2027-neue-konzepte-und-saubere-takte-fuer-westfalen-lippe.html).
+  The Hannover–Berlin comparison uses simplified OpenStreetMap alignments
+  from the ICE 10 and IC 56 layers. Only the via cities and approximate
+  journey time increase come from DB. Bus information stays textual without
+  a published route geometry. Update the reviewed IDs and validity dates
+  when a new construction phase changes the service plan.
+  A link such as `?tab=explore&diversion=hannover-berlin#10.55/52.4370/10.8900`
+  opens a matching restriction in that view on initial load. If there is no
+  match, the map stays in Explore.
+- **Work hours** belong to the selected restriction. The clock uses Berlin
+  time. New tiles include reported windows for up to 13 more days for the
+  same restriction. A missing date has unknown coverage. Changing the date
+  checks those hours only. The network and train notices remain on the
+  snapshot day.
 - **Above the routes, below the stations.** A station dot is the smallest thing
   on the map and has to stay clickable where a closure crosses it.
 - One toggle, `?closures=0` in the URL. The *selection* is not in the URL,

@@ -52,6 +52,7 @@ export interface ClosureRecord {
   band: ClosureBand;
   /** Clock window(s) in effect on the day the tiles were built, or ''. */
   hours: string;
+  futureHours?: Map<string, string>;
   /** Day this restriction first appeared in our log, or '' if unrecorded. */
   since: string;
   /** The end date it was first logged with - only interesting once it moves. */
@@ -93,15 +94,25 @@ const BANDS = new Set<ClosureBand>(['days', 'weeks', 'months']);
  * `other`, which is honest - the restriction exists and we cannot say what it
  * does - and keeps a new upstream value from rendering as `undefined`.
  */
-export function parseClosure(props: Record<string, unknown>, isPoint: boolean): ClosureRecord {
+export function parseClosure(
+  props: Record<string, unknown>,
+  isPoint: boolean,
+  diversions?: ReadonlyMap<string, TrainNotice[]>,
+): ClosureRecord {
   const str = (key: string) => (typeof props[key] === 'string' ? props[key] : '');
   const effect = str('effect') as ClosureEffect;
   const direction = str('direction') as ClosureDirection;
   const band = str('band') as ClosureBand;
 
+  const ids = serviceIds(str('serviceIds'));
+  const published = readNotices(props.notices);
+  const notices =
+    published.length || effect !== 'closed' || isPoint
+      ? published
+      : (diversions?.get(str('day') + '/' + str('id'))?.filter((n) => ids.includes(n.line)) ?? []);
   return {
-    serviceIds: serviceIds(str('serviceIds')),
-    notices: readNotices(props.notices),
+    serviceIds: ids,
+    notices,
     id: str('id'),
     day: str('day'),
     effect: EFFECTS.has(effect) ? effect : 'other',
@@ -119,6 +130,7 @@ export function parseClosure(props: Record<string, unknown>, isPoint: boolean): 
     days: typeof props.days === 'number' ? props.days : spanDays(str('begin'), str('end')),
     band: BANDS.has(band) ? band : bandOf(spanDays(str('begin'), str('end'))),
     hours: str('hours'),
+    futureHours: readHours(str('futureHours')),
     since: str('since'),
     firstEnd: str('firstEnd'),
     extended: typeof props.extended === 'number' ? props.extended : 0,
@@ -227,4 +239,37 @@ export const BAUINFO_SEARCH = 'https://bauprojekte.deutschebahn.com/suche';
 
 export function projectSearchUrl(c: ClosureRecord): string {
   return `${BAUINFO_SEARCH}?q=${encodeURIComponent(c.fromName || c.section)}`;
+}
+
+/** Minutes from midnight. Split a window spanning midnight for the clock display. */
+export function workIntervals(hours: string): [number, number][] {
+  if (!hours) return [[0, 1440]];
+  return hours.split(', ').flatMap<[number, number]>((part) => {
+    const match = /^([01]\d|2[0-3]):([0-5]\d)–([01]\d|2[0-4]):([0-5]\d)$/.exec(part);
+    if (!match) return [];
+    const start = Number(match[1]) * 60 + Number(match[2]);
+    const end = Number(match[3]) * 60 + Number(match[4]);
+    if (end > 1440) return [];
+    return start < end
+      ? [[start, end]]
+      : [
+          [start, 1440],
+          [0, end],
+        ];
+  });
+}
+
+function readHours(raw: string) {
+  const result = new Map<string, string>();
+  if (!raw) return result;
+  try {
+    const rows: unknown = JSON.parse(raw);
+    if (Array.isArray(rows))
+      for (const row of rows)
+        if (Array.isArray(row) && typeof row[0] === 'string' && typeof row[1] === 'string')
+          result.set(row[0], row[1]);
+  } catch {
+    /* Older or incomplete tiles retain their snapshot hours. */
+  }
+  return result;
 }

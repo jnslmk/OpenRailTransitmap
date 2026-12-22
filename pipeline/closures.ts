@@ -615,6 +615,39 @@ export function windowsOn(closure: Closure, day: string): ClosureWindow[] {
   return closure.windows.filter((w) => w.from <= day && w.to >= day && (w.days & bit) !== 0);
 }
 
+// Local Berlin clock intervals, bounded by the actual possession timestamps.
+// Treat the weekday windows as shifts. The outer dates alone do not prove
+// continuous work between those shifts.
+export function clockSpans(c: Closure, day: string): [string, string][] {
+  const first = c.begin.slice(0, 10),
+    last = c.end.slice(0, 10);
+  if (day < first || day > last) return [];
+  const lower = day === first && c.begin.includes('T') ? c.begin.slice(11, 19) : '00:00:00';
+  const upper = day === last && c.end.includes('T') ? c.end.slice(11, 19) : '24:00:00';
+  const spans: [string, string][] = [];
+  function add(a: string, b: string) {
+    const from = a < lower ? lower : a;
+    const to = b > upper ? upper : b;
+    if (from < to) spans.push([from, to]);
+  }
+  for (const w of windowsOn(c, day)) {
+    if (w.fromTime <= w.toTime) {
+      add(w.fromTime, w.toTime === '00:00:00' ? '24:00:00' : w.toTime);
+    } else {
+      if (w.from === w.to || day > w.from) add('00:00:00', w.toTime);
+      if (w.from === w.to || day < w.to) add(w.fromTime, '24:00:00');
+    }
+  }
+  return spans;
+}
+
+export function hoursOn(c: Closure, day: string) {
+  const spans = clockSpans(c, day);
+  if (!spans.length) return 'Hours unavailable';
+  if (spans.some(([a, b]) => a === '00:00:00' && b === '24:00:00')) return '';
+  return [...new Set(spans.map(([a, b]) => a.slice(0, 5) + '–' + b.slice(0, 5)))].sort().join(', ');
+}
+
 /** Strip the shift pattern: what the log keeps of a reading of the plan. */
 function planned(c: Closure): PlannedClosure {
   const { windows: _windows, ...rest } = c;
@@ -698,6 +731,8 @@ async function snapshot(): Promise<void> {
   const closures = await fetchClosures(day, day);
   mkdirSync(OUT, { recursive: true });
   writeFileSync(SNAPSHOT_PATH, JSON.stringify({ day, closures }));
+  const { fetchRailTimetables } = await import('./diversions.ts');
+  await fetchRailTimetables(day);
   const closed = closures.filter((c) => c.effect === 'closed').length;
   console.log(`==> ${closures.length} restrictions in effect on ${day} (${closed} full closures)`);
 }
