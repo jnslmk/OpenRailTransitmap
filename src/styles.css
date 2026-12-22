@@ -3170,8 +3170,13 @@ body.chrome-hidden .map-tools {
   display: none;
 }
 @container (max-width: 58px) {
+  /* Still read aloud: "1" alone would not say whether it is the RE or the S. */
   .itin-long {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .itin-short {
     display: inline;
@@ -4004,14 +4009,6 @@ details.filter-disclosure > summary:focus-visible,
   font-size: 13px;
 }
 
-.itin-strip .badge {
-  padding: 5px 6px;
-}
-.itin-strip .is-walk {
-  color: var(--ink);
-  background: var(--ground);
-}
-
 .work-clock,
 .impact-info {
   font-size: 13px;
@@ -4182,13 +4179,17 @@ details.filter-disclosure > summary:focus-visible,
   display: none;
 }
 @media (max-width: 820px) and (pointer: coarse) {
-  .maplibregl-ctrl-group:has(.maplibregl-ctrl-fullscreen, .maplibregl-ctrl-shrink),
-  .maplibregl-ctrl-group:has(.maplibregl-ctrl-compass),
-  .maplibregl-ctrl-group .maplibregl-ctrl-zoom-in,
-  .maplibregl-ctrl-group .maplibregl-ctrl-zoom-out {
+  /* Map-only view folds the legend away too, so there the buttons stay. */
+  body:not(.chrome-hidden)
+    :is(
+      .maplibregl-ctrl-group:has(.maplibregl-ctrl-fullscreen, .maplibregl-ctrl-shrink),
+      .maplibregl-ctrl-group:has(.maplibregl-ctrl-compass),
+      .maplibregl-ctrl-group .maplibregl-ctrl-zoom-in,
+      .maplibregl-ctrl-group .maplibregl-ctrl-zoom-out
+    ) {
     display: none;
   }
-  .map-turned .maplibregl-ctrl-group:has(.maplibregl-ctrl-compass) {
+  body:not(.chrome-hidden) .map-turned .maplibregl-ctrl-group:has(.maplibregl-ctrl-compass) {
     display: block;
   }
   .map-actions {

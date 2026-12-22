@@ -320,6 +320,7 @@ export interface Strings {
   planCatchIt: (pct: number) => string;
   fullScreen: string;
   planCatchUnknown: string;
+  planCatchRetimed: string;
   planRowCatch: (pcts: number[]) => string;
   planDirect: string;
   planToChange: (mins: number, station: string) => string;
@@ -330,6 +331,7 @@ export interface Strings {
   planMissedNext: (line: string, time: string, track: string | null) => string;
   planMissedArrives: (time: string, later: number) => string;
   planMissedChanges: (n: number) => string;
+  planMissedFrom: (station: string, reach: string, bike: boolean) => string;
   planLegOnTime: (pct: number) => string;
   planReliabilityPartial: (scored: number, total: number) => string;
   planReliabilityUnavailable: string;
@@ -744,6 +746,7 @@ const STRINGS: Strings = {
   fullScreen: 'Full screen',
   planCatchIt: (pct) => `${pct}% chance to catch it`,
   planCatchUnknown: 'No estimate for catching it',
+  planCatchRetimed: 'Times have changed; no catch estimate',
   planRowCatch: (pcts) => `${pcts.map((p) => `${p}%`).join(' and ')} catch`,
   planDirect: 'Direct',
   planToChange: (mins, station) => `${mins} min to change at ${station}`,
@@ -755,6 +758,8 @@ const STRINGS: Strings = {
   planMissedNext: (line, time, track) => `${line} at ${time}${track ? `, Pl. ${track}` : ''}.`,
   planMissedArrives: (time, later) =>
     later > 0 ? `Arrives ${time}, ${later} min later.` : `Arrives ${time}, no later.`,
+  planMissedFrom: (station, reach, bike) =>
+    `From ${station}${reach ? `, ${reach} ${bike ? 'by bike' : 'on foot'}` : ''}.`,
   planMissedChanges: (n) => (n === 1 ? '1 change.' : `${n} changes.`),
   planLegOnTime: (pct) => `${pct}% on time`,
   planReliabilityPartial: (scored, total) => `${scored} of ${total} legs scored`,

@@ -1024,6 +1024,21 @@ async function phone(browser) {
         'the next workable connection is named',
       );
     });
+
+    await testCase('phone: directions from a station also leave the keyboard down', async () => {
+      await page.goto(`${BASE}?tab=explore&from=~52.40000~9.70000~Aville`);
+      await ready(page);
+      await page.locator('#sidebar input, .map-tools input').first().fill('Hannover Hbf');
+      await page.locator('#sidebar .results .line-row[data-stop]').first().tap();
+      await page.getByRole('button', { name: 'To here' }).tap();
+      await page.locator('.itin').waitFor();
+      check(await page.locator('.plan-form').isHidden(), 'the finished form folds away');
+      eq(
+        await page.evaluate(() => document.activeElement?.tagName === 'INPUT'),
+        false,
+        'no field keeps the keyboard up',
+      );
+    });
   } finally {
     await context.close();
   }
@@ -1232,7 +1247,7 @@ const page = await context.newPage();
 page.on('pageerror', (err) => console.error('[page error]', err.message));
 
 console.log(`planner e2e against ${BASE}${RELAY ? ' (API relayed through Node)' : ''}\n`);
-if (!JOURNEY_ONLY && !process.env.PHONE) await autocomplete(page);
+if (!JOURNEY_ONLY) await autocomplete(page);
 if (!AUTOCOMPLETE_ONLY) await journeyLegibility(page);
 if (!AUTOCOMPLETE_ONLY) await phone(browser);
 if (!AUTOCOMPLETE_ONLY && !JOURNEY_ONLY) await run(page);

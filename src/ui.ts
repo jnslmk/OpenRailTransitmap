@@ -57,9 +57,9 @@ export interface ChromeOptions {
   onToggleMode: (mode: Mode, on: boolean) => void;
   onOperators: (filter: OperatorFilter) => void;
   onToggleClosures: (on: boolean) => void;
-  /** Ask for a different sheet size: peek, working, reading or map-only. */
   /** One zoom step in or out, for the buttons a phone keeps under the legend. */
   onZoom: (step: 1 | -1) => void;
+  /** Ask for a different sheet size: peek, working, reading or map-only. */
   onSheetMode: (mode: ChromeMode) => void;
   /** Back from map-only to the size the sheet had before. */
   onRestore: () => void;

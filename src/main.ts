@@ -74,6 +74,7 @@ import {
 } from './ui.ts';
 import {
   setPlannerPlace,
+  PHONE,
   planAlternative,
   setPlannerPunctuality,
   setPlannerPunctualityPending,
@@ -343,7 +344,10 @@ async function main() {
 
   // The compass doubles as the reset: a two-finger twist is easy to trigger by
   // accident on a phone, and clicking it puts the map back to north-up.
-  map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-right');
+  map.addControl(
+    new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }),
+    'bottom-right',
+  );
   if (document.fullscreenEnabled) {
     // Fullscreen the whole document, not just the canvas: the detail panel and
     // the status toast live outside the map container and would be hidden.
@@ -3100,7 +3104,9 @@ async function main() {
     const fields = document.querySelectorAll<HTMLInputElement>('.plan-root .plan-field input');
     const filled = dir === 'from' ? 0 : 1;
     const counterpart = fields[1 - filled];
-    (counterpart && !counterpart.value.trim() ? counterpart : fields[filled])?.focus();
+    const next = counterpart && !counterpart.value.trim() ? counterpart : fields[filled];
+    // With both ends set a phone has its answer coming; a keyboard would hide it.
+    if (!(state.plan.from && state.plan.to && window.matchMedia(PHONE).matches)) next?.focus();
     persist();
   }
 

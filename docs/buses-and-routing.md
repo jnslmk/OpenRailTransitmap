@@ -570,8 +570,10 @@ which is the argument for driving the real thing rather than only the types.
 `e2e/planner.mjs` now pins it.
 
 **Load and freshness.** `plan()` is called only on a deliberate act — submit, a
-slider release, a mode chip, Earlier/Later, Refresh routes — never on a pan and
-never on a keystroke; the geocoder is debounced at 350 ms. Identical queries are
+slider release, a mode chip, Earlier/Later, Refresh routes, **If you miss it**
+on one change — never on a pan, never on a keystroke and never for a journey
+merely listed. That last one is cached for the exact minute, not the quarter
+hour, since an earlier departure is a different answer; the geocoder is debounced at 350 ms. Identical queries are
 answered from a 24-entry client-side cache keyed on the query rounded to the
 quarter hour, including modes, bike profile and page cursor. Each successful
 response (including an empty result) is reusable for two minutes from body

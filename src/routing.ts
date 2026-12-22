@@ -393,6 +393,11 @@ export interface PlanQuery {
   bike: BikeProfile;
   /** From a previous result, for Earlier / Later. */
   pageCursor?: string;
+  /**
+   * Answer from the cache only for this very minute. For a question where a
+   * departure a few minutes earlier is a different answer.
+   */
+  exactTime?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -865,7 +870,7 @@ function cacheKey(q: PlanQuery): string {
     placeParam(q.to),
     // To the quarter hour: "leave now" moves every second, and re-planning
     // because a clock ticked is exactly the load Transitous asked us not to add.
-    Math.floor(q.time.getTime() / 900_000),
+    q.exactTime ? `at ${q.time.getTime()}` : Math.floor(q.time.getTime() / 900_000),
     q.arriveBy,
     [...q.modes].sort(),
     q.bike.maxRideSeconds,

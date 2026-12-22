@@ -109,8 +109,10 @@ GitHub Pages and rebuilt nightly.
   covers it, the chance of catching every change or how often a direct service
   is on time. A journey that leaves on another day than the one searched says
   which. An open journey reads route first, then reliability and price. **If you
-  miss it**, on a change, asks for the next connection from that station; it is
-  one request, sent only when pressed.
+  miss it**, on a change, asks for the next connection from there, naming the
+  stop when it boards elsewhere; it is one request, sent only when pressed. No
+  catch chance is shown once live times differ from the planned ones it is
+  worked out on.
   Ordinary searches reuse identical queries for two minutes after a successful
   response, with at most 24 cached results. **Refresh routes** explicitly asks
   for new journeys even within that window, including after empty results or an

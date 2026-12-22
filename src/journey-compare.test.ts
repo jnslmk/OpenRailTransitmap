@@ -5,6 +5,8 @@ import {
   changeMinutes,
   dayLabel,
   daysAfter,
+  earliestAfterMissed,
+  retimed,
   nextAfterMissed,
   position,
   rowVerdict,
@@ -91,6 +93,27 @@ test('a row claims a catch chance only when every change has one', () => {
   assert.equal(rowVerdict(rel([0.9, null], 0.6)), null);
   assert.deepEqual(rowVerdict(rel([], 0.57)), { kind: 'onTime', percents: [57], tone: 'fair' });
   assert.equal(rowVerdict(rel([], null)), null);
+});
+
+test('a change that live times have moved claims no catch chance', () => {
+  const change = {
+    arrival: { scheduled: at('10:00'), actual: at('10:00') },
+    departure: { scheduled: at('10:40'), actual: at('10:40') },
+    walkingSeconds: 180,
+  } as Interchange;
+  const scored = {
+    legs: [],
+    transfers: [{ catchProbability: 0.89, risk: 'comfortable' }],
+  } as unknown as JourneyReliability;
+  assert.equal(retimed(change), false);
+  assert.equal(rowVerdict(scored, [change])?.percents[0], 89);
+  assert.deepEqual(earliestAfterMissed(change), at('10:41'));
+
+  change.arrival.actual = at('10:45');
+  assert.equal(retimed(change), true);
+  assert.equal(rowVerdict(scored, [change]), null);
+  // The rider is not there to take a 10:43: arrival and the walk come first.
+  assert.deepEqual(earliestAfterMissed(change), at('10:48'));
 });
 
 test('only journeys on another day than the search are dated', () => {

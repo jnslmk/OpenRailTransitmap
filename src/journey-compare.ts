@@ -63,6 +63,36 @@ export function changeMinutes(change: Interchange): number | null {
   return arrives && departs ? Math.round((departs.getTime() - arrives.getTime()) / 60000) : null;
 }
 
+/**
+ * Whether live times have moved the change. The catch estimate is worked out on
+ * the planned times, so beside other times it would claim what nothing supports.
+ */
+export function retimed(change: Interchange): boolean {
+  const { arrival, departure } = change;
+  const planned =
+    arrival.scheduled && departure.scheduled
+      ? Math.round((departure.scheduled.getTime() - arrival.scheduled.getTime()) / 60000)
+      : null;
+  const now = changeMinutes(change);
+  return now !== null && planned !== null && (now < 0 || now !== planned);
+}
+
+/**
+ * The earliest a rider who missed a change can leave: after that departure, and
+ * not before they have arrived and walked over.
+ */
+export function earliestAfterMissed(change: Interchange): Date | null {
+  const due = change.departure.actual ?? change.departure.scheduled;
+  if (!due) return null;
+  const arrives = change.arrival.actual ?? change.arrival.scheduled;
+  return new Date(
+    Math.max(
+      due.getTime() + 60_000,
+      arrives ? arrives.getTime() + change.walkingSeconds * 1000 : 0,
+    ),
+  );
+}
+
 export interface RowVerdict {
   kind: 'catch' | 'onTime';
   percents: number[];
@@ -79,10 +109,13 @@ const RISK_TONE: Record<Exclude<TransferRisk, 'unknown'>, RowVerdict['tone']> = 
  * With changes, the chance of catching each one, and only when every one has an
  * estimate. With a single service, how often it is on time. Otherwise nothing.
  */
-export function rowVerdict(reliability: JourneyReliability): RowVerdict | null {
+export function rowVerdict(
+  reliability: JourneyReliability,
+  changes: readonly Interchange[] = [],
+): RowVerdict | null {
   const { transfers, legs } = reliability;
   if (transfers.length) {
-    if (transfers.some((t) => t.catchProbability === null)) return null;
+    if (transfers.some((t) => t.catchProbability === null) || changes.some(retimed)) return null;
     const worst = transfers.reduce((a, b) => (a.catchProbability! <= b.catchProbability! ? a : b));
     return {
       kind: 'catch',

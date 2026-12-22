@@ -17,7 +17,7 @@ export function resolvePlaceName(rawName: string, fallbackName?: string | null):
       : t().planDestination;
 }
 
-function stationKey(name: string): string {
+export function stationKey(name: string): string {
   return name
     .toLocaleLowerCase()
     .replace(/\bhbf\b/g, 'hauptbahnhof')
