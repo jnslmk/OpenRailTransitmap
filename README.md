@@ -185,6 +185,7 @@ config/regions.yaml        one value switches the whole pipeline's region
 pipeline/
   fetch.sh                 download the Geofabrik extract
   extract.sh               osmium -> route relations, ways, stations
+  closure-log.sh           the history log's own branch, read and written
   closures.ts              DB InfraGO possessions + the history log
   coach.ts                 long-distance coach from the operators' GTFS
   logos.ts                 operator marks from Wikidata / Wikimedia Commons
@@ -194,6 +195,7 @@ pipeline/
   build.ts                 stitch routes, bundle corridors, snap stops
   fonts.ts                 self-hosted MapLibre glyphs (no font CDN)
   tiles.sh                 tippecanoe -> rail.pmtiles
+  publish.ts               committed data -> public/, scores split by line
 shared/lnvg.ts             design tokens read out of the reference PDF
 src/stopmarks.ts           the stop bars, encoded as distance fields for MapLibre
 src/                       MapLibre app (style, state, UI, controls, strings)
@@ -211,8 +213,8 @@ cached glyphs with `rm -rf public/fonts`, then run `npm run build:fonts`.
 ### Region switching
 
 `config/regions.yaml` selects the extract. Germany (4.5 GB) is the deployed
-default and runs the whole pipeline in about 8 minutes — 6m30s of that is the
-osmium extraction — producing 1,413 lines, 20,830 stations and 23 MB of tiles.
+default: extraction takes a few minutes, and so does the data build unless its
+merged tracks are cached (see [`docs/performance.md`](docs/performance.md)).
 Niedersachsen (479 MB) runs in about a minute and is what makes style iteration
 bearable. Same code either way, and `REGION=niedersachsen` overrides the file
 for a one-off run.
@@ -224,9 +226,8 @@ active: germany   # or: niedersachsen
 ### Route stitching and bundling
 
 Route geometry cannot be exported directly — osmium only builds geometry for
-multipolygon and boundary relations — so `extract.sh` runs two passes: route
-relations to OPL (tags plus member way ids), then the referenced railway ways to
-GeoJSON. `build.ts` stitches them, flipping ways where needed so a corridor keeps
+multipolygon and boundary relations — so `extract.sh` writes route
+relations to OPL (tags plus member way ids) and all railway ways to GeoJSON. `build.ts` stitches them, flipping ways where needed so a corridor keeps
 a consistent direction.
 
 OSM maps every track as its own way, so lines that travel together are often
@@ -435,9 +436,11 @@ npm run build:logos             # download what the manifest names into public/l
 The closure log is refreshed on its own daily schedule rather than with the map,
 because a day missed is a day of the plan gone for good — see
 [`.github/workflows/closures.yml`](.github/workflows/closures.yml). It is the
-only job in this repository with `contents: write`, and it writes one file:
+only job in this repository with `contents: write`, and it writes one file, on a
+branch of its own (`closure-log`) because `main` takes pull requests only:
 
 ```bash
+npm run pull:closure-log        # bring data/closure-log.jsonl up to that branch
 npm run log:closures            # append today's changes to data/closure-log.jsonl
 ```
 
@@ -493,8 +496,9 @@ anything it computed would be thrown away; a human refreshes them and commits
 the diff.
 
 `data/closure-log.jsonl` is the exception that is written by CI, by the one job
-that may. It is append-only and it is the archive: 4.6 MB seeded, then about
-50 KB of events a day. The closures the map *draws* are not committed at all —
+that may, on the `closure-log` branch; the copy on `main` is what that branch
+started from. It is append-only and it is the archive: 4.6 MB seeded in
+August 2026, 39 MB by December. The closures the map *draws* are not committed at all —
 they change daily, they ride in the tiles, and the build reads them fresh.
 
 Tiles, glyphs and the extract are built in CI and shipped as the Pages artifact,

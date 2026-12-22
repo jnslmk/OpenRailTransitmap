@@ -66,6 +66,7 @@ import {
 import { formatMinutes, type PunctualityFile } from './punctuality.ts';
 import {
   assessItineraryReliability,
+  scoresMissing,
   type JourneyReliability,
   type LegReliability,
   type TransferReliability,
@@ -137,8 +138,8 @@ export interface PlannerHost {
   onFocus: (focus: JourneyFocus) => void;
   /** Write the planner's state back into the URL. */
   persist: () => void;
-  /** Reveal the sidebar's routing credit when the first route comes back. */
-  onRoutingUsed: () => void;
+  /** A search answered with these journeys: credit the source, score them. */
+  onRoutingUsed: (itineraries: Itinerary[]) => void;
 }
 
 let host: PlannerHost;
@@ -157,6 +158,8 @@ let optionsOpen = false;
 let bikeOpen = false;
 let formCollapsed = false;
 let punctualityData: PunctualityFile | null = null;
+/** Whether the scores of the journeys on show are still on their way. */
+let punctualityPending = false;
 
 /**
  * What is currently in each place field, including text the rider has typed but
@@ -321,7 +324,8 @@ function runPlan(
           )
         )
           formCollapsed = true;
-        host.onRoutingUsed();
+        punctualityPending = true;
+        host.onRoutingUsed(r.itineraries);
       }
       showSelected();
       host.persist();
@@ -1303,14 +1307,21 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
     )
       wrap.appendChild(el('p', 'itin-evidence', `${s.planFare}: ${s.planPriceCheckOperator}`));
     const reliability =
-      !itinerary.direct && punctualityData
+      !itinerary.direct &&
+      punctualityData &&
+      !punctualityPending &&
+      !scoresMissing(itinerary, punctualityData)
         ? assessItineraryReliability(itinerary, punctualityData)
         : null;
     if (reliability && punctualityData) {
       wrap.appendChild(reliabilityPanel(reliability, punctualityData));
     } else if (!itinerary.direct) {
       wrap.appendChild(
-        el('p', 'itin-evidence', `${s.planReliability}: ${s.planReliabilityUnavailable}`),
+        el(
+          'p',
+          'itin-evidence',
+          `${s.planReliability}: ${punctualityPending ? s.loadingPunctuality : s.planReliabilityUnavailable}`,
+        ),
       );
     }
 
@@ -1525,9 +1536,16 @@ export function renderPlanner(container: HTMLElement, h: PlannerHost): void {
   redraw();
 }
 
+/** Say that the scores of the journeys on show are being fetched again. */
+export function setPlannerPunctualityPending(): void {
+  punctualityPending = true;
+  if (result) redraw();
+}
+
 /** Supply loaded punctuality data so selected journeys display delay & transfer reliability. */
 export function setPlannerPunctuality(file: PunctualityFile | null): void {
   punctualityData = file;
+  punctualityPending = false;
   if (result) redraw();
 }
 

@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   BUNDLE_SPREAD_STOPS,
+  MODES,
+  MODE_SPECS,
   TILE_BUFFER_PX_PER_UNIT,
   TILE_BUFFER_REFERENCE_ZOOM,
   bandReachPx,
@@ -131,5 +133,28 @@ test('the tapers are split out as build.ts writes them, into the layer the app r
   assert.match(readFileSync('src/main.ts', 'utf8'), /sourceLayer: 'tapers'/);
   for (const layer of buildStyle({ base: '/' }).layers) {
     assert.notEqual('source-layer' in layer && layer['source-layer'], 'tapers', layer.id);
+  }
+});
+
+test('a mode is in the tiles of every zoom it is drawn at, and no other', () => {
+  // The filter as build.ts writes it: a floor per mode, taken from MODE_SPECS.
+  assert.match(readFileSync('pipeline/build.ts', 'utf8'), /Math\.floor\(spec\.minzoom\)/);
+  for (const pass of ['line_pass routes-coarse', 'line_pass routes "', 'line_pass tapers']) {
+    const at = tilesSh.indexOf(pass);
+    assert.ok(at >= 0, `no ${pass}`);
+    const command = /^(?:.*\\\n)*.*$/m.exec(tilesSh.slice(at))![0];
+    assert.match(command, /--feature-filter-file="\$MODE_FILTER"/, pass);
+  }
+  for (const layer of buildStyle({ base: '/' }).layers) {
+    if (!('source-layer' in layer) || layer['source-layer'] !== 'routes') continue;
+    const text = JSON.stringify(layer.filter);
+    for (const mode of MODES) {
+      if (!text.includes(`["==",["get","mode"],"${mode}"]`)) continue;
+      if (text.includes('["zoom"]')) continue; // gates each mode by itself
+      assert.ok(
+        (layer.minzoom ?? 0) >= Math.floor(MODE_SPECS[mode].minzoom),
+        `${layer.id} draws ${mode} from z${layer.minzoom}, before it is in the tiles`,
+      );
+    }
   }
 });

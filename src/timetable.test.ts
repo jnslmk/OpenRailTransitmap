@@ -221,6 +221,8 @@ function serve(
   return asked;
 }
 const line = { id: 'l', ref: 'RE 1', mode: 'regional' as const };
+/** For lines whose stops all have whole names: the national list is not needed. */
+const nowhere = () => Promise.reject(new Error('asked for every station'));
 const letters = (s: string) =>
   [...s].map((name) => station(name, 10 + (name.charCodeAt(0) - 65) * 0.1));
 
@@ -248,7 +250,7 @@ test('a day is fetched from one stop, with the waits and the stops off the map',
     },
   ]);
   const signal = new AbortController().signal;
-  const tt = await fetchTimetable(line, letters('ABC'), [], '2026-12-16', signal);
+  const tt = await fetchTimetable(line, letters('ABC'), nowhere, '2026-12-16', signal);
   assert.equal(tt.directions.length, 1);
   const [only] = tt.directions[0].runs;
   assert.deepEqual(
@@ -278,7 +280,7 @@ test('a map light-rail line can be filed under SUBWAY by Transitous', async (t) 
   const timetable = await fetchTimetable(
     { id: 'suburban|gvh|10', ref: '10', mode: 'suburban' },
     letters('ABC'),
-    [],
+    nowhere,
     '2026-12-16',
     new AbortController().signal,
   );
@@ -303,9 +305,39 @@ test('a refused stop falls back to another, and only a full refusal is an error'
     },
   ]);
   const signal = new AbortController().signal;
-  const tt = await fetchTimetable(line, letters('DEF'), [], '2026-12-16', signal);
+  const tt = await fetchTimetable(line, letters('DEF'), nowhere, '2026-12-16', signal);
   assert.equal(asked[0], 'E');
   assert.equal(tt.directions[0].runs.length, 1);
   globalThis.fetch = () => Promise.resolve(new Response('{}', { status: 503 }));
-  await assert.rejects(fetchTimetable(line, letters('DEF'), [], '2026-12-16', signal), /503/);
+  await assert.rejects(fetchTimetable(line, letters('DEF'), nowhere, '2026-12-16', signal), /503/);
+});
+
+test('every station is asked for only to name a stop nobody else can', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => (globalThis.fetch = real));
+  const signal = new AbortController().signal;
+  const calls: [string, number, number][] = [
+    ['A', 0, 0],
+    ['B', 5, 5],
+  ];
+  serve([{ id: 'x', ref: 'RE1', calls }]);
+  const stations = letters('AB');
+  stations[1].name = 'Hauptbahnhof';
+  let asked = 0;
+  const everywhere = () => {
+    asked++;
+    return Promise.resolve([
+      { name: 'Celle Hauptbahnhof', at: [11, 52] as [number, number] },
+      { name: 'Peine Hauptbahnhof', at: stations[1].at },
+    ]);
+  };
+  // The feed calls it `B`, which is a whole name as far as anyone can tell.
+  await fetchTimetable(line, stations, everywhere, '2026-12-16', signal);
+  assert.equal(asked, 0);
+
+  serve([{ id: 'x', ref: 'RE1', calls: [calls[0], ['Bahnhof', 5, 5]] }]);
+  stations[1].at = [10 + ('B'.charCodeAt(0) - 65) * 0.1, 52];
+  const tt = await fetchTimetable(line, stations, everywhere, '2026-12-16', signal);
+  assert.equal(asked, 1);
+  assert.deepEqual([...tt.stops.values()].map((s) => s.name).sort(), ['A', 'Peine Hbf']);
 });

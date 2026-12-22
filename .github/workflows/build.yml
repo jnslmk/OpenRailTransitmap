@@ -18,9 +18,14 @@ on:
         default: true
         type: boolean
 
+# Runs wait for each other rather than cancelling: a run that is only a code
+# change takes the last data build as it finds it, so losing the nightly to one
+# would leave the site a day behind. `queue: max` because by default a group
+# holds one waiting run, and drops it for the next to arrive.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
@@ -31,6 +36,20 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      # Everything the site takes from the data build. One list, because a cache
+      # is only found again under the same paths it was saved with.
+      SITE_DATA: |
+        public/tiles
+        public/fonts
+        public/logos
+        public/line-stations
+        public/stations.json
+        public/line-bounds.json
+        public/diversions.json
+        public/places.geojson
+        data/lines.json
+        .work/data-built
     steps:
       - uses: actions/checkout@v4
 
@@ -38,9 +57,6 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-
-      - name: Install osmium and tippecanoe
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool tippecanoe
 
       - run: npm ci
 
@@ -52,35 +68,94 @@ jobs:
           sed -i "s/^active: .*/active: ${{ inputs.region }}/" config/regions.yaml
           grep '^active:' config/regions.yaml
 
-      # The extract is the slowest part of the job, so it is cached per region.
-      # Pushes to main reuse a cached extract directly so code/style deploys
-      # finish in ~10 minutes; schedule and workflow_dispatch revalidate with a
-      # conditional request in fetch.sh.
-      - name: Restore extract cache
-        id: pbf-cache
-        uses: actions/cache@v4
-        with:
-          path: .work/*.osm.pbf
-          key: pbf-${{ hashFiles('config/regions.yaml') }}-${{ github.run_id }}
-          restore-keys: pbf-${{ hashFiles('config/regions.yaml') }}-
+      # A push that touches nothing the map data is made from - most of them -
+      # deploys on top of the last data build and is done in a couple of minutes.
+      # The key covers what goes in from the repository; OpenStreetMap, the
+      # construction plan and the coach feed are read afresh every night and on
+      # demand. Taken before anything below rewrites a file it hashes.
+      - name: Identify the data build
+        id: data
+        run: echo "key=site-data-$HASH" >> "$GITHUB_OUTPUT"
+        env:
+          HASH: >-
+            ${{ hashFiles('pipeline/**', '!pipeline/**/*.test.ts', '!pipeline/fixtures/**',
+            'shared/**', 'config/**', 'package-lock.json', '.github/workflows/build.yml',
+            'data/overrides.yaml', 'data/stop-ids.json', 'data/punctuality.json',
+            'data/operator-logos.json') }}
 
-      - name: Check cached OSM extract
-        id: check-pbf
+      - name: Restore the data build
+        id: site-data
+        if: github.event_name == 'push'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.SITE_DATA }}
+          key: ${{ steps.data.outputs.key }}-${{ github.run_id }}
+          restore-keys: ${{ steps.data.outputs.key }}-
+
+      # Everything down to "Publish committed data" is skipped on a restored
+      # data build; the ones without a condition of their own hang off this.
+      - name: Decide whether to build the data
+        id: plan
         run: |
-          ACTIVE="$(grep -E '^active:' config/regions.yaml | awk '{print $2}')"
-          PBF=".work/${ACTIVE}-latest.osm.pbf"
-          if [[ -s "$PBF" ]]; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "Found cached $PBF ($(du -h "$PBF" | cut -f1))"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "No cached $PBF found; will fetch from Geofabrik"
+          build=true
+          if [[ -n "$RESTORED" ]]; then
+            # The newest build of these inputs need not be recent: a revert finds
+            # the one from before the change, and nightlies can fail.
+            hours=$(( ($(date +%s) - $(cat .work/data-built)) / 3600 ))
+            if (( hours < 36 )); then
+              echo "Reusing $RESTORED, $hours h old"
+              build=false
+            else
+              echo "$RESTORED is $hours h old - rebuilding"
+            fi
           fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+        env:
+          RESTORED: ${{ steps.site-data.outputs.cache-matched-key }}
+
+      - name: Install osmium and tippecanoe
+        if: steps.plan.outputs.build == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool tippecanoe
+
+      # What osmium takes out of the source is kept, not the source: 100 MB
+      # against 4.6 GB. Its stamp lets fetch.sh ask Geofabrik for the source only
+      # if it is newer.
+      - name: Restore the OSM extract
+        id: extract
+        if: steps.plan.outputs.build == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .work/extract
+          key: extract-${{ hashFiles('config/regions.yaml', 'pipeline/extract.sh', 'pipeline/region.sh') }}-${{ github.run_id }}
+          restore-keys: extract-${{ hashFiles('config/regions.yaml', 'pipeline/extract.sh', 'pipeline/region.sh') }}-
+
+      - name: Fetch and extract OSM
+        id: osm
+        if: >-
+          steps.plan.outputs.build == 'true' &&
+          (steps.extract.outputs.cache-matched-key == '' ||
+          github.event_name == 'schedule' ||
+          (github.event_name == 'workflow_dispatch' && inputs.refresh_osm == true))
+        run: |
+          bash pipeline/fetch.sh
+          if compgen -G '.work/*-latest.osm.pbf' > /dev/null; then
+            echo "fresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          bash pipeline/extract.sh
+          rm -f .work/*-latest.osm.pbf
+
+      - name: Save the OSM extract
+        if: steps.osm.outputs.fresh == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .work/extract
+          key: ${{ steps.extract.outputs.cache-primary-key }}
 
       # The coach feed is 32 MB and republished about weekly, so it is cached
       # by day rather than fetched on every run. `coach.ts` reuses a copy under
       # 12 hours old and refetches otherwise, so a stale cache self-heals.
       - name: Restore coach feed cache
+        if: steps.plan.outputs.build == 'true'
         uses: actions/cache@v4
         with:
           path: .work/coach
@@ -91,21 +166,30 @@ jobs:
       # resolver, so they are kept between runs rather than re-downloaded
       # nightly. `logos.ts` fetches only what the cache is missing.
       - name: Restore logo cache
+        if: steps.plan.outputs.build == 'true'
         uses: actions/cache@v4
         with:
           path: .work/logos
           key: logos-${{ hashFiles('data/operator-logos.json') }}
           restore-keys: logos-
 
-      - name: Fetch OSM extract
-        if: >-
-          steps.check-pbf.outputs.exists != 'true' ||
-          github.event_name == 'schedule' ||
-          (github.event_name == 'workflow_dispatch' && inputs.refresh_osm == true)
-        run: bash pipeline/fetch.sh
+      # The merged tracks (pipeline/lib/corridor-cache.ts), which most changes to
+      # the pipeline leave as they were.
+      - name: Restore corridor cache
+        if: steps.plan.outputs.build == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .work/cache
+          key: corridors-${{ github.run_id }}
+          restore-keys: corridors-
 
-      - name: Extract rail network
-        run: bash pipeline/extract.sh
+      # The history the closure panel shows. Allowed to fail: the log committed to
+      # main is an older copy, and older is better than no map.
+      - name: Read the closure log
+        id: log
+        if: steps.plan.outputs.build == 'true'
+        continue-on-error: true
+        run: bash pipeline/closure-log.sh pull
 
       # Read before build.ts, which needs it to route each restriction onto the
       # track it names. `|| true` because this is the one input that comes from
@@ -113,6 +197,7 @@ jobs:
       # minutes must cost the map its construction overlay for a night, not the
       # whole nightly deploy. build.ts and tiles.sh both handle its absence.
       - name: Read the construction plan
+        if: steps.plan.outputs.build == 'true'
         run: npx tsx pipeline/closures.ts || true
 
       # Read before build.ts for the same reason as the closure plan, and with
@@ -121,9 +206,11 @@ jobs:
       # deploy. `coach.ts` already swallows a failed feed internally; this is the
       # belt to that pair of braces. build.ts handles a missing snapshot.
       - name: Read the long-distance coach network
+        if: steps.plan.outputs.build == 'true'
         run: npx tsx pipeline/coach.ts || true
 
       - name: Build data
+        if: steps.plan.outputs.build == 'true'
         # The national route set needs more than Node's default heap.
         env:
           NODE_OPTIONS: --max-old-space-size=8192
@@ -132,6 +219,7 @@ jobs:
           npx tsx pipeline/build.ts
 
       - name: Generate glyphs
+        if: steps.plan.outputs.build == 'true'
         run: npx tsx pipeline/fonts.ts
 
       # The operator marks named by the committed manifest, downloaded from
@@ -140,10 +228,35 @@ jobs:
       # or without their marks, so Commons being slow costs a night of logos
       # rather than the deploy. The cache means an ordinary run fetches nothing.
       - name: Fetch operator logos
+        if: steps.plan.outputs.build == 'true'
         run: npx tsx pipeline/logos.ts || true
 
       - name: Build tiles
+        if: steps.plan.outputs.build == 'true'
         run: bash pipeline/tiles.sh
+
+      # Only a whole data build is kept for later pushes. One that had to do
+      # without an upstream is good enough for tonight, but the one before it is
+      # better to build on.
+      - name: Check that the data build is whole
+        id: whole
+        if: steps.plan.outputs.build == 'true'
+        run: |
+          if [[ "$LOG" == success ]] && npx tsx pipeline/check-data.ts; then
+            date +%s > .work/data-built
+            echo "whole=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Built without some of its sources (closure log: $LOG); not kept for later pushes"
+          fi
+        env:
+          LOG: ${{ steps.log.outcome }}
+
+      - name: Save the data build
+        if: steps.whole.outputs.whole == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.SITE_DATA }}
+          key: ${{ steps.data.outputs.key }}-${{ github.run_id }}
 
       # The registry and the punctuality scores are small, diffable and
       # committed; the tiles are not committed at all. Punctuality is not

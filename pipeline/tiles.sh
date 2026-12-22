@@ -17,8 +17,9 @@ BUILD="$WORK/build"
 OUT="${TILE_OUT:-public/tiles}"
 mkdir -p "$OUT"
 
-# Modes are zoom-gated in shared/lnvg.ts; matching the tile minzoom keeps the
-# urban layers out of low-zoom tiles entirely rather than just hiding them.
+# Modes are zoom-gated in shared/lnvg.ts. build.ts writes the same gates as a
+# tippecanoe filter, which keeps a mode out of the tiles of zooms it is never
+# drawn at rather than just hiding it there.
 #
 # How much of a neighbouring tile's geometry the pass below carries, in 256ths
 # of a tile. tippecanoe's default 5 is sized for geometry that is drawn where
@@ -67,6 +68,12 @@ TAPERS="$WORK/tapers.geojsonl"
 grep -E '"taper":1[,}]' "$BUILD/routes.geojsonl" > "$TAPERS" || (( $? == 1 ))
 grep -vE '"taper":1[,}]' "$BUILD/routes.geojsonl" > "$BANDS"
 
+MODE_FILTER="$BUILD/mode-filter.json"
+if [[ ! -s "$MODE_FILTER" ]]; then
+  echo "error: no $MODE_FILTER - run pipeline/build.ts first" >&2
+  exit 1
+fi
+
 LINE_FLAGS=(
   --buffer="$BUFFER"
   -P
@@ -97,11 +104,11 @@ if (( COARSE_MAXZOOM >= 4 )); then
   echo "==> building the route layer, z4-z$COARSE_MAXZOOM (merged)"
   line_pass routes-coarse 4 "$COARSE_MAXZOOM" routes:"$BANDS" \
     --exclude=lenM --exclude=taperFallback --exclude=bundle \
-    --coalesce --reorder
+    --coalesce --reorder --feature-filter-file="$MODE_FILTER"
   FINE_MINZOOM=$((COARSE_MAXZOOM + 1))
 fi
 echo "==> building the route layer, z$FINE_MINZOOM-z13"
-line_pass routes "$FINE_MINZOOM" 13 routes:"$BANDS"
+line_pass routes "$FINE_MINZOOM" 13 routes:"$BANDS" --feature-filter-file="$MODE_FILTER"
 
 # Without `--reorder`: taper features are all different from each other, so
 # there is nothing to merge, and shuffling them only compresses worse. The
@@ -109,7 +116,8 @@ line_pass routes "$FINE_MINZOOM" 13 routes:"$BANDS"
 if [[ -s "$TAPERS" ]]; then
   echo "==> building the taper layer ($(wc -l < "$TAPERS") features)"
   line_pass tapers 4 13 tapers:"$TAPERS" \
-    --exclude=taper --exclude=offset --exclude=offsetC --exclude=bundle
+    --exclude=taper --exclude=offset --exclude=offsetC --exclude=bundle \
+    --feature-filter-file="$MODE_FILTER"
 fi
 
 # Closures come from an upstream that can be down, so the layer is included

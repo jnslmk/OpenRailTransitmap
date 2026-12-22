@@ -22,9 +22,18 @@ It prints each scenario against its threshold and writes JSON next to the run. I
 - **Matching features are merged below z9.** `lenM` and `taperFallback` are read only by the badges, which start at z9, and kept every stretch a feature of its own. Without them the z7 national view went from 112k route features and 1036 KB (gzip) to 23.5k and 733 KB. z9 and above are unchanged.
 - **The cold load gets one early taper pass**, over the tiles that have arrived. The first curves follow the first lines by about 0.2 s on a desktop and 0.25-0.4 s on the phone profile (before: 0.5-1.0 s and 1.3-4 s). They can be as few as a fifth of the view's curves; the rest come with the settled pass, when they did before.
 - **Tracks are conflated per corridor before bundling** (`pipeline/lib/corridor.ts`). Far fewer short segments and tapers: `rail.pmtiles` went from 95.6 MB to 74.7 MB on the same extract.
+- **Modes are only in the tiles of zooms they are drawn at.** `build.ts` writes the `MODE_SPECS` gates as a tippecanoe filter. Before, about 60% of the route features at z4 and z5 were trams, coaches and regional trains nothing drew.
+- **An open line loads its own data.** Its scores come from `punctuality/<line>.json` (about 0.6 KB instead of 790 KB for the whole country) and its stations from `line-stations/<line>.json` (instead of the 640 KB `stations.json`). The planner loads the scores of the lines in its journeys, plus one file with every long-distance line, because a long-distance train is matched against all of them. The national index is left to search, the operator filter and live trains.
 - **MapLibre runs three tile workers** (its default is one).
 - **The legend recount** runs in idle time, one screen cell at a time.
 - **The sidebar** lays out only visible rows and does not rebuild an unchanged line list.
+
+## The build
+
+- **A code-only push reuses the last data build.** `build.yml` keys it on everything the data is made from in the repository. The nightly run and manual runs always rebuild, and so does a push that finds only a build older than 36 hours. A build that had to do without one of its upstreams (`pipeline/check-data.ts`) is deployed but not kept.
+- **Merged tracks are cached** (`pipeline/lib/corridor-cache.ts`), keyed on every coordinate that goes in and on the source of `corridor.ts` and `track.ts`. If the algorithm grows another module, add it to the key. This was 148 s of a 197 s data build in CI; delete `.work/cache` to time it.
+- **CI keeps the osmium extract, not the source** (about 100 MB against 4.6 GB). `extract/source-stamp` carries the source's date, so `fetch.sh` downloads only something newer.
+- **The source is filtered twice, not five times** (`pipeline/extract.sh`).
 
 ## What is left
 

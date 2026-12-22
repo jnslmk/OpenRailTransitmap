@@ -15,6 +15,7 @@ import {
   formatOnTimePercent,
   punctualityColour,
   lineDepartureSample,
+  isScoreMissing,
   lineScore,
   type DepartureSample,
   type LineScore,
@@ -1300,6 +1301,7 @@ function updateKey(key: HTMLElement) {
 
 function updateCoverage(row: HTMLElement) {
   const score = lineScore(coverage, row.dataset.line!);
+  const missing = isScoreMissing(coverage, row.dataset.line!);
   const mark = row.querySelector<HTMLElement>('.coverage')!;
   const station = row.dataset.station;
   const s = t();
@@ -1313,13 +1315,18 @@ function updateCoverage(row: HTMLElement) {
     const name = score && stationScoreName(score, station);
     mark.textContent = !coverage
       ? ''
-      : name && score
-        ? s.stationShare(formatOnTimePercent(score.stations[name].onTime))
-        : s.noStationScore;
+      : missing
+        ? scoresPending
+          ? ''
+          : s.coverageUnknown
+        : name && score
+          ? s.stationShare(formatOnTimePercent(score.stations[name].onTime))
+          : s.noStationScore;
   } else {
-    const sample = !score && lineDepartureSample(row.dataset.line!);
-    mark.classList.toggle('measured', !!(score || sample));
-    mark.title = score
+    const scored = !!score || missing;
+    const sample = !scored && lineDepartureSample(row.dataset.line!);
+    mark.classList.toggle('measured', !!(scored || sample));
+    mark.title = scored
       ? s.coverage
       : sample
         ? s.sampleCoverage
@@ -1351,13 +1358,33 @@ export function setCoverageLoading() {
   setCoverage(undefined);
 }
 
-export function setCoverage(file: PunctualityFile | null | undefined) {
+/** Whether scores of the lines being shown are still on their way. */
+let scoresPending = false;
+
+/**
+ * Say that scores are about to be asked for, before a panel that wants one is
+ * drawn: a score nobody is fetching reads as one that failed.
+ */
+export function setScoresPending() {
+  scoresPending = true;
+}
+
+/** `pending` says that scores missing from `file` have been asked for. */
+export function setCoverage(file: PunctualityFile | null | undefined, pending = false) {
   coverage = file;
+  scoresPending = pending;
   updateStationNote();
   document.querySelectorAll<HTMLElement>('.coverage-key').forEach(updateKey);
   document.querySelectorAll<HTMLElement>('.line-row[data-line]').forEach(updateCoverage);
-  if (opts.state.selected && file !== undefined)
-    setLinePunctuality(opts.state.selected, lineScore(file, opts.state.selected), file);
+  if (opts.state.selected) fillLinePunctuality(opts.state.selected);
+}
+
+function fillLinePunctuality(lineId: string) {
+  if (coverage === undefined) return;
+  const missing = isScoreMissing(coverage, lineId);
+  if (missing && scoresPending) return;
+  // A score that exists but did not arrive is a failure to retry, not "no data".
+  setLinePunctuality(lineId, lineScore(coverage, lineId), missing ? null : coverage);
 }
 
 function syncLineControl(row: HTMLElement) {
@@ -1781,7 +1808,7 @@ export function renderLinePanel(
   openTimetableForStation = tabs.showTimetableAt;
   body.append(tabs.bar, punct, timetable);
   updateLocator();
-  if (coverage !== undefined) setLinePunctuality(line.id, lineScore(coverage, line.id), coverage);
+  fillLinePunctuality(line.id);
 
   body.appendChild(
     metaDisclosure(
@@ -1894,7 +1921,14 @@ function formatDelayPhrase(value: number, edges: number[], atLeast = false): str
 function setLinePunctuality(lineId: string, score: LineScore | null, meta: PunctualityFile | null) {
   const host = document.getElementById('detail')?.querySelector<HTMLElement>('.detail-punctuality');
   if (!host || host.dataset.line !== lineId || host.dataset.filled === lineId) return;
-  host.dataset.filled = lineId;
+  const failed = !meta && !lineDepartureSample(lineId);
+  // Already says so, and its Retry button may have the focus.
+  if (failed && host.dataset.failed) return;
+  if (failed) host.dataset.failed = 'true';
+  else {
+    delete host.dataset.failed;
+    host.dataset.filled = lineId;
+  }
   host.innerHTML = '';
 
   const s = t();
@@ -1909,7 +1943,7 @@ function setLinePunctuality(lineId: string, score: LineScore | null, meta: Punct
     const retry = el('button', 'text-action', s.retry);
     retry.type = 'button';
     retry.onclick = () => {
-      delete host.dataset.filled;
+      delete host.dataset.failed;
       host.replaceChildren(el('p', 'muted', s.loadingPunctuality));
       opts.onRetryScores();
     };

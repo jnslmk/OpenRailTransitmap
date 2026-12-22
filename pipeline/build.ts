@@ -38,7 +38,8 @@ import {
   type Mode,
 } from '../shared/lnvg.ts';
 import { chainWays, type Coord } from './lib/track.ts';
-import { conflateCorridors } from './lib/corridor.ts';
+import { cachedCorridors } from './lib/corridor-cache.ts';
+import { writeLineFiles } from './lib/line-files.ts';
 import {
   chainLengthM,
   dampTransientBumps,
@@ -749,7 +750,8 @@ async function main() {
     if (line.mode !== 'suburban' || !/^S\s?\d/i.test(line.ref)) continue;
     for (const id of line.wayIds) if (lightRailWays.has(id)) heavyWays.add(id);
   }
-  const corridors = conflateCorridors(
+  const corridors = cachedCorridors(
+    `${WORK}/cache`,
     new Map([...lines.values()].map((line) => [line.id, line.wayIds])),
     geom,
     (id) => (heavyWays.has(id) ? 'rail' : 'street'),
@@ -1131,6 +1133,22 @@ async function main() {
   // one widest throat is a far better night than a build that fails.
   const buffer = Math.min(127, tileBufferUnits(maxAbsOffset));
   writeFileSync(`${OUT}/tile-buffer`, `${buffer}\n`);
+  // Which modes belong in a tile, for tiles.sh to hand to tippecanoe: nothing
+  // draws a tram at z5. A tile serves every map zoom short of the next one.
+  // Sent as a filter because the per-feature `tippecanoe.minzoom` loses features
+  // in the version Ubuntu ships (see the stop marks in tiles.sh).
+  const drawnModes = [
+    'any',
+    ...Object.entries(MODE_SPECS).map(([mode, spec]) => [
+      'all',
+      ['==', 'mode', mode],
+      ['>=', '$zoom', Math.floor(spec.minzoom)],
+    ]),
+  ];
+  writeFileSync(
+    `${OUT}/mode-filter.json`,
+    JSON.stringify({ routes: drawnModes, tapers: drawnModes }),
+  );
   console.log(
     `==> widest band sits ${maxAbsOffset} pitches off its alignment ` + `-> tile buffer ${buffer}`,
   );
@@ -1613,26 +1631,34 @@ async function main() {
   await writeFeatures(`${OUT}/routes.geojsonl`, features);
   writeFileSync('public/line-bounds.json', JSON.stringify(lineBounds(features)));
   const servedStations = stationFeatures.filter((f) => f.properties.lineCount > 0);
-  writeFileSync(
-    'public/stations.json',
-    JSON.stringify(
-      servedStations
-        .sort(
-          (a, b) =>
-            a.properties.rank - b.properties.rank ||
-            b.properties.lineCount - a.properties.lineCount ||
-            a.properties.id.localeCompare(b.properties.id),
-        )
-        .map((f) => ({
-          id: f.properties.id,
-          name: f.properties.name,
-          at: f.geometry.coordinates.map((value) => Math.round(value * 100000) / 100000),
-          lines: f.properties.lines.split(','),
-          uicRef: f.properties.uic_ref,
-          stopId: f.properties.stopId,
-          rank: f.properties.rank,
-        })),
-    ),
+  const stationIndex = servedStations
+    .sort(
+      (a, b) =>
+        a.properties.rank - b.properties.rank ||
+        b.properties.lineCount - a.properties.lineCount ||
+        a.properties.id.localeCompare(b.properties.id),
+    )
+    .map((f) => ({
+      id: f.properties.id,
+      name: f.properties.name,
+      at: f.geometry.coordinates.map((value) => Math.round(value * 100000) / 100000),
+      lines: f.properties.lines.split(','),
+      uicRef: f.properties.uic_ref,
+      stopId: f.properties.stopId,
+      rank: f.properties.rank,
+    }));
+  writeFileSync('public/stations.json', JSON.stringify(stationIndex));
+  // The same stations by line: an open line needs a few dozen of the 17,000.
+  // Every line gets a file, so that a missing one is always a failed request.
+  const stopsByLine = new Map<string, object[]>([...lines.keys()].map((id) => [id, []]));
+  for (const { id, name, at, stopId, lines: calling } of stationIndex) {
+    for (const line of calling) {
+      stopsByLine.get(line)?.push({ id, name, at, stopId, lineCount: calling.length });
+    }
+  }
+  writeLineFiles(
+    'public/line-stations',
+    [...stopsByLine].map(([id, stations]) => [id, { stations }]),
   );
   const stationsByZoom = new Map<number, typeof stationFeatures>();
   for (const station of servedStations) {

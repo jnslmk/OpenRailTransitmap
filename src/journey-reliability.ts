@@ -209,11 +209,57 @@ function normaliseRef(raw: string): string {
     .toLowerCase();
 }
 
-interface LineEntry {
+interface ScoredLine {
   id: string;
   mode: string;
   ref: string;
-  score: LineScore;
+}
+
+interface LineEntry extends ScoredLine {
+  /** Null while the line is known to be scored but its score is not loaded. */
+  score: LineScore | null;
+}
+
+type LoadedEntry = LineEntry & { score: LineScore };
+
+/**
+ * A match is the *only* line that fits, so it cannot be told from the candidates
+ * that happen to be loaded: with one missing there is no answer.
+ */
+const allLoaded = (entries: LineEntry[]): entries is LoadedEntry[] =>
+  entries.every((e) => e.score !== null);
+
+/** What has to be loaded before these journeys can be assessed. */
+export function scoresNeeded(
+  itineraries: readonly Itinerary[],
+  punctuality: PunctualityFile,
+): { lines: string[]; longDistance: boolean } {
+  const legs = itineraries.flatMap((it) => it.legs).filter((leg) => leg.transit);
+  const refs = new Set(
+    legs
+      .filter((leg) => REGIONAL_ELIGIBLE_MODES.has(leg.mode))
+      .map((leg) => normaliseRef(leg.line)),
+  );
+  return {
+    lines: scoredLines(punctuality)
+      .filter(({ mode, ref }) => mode !== 'longdistance' && ref && refs.has(ref))
+      .map(({ id }) => id),
+    longDistance: legs.some((leg) => LONG_DISTANCE_MODES.has(leg.mode)),
+  };
+}
+
+/**
+ * Whether a score this journey needs is not loaded. Assessed without it, the
+ * leg would pass for one nobody measures and the rest for the whole journey.
+ */
+export function scoresMissing(itinerary: Itinerary, punctuality: PunctualityFile): boolean {
+  const needed = scoresNeeded([itinerary], punctuality);
+  const missing = (id: string) => !Object.hasOwn(punctuality.lines, id);
+  return (
+    needed.lines.some(missing) ||
+    (needed.longDistance &&
+      scoredLines(punctuality).some(({ id, mode }) => mode === 'longdistance' && missing(id)))
+  );
 }
 
 interface MatchedLine {
@@ -223,15 +269,18 @@ interface MatchedLine {
   toStation: string | null;
 }
 
-function parseEntries(punctuality: PunctualityFile): LineEntry[] {
-  const out: LineEntry[] = [];
-  for (const [id, score] of Object.entries(punctuality.lines)) {
+function scoredLines(punctuality: PunctualityFile): ScoredLine[] {
+  return Object.keys(punctuality.counts ?? punctuality.lines).map((id) => {
     const parts = id.split('|');
-    const mode = parts[0] ?? '';
-    const ref = normaliseRef(parts[2] ?? '');
-    out.push({ id, mode, ref, score });
-  }
-  return out;
+    return { id, mode: parts[0] ?? '', ref: normaliseRef(parts[2] ?? '') };
+  });
+}
+
+function parseEntries(punctuality: PunctualityFile): LineEntry[] {
+  return scoredLines(punctuality).map((line) => ({
+    ...line,
+    score: punctuality.lines[line.id] ?? null,
+  }));
 }
 
 function weightedStationScore(scores: StationScore[]): StationScore {
@@ -246,7 +295,7 @@ function weightedStationScore(scores: StationScore[]): StationScore {
 }
 
 function buildCompositeLongDistance(
-  candidates: { entry: LineEntry; fromKey: string; toKey: string }[],
+  candidates: { entry: LoadedEntry; fromKey: string; toKey: string }[],
   fromName: string,
   toName: string,
   edges: number[],
@@ -339,10 +388,10 @@ function matchByRefAndStations(
 ): MatchedLine | null {
   if (!normRef) return null;
   const refMatches = entries.filter((e) => e.ref === normRef);
-  if (!refMatches.length) return null;
+  if (!refMatches.length || !allLoaded(refMatches)) return null;
 
-  const both: { entry: LineEntry; fromKey: string; toKey: string }[] = [];
-  const either: { entry: LineEntry; fromKey: string | null; toKey: string | null }[] = [];
+  const both: { entry: LoadedEntry; fromKey: string; toKey: string }[] = [];
+  const either: { entry: LoadedEntry; fromKey: string | null; toKey: string | null }[] = [];
 
   for (const entry of refMatches) {
     const fromKey = fromName ? (stationScoreName(entry.score, fromName) ?? null) : null;
@@ -379,6 +428,7 @@ function matchLeg(
 
   if (LONG_DISTANCE_MODES.has(leg.mode)) {
     const ldEntries = entries.filter((e) => e.mode === 'longdistance');
+    if (!allLoaded(ldEntries)) return null;
     const direct = matchByRefAndStations(ldEntries, normRef, fromName, toName);
     if (direct) return direct;
 
@@ -386,7 +436,7 @@ function matchLeg(
     // rather than line refs ("ice 12", "ic 56"). Match long-distance lines
     // serving BOTH origin and destination stations.
     if (!fromName || !toName) return null;
-    const pairMatches: { entry: LineEntry; fromKey: string; toKey: string }[] = [];
+    const pairMatches: { entry: LoadedEntry; fromKey: string; toKey: string }[] = [];
     for (const entry of ldEntries) {
       const fromKey = stationScoreName(entry.score, fromName);
       const toKey = stationScoreName(entry.score, toName);

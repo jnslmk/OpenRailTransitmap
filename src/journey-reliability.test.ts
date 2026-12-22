@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import {
   assessItineraryReliability,
+  scoresMissing,
+  scoresNeeded,
   timeOfDayBand,
   berlinDayOfWeek,
 } from './journey-reliability.ts';
@@ -557,4 +559,54 @@ test('handles unscored final leg and direct non-transit itineraries gracefully',
   assert.equal(walkRel.scoredLegs, 0);
   assert.equal(walkRel.overall.onTime, null);
   assert.deepEqual(walkRel.overall.bands, []);
+});
+
+test('names the scores a journey needs, and waits for all of them', () => {
+  const score = (stations: string[]): LineScore => ({
+    aggregate: { onTime: 0.9, median: 1, p90: 5, n: 100, cancelRate: 0 },
+    hist: makeHist([[0, 100]]),
+    stations: Object.fromEntries(
+      stations.map((name) => [name, { onTime: 0.9, median: 1, p90: 5, n: 50 }]),
+    ),
+  });
+  const all: Record<string, LineScore> = {
+    'suburban|gvh|s 1': score(['Hannover Hbf', 'Haste']),
+    'suburban|vrr|s1': score(['Dortmund Hbf', 'Haste']),
+    'suburban|gvh|s 2': score(['Hannover Hbf']),
+    'longdistance||ice 10': score(['Hannover Hbf', 'Berlin Hbf']),
+    'longdistance||ic 56': score(['Hannover Hbf', 'Berlin Hbf']),
+  };
+  const counts = Object.fromEntries(Object.keys(all).map((id) => [id, 100]));
+  const at = new Date('2026-01-14T10:00:00Z');
+  const leg = (mode: string, ref: string, from: string, to: string) =>
+    makeItinerary([makeLeg({ mode, line: ref, from, to, start: at, end: at })]);
+  const s1 = leg('SUBURBAN', 'S1', 'Hannover Hbf', 'Haste');
+  const ice = leg('HIGHSPEED_RAIL', 'ICE 545', 'Hannover Hbf', 'Berlin Hbf');
+  const matched = (it: Itinerary, lines: string[]) =>
+    assessItineraryReliability(it, {
+      ...makePunctuality(Object.fromEntries(lines.map((id) => [id, all[id]]))),
+      counts,
+    }).legs[0].matchedLineIds;
+
+  const index = { ...makePunctuality({}), counts };
+  assert.deepEqual(scoresNeeded([s1], index), {
+    lines: ['suburban|gvh|s 1', 'suburban|vrr|s1'],
+    longDistance: false,
+  });
+  assert.deepEqual(scoresNeeded([ice], index), { lines: [], longDistance: true });
+
+  const having = (...ids: string[]) => ({
+    ...makePunctuality(Object.fromEntries(ids.map((id) => [id, all[id]]))),
+    counts,
+  });
+  assert.ok(scoresMissing(s1, having('suburban|vrr|s1')));
+  assert.ok(!scoresMissing(s1, having('suburban|gvh|s 1', 'suburban|vrr|s1')));
+  assert.ok(scoresMissing(ice, having('longdistance||ic 56')));
+  assert.ok(!scoresMissing(ice, having('longdistance||ic 56', 'longdistance||ice 10')));
+
+  // The only candidate loaded is not the only candidate.
+  assert.deepEqual(matched(s1, ['suburban|vrr|s1']), []);
+  assert.deepEqual(matched(s1, ['suburban|gvh|s 1', 'suburban|vrr|s1']), ['suburban|gvh|s 1']);
+  assert.deepEqual(matched(ice, ['longdistance||ic 56']), []);
+  assert.equal(matched(ice, ['longdistance||ic 56', 'longdistance||ice 10']).length, 2);
 });

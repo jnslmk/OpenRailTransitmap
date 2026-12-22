@@ -58,6 +58,7 @@ import {
   setVisibleLines,
   setCoverage,
   setCoverageLoading,
+  setScoresPending,
   syncLineControls,
   setPunctualityAttributionUsed,
   setVisibleClosures,
@@ -72,6 +73,7 @@ import {
   setPlannerPlace,
   planAlternative,
   setPlannerPunctuality,
+  setPlannerPunctualityPending,
   restorePlannerResult,
   selectPlannerItinerary,
   focusPlannerPart,
@@ -79,6 +81,7 @@ import {
   type AlternativeItinerary,
 } from './planner.ts';
 import { BIKE_MODES, type Itinerary, type Place } from './routing.ts';
+import type { TimetableStation } from './timetable.ts';
 import {
   journeyView,
   snappedLegPaths,
@@ -94,7 +97,14 @@ import { mountRail } from './rail.ts';
 import { fetchDepartures, LiveDataError, type Departure } from './live.ts';
 import { LIVE_TRAIN_CAPSULES, mountLiveTrains } from './live-trains.ts';
 import { trainBadgeLookup } from './train-line-style.ts';
-import { loadPunctuality } from './punctuality.ts';
+import {
+  loadLongDistanceScores,
+  loadPunctuality,
+  loadScores,
+  prefetchPunctuality,
+} from './punctuality.ts';
+import { scoresNeeded } from './journey-reliability.ts';
+import { lineFile } from '../shared/line-file.ts';
 import { loadLogos } from './logos.ts';
 import { readDiversions } from '../shared/construction.ts';
 import { servicePlan } from './service-plans.ts';
@@ -688,16 +698,14 @@ async function main() {
         persist();
       },
       loadTimetable: (container, shown, stationOverride) => {
-        // The anchor stop is picked from the station index, and a timetable
-        // built from an index that has not arrived is cached as empty.
-        void loadStationIndex().then(() => {
+        // The anchor stop is picked from the line's stations, and a timetable
+        // built from a list that has not arrived is cached as empty.
+        void loadLineStations(shown).then((stations) => {
           if (!container.isConnected) return;
           renderTimetable(container, {
             line: shown,
-            stations: stationData
-              .filter((st) => st.lines.includes(shown.id))
-              .map((st) => ({ ...st, lineCount: st.lines.length })),
-            everywhere: stationData,
+            stations,
+            everywhere: () => loadStationIndex().then(() => stationData),
             stationName: stationOverride ?? stationName,
             day: state.day,
             onDay: (day) => {
@@ -712,15 +720,48 @@ async function main() {
   }
 
   let coverageRequested = false;
+  let coverageRun = 0;
+  /** Get the scores of the lines on screen: the open line's, or an open station's. */
   function refreshCoverage(retry = false) {
-    if (coverageRequested && !retry) return;
+    if (!coverageRequested || retry) setCoverageLoading();
     coverageRequested = true;
-    setCoverageLoading();
-    void loadPunctuality(BASE, retry).then((file) => {
-      setCoverage(file);
-      setPlannerPunctuality(file);
-      if (file) markPunctualityUsed();
+    setScoresPending();
+    const run = ++coverageRun;
+    void loadPunctuality(BASE, retry).then(async (file) => {
+      if (run !== coverageRun) return;
+      if (!file) return setCoverage(null);
+      markPunctualityUsed();
+      setCoverage(file, true);
+      const shown = shownStation
+        ? shownStation.lines.map((line) => line.id)
+        : state.selected
+          ? [state.selected]
+          : [];
+      await loadScores(BASE, file, shown);
+      if (run === coverageRun) setCoverage(file);
     });
+    // The planner's scores come from the same files and failed with them.
+    if (retry && journeys.length) {
+      setPlannerPunctualityPending();
+      void scoreJourneys(journeys);
+    }
+  }
+
+  let journeyScoresRun = 0;
+  let journeys: Itinerary[] = [];
+  async function scoreJourneys(itineraries: Itinerary[]) {
+    journeys = itineraries;
+    const run = ++journeyScoresRun;
+    const file = await loadPunctuality(BASE);
+    if (file) {
+      const needed = scoresNeeded(itineraries, file);
+      await Promise.all([
+        loadScores(BASE, file, needed.lines),
+        needed.longDistance ? loadLongDistanceScores(BASE, file) : undefined,
+      ]);
+      markPunctualityUsed();
+    }
+    if (run === journeyScoresRun) setPlannerPunctuality(file);
   }
 
   type BoundsIndex = Record<string, [number, number, number, number]>;
@@ -753,7 +794,7 @@ async function main() {
   }
 
   async function focusLineStation(line: LineRecord, stationName: string): Promise<boolean> {
-    await loadStationIndex();
+    const onLine = await loadLineStations(line);
     if (state.selected !== line.id) return false;
     const norm = (n: string) =>
       n
@@ -761,14 +802,15 @@ async function main() {
         .toLowerCase()
         .replace(/\bhauptbahnhof\b/g, 'hbf');
     const want = norm(stationName);
-    const onLine = stationData.filter((st) => st.lines.includes(line.id));
-    const match =
+    const match: { name: string; at: [number, number] } | undefined =
       onLine.find((st) => norm(st.name) === want) ??
       onLine.find((st) => {
         const candidate = norm(st.name);
         return candidate.length > 0 && (candidate.includes(want) || want.includes(candidate));
       }) ??
-      stationData.find((st) => norm(st.name) === want);
+      // The scores can name a stop the map does not have on this line.
+      (await loadStationIndex().then(() => stationData.find((st) => norm(st.name) === want)));
+    if (state.selected !== line.id) return false;
     if (!match) return locateLine(line);
     if (state.chrome === 'expanded' && window.matchMedia('(max-width:820px)').matches) {
       setChrome('full');
@@ -786,13 +828,28 @@ async function main() {
     return true;
   }
 
-  async function loadLineStations(
-    line: LineRecord,
-  ): Promise<{ name: string; at: [number, number] }[]> {
+  /** The stations of one line, from its own file rather than the national index. */
+  const lineStations = new Map<string, TimetableStation[]>();
+  async function loadLineStations(line: LineRecord): Promise<TimetableStation[]> {
+    const known = lineStations.get(line.id);
+    if (known) return known;
+    if (!stationData.length) {
+      const file = await fetch(`${BASE}line-stations/${lineFile(line.id)}`, {
+        signal: AbortSignal.timeout(10000),
+      })
+        .then((r) =>
+          r.ok ? (r.json() as Promise<{ line: string; stations: TimetableStation[] }>) : null,
+        )
+        .catch(() => null);
+      if (file?.line === line.id) {
+        lineStations.set(line.id, file.stations);
+        return file.stations;
+      }
+    }
     await loadStationIndex();
     return stationData
       .filter((st) => st.lines.includes(line.id))
-      .map((st) => ({ name: st.name, at: st.at }));
+      .map((st) => ({ ...st, lineCount: st.lines.length }));
   }
 
   /**
@@ -3103,9 +3160,10 @@ async function main() {
       void focusJourneyPart(focus);
     },
     persist,
-    onRoutingUsed: () => {
+    onRoutingUsed: (itineraries) => {
       setRoutingAttributionUsed();
       refreshCoverage();
+      void scoreJourneys(itineraries);
     },
   };
 
@@ -3179,6 +3237,8 @@ async function main() {
     if (index.size && map.loaded()) countClosures();
   });
   map.on('load', () => {
+    // Once the map is drawn, so that opening a line waits for one request, not two.
+    void map.once('idle', () => void prefetchPunctuality(BASE));
     scheduleSmoothTapers();
     readClosureDay();
     // A project link can open only a matching restriction in the loaded snapshot.

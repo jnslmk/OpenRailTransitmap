@@ -3,13 +3,16 @@
 # Stage 1: pull the rail network out of a Geofabrik extract using osmium.
 #
 # Route geometry cannot be exported directly (osmium export only builds geometry
-# for multipolygon/boundary relations), so this runs in two passes:
+# for multipolygon/boundary relations), so route relations go to OPL, which gives
+# us tags + member way ids, and railway ways to GeoJSON LineStrings keyed by way
+# id. build.ts then stitches ways into routes. Stations and city/town centres
+# are straightforward tag filters exported directly to GeoJSON.
 #
-#   pass 1  route relations only -> OPL, which gives us tags + member way ids
-#   pass 2  fetch exactly those ways -> GeoJSON LineStrings, keyed by way id
-#
-# build.ts then stitches ways into routes. Stations and city/town centres are
-# straightforward tag filters exported directly to GeoJSON.
+# Reading 4.6 GB is nearly all the time this takes, and a filter that also wants
+# the nodes of its ways reads the file three times over. So the source is
+# filtered twice only - once for everything wanted without its references, once
+# for everything wanted with them - and the layers are picked out of those two
+# small files.
 
 set -euo pipefail
 
@@ -17,84 +20,80 @@ WORK="${WORK_DIR:-.work}"
 OUT="$WORK/extract"
 mkdir -p "$OUT"
 
-PBF="$(ls "$WORK"/*-latest.osm.pbf 2>/dev/null | head -1)"
-if [[ -z "$PBF" ]]; then
-  echo "error: no *-latest.osm.pbf in $WORK - run pipeline/fetch.sh first" >&2
+# shellcheck source=pipeline/region.sh
+source "$(dirname "${BASH_SOURCE[0]}")/region.sh"
+STAMP="$OUT/source-stamp"
+
+PBF="$WORK/${ACTIVE}-latest.osm.pbf"
+if [[ ! -s "$PBF" ]]; then
+  # fetch.sh leaves no file when the extract below was already made from the
+  # newest one.
+  if [[ -f "$STAMP" && "$(cat "$STAMP")" == "$ACTIVE" ]]; then
+    echo "==> extract of '$ACTIVE' is already current"
+    exit 0
+  fi
+  echo "error: no $PBF - run pipeline/fetch.sh first" >&2
   exit 1
 fi
+rm -f "$STAMP"
 echo "==> source: $PBF ($(du -h "$PBF" | cut -f1))"
 
 step() { echo "==> $*"; }
 
-# --- pass 1: route relations -------------------------------------------------
-# -R excludes referenced objects: we want the relations alone, which keeps this
-# tiny and fast even on the national extract.
-step "filtering route relations"
-osmium tags-filter "$PBF" -R \
-  r/type=route \
-  r/type=route_master \
-  -o "$OUT/routes.osm.pbf" --overwrite
-
-osmium cat "$OUT/routes.osm.pbf" -f opl -o "$OUT/routes.opl" --overwrite
-echo "    $(wc -l < "$OUT/routes.opl") relations"
-
-# --- pass 2: the ways those relations reference -------------------------------
-# build.ts writes way-ids.txt on a first (parse-only) run; on a cold start we
-# fall back to every railway way, which is a superset and still cheap.
-step "filtering railway ways"
-osmium tags-filter "$PBF" \
-  w/railway=rail,light_rail,subway,tram,narrow_gauge,funicular,monorail,construction \
-  -o "$OUT/rail-ways.osm.pbf" --overwrite
-
-osmium export "$OUT/rail-ways.osm.pbf" \
-  -f geojsonseq \
-  --geometry-types=linestring \
-  --add-unique-id=type_id \
-  -o "$OUT/rail-ways.geojsonseq" --overwrite
-echo "    $(wc -l < "$OUT/rail-ways.geojsonseq") ways"
-
-# --- stations ----------------------------------------------------------------
+RAIL_WAYS=w/railway=rail,light_rail,subway,tram,narrow_gauge,funicular,monorail,construction
 # Keep uic_ref / ref:IFOPT / wikidata so map stations can be matched to MOTIS
 # stops later without re-running the extract.
-step "filtering stations"
-osmium tags-filter "$PBF" \
-  n/railway=station,halt,tram_stop \
-  n/public_transport=station \
-  nw/railway=station,halt \
-  -o "$OUT/stations.osm.pbf" --overwrite
-
-osmium export "$OUT/stations.osm.pbf" \
-  -f geojsonseq \
-  --geometry-types=point \
-  --add-unique-id=type_id \
-  -o "$OUT/stations.geojsonseq" --overwrite
-echo "    $(wc -l < "$OUT/stations.geojsonseq") station features"
-
+STATIONS=(
+  n/railway=station,halt,tram_stop
+  n/public_transport=station
+  nw/railway=station,halt
+)
+ROUTES=(r/type=route r/type=route_master)
 # PTv2 route relations reference `public_transport=stop_position` nodes rather
 # than the `railway=station` node, so those ids alone do not identify a station.
 # Exporting the stop positions lets build.ts snap each one to its station.
-step "filtering stop positions"
-osmium tags-filter "$PBF" -R \
-  n/public_transport=stop_position \
-  -o "$OUT/stops.osm.pbf" --overwrite
+STOPS=n/public_transport=stop_position
+PLACES=n/place=city,town
 
-osmium export "$OUT/stops.osm.pbf" \
-  -f geojsonseq \
-  --geometry-types=point \
-  --add-unique-id=type_id \
-  -o "$OUT/stops.geojsonseq" --overwrite
-echo "    $(wc -l < "$OUT/stops.geojsonseq") stop positions"
+# --- the two passes over the source -------------------------------------------
+# -R excludes referenced objects: we want the relations alone, not the ways and
+# nodes of every bus route in the country.
+step "reading route relations, stop positions and places"
+osmium tags-filter "$PBF" -R "${ROUTES[@]}" "$STOPS" "$PLACES" \
+  -o "$OUT/alone.osm.pbf" --overwrite
 
-# --- city and town centres ----------------------------------------------------
-step "filtering city and town centres"
-osmium tags-filter "$PBF" -R \
-  n/place=city,town \
-  -o "$OUT/places.osm.pbf" --overwrite
+step "reading railway ways and stations"
+osmium tags-filter "$PBF" "$RAIL_WAYS" "${STATIONS[@]}" \
+  -o "$OUT/with-nodes.osm.pbf" --overwrite
 
-osmium export "$OUT/places.osm.pbf" \
-  -f geojsonseq \
-  --geometry-types=point \
-  -o "$OUT/places.geojsonseq" --overwrite
-echo "    $(wc -l < "$OUT/places.geojsonseq") place features"
+# --- the layers ----------------------------------------------------------------
+# layer NAME SOURCE GEOMETRY FILTER...
+layer() {
+  local name="$1" source="$2" geometry="$3"
+  shift 3
+  osmium tags-filter "$OUT/$source.osm.pbf" "$@" -o "$OUT/$name.osm.pbf" --overwrite
+  osmium export "$OUT/$name.osm.pbf" \
+    -f geojsonseq \
+    --geometry-types="$geometry" \
+    --add-unique-id=type_id \
+    -o "$OUT/$name.geojsonseq" --overwrite
+  echo "    $(wc -l < "$OUT/$name.geojsonseq") $name"
+}
+
+osmium tags-filter "$OUT/alone.osm.pbf" -R "${ROUTES[@]}" -o "$OUT/routes.osm.pbf" --overwrite
+osmium cat "$OUT/routes.osm.pbf" -f opl -o "$OUT/routes.opl" --overwrite
+echo "    $(wc -l < "$OUT/routes.opl") relations"
+
+layer rail-ways with-nodes linestring "$RAIL_WAYS"
+layer stations with-nodes point "${STATIONS[@]}"
+layer stops alone point -R "$STOPS"
+layer places alone point -R "$PLACES"
+
+rm -f "$OUT"/*.osm.pbf
+
+# What this extract was made from, and as of when: fetch.sh asks Geofabrik only
+# for something newer.
+echo "$ACTIVE" > "$STAMP"
+touch -r "$PBF" "$STAMP"
 
 step "extract complete -> $OUT"
