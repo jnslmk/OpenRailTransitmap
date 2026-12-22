@@ -2,6 +2,7 @@ import type { Mode } from '../shared/lnvg.ts';
 import { approxMetres } from './itinerary.ts';
 import { LiveDataError, request } from './live.ts';
 import { decodePolyline } from './routing.ts';
+import { refKey } from './search.ts';
 
 type Coordinate = [number, number];
 export type TrainBounds = [west: number, south: number, east: number, north: number];
@@ -10,6 +11,7 @@ export const TRAIN_MODES: readonly TrainMode[] = ['regional', 'suburban', 'longd
 
 const FEED_MODES = new Map<string, TrainMode>([
   ['REGIONAL_RAIL', 'regional'],
+  ['REGIONAL_FAST_RAIL', 'regional'],
   ['SUBURBAN', 'suburban'],
   ['LONG_DISTANCE', 'longdistance'],
   ['HIGHSPEED_RAIL', 'longdistance'],
@@ -19,12 +21,13 @@ const FEED_MODES = new Map<string, TrainMode>([
 const MINUTE = 60_000;
 // A straight time-to-distance estimate becomes visibly misleading over long runs.
 const MAX_POINT_INTERVAL = 20 * MINUTE;
+const MAX_INTERCITY_INTERVAL = 60 * MINUTE;
 const MAX_DWELL_INTERVAL = 5 * MINUTE;
-const PRECISION = 5;
 
 interface Stop {
   name: string;
   stopId?: string;
+  parentId?: string;
   tz?: string;
   lat?: number;
   lon?: number;
@@ -35,24 +38,29 @@ function stopLocation({ stopId, lon, lat }: Stop): { stopId?: string; at?: Coord
 }
 
 export interface FeedTrainSegment {
-  trips: { tripId: string; displayName?: string }[];
+  trips: { tripId: string; displayName?: string; routeShortName?: string }[];
   mode: string;
   from: Stop;
   to: Stop;
   departure: string;
   arrival: string;
   realTime: boolean;
+  scheduledDeparture?: string;
+  scheduledArrival?: string;
   polyline: string;
 }
 
 interface Segment {
   label: string;
+  routeShortName?: string;
   mode: TrainMode;
   departure: number;
   arrival: number;
   from: Stop;
   to: Stop;
   realTime: boolean;
+  scheduledDeparture: number;
+  scheduledArrival: number;
   path: Coordinate[];
   distances: number[];
   bounds: TrainBounds;
@@ -63,6 +71,7 @@ export type TrainRuns = Map<string, Segment[]>;
 interface PositionDetails {
   id: string;
   label: string;
+  routeShortName?: string;
   mode: TrainMode;
   realTime: boolean;
   fromStop: ReturnType<typeof stopLocation>;
@@ -78,6 +87,7 @@ export type TrainPosition = PositionDetails & { kind: 'point' | 'dwell'; at: Coo
 export async function fetchTrainRuns(
   [west, south, east, north]: TrainBounds,
   zoom: number,
+  precision: number,
   now: number,
   signal: AbortSignal,
 ): Promise<TrainRuns> {
@@ -89,16 +99,16 @@ export async function fetchTrainRuns(
       zoom: String(zoom),
       startTime: new Date(now - MINUTE).toISOString(),
       endTime: new Date(now + 2 * MINUTE).toISOString(),
-      precision: String(PRECISION),
+      precision: String(precision),
     },
     signal,
     'v6',
   );
   if (!Array.isArray(segments)) throw new LiveDataError('Invalid map trips response');
-  return readTrainRuns(segments);
+  return readTrainRuns(segments, precision);
 }
 
-export function readTrainRuns(segments: FeedTrainSegment[]): TrainRuns {
+export function readTrainRuns(segments: FeedTrainSegment[], precision = 5): TrainRuns {
   const runs: TrainRuns = new Map();
 
   for (const raw of segments) {
@@ -107,7 +117,7 @@ export function readTrainRuns(segments: FeedTrainSegment[]): TrainRuns {
     const departure = Date.parse(raw.departure);
     const arrival = Date.parse(raw.arrival);
     if (!Number.isFinite(departure) || !Number.isFinite(arrival) || arrival <= departure) continue;
-    const path = decodePolyline(raw.polyline, PRECISION);
+    const path = decodePolyline(raw.polyline, precision);
     if (path.length < 2) continue;
 
     const distances = [0];
@@ -125,13 +135,16 @@ export function readTrainRuns(segments: FeedTrainSegment[]): TrainRuns {
     for (const trip of raw.trips ?? []) {
       if (!trip.tripId) continue;
       const segment = {
-        label: trip.displayName || (mode === 'tram' ? 'Tram' : 'Train'),
+        label: trip.displayName || trip.routeShortName || (mode === 'tram' ? 'Tram' : 'Train'),
+        routeShortName: trip.routeShortName,
         mode,
         departure,
         arrival,
         from: raw.from,
         to: raw.to,
         realTime: raw.realTime,
+        scheduledDeparture: Date.parse(raw.scheduledDeparture ?? '') || departure,
+        scheduledArrival: Date.parse(raw.scheduledArrival ?? '') || arrival,
         path,
         distances,
         bounds,
@@ -170,28 +183,60 @@ function intersects(a: TrainBounds, b: TrainBounds): boolean {
   return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
 }
 
+function stationKey(stop: Stop): string | undefined {
+  const id = stop.parentId || stop.stopId;
+  // German IFOPT identifiers may have a feed prefix and platform suffix.
+  const station = id?.match(/(?:^|_)(de:\d+:[^:_]+)/i)?.[1];
+  return station ?? id?.replace(/(?:_G)+$/, '');
+}
+
+function sameStation(a: Stop, b: Stop): boolean {
+  const key = stationKey(a);
+  if (key && key === stationKey(b)) return true;
+  const from = stopLocation(a).at;
+  const to = stopLocation(b).at;
+  return !!from && !!to && approxMetres(from, to) <= 250;
+}
+
 export function trainPositions(
   runs: TrainRuns,
   now: number,
   modes: ReadonlySet<Mode>,
   viewport: TrainBounds,
 ): TrainPosition[] {
-  const positions: TrainPosition[] = [];
+  const services = new Map<string, { position: TrainPosition; leg: Segment }[]>();
+  // Feed copies can have different trip IDs, labels and platforms. Require
+  // both planned times and both stations before preferring a live copy.
+  function add(position: TrainPosition, leg: Segment) {
+    const key = JSON.stringify([
+      leg.mode,
+      refKey(leg.label.replace(/\s*\(\d+\)\s*$/, '')),
+      Math.floor(leg.scheduledDeparture / MINUTE),
+      Math.floor(leg.scheduledArrival / MINUTE),
+    ]);
+    const copies = services.get(key);
+    if (!copies) {
+      services.set(key, [{ position, leg }]);
+      return;
+    }
+    const duplicate = copies.findIndex(
+      (copy) => sameStation(copy.leg.from, leg.from) && sameStation(copy.leg.to, leg.to),
+    );
+    if (duplicate === -1) copies.push({ position, leg });
+    else if (leg.realTime && !copies[duplicate].leg.realTime) copies[duplicate] = { position, leg };
+  }
   for (const [id, run] of runs) {
     const isActive = (leg: Segment) => leg.departure <= now && now < leg.arrival;
     const active = run.find((leg) => leg.realTime && isActive(leg)) ?? run.find(isActive);
     if (active) {
       const duration = active.arrival - active.departure;
-      if (
-        (!active.realTime && active.mode !== 'tram') ||
-        !modes.has(active.mode) ||
-        duration > MAX_POINT_INTERVAL ||
-        !intersects(active.bounds, viewport)
-      )
+      const limit = active.mode === 'longdistance' ? MAX_INTERCITY_INTERVAL : MAX_POINT_INTERVAL;
+      if (!modes.has(active.mode) || duration > limit || !intersects(active.bounds, viewport))
         continue;
       const details = {
         id,
         label: active.label,
+        routeShortName: active.routeShortName,
         mode: active.mode,
         realTime: active.realTime,
         fromStop: stopLocation(active.from),
@@ -202,7 +247,7 @@ export function trainPositions(
         timezone: active.to.tz,
       };
       const at = pointAlong(active, (now - active.departure) / duration);
-      if (contains(viewport, at)) positions.push({ ...details, kind: 'point', at });
+      if (contains(viewport, at)) add({ ...details, kind: 'point', at }, active);
       continue;
     }
 
@@ -212,7 +257,6 @@ export function trainPositions(
       !next ||
       !previous ||
       next.realTime !== previous.realTime ||
-      (!next.realTime && next.mode !== 'tram') ||
       !modes.has(next.mode) ||
       !next.from.stopId ||
       previous.to.stopId !== next.from.stopId ||
@@ -222,20 +266,24 @@ export function trainPositions(
 
     const at = previous.path[previous.path.length - 1];
     if (contains(viewport, at))
-      positions.push({
-        id,
-        label: next.label,
-        mode: next.mode,
-        realTime: next.realTime,
-        fromStop: stopLocation(next.from),
-        toStop: stopLocation(next.to),
-        kind: 'dwell',
-        at,
-        from: previous.from.name,
-        to: next.from.name,
-        nextTime: next.departure,
-        timezone: next.from.tz,
-      });
+      add(
+        {
+          id,
+          label: next.label,
+          routeShortName: next.routeShortName,
+          mode: next.mode,
+          realTime: next.realTime,
+          fromStop: stopLocation(next.from),
+          toStop: stopLocation(next.to),
+          kind: 'dwell',
+          at,
+          from: previous.from.name,
+          to: next.from.name,
+          nextTime: next.departure,
+          timezone: next.from.tz,
+        },
+        next,
+      );
   }
-  return positions;
+  return [...services.values()].flatMap((copies) => copies.map(({ position }) => position));
 }

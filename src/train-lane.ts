@@ -28,12 +28,12 @@ function paintedPath(map: Map, path: GeoJSON.Position[], offset: number) {
   });
 }
 
-/** Anchor a position to the painted band of its identified line, including bundle offset. */
+/** Anchor to a nearby visible band. Only a confirmed line match can identify the service. */
 export function trainLanePoint(
   map: Map,
   at: [number, number],
-  lineId: string,
   mode: Mode,
+  lineId?: string,
 ): [number, number] | undefined {
   const zoom = map.getZoom();
   const expanded = zoom >= LD_COLLAPSE_END;
@@ -43,8 +43,15 @@ export function trainLanePoint(
   ].filter((id) => map.getLayer(id));
   if (!layers.length) return;
   const target = map.project(at);
-  const radius = 24;
-  const query: QueryRenderedFeaturesOptions = { layers, filter: ['==', ['get', 'line'], lineId] };
+  // A fixed screen radius at national zoom could put a train on a track
+  // many kilometres from its feed position.
+  const longitudeDelta = 1.5 / (111.32 * Math.cos((at[1] * Math.PI) / 180));
+  const localLimit = map.project([at[0] + longitudeDelta, at[1]]).dist(target);
+  const radius = Math.min(24, localLimit);
+  const query: QueryRenderedFeaturesOptions = {
+    layers,
+    ...(lineId ? { filter: ['==', ['get', 'line'], lineId] } : {}),
+  };
   const features = map.queryRenderedFeatures(
     [
       [target.x - radius, target.y - radius],
@@ -79,7 +86,7 @@ export function trainLanePoint(
         );
         const point: [number, number] = [a.x + dx * fraction, a.y + dy * fraction];
         const distance = Math.hypot(point[0] - target.x, point[1] - target.y);
-        if (distance >= bestDistance || !map.queryRenderedFeatures(point, query).length) continue;
+        if (distance >= bestDistance) continue;
         bestDistance = distance;
         best = map.unproject(point).toArray();
       }

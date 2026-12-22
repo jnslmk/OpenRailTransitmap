@@ -156,18 +156,19 @@ tab is on screen; a failure leaves the plan showing and is retried later.
 
 **Current overlay.** Explore's **Train & tram positions** control uses
 `/api/v6/map/trips` to estimate positions from live stop times for regional rail,
-S-Bahn, long-distance rail and trams. Matched vehicles appear at the zoom where
-the line and the last of its stop tiers appear. Unmatched vehicles use the
-default stop tier for their mode. If the
-viewport has no tram estimates from live timing, it shows timetable estimates
-on tram capsules labeled **Scheduled**. When the reference, mode and both
-stops identify one line, the capsule
-uses its color, follows its lane where nearby geometry is available, and
-highlights that lane on hover. Capsules make room for nearby labels while
-their attachment dots stay on the tracks. The overlay skips travel legs longer
-than 20 minutes. Click a marker for details. The overlay follows the map's mode
-filters and applies operator filters to capsules matched to a line. Its trip paths come from
-Transitous, including where the static service bands have different geometry.
+S-Bahn, long-distance rail and trams. Vehicles appear as dots on nearby drawn
+routes as soon as the route mode is visible. Full labels appear at the line's
+stop tier, or the default stop tier for the mode when the line is unknown.
+Hollow dots and **Scheduled** capsules use timetable estimates when live
+timing is unavailable. The overlay checks the feed's line reference against
+the segment's two stops. If an intercity train has only a train number, the
+overlay looks for a unique line of the same product serving both stops.
+A matched vehicle uses the line's color when it can be placed on that line,
+highlights the lane on hover, and shows the line in its details. The overlay skips travel legs longer than
+20 minutes for regional rail, S-Bahn and trams, or 60 minutes for intercity
+trains. Click a dot or capsule for details. Positions follow the map's mode
+filters and the drawn routes, including cross-border routes where the map
+shows them.
 See [the current probe and remaining coverage questions](live-vehicle-positions.md).
 
 The following describes the August 2026 v1 probe.

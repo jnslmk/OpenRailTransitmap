@@ -42,13 +42,15 @@ test('short segments follow cumulative distance and render only within their tim
   assert.equal(train.nextTime, base + 10 * minute);
 });
 
-test('long-distance trains get a position only on legs of at most 20 minutes', () => {
+test('long-distance trains can use longer legs than regional rail', () => {
   const runs = readTrainRuns([segment({ mode: 'HIGHSPEED_RAIL', arrival: time(61) })]);
   assert.deepEqual(trainPositions(runs, base + minute, rail, view), []);
-  const short = readTrainRuns([segment({ mode: 'HIGHSPEED_RAIL', arrival: time(20) })]);
+  const short = readTrainRuns([segment({ mode: 'HIGHSPEED_RAIL', arrival: time(60) })]);
   const [train] = trainPositions(short, base + minute, rail, view);
   assert.equal(train?.kind, 'point');
-  assert.equal(train?.nextTime, base + 20 * minute);
+  assert.equal(train?.nextTime, base + 60 * minute);
+  const regional = readTrainRuns([segment({ mode: 'REGIONAL_FAST_RAIL', arrival: time(21) })]);
+  assert.deepEqual(trainPositions(regional, base + minute, rail, view), []);
   assert.deepEqual(trainPositions(short, base + minute, new Set(['regional']), view), []);
 });
 
@@ -68,12 +70,65 @@ test('a dwell needs adjacent real-time legs serving the same stop', () => {
   assert.deepEqual(trainPositions(unmatched, base + 11 * minute, rail, view), []);
 });
 
-test('scheduled and unsupported modes stay out of the overlay and feed trip IDs deduplicate', () => {
-  const scheduled = segment({ realTime: false });
+test('timetable estimates fill gaps and live copies replace the same scheduled service', () => {
+  const scheduled = segment({
+    realTime: false,
+    trips: [{ tripId: 'schedule', displayName: 'RE50' }],
+  });
+  const unrelated = segment({
+    realTime: false,
+    mode: 'REGIONAL_FAST_RAIL',
+    trips: [{ tripId: 'other', displayName: 'RE51' }],
+  });
+  const live = segment({ departure: time(1), scheduledDeparture: time(0) });
   const bus = segment({ mode: 'BUS', trips: [{ tripId: 'bus' }] });
-  assert.deepEqual(trainPositions(readTrainRuns([scheduled, bus]), base, rail, view), []);
-  const runs = readTrainRuns([scheduled, segment(), segment(), bus]);
-  assert.equal(trainPositions(runs, base, rail, view).length, 1);
+  const runs = readTrainRuns([scheduled, unrelated, live, live, bus]);
+  assert.deepEqual(
+    trainPositions(runs, base, rail, view).map(({ id, realTime }) => [id, realTime]),
+    [
+      ['schedule', false],
+      ['other', false],
+    ],
+  );
+  assert.deepEqual(
+    trainPositions(runs, base + minute, rail, view).map(({ id, realTime }) => [id, realTime]),
+    [
+      ['test', true],
+      ['other', false],
+    ],
+  );
+});
+
+test('provider copies with different platforms and labels share a train marker', () => {
+  const schedule = segment({
+    realTime: false,
+    from: { name: 'Hangelsberg, Bahnhof', stopId: 'de-DELFI_de:12067:900310002' },
+    to: { name: 'Fürstenwalde, Bahnhof', stopId: 'de-DELFI_de:12067:900310001' },
+    trips: [{ tripId: 'schedule', displayName: 'RE1 (76005)' }],
+  });
+  const live = {
+    ...schedule,
+    realTime: true,
+    from: { name: 'Hangelsberg', stopId: 'de-VBB_de:12067:900310002:1:50' },
+    to: { name: 'Fürstenwalde', stopId: 'de-VBB_de:12067:900310001:2:51' },
+    trips: [{ tripId: 'live', displayName: 'RE 1' }],
+  };
+  const duplicate = { ...live, trips: [{ tripId: 'second-feed', displayName: 'RE1' }] };
+  const separate = {
+    ...schedule,
+    to: { name: 'Another destination', stopId: 'de-DELFI_de:12067:900310003' },
+    trips: [{ tripId: 'another-service', displayName: 'RE1' }],
+  };
+  const trains = trainPositions(
+    readTrainRuns([schedule, live, duplicate, separate]),
+    base,
+    rail,
+    view,
+  );
+  assert.deepEqual(
+    trains.map(({ id }) => id),
+    ['live', 'another-service'],
+  );
 });
 
 test('tram estimates use the timetable without live coverage and follow the tram filter', () => {
@@ -105,7 +160,7 @@ test('tram estimates use the timetable without live coverage and follow the tram
   const mixed = readTrainRuns([scheduled, live, segment()]);
   assert.deepEqual(
     trainPositions(mixed, base + minute, new Set(['tram', 'regional']), view).map(({ id }) => id),
-    ['scheduled', 'live', 'test'],
+    ['live', 'test'],
   );
   assert.deepEqual(
     trainPositions(
@@ -156,21 +211,30 @@ test('badge colors require a unique local line serving both feed stops', () => {
   });
 });
 
-test('an ICE train number cannot opt into the color of a coincident line reference', () => {
-  const badge = trainBadgeLookup(
-    [{ id: 'ice', mode: 'longdistance', ref: 'ICE 42', colour: '#e30513' }],
-    [
-      { stopId: 'a', at: [0, 0], lines: ['ice'] },
-      { stopId: 'b', at: [0.003, 0], lines: ['ice'] },
-    ],
-  );
-  const runs = readTrainRuns([
-    segment({ mode: 'HIGHSPEED_RAIL', trips: [{ tripId: 'ice', displayName: 'ICE 42' }] }),
-  ]);
-  const [train] = trainPositions(runs, base, rail, view);
-  assert.deepEqual(badge(train), {
-    ref: 'ICE 42',
-    colour: '#334155',
-    minZoom: STOP_TIER_BY_RANK[0].mark,
-  });
+test('an intercity train can match an explicit route or a unique stop pair', () => {
+  const lines = [
+    { id: 'ice42', mode: 'longdistance' as const, ref: 'ICE 42', colour: '#e30513' },
+    { id: 'ice10', mode: 'longdistance' as const, ref: 'ICE 10', colour: '#dc2626' },
+    { id: 'ic10', mode: 'longdistance' as const, ref: 'IC 10', colour: '#e30513' },
+  ];
+  const stops = [
+    { stopId: 'a', at: [0, 0] as [number, number], lines: ['ice42', 'ice10', 'ic10'] },
+    { stopId: 'b', at: [0.003, 0] as [number, number], lines: ['ice10', 'ic10'] },
+    { stopId: 'c', at: [0.005, 0] as [number, number], lines: ['ice42', 'ice10'] },
+  ];
+  const badge = trainBadgeLookup(lines, stops);
+  const position = (to: typeof b, routeShortName?: string) => {
+    const runs = readTrainRuns([
+      segment({
+        mode: 'HIGHSPEED_RAIL',
+        to,
+        trips: [{ tripId: 'ice', displayName: 'ICE 42', routeShortName }],
+      }),
+    ]);
+    return trainPositions(runs, base, rail, view)[0];
+  };
+  assert.equal(badge(position(b)).lineId, 'ice10');
+  assert.equal(badge(position(c)).lineId, undefined);
+  assert.equal(badge(position(c, 'ICE 10')).lineId, 'ice10');
+  assert.equal(badge(position(b, 'ICE 42')).lineId, undefined);
 });
