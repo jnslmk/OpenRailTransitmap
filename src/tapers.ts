@@ -62,7 +62,7 @@ export function fromMercatorPx([x, y]: [number, number], zoom: number): LngLat {
 }
 
 /** Resample a 2D polyline into `samples + 1` evenly spaced points along arc length. */
-function resamplePx(pts: readonly [number, number][], samples: number): [number, number][] {
+export function resamplePx(pts: readonly [number, number][], samples: number): [number, number][] {
   if (pts.length < 2) return [...pts];
   const cum: number[] = [0];
   for (let i = 1; i < pts.length; i++) {

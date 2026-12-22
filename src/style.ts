@@ -362,7 +362,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
   // filter or a layout property re-parses every rail tile, far too slow to do
   // under a moving pointer. Their filter and layout never change, and the app
   // only sets their width, which is zero (and so not drawn) until a hover.
-  const overlay = (mode: Mode, kind: 'focus' | 'hover'): LayerSpecification[] => {
+  const overlay = (mode: Mode, kind: 'focus' | 'hover') => {
     const spec = MODE_SPECS[mode];
     const hover = kind === 'hover';
     const layout = {
@@ -400,15 +400,15 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
       ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
     };
     const baseMinzoom = hover ? Math.max(spec.minzoom, HOVER_OVERLAY_MINZOOM) : spec.minzoom;
-    const frameOverlay = (frame: 'compact' | 'expanded'): LayerSpecification[] => {
+    const frameOverlay = (frame: 'compact' | 'expanded') => {
       const compact = frame === 'compact';
       const suffix = compact ? '' : LD_EXPANDED_SUFFIX;
       const minzoom = compact ? baseMinzoom : Math.max(baseMinzoom, LD_COLLAPSE_END);
       const zoomBounds = compact ? { maxzoom: LD_COLLAPSE_END } : {};
       const offset = compact ? collapsedBandOffset : expandedBandOffset;
       const taperFilter = hover ? taperFrame(mode, frame) : none;
-      return [
-        {
+      return {
+        routeHighlight: {
           id: `route-${mode}${suffix}-${kind}-highlight`,
           type: 'line',
           source: 'rail',
@@ -419,7 +419,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
           layout: offsetLayout,
           paint: { ...highlightPaint, 'line-offset': offset },
         },
-        {
+        taperHighlight: {
           id: `taper-${mode}${suffix}-${kind}-highlight`,
           type: 'line',
           source: 'smooth-tapers',
@@ -429,7 +429,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
           layout,
           paint: highlightPaint,
         },
-        {
+        routeStroke: {
           id: `route-${mode}${suffix}-${kind}`,
           type: 'line',
           source: 'rail',
@@ -440,7 +440,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
           layout: offsetLayout,
           paint: { ...strokePaint, 'line-offset': offset },
         },
-        {
+        taperStroke: {
           id: `taper-${mode}${suffix}-${kind}`,
           type: 'line',
           source: 'smooth-tapers',
@@ -450,16 +450,29 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
           layout,
           paint: strokePaint,
         },
-      ];
+      } satisfies Record<string, LayerSpecification>;
     };
-    return [...frameOverlay('compact'), ...frameOverlay('expanded')];
+    return [frameOverlay('compact'), frameOverlay('expanded')];
   };
+
+  // MapLibre rebuilds tile clipping masks on each source switch, even for
+  // hidden or zero-width layers. Each overlay shows only one line at a time,
+  // so batch modes and zoom frames together, keeping both halos below the ink.
+  function overlays(kind: 'focus' | 'hover'): LayerSpecification[] {
+    const frames = ordered.flatMap((mode) => overlay(mode, kind));
+    return [
+      ...frames.map((f) => f.routeHighlight),
+      ...frames.map((f) => f.taperHighlight),
+      ...frames.map((f) => f.routeStroke),
+      ...frames.map((f) => f.taperStroke),
+    ];
+  }
 
   return [
     ...ordered.flatMap((_, i) => [...casings[i], ...bands[i]]),
     countLayer(),
-    ...ordered.flatMap((mode) => overlay(mode, 'focus')),
-    ...(hoverCapable ? ordered.flatMap((mode) => overlay(mode, 'hover')) : []),
+    ...overlays('focus'),
+    ...(hoverCapable ? overlays('hover') : []),
   ];
 }
 

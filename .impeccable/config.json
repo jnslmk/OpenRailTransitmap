@@ -8,6 +8,13 @@
         "value": "sfmono-regular",
         "createdAt": "2026-12-14T03:00:24.598Z",
         "reason": "Codex review: both uses predate the polish pass. SFMono-Regular is a platform fallback after ui-monospace for the build commit hash and diagnostic zoom value. Interface labels retain the documented Fira Sans stack."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": ["src/styles.css"],
+        "createdAt": "2026-12-22T01:14:28.780Z",
+        "reason": "Agent: .impact-row uses the blue inset only for hover and aria-pressed on a flat button row, consistent with DESIGN.md's interaction state guidance."
       }
     ]
   }
