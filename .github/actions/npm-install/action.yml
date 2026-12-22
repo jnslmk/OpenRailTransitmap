@@ -1,0 +1,31 @@
+name: Install npm dependencies
+description: >-
+  Restore node_modules from a cache of exactly this lockfile, Node version and
+  runner image, and run npm ci only when there is none.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    # Native modules are built against the Node version and the image's
+    # libraries, so both are in the key.
+    - id: key
+      shell: bash
+      run: |
+        echo "key=node-modules-$RUNNER_OS-$RUNNER_ARCH-$ImageOS-$(node --version)-$LOCK" >> "$GITHUB_OUTPUT"
+      env:
+        LOCK: ${{ hashFiles('package-lock.json') }}
+
+    # No restore-keys: a near miss would be thrown away by npm ci anyway.
+    - id: modules
+      uses: actions/cache@v4
+      with:
+        path: node_modules
+        key: ${{ steps.key.outputs.key }}
+
+    - if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci
