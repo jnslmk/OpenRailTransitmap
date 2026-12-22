@@ -1,5 +1,6 @@
 import { MercatorCoordinate, type Map as MapLibreMap, type VectorTileSource } from 'maplibre-gl';
-import { Protocol } from 'pmtiles';
+import { PMTiles, Protocol } from 'pmtiles';
+import { CachedSource } from './tile-source.ts';
 
 const TILE_LIMIT = 12;
 const TILE_BYTE_LIMIT = 2 * 1024 * 1024;
@@ -7,6 +8,8 @@ const TILE_BYTE_LIMIT = 2 * 1024 * 1024;
 /** Keep the nearest offscreen rail tiles ready for a pan, without adding work to MapLibre's workers. */
 export function railTilePrefetch(archiveUrl: string) {
   const protocol = new Protocol();
+  // MapLibre's requests and the prefetch both read the archive through this.
+  protocol.add(new PMTiles(new CachedSource(archiveUrl.replace('pmtiles://', ''))));
   type TileResponse = Awaited<ReturnType<Protocol['tilev4']>>;
   const prefetched = new Map<string, Promise<TileResponse | undefined>>();
 
