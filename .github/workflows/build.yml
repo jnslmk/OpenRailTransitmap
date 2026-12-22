@@ -9,9 +9,14 @@ on:
   workflow_dispatch:
     inputs:
       region:
-        description: 'Region override (niedersachsen | germany)'
+        description: 'Region override ("config" keeps config/regions.yaml)'
         required: false
-        type: string
+        default: config
+        type: choice
+        options:
+          - config
+          - niedersachsen
+          - germany
       refresh_osm:
         description: 'Revalidate/refresh the cached OSM extract from Geofabrik'
         required: false
@@ -27,15 +32,18 @@ concurrency:
   cancel-in-progress: false
   queue: max
 
+# `deploy` asks for what publishing needs; the build runs npm packages and gets
+# no more than it reads.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+      pages: read # configure-pages looks the site up
     env:
       # Everything the site takes from the data build. One list, because a cache
       # is only found again under the same paths it was saved with.
@@ -52,17 +60,19 @@ jobs:
         data/lines.json
         .work/data-built
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/npm-install
 
       # Block scalar because the command contains ": ", which would otherwise
       # terminate the YAML value early.
       - name: Select region
-        if: github.event_name == 'workflow_dispatch' && inputs.region != ''
+        if: github.event_name == 'workflow_dispatch' && inputs.region != 'config'
         run: |
-          sed -i "s/^active: .*/active: ${{ inputs.region }}/" config/regions.yaml
+          sed -i "s/^active: .*/active: $REGION/" config/regions.yaml
           grep '^active:' config/regions.yaml
+        env:
+          REGION: ${{ inputs.region }}
 
       # A push that touches nothing the map data is made from - most of them -
       # deploys on top of the last data build and is done in a couple of minutes.
@@ -82,7 +92,7 @@ jobs:
       - name: Restore the data build
         id: site-data
         if: github.event_name == 'push'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.SITE_DATA }}
           key: ${{ steps.data.outputs.key }}-${{ github.run_id }}
@@ -119,7 +129,7 @@ jobs:
       - name: Restore the OSM extract
         id: extract
         if: steps.plan.outputs.build == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .work/extract
           key: extract-${{ hashFiles('config/regions.yaml', 'pipeline/extract.sh', 'pipeline/region.sh') }}-${{ github.run_id }}
@@ -142,7 +152,7 @@ jobs:
 
       - name: Save the OSM extract
         if: steps.osm.outputs.fresh == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .work/extract
           key: ${{ steps.extract.outputs.cache-primary-key }}
@@ -152,7 +162,7 @@ jobs:
       # 12 hours old and refetches otherwise, so a stale cache self-heals.
       - name: Restore coach feed cache
         if: steps.plan.outputs.build == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .work/coach
           key: coach-${{ github.run_id }}
@@ -163,7 +173,7 @@ jobs:
       # nightly. `logos.ts` fetches only what the cache is missing.
       - name: Restore logo cache
         if: steps.plan.outputs.build == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .work/logos
           key: logos-${{ hashFiles('data/operator-logos.json') }}
@@ -173,7 +183,7 @@ jobs:
       # the pipeline leave as they were.
       - name: Restore corridor cache
         if: steps.plan.outputs.build == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .work/cache
           key: corridors-${{ github.run_id }}
@@ -249,7 +259,7 @@ jobs:
 
       - name: Save the data build
         if: steps.whole.outputs.whole == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.SITE_DATA }}
           key: ${{ steps.data.outputs.key }}-${{ github.run_id }}
@@ -273,17 +283,20 @@ jobs:
       - name: Report artifact size
         run: du -sh dist && du -sh dist/tiles
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist
 
   deploy:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

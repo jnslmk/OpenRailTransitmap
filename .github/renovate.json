@@ -1,0 +1,31 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Keeps actions, the PR Agent image, Node, runner images and npm packages current.",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "enabledManagers": ["github-actions", "npm"],
+  "schedule": ["on sunday"],
+  "timezone": "Europe/Berlin",
+  "packageRules": [
+    {
+      "description": "One PR for the actions",
+      "matchDepTypes": ["action"],
+      "groupName": "actions"
+    },
+    {
+      "description": "One PR for npm packages; majors come one at a time",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "npm packages"
+    },
+    {
+      "description": "Node and its types move together",
+      "matchPackageNames": ["node", "@types/node"],
+      "groupName": "node"
+    },
+    {
+      "description": "One PR for the runner image",
+      "matchDepTypes": ["github-runner"],
+      "groupName": "runners"
+    }
+  ]
+}
