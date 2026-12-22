@@ -7,16 +7,8 @@ import maplibregl, {
   type VectorTileSource,
 } from 'maplibre-gl';
 import { railTilePrefetch } from './rail-tile-prefetch.ts';
-import {
-  STATION_DETAILS_FILE,
-  STATION_SEARCH_FILE,
-  compareStations,
-  decodeStationSearch,
-  joinStationDetails,
-  type StationDetailsFile,
-  type StationIndexEntry,
-  type StationSearchFile,
-} from '../shared/station-index.ts';
+import type { StationIndexEntry } from '../shared/station-index.ts';
+import { createStationIndexLoader } from './station-index.ts';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import { LNVG, MODES, MODE_SPECS, textOn, LD_COLLAPSE_END, type Mode } from '../shared/lnvg.ts';
@@ -212,62 +204,21 @@ async function main() {
   let stationIndex = new Map<string, StationIndexEntry>();
   let mapCreated = false;
   let searchReady = false;
-  type StationSearch = { file: StationSearchFile; rows: StationIndexEntry[] };
-  let searchLoad: Promise<StationSearch | undefined> | null = null;
-  let stationsLoad: Promise<void> | null = null;
-
-  async function stationFile<T>(name: string, cache?: RequestCache): Promise<T> {
-    const response = await fetch(`${BASE}${name}`, { signal: AbortSignal.timeout(15000), cache });
-    if (!response.ok) throw new Error(`${name}: ${response.status}`);
-    return (await response.json()) as T;
-  }
-
-  // A failed request is forgotten, so that the next one to need it asks again.
-  function loadStationSearch(cache?: RequestCache): Promise<StationSearch | undefined> {
-    searchLoad ??= stationFile<StationSearchFile>(STATION_SEARCH_FILE, cache)
-      .then((file) => {
-        const rows = decodeStationSearch(file);
-        searchData = rows;
-        return { file, rows };
-      })
-      .catch(() => {
-        searchLoad = null;
-        return undefined;
-      })
-      .finally(() => {
-        searchReady = true;
-      });
-    return searchLoad;
-  }
-
-  async function readStationIndex(): Promise<StationIndexEntry[] | undefined> {
-    // The two files can be of different builds if one was cached before a
-    // deploy. Asked for again past the cache, they are not.
-    for (const cache of [undefined, 'reload'] as const) {
-      const [search, details] = await Promise.all([
-        loadStationSearch(cache),
-        stationFile<StationDetailsFile>(STATION_DETAILS_FILE, cache).catch(() => undefined),
-      ]);
-      if (!search || !details) return;
-      const joined = joinStationDetails(search.file, search.rows, details);
-      if (joined) return joined.sort(compareStations);
-      searchLoad = null;
-    }
-  }
-
-  function loadStationIndex(): Promise<void> {
-    stationsLoad ??= readStationIndex().then((data) => {
-      if (!data) {
-        stationsLoad = null;
-        return;
-      }
+  const { loadSearch: loadStationSearch, loadIndex: loadStationIndex } = createStationIndexLoader({
+    base: BASE,
+    onSearchLoaded: (rows) => {
+      searchData = rows;
+    },
+    onSearchSettled: () => {
+      searchReady = true;
+    },
+    onIndexLoaded: (data) => {
       stationData = data;
       trainBadgeFor = undefined;
       stationIndex = new Map(data.map((st) => [st.id, st]));
       if (mapCreated && !drawsEveryOperator(state.operators)) applyStationFilters();
-    });
-    return stationsLoad;
-  }
+    },
+  });
   if (!drawsEveryOperator(state.operators)) await loadStationIndex();
 
   const map = new MLMap({
@@ -3318,6 +3269,8 @@ async function main() {
     if (index.size && map.loaded()) countClosures();
   });
   map.on('load', () => {
+    // Retry once if a saved operator filter could not load the station index before startup.
+    if (!stationData.length && !drawsEveryOperator(state.operators)) void loadStationIndex();
     // Once the map is drawn, so that opening a line waits for one request, not two.
     void map.once('idle', () => void prefetchPunctuality(BASE));
     scheduleSmoothTapers();
