@@ -86,7 +86,7 @@ GitHub Pages and rebuilt nightly.
   describe.
 - **A closure history, because nobody else keeps one.** strecken.info serves the
   plan as it stands and nothing before it, so the archive is ours:
-  `data/closure-log.jsonl` is appended to daily and records a possession
+  `data/closure-log/` is appended to daily and records a possession
   entering the plan, its dates moving, and its withdrawal. The panel reads it
   back move by move — "2 Oct → 15 Nov, 44 days later", twice, "71 days longer
   than first planned" — and the stretch past the end date it was *first* given
@@ -436,12 +436,12 @@ npm run build:logos             # download what the manifest names into public/l
 The closure log is refreshed on its own daily schedule rather than with the map,
 because a day missed is a day of the plan gone for good — see
 [`.github/workflows/closures.yml`](.github/workflows/closures.yml). It is the
-only job in this repository with `contents: write`, and it writes one file, on a
+only job in this repository with `contents: write`, and it writes only the log, on a
 branch of its own (`closure-log`) because `main` takes pull requests only:
 
 ```bash
-npm run pull:closure-log        # bring data/closure-log.jsonl up to that branch
-npm run log:closures            # append today's changes to data/closure-log.jsonl
+npm run pull:closure-log        # bring data/closure-log/ up to that branch
+npm run log:closures            # append today's changes to data/closure-log/
 ```
 
 ## Checking the deployed map
@@ -495,10 +495,10 @@ committed because the build runs with `contents: read` and cannot push, so
 anything it computed would be thrown away; a human refreshes them and commits
 the diff.
 
-`data/closure-log.jsonl` is the exception that is written by CI, by the one job
+`data/closure-log/` is the exception that is written by CI, by the one job
 that may, on the `closure-log` branch; the copy on `main` is what that branch
 started from. It is append-only and it is the archive: 4.6 MB seeded in
-August 2026, 39 MB by December. The closures the map *draws* are not committed at all —
+August 2026, 39 MB by December, one file per month. The closures the map *draws* are not committed at all —
 they change daily, they ride in the tiles, and the build reads them fresh.
 
 Tiles, glyphs and the extract are built in CI and shipped as the Pages artifact,

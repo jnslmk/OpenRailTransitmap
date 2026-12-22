@@ -85,7 +85,7 @@ No replacement interface palette or visual system has been approved during init.
 - `README.md`: documented features, data sources, deployment, and limitations.
 - `data/lines.json` and `data/line-stations.json`: services and station relationships.
 - `data/punctuality.json`: available punctuality evidence.
-- `data/closure-log.jsonl` on the `closure-log` branch: archived construction-plan changes. The copy on `main` is the seed.
+- `data/closure-log/` on the `closure-log` branch: archived construction-plan changes. The copy on `main` is the seed.
 - `data/operator-logos.json`: operator-logo provenance manifest.
 - `docs/closures.md`, `docs/punctuality.md`, and `docs/buses-and-routing.md`:
   domain-specific mechanisms and source limitations.

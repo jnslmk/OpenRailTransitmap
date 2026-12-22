@@ -212,7 +212,7 @@ The old `db-livemaps.hafas.de` API that
 [Nakaner/bahnstoerungen](https://github.com/Nakaner/bahnstoerungen) documented
 was shut down in mid-2024, and that project kept no archive either.
 
-So the archive is one this repository keeps. `data/closure-log.jsonl` starts the
+So the archive is one this repository keeps. `data/closure-log/` starts the
 day the job first ran, and that limitation is stated on the panel rather than
 hidden: a closure with nothing recorded says so.
 
@@ -258,26 +258,37 @@ fetch.
 ### Cost
 
 The seed was 13,340 events, 4.6 MB (380 KB gzipped). After that only changes are
-appended, which came to 39 MB by December 2026. Text like this compresses well in
-git, but GitHub refuses a file over 100 MB, so the log will have to be split by
-year before it gets there.
+appended, which came to 39 MB by December 2026, about 0.3 MB a day.
+
+GitHub refuses a file over 100 MB, which one file would have reached around July
+2027, so the log is one file per month, `data/closure-log/YYYY-MM.jsonl`, named
+after the day each event was logged. Read in name order they are the log, and a
+month is about 10 MB. Nothing is compressed: compressed, the log is 3.5 MB, but
+git stores a day's additions to a text file as a small delta and would keep
+every day's rewrite of a compressed one whole, growing the repository by
+megabytes a day.
+
+`closure-log.sh pull` splits a branch that still holds the single file
+`data/closure-log.jsonl`, checking that the months add up to it byte for byte,
+and the next push replaces the file with the months. `push` refuses a log that
+does not start with everything the branch already has.
 
 ## How it runs
 
 ```
-.github/workflows/closures.yml   03:30 UTC  --log   -> data/closure-log.jsonl, on the closure-log branch
+.github/workflows/closures.yml   03:30 UTC  --log   -> data/closure-log/, on the closure-log branch
 .github/workflows/build.yml      04:00 UTC          -> the map
 ```
 
 Two jobs because they need different permissions and different windows. The log
 job is the only thing in this repository that writes to the repository, and it
-writes exactly one file; `build.yml` keeps `contents: read` and still cannot push
+writes only the log; `build.yml` keeps `contents: read` and still cannot push
 anything it computes. The log job reads a fortnight so it can see a plan change
 before the possession starts; the build reads one day, because the map says what
 is shut *now* and a week of lookahead drawn on the same lines would say something
 else while looking identical.
 
-The log lives on a branch of its own, `closure-log`, which holds that one file:
+The log lives on a branch of its own, `closure-log`, which holds only the log:
 `main` is protected and takes pull requests only. `pipeline/closure-log.sh` reads
 and writes it. The log job starts from the branch and pushes its additions back
 on top of exactly what it read; the build job only reads. The copy on `main` is
@@ -287,8 +298,8 @@ Locally:
 
 ```bash
 npm run build:closures    # .work/build/closures.json, what the build draws
-npm run pull:closure-log  # data/closure-log.jsonl as the last daily run left it
-npm run log:closures      # append to data/closure-log.jsonl
+npm run pull:closure-log  # data/closure-log/ as the last daily run left it
+npm run log:closures      # append to data/closure-log/
 ```
 
 Both need network. Neither is required: with no `.work/build/closures.json` the
