@@ -25,7 +25,8 @@ import { noticeInstant } from './timetable.ts';
  * ## Load
  *
  * `plan()` is called only on a deliberate act: submit, a slider release, a
- * mode chip, Earlier/Later, Refresh routes. Never on a pan, never on a keystroke.
+ * mode chip, Earlier/Later, Refresh routes, **If you miss it** on one change.
+ * Never on a pan, never on a keystroke, never for a journey merely listed.
  * The geocoder is debounced here, because only this module knows what a keystroke is.
  */
 
@@ -51,6 +52,7 @@ import {
 import {
   journeyView,
   resolvePlaceName,
+  stationKey,
   type JourneyLeg,
   type Interchange,
   type JourneyFocus,
@@ -71,6 +73,18 @@ import {
   type LegReliability,
   type TransferReliability,
 } from './journey-reliability.ts';
+import {
+  axisFor,
+  changeMinutes,
+  dayLabel,
+  daysAfter,
+  earliestAfterMissed,
+  retimed,
+  nextAfterMissed,
+  position,
+  rowVerdict,
+  type TimeAxis,
+} from './journey-compare.ts';
 
 // ---------------------------------------------------------------------------
 // State
@@ -160,6 +174,28 @@ let formCollapsed = false;
 let punctualityData: PunctualityFile | null = null;
 /** Whether the scores of the journeys on show are still on their way. */
 let punctualityPending = false;
+/**
+ * The journey whose details are open. Apart from `selected`, which is the one
+ * drawn on the map: a fresh search draws its first journey but leaves every row
+ * closed, so they can be compared.
+ */
+let expanded: number | null = null;
+
+type Missed =
+  | { status: 'loading'; ac: AbortController }
+  | { status: 'done'; next: Itinerary | null }
+  | { status: 'error' };
+/** What happens if a change is missed, per journey and change, once asked for. */
+const missed = new Map<string, Missed>();
+
+function forgetMissed(): void {
+  for (const entry of missed.values()) if (entry.status === 'loading') entry.ac.abort();
+  missed.clear();
+}
+
+/** A phone, where the finished form is in the way of the answer. */
+export const PHONE = '(max-width: 820px) and (pointer: coarse)';
+const onPhone = () => window.matchMedia(PHONE).matches;
 
 /**
  * What is currently in each place field, including text the rider has typed but
@@ -270,17 +306,10 @@ function runPlan(
   const ac = new AbortController();
   inFlight = ac;
   status = 'loading';
+  forgetMissed();
   redraw();
 
-  // A fare preset answers the whole "which services" question on its own, so
-  // the chips stand down rather than half-apply - they cannot express "rail,
-  // but no ICE" in the first place, which is the very restriction asked for.
-  const modes = new Set<TransitMode>(
-    s.fare !== 'any'
-      ? FARE_MODES[s.fare]
-      : MODE_GROUPS.filter((g) => s.groups.has(g.key)).flatMap((g) => g.modes),
-  );
-  if (!modes.size) ALL_TRANSIT_MODES.forEach((m) => modes.add(m));
+  const modes = chosenModes();
 
   plan(
     {
@@ -314,6 +343,9 @@ function runPlan(
         : r.itineraries.length && cursor === undefined
           ? 0
           : null;
+      // A link to one journey opens it, and a refresh keeps one open. Otherwise
+      // the list is the answer.
+      expanded = shared || (refresh && expanded !== null) ? s.selected : null;
       // Keep an unavailable link intact across reloads while offering fresh results.
       if (!sharedUnavailable) syncSharedJourney();
       if (r.itineraries.length) {
@@ -335,6 +367,7 @@ function runPlan(
       if (ac.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
       result = null;
       host.state.selected = null;
+      expanded = null;
       showSelected();
       status = 'error';
       // Deliberately one message for every failure. A public API timing out, a
@@ -346,6 +379,22 @@ function runPlan(
       statusDetail = t().planFailed;
       redraw();
     });
+}
+
+/**
+ * The services to route on. A fare preset answers the whole question on its own,
+ * so the chips stand down rather than half-apply - they cannot express "rail,
+ * but no ICE" in the first place, which is the very restriction asked for.
+ */
+function chosenModes(): Set<TransitMode> {
+  const s = host.state;
+  const modes = new Set<TransitMode>(
+    s.fare !== 'any'
+      ? FARE_MODES[s.fare]
+      : MODE_GROUPS.filter((g) => s.groups.has(g.key)).flatMap((g) => g.modes),
+  );
+  if (!modes.size) ALL_TRANSIT_MODES.forEach((m) => modes.add(m));
+  return modes;
 }
 
 function syncSharedJourney(): void {
@@ -445,12 +494,18 @@ function placeField(which: 'from' | 'to'): HTMLElement {
     fieldText[which] = place.name;
     input.value = place.name;
     close();
-    input.focus({ preventScroll: true });
     host.persist();
+    const complete = !!(state.from && state.to);
+    // On a phone the answer is what the second place was for: the keyboard goes
+    // and the form folds. With a keyboard the field keeps focus, so typing on
+    // needs no second trip to it.
+    const fold = complete && onPhone();
+    if (fold) input.blur();
+    else input.focus({ preventScroll: true });
     // Both ends known is the moment a search is worth making unasked; it is
     // the one place this module plans without an explicit submit, and it
     // matches what a rider means by filling in the second box.
-    if (state.from && state.to) query();
+    if (complete) query(fold);
     else redraw();
   }
 
@@ -858,37 +913,108 @@ function buildForm(): HTMLElement {
 // Results
 // ---------------------------------------------------------------------------
 
-/** The at-a-glance row of what you would be on, in order. */
-function modeStrip(itinerary: Itinerary): HTMLElement {
+/**
+ * What you would be on and when, on the clock every row shares, so that a wait
+ * shows as a gap and two journeys can be compared by eye. The walk inside a
+ * change is left out: it is part of the gap, and the change is told in words.
+ */
+function modeStrip(itinerary: Itinerary, axis: TimeAxis): HTMLElement {
   const s = t();
   const strip = el('div', 'itin-strip');
-  const { legs } = journeyView(itinerary);
+  const view = journeyView(itinerary);
+  const inChange = new Set(view.interchanges.flatMap((c) => c.connectionIndices));
 
-  legs.forEach(({ leg, number, colour, textColour }, i) => {
-    if (i > 0) strip.appendChild(el('span', 'itin-join'));
+  view.legs.forEach(({ leg, index, number, colour, textColour }) => {
+    const from = leg.from.actual ?? leg.from.scheduled;
+    const to = leg.to.actual ?? leg.to.scheduled;
     const mins = Math.round(leg.seconds / 60);
-
+    if (!leg.transit && (inChange.has(index) || mins === 0)) return;
+    let part: HTMLElement;
     if (!leg.transit) {
-      const pill = el('span', `itin-street ${isBike(leg) ? 'is-bike' : 'is-walk'}`);
-      if (isBike(leg)) {
-        pill.style.background = colour;
-        pill.style.color = textColour;
-      }
-      pill.append(isBike(leg) ? bikeGlyph() : walkGlyph(), el('span', '', `${mins} min`));
-      pill.setAttribute('role', 'img');
-      pill.title = `${isBike(leg) ? s.planBikeLeg : s.planWalk} ${mins} min`;
-      pill.setAttribute('aria-label', pill.title);
-      strip.appendChild(pill);
-      return;
+      part = el('span', `itin-street ${isBike(leg) ? 'is-bike' : 'is-walk'}`);
+      part.append(isBike(leg) ? bikeGlyph() : walkGlyph());
+      part.setAttribute('role', 'img');
+      part.title = `${isBike(leg) ? s.planBikeLeg : s.planWalk} ${mins} min`;
+      part.setAttribute('aria-label', part.title);
+    } else {
+      const name = leg.line || leg.mode;
+      const short = /(\d+)$/.exec(name)?.[1] ?? name;
+      part = el('span', 'badge');
+      const narrow = el('span', 'itin-short', short);
+      narrow.setAttribute('aria-hidden', 'true');
+      part.append(el('span', 'itin-long', name), narrow);
+      part.style.background = colour;
+      part.style.color = textColour;
+      part.title = `${number}, ${leg.line || leg.mode}`;
     }
-
-    const badge = el('span', 'badge', `${number}, ${leg.line || leg.mode}`);
-    badge.style.background = colour;
-    badge.style.color = textColour;
-    strip.appendChild(badge);
+    const { left, width } = position(
+      axis,
+      from ?? itinerary.start,
+      to ?? new Date((from ?? itinerary.start).getTime() + leg.seconds * 1000),
+    );
+    part.style.left = `${left}%`;
+    part.style.width = `${width}%`;
+    strip.appendChild(part);
   });
 
   return strip;
+}
+
+/** The hours above the bars. */
+function axisRow(axis: TimeAxis): HTMLElement {
+  const row = el('div', 'itin-axis');
+  row.setAttribute('aria-hidden', 'true');
+  for (const tick of axis.ticks) {
+    const label = el('span', 'itin-tick', tick.label);
+    label.style.left = `${tick.left}%`;
+    row.appendChild(label);
+  }
+  return row;
+}
+
+function stationLabel(name: string): string {
+  return name === 'START' || name === 'END'
+    ? resolvePlaceName(name, name === 'START' ? host.state.from?.name : host.state.to?.name)
+    : name;
+}
+
+function changePlace(change: Interchange): string {
+  return change.label === change.arrival.name
+    ? stationLabel(change.arrival.name)
+    : `${stationLabel(change.arrival.name)} → ${stationLabel(change.departure.name)}`;
+}
+
+/** How the journey goes together, in the words of the time there is to change. */
+function changesText(itinerary: Itinerary): string {
+  const s = t();
+  if (itinerary.direct) {
+    const only = itinerary.legs[0];
+    return only && isBike(only) ? s.planWholeWayBike : s.planWholeWayWalk;
+  }
+  const { interchanges } = journeyView(itinerary);
+  const riding = itinerary.bikeSeconds > 0 ? s.planRiding(duration(itinerary.bikeSeconds)) : '';
+  const mixed = itinerary.legs.some((leg) => !leg.transit && leg.mode !== 'WALK');
+  let text: string;
+  if (!interchanges.length) text = mixed ? s.planNoTransitChanges : s.planDirect;
+  else {
+    const minutes = interchanges.map(changeMinutes);
+    if (minutes.some((m) => m !== null && m < 0)) text = s.planChangeGone;
+    else if (minutes.some((m) => m === null)) text = s.planTransfers(interchanges.length);
+    else if (interchanges.length === 1)
+      text = s.planToChange(minutes[0]!, changePlace(interchanges[0]));
+    else text = s.planToChangeEach(minutes as number[]);
+  }
+  return [text, riding].filter(Boolean).join(', ');
+}
+
+/** The scores of a journey, or null while there are none to speak of. */
+function reliabilityOf(itinerary: Itinerary): JourneyReliability | null {
+  return !itinerary.direct &&
+    punctualityData &&
+    !punctualityPending &&
+    !scoresMissing(itinerary, punctualityData)
+    ? assessItineraryReliability(itinerary, punctualityData)
+    : null;
 }
 
 function delayMinutes(scheduled: Date | null, actual: Date | null): number {
@@ -1027,7 +1153,11 @@ function syncFocusedPart(): void {
   }
 }
 
-function interchangeDetail(change: Interchange, transfer?: TransferReliability): HTMLElement {
+function interchangeDetail(
+  itinerary: Itinerary,
+  change: Interchange,
+  transfer?: TransferReliability,
+): HTMLElement {
   const s = t();
   const row = el('li', 'interchange');
   const button = el('button', 'interchange-select');
@@ -1039,33 +1169,18 @@ function interchangeDetail(change: Interchange, transfer?: TransferReliability):
   const number = el('span', 'interchange-number', String(change.number));
   number.setAttribute('aria-hidden', 'true');
   const content = el('span', 'interchange-body');
-  const placeName = (name: string) =>
-    name === 'START' || name === 'END'
-      ? resolvePlaceName(name, name === 'START' ? host.state.from?.name : host.state.to?.name)
-      : name;
-  const label =
-    change.label === change.arrival.name
-      ? placeName(change.arrival.name)
-      : `${placeName(change.arrival.name)} → ${placeName(change.departure.name)}`;
-  content.appendChild(el('span', 'interchange-label', s.planChange(change.number, label)));
-  if (change.hasWalking) {
-    content.appendChild(
-      el('span', 'interchange-walk', `${s.planWalk} ${duration(change.walkingSeconds)}`),
-    );
-  }
-  if (transfer) {
-    const mins = Math.round(transfer.transferMinutes);
-    const catchRow = el('span', `interchange-catch is-${transfer.risk}`);
-    if (transfer.catchProbability !== null) {
-      const pct = Math.round(transfer.catchProbability * 100);
-      const swatch = el('span', 'punct-swatch');
-      swatch.style.backgroundColor = punctualityColour(transfer.catchProbability);
-      catchRow.append(swatch, el('span', '', s.planTransferCatch(pct, mins)));
-    } else {
-      catchRow.textContent = s.planTransferUnknown(mins);
-    }
-    content.appendChild(catchRow);
-  }
+  const minutes = changeMinutes(change);
+  content.appendChild(
+    el(
+      'span',
+      'interchange-label',
+      minutes === null
+        ? s.planChange(change.number, changePlace(change))
+        : minutes < 0
+          ? `${s.planChangeGone}, ${changePlace(change)}`
+          : s.planToChange(minutes, changePlace(change)),
+    ),
+  );
   const details = el('span', 'interchange-details');
   for (const [label, place] of [
     [s.planArrival, change.arrival],
@@ -1084,9 +1199,151 @@ function interchangeDetail(change: Interchange, transfer?: TransferReliability):
     details.appendChild(el('span', '', parts.join(', ')));
   }
   content.appendChild(details);
+  if (change.hasWalking) {
+    content.appendChild(
+      el('span', 'interchange-walk', `${s.planWalk} ${duration(change.walkingSeconds)}`),
+    );
+  }
+  if (retimed(change)) {
+    content.appendChild(el('span', 'interchange-catch is-unknown', s.planCatchRetimed));
+  } else if (transfer && transfer.catchProbability !== null) {
+    const catchRow = el('span', `interchange-catch is-${transfer.risk}`);
+    catchRow.textContent = s.planCatchIt(Math.round(transfer.catchProbability * 100));
+    content.appendChild(catchRow);
+  } else if (transfer) {
+    content.appendChild(el('span', 'interchange-catch is-unknown', s.planCatchUnknown));
+  }
   button.append(number, content);
-  row.appendChild(button);
+  row.append(button, missedBlock(itinerary, change));
   return row;
+}
+
+// ---------------------------------------------------------------------------
+// A missed change
+// ---------------------------------------------------------------------------
+
+/**
+ * What the rider would take instead. It costs a routing request, so it is asked
+ * for by hand, one change at a time, and never for a journey merely listed.
+ */
+function missedBlock(itinerary: Itinerary, change: Interchange): HTMLElement {
+  const block = el('div', 'missed');
+  block.dataset.missed = `${journeyIdentity(itinerary)}#${change.number}`;
+  fillMissed(block, itinerary, change);
+  return block;
+}
+
+function fillMissed(block: HTMLElement, itinerary: Itinerary, change: Interchange): void {
+  const s = t();
+  const key = block.dataset.missed!;
+  const entry = missed.get(key);
+  // One live region for the life of the block: a screen reader speaks a change
+  // to it, and often says nothing of a region that arrives already filled.
+  let out = block.querySelector<HTMLElement>('.missed-text');
+  if (!out) {
+    out = el('div', 'missed-text');
+    out.setAttribute('role', 'status');
+    block.appendChild(out);
+  }
+  out.innerHTML = '';
+  block.querySelector('.missed-ask')?.remove();
+  if (!entry || entry.status === 'error') {
+    if (entry) out.textContent = s.planFailed;
+    const ask = el('button', 'plan-page missed-ask', entry ? s.planTryAgain : s.planIfMissed);
+    ask.type = 'button';
+    ask.onclick = () => askMissed(key, itinerary, change);
+    block.appendChild(ask);
+  } else if (entry.status === 'loading') out.textContent = s.planLoading;
+  else {
+    out.appendChild(el('strong', '', s.planIfMissed));
+    out.appendChild(el('span', '', missedText(itinerary, change, entry.next)));
+  }
+}
+
+function missedText(itinerary: Itinerary, change: Interchange, next: Itinerary | null): string {
+  const s = t();
+  const legs = next?.legs.filter((l) => l.transit) ?? [];
+  const first = legs[0];
+  if (!next || !first) return s.planMissedNone;
+  const leaves = first.from.actual ?? first.from.scheduled ?? next.start;
+  const day = dayLabel(leaves, itinerary.start, first.from.tz);
+  const later = Math.round((next.end.getTime() - itinerary.end.getTime()) / 60000);
+  const last = next.legs[next.legs.length - 1];
+  // The router may send the rider elsewhere to board: then say where, and how.
+  const elsewhere =
+    first.from.name && stationKey(first.from.name) !== stationKey(change.departure.name);
+  const access = next.legs.slice(0, next.legs.indexOf(first));
+  const reach = access.reduce((sum, leg) => sum + leg.seconds, 0);
+  return [
+    s.planMissedNext(
+      first.line || first.mode,
+      [day, clockAt(leaves, first.from.tz)].filter(Boolean).join(' '),
+      first.from.track,
+    ),
+    elsewhere
+      ? s.planMissedFrom(
+          first.from.name,
+          reach ? duration(reach) : '',
+          access.some((leg) => isBike(leg)),
+        )
+      : '',
+    s.planMissedArrives(clockAt(next.end, last.to.tz), later),
+    legs.length > 1 ? s.planMissedChanges(legs.length - 1) : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function askMissed(key: string, itinerary: Itinerary, change: Interchange): void {
+  const state = host.state;
+  const { departure } = change;
+  const after = earliestAfterMissed(change);
+  if (!state.to || !after) return;
+  const ac = new AbortController();
+  missed.set(key, { status: 'loading', ac });
+  const update = () => {
+    for (const block of mount?.querySelectorAll<HTMLElement>('.missed') ?? []) {
+      if (block.dataset.missed !== key) continue;
+      const hadFocus = block.contains(document.activeElement);
+      fillMissed(block, itinerary, change);
+      // The button that had focus is gone; keep the keyboard where the answer is.
+      if (hadFocus) {
+        block.tabIndex = -1;
+        (block.querySelector('button') ?? block).focus({ preventScroll: true });
+      }
+    }
+  };
+  update();
+  plan(
+    {
+      from: {
+        name: departure.name,
+        lat: departure.lat,
+        lon: departure.lon,
+        stopId: departure.stopId,
+        area: '',
+        kind: 'STOP',
+      },
+      to: state.to,
+      time: after,
+      arriveBy: false,
+      modes: chosenModes(),
+      bike: { maxRideSeconds: state.bikeMinutes * 60, carriage: state.carriage },
+      exactTime: true,
+    },
+    ac.signal,
+  )
+    .then((r) => {
+      if (ac.signal.aborted) return;
+      const gone = itinerary.legs[change.departureIndex];
+      missed.set(key, { status: 'done', next: nextAfterMissed(r.itineraries, gone, after) });
+      update();
+    })
+    .catch(() => {
+      if (ac.signal.aborted) return;
+      missed.set(key, { status: 'error' });
+      update();
+    });
 }
 
 function fareBadgeText(fare: FareDisplay): string {
@@ -1099,7 +1356,11 @@ function fareBadgeText(fare: FareDisplay): string {
   return s.planPriceEstBadge(formatted);
 }
 
-function reliabilityPanel(reliability: JourneyReliability, meta: PunctualityFile): HTMLElement {
+function reliabilityPanel(
+  reliability: JourneyReliability,
+  meta: PunctualityFile,
+  changesMoved: boolean,
+): HTMLElement {
   const s = t();
   const box = el('section', 'itin-reliability');
   const firstLeg = reliability.legs[0];
@@ -1113,6 +1374,12 @@ function reliabilityPanel(reliability: JourneyReliability, meta: PunctualityFile
   box.appendChild(head);
 
   const { overall } = reliability;
+  // The journey's own figures fold in the planned change times; once those have
+  // moved, only what each leg usually does still holds.
+  if (changesMoved) {
+    box.appendChild(el('p', 'muted', s.planCatchRetimed));
+    return box;
+  }
   if (overall.onTime === null) {
     box.appendChild(el('p', 'muted', s.planReliabilityUnavailable));
     return box;
@@ -1181,36 +1448,34 @@ function reliabilityPanel(reliability: JourneyReliability, meta: PunctualityFile
   return box;
 }
 
-function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
+function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTMLElement {
   const s = t();
-  const wrap = el('div', `itin-wrap${host.state.selected === index ? ' open' : ''}`);
+  const open = expanded === index;
+  const selected = host.state.selected === index;
+  const wrap = el('div', `itin-wrap${open ? ' open' : ''}${selected ? ' selected' : ''}`);
 
   const row = el('button', 'itin');
   row.type = 'button';
   row.dataset.itinerary = String(index);
-  row.setAttribute('aria-expanded', String(host.state.selected === index));
+  row.setAttribute('aria-expanded', String(open));
+  if (selected) row.setAttribute('aria-current', 'true');
 
   const head = el('div', 'itin-head');
   const from = itinerary.legs[0]?.from;
   const to = itinerary.legs[itinerary.legs.length - 1]?.to;
+  const day = dayLabel(itinerary.start, result?.queryTime ?? itinerary.start, from?.tz ?? null);
+  if (day) head.append(el('span', 'itin-day', day));
+  const over = daysAfter(itinerary.start, itinerary.end, to?.tz ?? null);
   head.append(
     el(
       'span',
       'itin-span',
-      `${clockAt(itinerary.start, from?.tz ?? null)} → ${clockAt(itinerary.end, to?.tz ?? null)}`,
+      `${clockAt(itinerary.start, from?.tz ?? null)} → ${clockAt(itinerary.end, to?.tz ?? null)}${over ? ` +${over}` : ''}`,
     ),
   );
-  head.append(el('span', 'itin-dur', duration(itinerary.seconds)));
-  const view = journeyView(itinerary);
-  if (!itinerary.direct) {
-    const changes = view.interchanges.length;
-    const mixed = itinerary.legs.some((leg) => !leg.transit && leg.mode !== 'WALK');
-    const transfers = changes === 0 && mixed ? s.planNoTransitChanges : s.planTransfers(changes);
-    const riding = itinerary.bikeSeconds > 0 ? s.planRiding(duration(itinerary.bikeSeconds)) : '';
-    head.append(el('span', 'itin-transfers', [transfers, riding].filter(Boolean).join(', ')));
-  }
   const dTicket = isDeutschlandTicketEligible(itinerary);
   const fareDisplay = resolveItineraryFare(itinerary, bahnCard);
+  const tags: HTMLElement[] = [];
   if (fareDisplay) {
     const badge = el(
       'span',
@@ -1223,33 +1488,104 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
         ? `${s.planPriceEst(formatFareAmount(fareDisplay.amount, fareDisplay.currency), cardShort)} — ${s.planPriceEstNote}`
         : s.planPriceEstNote;
     }
-    head.append(badge);
+    tags.push(badge);
   }
-  if (dTicket) {
-    head.append(el('span', 'itin-fare is-dticket', s.planDTicketBadge));
-  }
+  if (dTicket) tags.push(el('span', 'itin-fare is-dticket', s.planDTicketBadge));
+  head.append(el('span', 'itin-dur', duration(itinerary.seconds)));
   row.appendChild(head);
+  row.appendChild(modeStrip(itinerary, axis));
 
-  if (itinerary.direct) {
-    const only = itinerary.legs[0];
-    row.appendChild(
-      el('div', 'itin-note', only && isBike(only) ? s.planWholeWayBike : s.planWholeWayWalk),
+  const reliability = reliabilityOf(itinerary);
+  const foot = el('div', 'itin-foot');
+  foot.appendChild(el('span', 'itin-transfers', changesText(itinerary)));
+  const verdict = reliability ? rowVerdict(reliability, journeyView(itinerary).interchanges) : null;
+  if (verdict) {
+    tags.unshift(
+      el(
+        'span',
+        `itin-verdict is-${verdict.tone}`,
+        verdict.kind === 'catch'
+          ? s.planRowCatch(verdict.percents)
+          : s.planLegOnTime(verdict.percents[0]),
+      ),
     );
-  } else {
-    row.appendChild(modeStrip(itinerary));
   }
+  if (tags.length) {
+    const side = el('span', 'itin-side');
+    side.append(...tags);
+    foot.appendChild(side);
+  }
+  row.appendChild(foot);
 
   row.onclick = () => {
-    host.state.selected = host.state.selected === index ? null : index;
+    if (expanded === index) {
+      expanded = null;
+      host.state.selected = null;
+    } else {
+      expanded = index;
+      host.state.selected = index;
+    }
     syncSharedJourney();
-    showSelected();
+    // Opening the journey already on the map must not move the map again.
+    if (!(selected && expanded === index)) showSelected();
     host.persist();
     redraw();
   };
   wrap.appendChild(row);
 
-  if (host.state.selected === index) {
+  if (open) {
+    const view = journeyView(itinerary);
     const ticket = bookingLink(itinerary);
+    const list = el('ul', 'leg-list');
+    const legRelByIndex = new Map(reliability?.legs.map((l) => [l.legIndex, l]) ?? []);
+    const transferRelByNum = new Map(reliability?.transfers.map((tr) => [tr.number, tr]) ?? []);
+    const transferWalks = new Set(
+      view.interchanges
+        .flatMap((c) => c.connectionIndices)
+        .filter((i) => view.legs[i]?.leg.mode === 'WALK'),
+    );
+    for (const leg of view.legs) {
+      if (transferWalks.has(leg.index)) continue;
+      list.appendChild(legDetail(leg, legRelByIndex.get(leg.index)));
+      const change = view.interchanges.find((c) => c.arrivalIndex === leg.index);
+      if (change)
+        list.appendChild(interchangeDetail(itinerary, change, transferRelByNum.get(change.number)));
+    }
+    // The arrival has no leg of its own, and a journey that does not say when
+    // it ends is not an itinerary.
+    const last = itinerary.legs[itinerary.legs.length - 1];
+    if (last) {
+      const end = el('li', 'leg leg-end');
+      end.append(
+        el('span', 'leg-time', last.to.actual ? clockAt(last.to.actual, last.to.tz) : ''),
+        el('span', 'leg-mark leg-mark-end'),
+        el('div', 'leg-body', resolvePlaceName(last.to.name, host.state.to?.name)),
+      );
+      list.appendChild(end);
+    }
+    wrap.appendChild(list);
+    if (!itinerary.direct) {
+      const instructions = el('details', 'journey-instructions');
+      instructions.append(
+        el('summary', '', s.planRouteInstructions),
+        el('p', 'journey-colour-note', s.planJourneyColours),
+      );
+      wrap.appendChild(instructions);
+    }
+    if (reliability && punctualityData) {
+      wrap.appendChild(
+        reliabilityPanel(reliability, punctualityData, view.interchanges.some(retimed)),
+      );
+    } else if (!itinerary.direct) {
+      wrap.appendChild(
+        el(
+          'p',
+          'itin-evidence',
+          `${s.planReliability}: ${punctualityPending ? s.loadingPunctuality : s.planReliabilityUnavailable}`,
+        ),
+      );
+    }
+
     if (
       !itinerary.direct &&
       (ticket || fareDisplay || itinerary.legs.some((leg) => leg.mode === 'COACH'))
@@ -1306,60 +1642,6 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
       !itinerary.legs.some((leg) => leg.mode === 'COACH')
     )
       wrap.appendChild(el('p', 'itin-evidence', `${s.planFare}: ${s.planPriceCheckOperator}`));
-    const reliability =
-      !itinerary.direct &&
-      punctualityData &&
-      !punctualityPending &&
-      !scoresMissing(itinerary, punctualityData)
-        ? assessItineraryReliability(itinerary, punctualityData)
-        : null;
-    if (reliability && punctualityData) {
-      wrap.appendChild(reliabilityPanel(reliability, punctualityData));
-    } else if (!itinerary.direct) {
-      wrap.appendChild(
-        el(
-          'p',
-          'itin-evidence',
-          `${s.planReliability}: ${punctualityPending ? s.loadingPunctuality : s.planReliabilityUnavailable}`,
-        ),
-      );
-    }
-
-    const list = el('ul', 'leg-list');
-    if (!itinerary.direct) {
-      const instructions = el('details', 'journey-instructions');
-      instructions.append(
-        el('summary', '', s.planRouteInstructions),
-        el('p', 'journey-colour-note', s.planJourneyColours),
-      );
-      wrap.appendChild(instructions);
-    }
-    const legRelByIndex = new Map(reliability?.legs.map((l) => [l.legIndex, l]) ?? []);
-    const transferRelByNum = new Map(reliability?.transfers.map((tr) => [tr.number, tr]) ?? []);
-    const transferWalks = new Set(
-      view.interchanges
-        .flatMap((c) => c.connectionIndices)
-        .filter((i) => view.legs[i]?.leg.mode === 'WALK'),
-    );
-    for (const leg of view.legs) {
-      if (transferWalks.has(leg.index)) continue;
-      list.appendChild(legDetail(leg, legRelByIndex.get(leg.index)));
-      const change = view.interchanges.find((c) => c.arrivalIndex === leg.index);
-      if (change) list.appendChild(interchangeDetail(change, transferRelByNum.get(change.number)));
-    }
-    // The arrival has no leg of its own, and a journey that does not say when
-    // it ends is not an itinerary.
-    const last = itinerary.legs[itinerary.legs.length - 1];
-    if (last) {
-      const end = el('li', 'leg leg-end');
-      end.append(
-        el('span', 'leg-time', last.to.actual ? clockAt(last.to.actual, last.to.tz) : ''),
-        el('span', 'leg-mark leg-mark-end'),
-        el('div', 'leg-body', resolvePlaceName(last.to.name, host.state.to?.name)),
-      );
-      list.appendChild(end);
-    }
-    wrap.appendChild(list);
   }
 
   return wrap;
@@ -1417,7 +1699,9 @@ function buildResults(): HTMLElement {
     box.appendChild(earlier);
   }
 
-  result.itineraries.forEach((it, i) => box.appendChild(itineraryRow(it, i)));
+  const axis = axisFor(result.itineraries, clockAt);
+  if (axis.ticks.length) box.appendChild(axisRow(axis));
+  result.itineraries.forEach((it, i) => box.appendChild(itineraryRow(it, i, axis)));
 
   if (result.laterCursor) {
     const later = el('button', 'plan-page', s.planLater);
@@ -1474,14 +1758,15 @@ function redraw(): void {
     const s = t();
     const summaryTime = replayTime ?? host.state.time;
     const when = summaryTime
-      ? `${host.state.arriveBy ? s.planArriveBy : s.planDepartAt} ${summaryTime.toLocaleString(navigator.language, { dateStyle: 'medium', timeStyle: 'short' })}`
+      ? `${host.state.arriveBy ? s.planArriveBy : s.planDepartAt} ${summaryTime.toLocaleString(navigator.language, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
       : s.planLeaveNow;
     const bike = host.state.bikeMinutes
       ? s.planBikeSummary(host.state.bikeMinutes)
       : s.planBikeNone;
-    summary.appendChild(el('p', 'muted', `${when}, ${bike}`));
-    const edit = el('button', 'plan-page plan-edit', t().planEditTrip);
+    summary.appendChild(el('p', 'muted', `${when} · ${bike}`));
+    const edit = el('button', 'plan-page plan-edit', t().planEdit);
     edit.type = 'button';
+    edit.setAttribute('aria-label', t().planEditTrip);
     edit.onclick = () => {
       formCollapsed = false;
       redraw();
@@ -1489,8 +1774,9 @@ function redraw(): void {
     };
     summary.appendChild(edit);
     if (status !== 'error' && status !== 'empty') {
-      const refresh = el('button', 'plan-page plan-refresh', t().planRefresh);
+      const refresh = el('button', 'plan-page plan-refresh', t().planRefreshShort);
       refresh.type = 'button';
+      refresh.setAttribute('aria-label', t().planRefresh);
       refresh.setAttribute('aria-disabled', String(status === 'loading'));
       refresh.onclick = () => {
         if (status !== 'loading') runPlan(undefined, { refresh: true });
@@ -1561,7 +1847,7 @@ export function setPlannerPlace(which: 'from' | 'to', place: Place): void {
   else host.state.to = place;
   fieldText[which] = place.name;
   host.persist();
-  if (host.state.from && host.state.to) query();
+  if (host.state.from && host.state.to) query(onPhone());
   else redraw();
 }
 
@@ -1574,6 +1860,7 @@ export function restorePlannerResult(): void {
 export function clearPlannerSelection(): void {
   if (!host) return;
   host.state.selected = null;
+  expanded = null;
   syncSharedJourney();
   host.persist();
   showSelected();
@@ -1583,8 +1870,9 @@ export function clearPlannerSelection(): void {
 /** Select an itinerary by index (e.g. clicking an alternative route on the map). */
 export function selectPlannerItinerary(index: number): void {
   if (!host || !result || index < 0 || index >= result.itineraries.length) return;
-  if (host.state.selected === index) return;
+  if (host.state.selected === index && expanded === index) return;
   host.state.selected = index;
+  expanded = index;
   syncSharedJourney();
   showSelected();
   host.persist();
@@ -1602,6 +1890,11 @@ export function focusPlannerPart(focus: JourneyFocus): void {
     host.onFocus(null);
     syncFocusedPart();
     return;
+  }
+  // The map can be tapped while every row is closed: open the one it draws.
+  if (expanded === null && host.state.selected !== null) {
+    expanded = host.state.selected;
+    redraw();
   }
   selectPart(focus);
   if (focusedPart) {
@@ -1621,5 +1914,5 @@ export function planAlternative(from: Place, to: Place, day: string, departure: 
   fieldText.from = from.name;
   fieldText.to = to.name;
   host.persist();
-  query();
+  query(onPhone());
 }

@@ -57,6 +57,8 @@ export interface ChromeOptions {
   onToggleMode: (mode: Mode, on: boolean) => void;
   onOperators: (filter: OperatorFilter) => void;
   onToggleClosures: (on: boolean) => void;
+  /** One zoom step in or out, for the buttons a phone keeps under the legend. */
+  onZoom: (step: 1 | -1) => void;
   /** Ask for a different sheet size: peek, working, reading or map-only. */
   onSheetMode: (mode: ChromeMode) => void;
   /** Back from map-only to the size the sheet had before. */
@@ -994,7 +996,7 @@ function buildLegend(searchBox: HTMLElement): HTMLDetailsElement {
   const content = el('div', 'filter-content');
   const operators = el('details', 'legend-operators');
   operators.append(el('summary', '', s.operators), buildOperators());
-  content.append(buildModes(), buildClosures(), operators);
+  content.append(buildMapActions(), buildModes(), buildClosures(), operators);
   details.append(summary, content);
 
   content.addEventListener(
@@ -1021,6 +1023,26 @@ function buildLegend(searchBox: HTMLElement): HTMLDetailsElement {
   });
   syncFilterSummary();
   return details;
+}
+
+/** Zoom and full screen for a finger that cannot pinch; CSS shows them on phones. */
+function buildMapActions(): HTMLElement {
+  const s = t();
+  const row = el('div', 'map-actions');
+  const button = (label: string, run: () => void) => {
+    const b = el('button', 'chip', label);
+    b.type = 'button';
+    b.onclick = run;
+    row.appendChild(b);
+  };
+  button(s.zoomIn, () => opts.onZoom(1));
+  button(s.zoomOut, () => opts.onZoom(-1));
+  if (document.fullscreenEnabled)
+    button(s.fullScreen, () => {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void document.body.requestFullscreen();
+    });
+  return row;
 }
 
 /**

@@ -414,6 +414,22 @@ async function journeyLegibility(page) {
             waitUntil: 'load',
           });
           await ready(page);
+          await page.waitForSelector('.itin');
+          eq(
+            await page.locator('.leg-list').count(),
+            0,
+            'a fresh search lists every journey closed, to be compared',
+          );
+          eq(
+            await page.locator('.itin-strip').count(),
+            2,
+            'each journey has a bar on the shared clock',
+          );
+          check(
+            (await page.locator('.itin-transfers').first().textContent()).includes('to change'),
+            'the row says how long the changes are',
+          );
+          await page.locator('.itin').first().click();
           await page.waitForSelector('.interchange-select');
           check(await page.locator('.plan-edit').isVisible(), 'completed trip has an edit control');
           check(await page.locator('.plan-form').isHidden(), 'results take priority over the form');
@@ -661,6 +677,7 @@ async function journeyLegibility(page) {
         await page.click('.plan-submit');
         await page.waitForSelector('.itin');
         eq(planRequests, initialRequests, 'ordinary submit reuses a fresh result');
+        await page.locator('.itin').first().click();
 
         const changedLeg = {
           ...leg('REGIONAL_RAIL', east, destination, '09:10', '10:00', 3000),
@@ -700,7 +717,7 @@ async function journeyLegibility(page) {
         releaseRefresh();
         heldResponse = null;
         await page
-          .locator('.itin .badge')
+          .locator('.itin .itin-long')
           .filter({ hasText: /\bRE9$/ })
           .waitFor();
         check(
@@ -873,8 +890,11 @@ async function journeyLegibility(page) {
         const expectedTime = await page.evaluate(
           (time) =>
             new Date(time).toLocaleString(navigator.language, {
-              dateStyle: 'medium',
-              timeStyle: 'short',
+              weekday: 'short',
+              day: 'numeric',
+              month: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
             }),
           actualTime,
         );
@@ -885,9 +905,7 @@ async function journeyLegibility(page) {
 
         laterBody = body;
         await page.reload();
-        await page
-          .getByText('This shared journey is no longer available.', { exact: false })
-          .waitFor();
+        await page.getByText('Could not verify shared journey', { exact: false }).waitFor();
         eq(
           await page.locator('.itin[aria-expanded="true"]').count(),
           0,
@@ -903,6 +921,126 @@ async function journeyLegibility(page) {
     await page.unroute('**/api/v1/plan?**', handler);
     await page.emulateMedia({ reducedMotion: null });
     await page.setViewportSize({ width: 1280, height: 900 });
+  }
+}
+
+/** A real touch phone: narrow and coarse, which a resized desktop page is not. */
+async function phone(browser) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  const at = (clock) => `2027-01-12T${clock}:00+01:00`;
+  const stop = (name, lat, track) => ({
+    name,
+    stopId: name,
+    lat,
+    lon: 9.7,
+    track,
+    tz: 'Europe/Berlin',
+  });
+  const rail = (line, from, to, start, end) => ({
+    mode: 'REGIONAL_RAIL',
+    routeShortName: line,
+    tripId: line,
+    duration: (Date.parse(at(end)) - Date.parse(at(start))) / 1000,
+    from: { ...from, departure: at(start) },
+    to: { ...to, arrival: at(end) },
+  });
+  const itinerary = (legs, start, end) => ({
+    startTime: at(start),
+    endTime: at(end),
+    duration: (Date.parse(at(end)) - Date.parse(at(start))) / 1000,
+    legs,
+  });
+  const a = stop('Aville', 52.4);
+  const b = stop('Bstadt', 52.0, '2');
+  const c = stop('Cdorf', 51.6);
+  let plans = 0;
+  await context.route('**/api/v1/geocode?**', (route) => {
+    const text = new URL(route.request().url()).searchParams.get('text');
+    return route.fulfill({
+      json: [{ type: 'ADDRESS', name: text, lat: 52.2, lon: 9.7, country: 'DE' }],
+    });
+  });
+  await context.route('**/api/v1/plan?**', (route) => {
+    plans++;
+    const missed = new URL(route.request().url()).searchParams.get('fromPlace') === 'Bstadt';
+    return route.fulfill({
+      json: {
+        itineraries: missed
+          ? [itinerary([rail('RE9', b, c, '10:30', '11:30')], '10:30', '11:30')]
+          : [
+              itinerary(
+                [rail('RE1', a, b, '09:00', '09:30'), rail('RE2', b, c, '10:10', '11:00')],
+                '09:00',
+                '11:00',
+              ),
+            ],
+      },
+    });
+  });
+  try {
+    await testCase('phone: journeys show as soon as both places are chosen', async () => {
+      await page.goto(`${BASE}?tab=plan&at=2027-01-12T08:00:00Z`);
+      await ready(page);
+      for (const name of ['from', 'to']) {
+        const field = page.locator(`.plan-field input[name="${name}"]`);
+        await field.tap();
+        await field.fill(name === 'from' ? 'Aville' : 'Cdorf');
+        await page.locator(`#plan-${name}-suggestions .plan-suggestion`).tap();
+      }
+      await page.locator('.itin').waitFor();
+      check(await page.locator('.plan-form').isHidden(), 'the finished form folds away');
+      const box = await page.locator('.itin').boundingBox();
+      check(!!box && box.y + box.height <= 844, 'the journey is on screen', JSON.stringify(box));
+      eq(
+        await page.evaluate(() => document.activeElement?.tagName === 'INPUT'),
+        false,
+        'no field keeps the keyboard up',
+      );
+      check(
+        (await page.locator('.itin-transfers').textContent()).includes('40 min to change'),
+        'the row says the time there is to change',
+      );
+      check(
+        await page.locator('.maplibregl-ctrl-zoom-in').isHidden(),
+        'pinch replaces the zoom buttons',
+      );
+      await page.locator('.itin').tap();
+      eq(plans, 1, 'a missed change is not asked about unbidden');
+      const ask = page.getByRole('button', { name: 'If you miss it' });
+      const target = await ask.boundingBox();
+      check(!!target && target.height >= 44, 'the request is a 44 px target');
+      await ask.tap();
+      await page.locator('.missed-text strong').waitFor();
+      eq(plans, 2, 'one request for one tap');
+      check(
+        /RE9 at 10:30.*Arrives 11:30, 30 min later/.test(
+          await page.locator('.missed-text').textContent(),
+        ),
+        'the next workable connection is named',
+      );
+    });
+
+    await testCase('phone: directions from a station also leave the keyboard down', async () => {
+      await page.goto(`${BASE}?tab=explore&from=~52.40000~9.70000~Aville`);
+      await ready(page);
+      await page.locator('#sidebar input, .map-tools input').first().fill('Hannover Hbf');
+      await page.locator('#sidebar .results .line-row[data-stop]').first().tap();
+      await page.getByRole('button', { name: 'To here' }).tap();
+      await page.locator('.itin').waitFor();
+      check(await page.locator('.plan-form').isHidden(), 'the finished form folds away');
+      eq(
+        await page.evaluate(() => document.activeElement?.tagName === 'INPUT'),
+        false,
+        'no field keeps the keyboard up',
+      );
+    });
+  } finally {
+    await context.close();
   }
 }
 
@@ -1025,7 +1163,8 @@ async function run(page) {
       const m = window.__map;
       return {
         transit: m.queryRenderedFeatures({ layers: ['itinerary-transit'] }).length,
-        ends: m.queryRenderedFeatures({ layers: ['itinerary-ends'] }).length,
+        ends: m.queryRenderedFeatures({ layers: ['itinerary-origin-ring', 'itinerary-dest'] })
+          .length,
         dimmed: m.getPaintProperty('route-regional', 'line-opacity'),
       };
     });
@@ -1039,6 +1178,7 @@ async function run(page) {
   });
 
   await testCase('a leg says what it cannot promise about bikes', async () => {
+    if (!(await page.locator('.leg-list').count())) await page.locator('.itin').first().click();
     await page.waitForSelector('.leg-list .leg', { timeout: 10000 });
     const flags = await page.$$eval('.leg-flags', (n) => n.map((x) => x.textContent).join(' | '));
     // `bikesAllowed: false` and "the feed did not say" are indistinguishable in
@@ -1109,6 +1249,7 @@ page.on('pageerror', (err) => console.error('[page error]', err.message));
 console.log(`planner e2e against ${BASE}${RELAY ? ' (API relayed through Node)' : ''}\n`);
 if (!JOURNEY_ONLY) await autocomplete(page);
 if (!AUTOCOMPLETE_ONLY) await journeyLegibility(page);
+if (!AUTOCOMPLETE_ONLY) await phone(browser);
 if (!AUTOCOMPLETE_ONLY && !JOURNEY_ONLY) await run(page);
 await browser.close();
 

@@ -2961,6 +2961,42 @@ body.chrome-hidden .map-tools {
   }
 }
 
+.plan-trip-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 6px;
+}
+.plan-trip-summary > strong,
+.plan-trip-summary > p {
+  grid-column: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.plan-trip-summary > strong {
+  text-wrap: balance;
+}
+.plan-trip-summary > .plan-edit,
+.plan-trip-summary > .plan-refresh {
+  grid-row: 1 / span 2;
+  min-height: 36px;
+  padding: 6px 8px;
+  border-style: solid;
+}
+.plan-trip-summary > .plan-edit {
+  grid-column: 2;
+}
+.plan-trip-summary > .plan-refresh {
+  grid-column: 3;
+}
+@media (pointer: coarse) {
+  .plan-trip-summary > .plan-edit,
+  .plan-trip-summary > .plan-refresh {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 /* --- results -------------------------------------------------------------- */
 
 .plan-results {
@@ -3012,11 +3048,19 @@ body.chrome-hidden .map-tools {
   border-color: var(--accent);
 }
 
+.itin-wrap.selected {
+  border-color: var(--accent);
+}
+.itin-wrap.selected:not(.open) {
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+
 .itin {
   display: block;
   width: 100%;
   padding: 8px 9px;
   text-align: left;
+  color: var(--ink);
   background: none;
   border: 0;
   font: inherit;
@@ -3029,63 +3073,139 @@ body.chrome-hidden .map-tools {
   align-items: baseline;
   gap: 4px 8px;
 }
+.itin-day {
+  flex-basis: 100%;
+  font-size: 12px;
+  font-weight: 600;
+}
 .itin-dur {
+  margin-left: auto;
   font-size: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .itin-span {
-  flex: 1 0 auto;
   font-size: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.itin-transfers {
-  flex-basis: 100%;
-  font-size: 13px;
-  color: var(--muted);
-}
-
-/* The strip is the row a rider reads instead of the duration - what you would
-   actually be sitting on, in order. */
-.itin-strip {
+.itin-foot {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 3px;
-  margin-top: 6px;
-}
-.itin-join {
-  width: 6px;
-  height: 1px;
-  background: var(--grey);
-}
-
-.itin-street {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 5px;
-  font-size: 12px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  border: 1px solid var(--grey);
-  border-radius: 2px;
-  color: var(--muted);
-}
-
-.itin-street.is-bike {
-  border-color: var(--bike-colour);
-  color: var(--bike-colour);
-}
-
-.itin-note {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
   margin-top: 5px;
+  font-size: 13px;
+}
+.itin-transfers {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.itin-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  gap: 2px;
+}
+.itin-verdict {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.itin-verdict.is-good,
+.interchange-catch.is-comfortable {
+  color: #1d6b35;
+}
+.itin-verdict.is-fair,
+.interchange-catch.is-tight {
+  color: #7a5800;
+}
+.itin-verdict.is-poor,
+.interchange-catch.is-risky {
+  color: #a52a12;
+}
+
+/* One clock across every row: the same padding on the axis and the bars. */
+.itin-axis {
+  position: relative;
+  height: 16px;
+  margin: 0 10px;
+  border-bottom: 1px solid var(--grey);
   font-size: 11px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.itin-tick {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+/* What you would be sitting on, and when. */
+.itin-strip {
+  position: relative;
+  height: 20px;
+  margin-top: 6px;
+}
+.itin-strip > * {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  min-width: 3px;
+}
+.itin-strip > .badge {
+  container-type: inline-size;
+  margin: 0;
+  padding: 0 1px;
+  text-align: center;
+  box-sizing: border-box;
+  border-radius: 3px;
+  border-right: 1px solid var(--panel);
+  font-size: 11px;
+  line-height: 20px;
+}
+/* A narrow bar says the number alone; the full name is in the open journey. */
+.itin-short {
+  display: none;
+}
+@container (max-width: 58px) {
+  /* Still read aloud: "1" alone would not say whether it is the RE or the S. */
+  .itin-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .itin-short {
+    display: inline;
+    font-size: 10px;
+    letter-spacing: -0.02em;
+  }
+}
+/* A short walk is only its dotted stub. */
+@container (max-width: 14px) {
+  .itin-street > svg {
+    display: none;
+  }
+}
+.itin-street {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  border-bottom: 2px dotted var(--muted);
+}
+.itin-street > svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+.itin-street.is-bike {
+  color: var(--bike-colour);
+  border-bottom: 2px dashed var(--bike-colour);
 }
 
 /* --- the leg list --------------------------------------------------------- */
@@ -3288,8 +3408,8 @@ body.chrome-hidden .map-tools {
   align-items: center;
   gap: 5px;
   margin-top: 4px;
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
@@ -3374,7 +3494,8 @@ body.chrome-hidden .map-tools {
 }
 
 .interchange-label {
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .interchange-details,
@@ -3389,6 +3510,26 @@ body.chrome-hidden .map-tools {
   .leg-select,
   .interchange-select,
   .itin {
+    min-height: 44px;
+  }
+}
+
+.missed {
+  padding: 4px 4px 0 8px;
+  font-size: 12px;
+}
+.missed-text > * {
+  display: block;
+}
+.missed-text:not(:empty) {
+  margin-bottom: 4px;
+}
+.missed-ask {
+  min-height: 32px;
+  padding: 4px 10px;
+}
+@media (pointer: coarse) {
+  .missed-ask {
     min-height: 44px;
   }
 }
@@ -3840,17 +3981,6 @@ details.filter-disclosure > summary:focus-visible,
   font-weight: 500;
 }
 
-.plan-trip-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.plan-trip-summary strong,
-.plan-trip-summary p {
-  flex-basis: 100%;
-  margin: 0;
-}
 .journey-instructions {
   margin: 2px 9px;
   font-size: 12px;
@@ -3868,14 +3998,6 @@ details.filter-disclosure > summary:focus-visible,
 .itin-ticket-link svg {
   vertical-align: middle;
 }
-.plan-trip-summary strong {
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-.plan-trip-summary .plan-page {
-  flex: 1;
-  border-style: solid;
-}
 .journey-instructions summary {
   padding: 8px 0;
   font-size: 13px;
@@ -3885,14 +4007,6 @@ details.filter-disclosure > summary:focus-visible,
   color: var(--muted);
   margin: 4px 9px;
   font-size: 13px;
-}
-
-.itin-strip .badge {
-  padding: 5px 6px;
-}
-.itin-strip .is-walk {
-  color: var(--ink);
-  background: var(--ground);
 }
 
 .work-clock,
@@ -4056,4 +4170,36 @@ details.filter-disclosure > summary:focus-visible,
   grid-column: 1 / -1;
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+
+/* On a phone pinching zooms, so the map keeps only what a finger cannot do: the
+   location button, and the compass while the map is turned. Zoom and full screen
+   stay reachable as buttons under Layers & legend. */
+.map-actions {
+  display: none;
+}
+@media (max-width: 820px) and (pointer: coarse) {
+  /* Map-only view folds the legend away too, so there the buttons stay. */
+  body:not(.chrome-hidden)
+    :is(
+      .maplibregl-ctrl-group:has(.maplibregl-ctrl-fullscreen, .maplibregl-ctrl-shrink),
+      .maplibregl-ctrl-group:has(.maplibregl-ctrl-compass),
+      .maplibregl-ctrl-group .maplibregl-ctrl-zoom-in,
+      .maplibregl-ctrl-group .maplibregl-ctrl-zoom-out
+    ) {
+    display: none;
+  }
+  body:not(.chrome-hidden) .map-turned .maplibregl-ctrl-group:has(.maplibregl-ctrl-compass) {
+    display: block;
+  }
+  .map-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .map-actions button {
+    flex: 1;
+    min-height: 44px;
+  }
 }
