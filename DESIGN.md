@@ -302,6 +302,12 @@ never covers it. Close to its time, the journey leads with a pale blue box givin
 the next action large and the countdown under it; the current step is tinted and
 tagged **Now**, finished ones go grey but stay at full opacity.
 
+A journey in the list carries the same struck-through times at both ends, with
+"Leaves 30 min late" or "Arrives 16 min late" under them. A journey that starts on
+foot keeps its start time and names the late service instead ("RE1 leaves 30 min
+late"). While a service is late beyond the punctuality threshold, its past score
+reads "usually 81% on time" in grey with no colour swatch.
+
 "Updated 3 min ago" always stands with an open journey. A failed update keeps the
 old times and says so beside their age.
 

@@ -5,6 +5,8 @@ import {
   changeRoom,
   changesState,
   journeyProblems,
+  journeyTiming,
+  offToday,
   platformExpected,
   spareMinutes,
   stopTiming,
@@ -117,4 +119,44 @@ test('the row speaks for the worst change, a short one named with its walk', () 
   assert.equal(both.kind === 'short' && both.change, shorter);
   assert.equal(both.kind === 'short' && both.others, 1);
   assert.equal(changesState([short, change('18:18', '18:17', 5)]).kind, 'gone');
+});
+
+test('a journey is late by what its first and last services are', () => {
+  const late = leg('A', ['18:05', '18:35'], 'B', ['19:00', '19:30'], { realTime: true });
+  const onward = leg('B', '19:40', 'C', ['20:00', '20:16'], { realTime: true });
+  const direct = journeyTiming(evening([late, onward]));
+  assert.deepEqual([direct.from.state, direct.from.minutes, direct.after], ['late', 30, null]);
+  // The walk from the last stop has moved with the train.
+  const walked = journeyTiming(evening([late, onward, walk('C', 'Home', '20:16', 5)]));
+  assert.deepEqual([walked.to.state, walked.to.minutes], ['late', 16]);
+  assert.equal(walked.to.planned?.getTime(), at('20:05').getTime());
+});
+
+test('where the journey starts on foot the delay is the first service’s', () => {
+  const bus = leg('A', ['18:05', '18:35'], 'B', '19:00', { realTime: true });
+  const { from, after } = journeyTiming(evening([walk('Home', 'A', '18:00', 5), bus]));
+  assert.deepEqual([from.minutes, after], [30, bus]);
+});
+
+test('without a live report a journey claims no delay', () => {
+  for (const extra of [{}, { realTime: true, cancelled: true }]) {
+    const { from, to } = journeyTiming(
+      evening([leg('A', ['18:05', '18:35'], 'B', ['19:00', '19:30'], extra)]),
+    );
+    assert.deepEqual([from.state, to.state], ['planned', 'planned']);
+  }
+});
+
+test('past punctuality gives way only to a cancellation or a real delay', () => {
+  const late = (arrives: string, extra = { realTime: true }) =>
+    leg('A', '18:00', 'B', ['19:00', arrives], extra);
+  assert.ok(!offToday(late('19:05'), 6));
+  assert.ok(offToday(late('19:06'), 6));
+  assert.ok(!offToday(late('19:30', { realTime: false }), 6));
+  assert.ok(offToday(leg('A', '18:00', 'B', '19:00', { cancelled: true }), 6));
+});
+
+test('a journey walked all the way has nothing to be late', () => {
+  const { from, to, after } = journeyTiming(evening([walk('A', 'B', '18:00', 20)]));
+  assert.deepEqual([from.time, to.time, after], [null, null, null]);
 });

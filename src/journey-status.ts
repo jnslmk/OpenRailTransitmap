@@ -41,6 +41,56 @@ export function stopTiming(place: LegPlace, live: boolean): StopTiming {
   };
 }
 
+export interface JourneyTiming {
+  /** The first service leaving. */
+  from: StopTiming;
+  /** The journey's end, which the way from the last stop moves with. */
+  to: StopTiming;
+  /**
+   * The first service, where the journey starts on the way to it: that start
+   * need not move when the service is late, so the delay is the service's.
+   */
+  after: Leg | null;
+}
+
+/** How late the journey leaves and arrives, by its first and last services. */
+export function journeyTiming(itinerary: Itinerary): JourneyTiming {
+  const { legs, end } = itinerary;
+  const services = legs.filter((leg) => leg.transit);
+  const reports = (leg: Leg | undefined) => !!leg?.realTime && !leg.cancelled;
+  const first = services[0];
+  const last = services[services.length - 1];
+  // Walked or cycled all the way: nothing runs, so nothing runs late.
+  if (!first) {
+    const nothing: StopTiming = { planned: null, time: null, state: 'planned', minutes: 0 };
+    return { from: nothing, to: nothing, after: null };
+  }
+  const { scheduled, actual } = last.to;
+  const moved = scheduled && actual ? actual.getTime() - scheduled.getTime() : 0;
+  return {
+    from: stopTiming(first.from, reports(first)),
+    to: stopTiming(
+      { ...last.to, scheduled: new Date(end.getTime() - moved), actual: end },
+      reports(last),
+    ),
+    after: legs[0] !== first ? first : null,
+  };
+}
+
+/**
+ * Whether live data says this service is not running as usual: cancelled, or
+ * late enough (`minutes`) that it would no longer count as on time. Past
+ * punctuality then says nothing about today.
+ */
+export function offToday(leg: Leg, minutes: number): boolean {
+  if (!leg.transit) return false;
+  if (leg.cancelled) return true;
+  return [leg.from, leg.to].some((place) => {
+    const timing = stopTiming(place, leg.realTime);
+    return timing.state === 'late' && timing.minutes >= minutes;
+  });
+}
+
 export const walkMinutes = (change: Interchange): number => Math.round(change.walkingSeconds / 60);
 
 /** Minutes left at a change once the walk is done; null without both times. */

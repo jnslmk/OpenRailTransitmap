@@ -365,6 +365,9 @@ export interface Strings {
   planDelayed: (mins: number) => string;
   planEarly: (mins: number) => string;
   planOnTime: string;
+  planLeaves: (how: string) => string;
+  planArrives: (how: string) => string;
+  planServiceLeaves: (line: string, how: string) => string;
   planPlannedTimes: string;
   planPlannedSpoken: string;
   planExpectedSpoken: string;
@@ -464,6 +467,8 @@ export interface Strings {
   planMissedChanges: (n: number) => string;
   planMissedFrom: (station: string, reach: string, bike: boolean) => string;
   planLegOnTime: (pct: number) => string;
+  planUsuallyOnTime: (pct: number) => string;
+  planReliabilityNotToday: string;
   planReliabilityPartial: (scored: number, total: number) => string;
   planReliabilityUnavailable: string;
   planReliabilityAdjustedNote: string;
@@ -1071,6 +1076,9 @@ const STRINGS: Strings = {
   planDelayed: (mins) => `${mins} min late`,
   planEarly: (mins) => `${mins} min early`,
   planOnTime: 'On time',
+  planLeaves: (how) => `Leaves ${how}`,
+  planArrives: (how) => `Arrives ${how}`,
+  planServiceLeaves: (line, how) => `${line} leaves ${how}`,
   planPlannedTimes: 'planned times',
   planPlannedSpoken: 'planned ',
   planExpectedSpoken: ', now expected ',
@@ -1198,6 +1206,8 @@ const STRINGS: Strings = {
     `From ${station}${reach ? `, ${reach} ${bike ? 'by bike' : 'on foot'}` : ''}.`,
   planMissedChanges: (n) => (n === 1 ? '1 change.' : `${n} changes.`),
   planLegOnTime: (pct) => `${pct}% on time`,
+  planUsuallyOnTime: (pct) => `usually ${pct}% on time`,
+  planReliabilityNotToday: 'From past timetables. Today’s delay is not counted.',
   planReliabilityPartial: (scored, total) => `${scored} of ${total} legs scored`,
   planReliabilityUnavailable: 'No reliability data',
   planReliabilityAdjustedNote: 'Adjusted by time of day and weekday',

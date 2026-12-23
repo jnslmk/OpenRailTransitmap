@@ -122,6 +122,10 @@ import {
   plannedChangeMinutes,
   platformExpected,
   stopTiming,
+  journeyTiming,
+  offToday,
+  type JourneyTiming,
+  type StopTiming,
   walkMinutes,
   type JourneyProblem,
 } from './journey-status.ts';
@@ -1691,6 +1695,40 @@ function punctualityColour(onTime: number): string {
   return `hsl(${hue} 70% 42%)`;
 }
 
+/** Late enough, or cancelled, that past punctuality says nothing about today. */
+const offTimetable = (leg: Leg): boolean =>
+  !!punctualityData && offToday(leg, punctualityData.onTimeThresholdMin);
+
+/** One end of a journey in the list: the planned time struck through beside the live one. */
+function rowTime({ planned, time, state }: StopTiming, tz: string | null): Node {
+  const s = t();
+  const clock = clockAt(time!, tz);
+  if (state === 'planned' || state === 'onTime') return document.createTextNode(clock);
+  const out = document.createDocumentFragment();
+  out.append(
+    el('span', 'sr-only', s.planPlannedSpoken),
+    el('s', 'itin-was', clockAt(planned!, tz)),
+    el('span', 'sr-only', s.planExpectedSpoken),
+    ' ',
+    el('strong', `leg-clock is-${state}`, clock),
+  );
+  return out;
+}
+
+/** How late or early the journey runs, in words, or null if on time or unknown. */
+function rowStatus({ from, to, after }: JourneyTiming): HTMLElement | null {
+  const s = t();
+  const line = el('div', 'itin-running');
+  const say = (timing: StopTiming, words: (how: string) => string) => {
+    if (timing.state !== 'late' && timing.state !== 'early') return;
+    const off = timing.state === 'late' ? s.planDelayed : s.planEarly;
+    line.appendChild(el('span', `leg-status is-${timing.state}`, words(off(timing.minutes))));
+  };
+  say(from, after ? (how) => s.planServiceLeaves(after.line || after.mode, how) : s.planLeaves);
+  say(to, s.planArrives);
+  return line.childElementCount ? line : null;
+}
+
 /** The planned time, and the live one under it when they differ. */
 function timeCell(place: LegPlace, live: boolean): HTMLElement {
   const s = t();
@@ -1891,7 +1929,9 @@ function legDetail(
       const pill = el('span', 'flag flag-reliability');
       const dot = el('span', 'punct-swatch');
       dot.style.backgroundColor = punctualityColour(rel.onTime);
-      pill.append(dot, el('span', '', s.planLegOnTime(pct)));
+      // Today's running outranks the record, which is then said to be one.
+      if (offTimetable(leg)) pill.append(el('span', '', s.planUsuallyOnTime(pct)));
+      else pill.append(dot, el('span', '', s.planLegOnTime(pct)));
       const stationHint = [rel.fromStation, rel.toStation].filter(Boolean).join(' → ');
       if (stationHint) pill.title = stationHint;
       flags.appendChild(pill);
@@ -2453,13 +2493,17 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   const day = dayLabel(itinerary.start, result?.queryTime ?? itinerary.start, from?.tz ?? null);
   if (day) head.append(el('span', 'itin-day', day));
   const over = daysAfter(itinerary.start, itinerary.end, to?.tz ?? null);
-  head.append(
-    el(
-      'span',
-      'itin-span',
-      `${clockAt(itinerary.start, from?.tz ?? null)} → ${clockAt(itinerary.end, to?.tz ?? null)}${over ? ` +${over}` : ''}`,
-    ),
+  const timing = journeyTiming(itinerary);
+  const span = el('span', 'itin-span');
+  span.append(
+    timing.after || !timing.from.time
+      ? clockAt(itinerary.start, from?.tz ?? null)
+      : rowTime(timing.from, from?.tz ?? null),
+    ' → ',
+    timing.to.time ? rowTime(timing.to, to?.tz ?? null) : clockAt(itinerary.end, to?.tz ?? null),
+    over ? ` +${over}` : '',
   );
+  head.append(span);
   const dTicket = isDeutschlandTicketEligible(itinerary);
   const fareDisplay = resolveItineraryFare(itinerary, bahnCard);
   const tags: HTMLElement[] = [];
@@ -2483,6 +2527,8 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   chevron.classList.add('itin-chevron');
   head.appendChild(chevron);
   row.appendChild(head);
+  const running = rowStatus(timing);
+  if (running) row.appendChild(running);
   row.appendChild(modeStrip(itinerary));
 
   // How often it runs on time says nothing of a day it does not run.
@@ -2496,13 +2542,16 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   foot.appendChild(el('span', `itin-transfers${broken ? ' is-bad' : ''}`, changesText(itinerary)));
   const verdict = reliability ? rowVerdict(reliability, journeyView(itinerary).interchanges) : null;
   if (verdict) {
+    const past = verdict.kind === 'onTime' && itinerary.legs.some(offTimetable);
     tags.unshift(
       el(
         'span',
-        `itin-verdict is-${verdict.tone}`,
+        `itin-verdict is-${past ? 'past' : verdict.tone}`,
         verdict.kind === 'catch'
           ? s.planRowCatch(verdict.percents)
-          : s.planLegOnTime(verdict.percents[0]),
+          : past
+            ? s.planUsuallyOnTime(verdict.percents[0])
+            : s.planLegOnTime(verdict.percents[0]),
       ),
     );
   }
@@ -2641,7 +2690,10 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
       wrap.appendChild(instructions);
     }
     if (reliability && punctualityData) {
-      wrap.appendChild(reliabilityPanel(reliability, punctualityData, view.interchanges));
+      const panel = reliabilityPanel(reliability, punctualityData, view.interchanges);
+      if (itinerary.legs.some(offTimetable))
+        panel.querySelector('.punct-head')?.after(el('p', 'muted', s.planReliabilityNotToday));
+      wrap.appendChild(panel);
     } else if (!itinerary.direct && !cancelled) {
       wrap.appendChild(
         el(
@@ -3302,10 +3354,10 @@ function nowWords(
 }
 
 /**
- * Ask how the open journey is running. Unasked, only on coming back to the page,
- * only near its time, and only once its times are stale; never two at once. The
- * list, the scroll and the keyboard stay put, and a failure leaves the old times
- * standing with their age beside them.
+ * Ask how the open journey is running. Unasked, only while the planner is on
+ * screen, near the journey's time, and once its times are stale; never two at
+ * once. The list, the scroll and the keyboard stay put, and a failure leaves the
+ * old times standing with their age beside them.
  */
 function refreshOpen(asked = false): void {
   const itinerary = openItinerary();
@@ -3376,13 +3428,14 @@ function watchClock(): void {
   if (watching) return;
   watching = true;
   const tick = () => {
-    if (!document.hidden && openItinerary()) keepingPlace(() => syncNow(true));
+    if (document.hidden || !openItinerary()) return;
+    keepingPlace(() => syncNow(true));
+    // Not for a list the rider has left behind for another part of the app.
+    if (mount?.getClientRects().length) refreshOpen();
   };
   window.setInterval(tick, TICK);
   const back = () => {
-    if (document.hidden) return;
-    tick();
-    refreshOpen();
+    if (!document.hidden) tick();
   };
   document.addEventListener('visibilitychange', back);
   // A page restored from the back-forward cache may only say so here.

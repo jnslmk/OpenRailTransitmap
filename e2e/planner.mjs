@@ -1551,11 +1551,11 @@ async function liveJourney(browser) {
   );
 
   await journeyCase(
-    'live F: the present step moves with the clock and asks nothing',
+    'live F: the present step moves with the clock and searches nothing',
     '17:50',
     plan(LIVE),
     async ({ page, asked, text }) => {
-      const requests = asked.plan.length;
+      const searches = asked.plan.length;
       const steps = [
         [0, /Leave at 17:56/, null],
         [8, /Jasperallee/, '0'],
@@ -1583,7 +1583,7 @@ async function liveJourney(browser) {
           );
         }
       }
-      eq(asked.plan.length + asked.trip.length, requests, 'time passing costs no request');
+      eq(asked.plan.length, searches, 'time passing costs no search');
     },
   );
 
@@ -1721,6 +1721,95 @@ async function liveJourney(browser) {
       await page.locator('.journey-now:not([hidden])').waitFor();
       check(/Get off at Hannover Hbf/.test(await text('.journey-now')), 'the present step shows');
       eq(asked.plan.length, plans + 1, 'one request to open it');
+    },
+  );
+
+  /** A quarter of an hour and more behind, all evening. */
+  const behind = {
+    ...LIVE,
+    busTimes: [
+      ['18:01', '18:31'],
+      ['18:10', '18:40'],
+    ],
+    walkEnd: '18:45',
+    re60Times: [
+      ['18:17', '18:47'],
+      ['19:02', '19:32'],
+    ],
+    re1Times: [
+      ['19:20', '19:50'],
+      ['21:23', '21:39'],
+    ],
+  };
+  /** The router's own journey ends as late as its walk home does. */
+  const running = (options) => {
+    const body = plan(options);
+    body.itineraries[0].endTime = evening('21:45');
+    return body;
+  };
+  await journeyCase(
+    'live P: a delay shows on the journey before it is opened',
+    '17:40',
+    running(behind),
+    async ({ text }) => {
+      const row = await text('.itin');
+      check(/17:56 → .*21:29.*21:45/.test(row), 'the start stands, the arrival moves', row);
+      check(/422 leaves 30 min late.*Arrives 16 min late/.test(row), 'said in words', row);
+    },
+    { closed: true },
+  );
+
+  const lateTrain = plan(behind);
+  const [train] = lateTrain.itineraries[1].legs;
+  Object.assign(train, { realTime: true });
+  train.from.departure = evening('19:47');
+  await journeyCase(
+    'live Q: a journey that starts on its train shows both departure times',
+    '17:40',
+    lateTrain,
+    async ({ page }) => {
+      const row = (await page.locator('.itin').nth(1).innerText()).replace(/\s+/g, ' ');
+      check(/19:17.*19:47.*22:40/.test(row), 'planned and expected departure', row);
+      check(/Leaves 30 min late/.test(row), 'said in words', row);
+    },
+    { closed: true },
+  );
+
+  await journeyCase(
+    'live R: a timetable journey claims no delay',
+    '17:40',
+    plan({ ...behind, bus: {}, re60: {}, re1: {} }),
+    async ({ page }) => eq(await page.locator('.itin-running').count(), 0, 'no delay claimed'),
+    { closed: true },
+  );
+
+  await journeyCase(
+    'live S: an open journey on screen is updated every two minutes',
+    '17:40',
+    plan(LIVE),
+    async ({ page, asked, seen, text }) => {
+      const pass = async () => {
+        await page.clock.fastForward(130_000);
+        await page.clock.runFor(10_000);
+      };
+      seen.trips = running(behind);
+      await pass();
+      await page.locator('.itin-running').waitFor();
+      check(/422 leaves 30 min late/.test(await text('.itin')), 'the new delay shows');
+      eq(asked.plan.length, 1, 'without a new search');
+      const updated = asked.trip.length;
+      eq(updated, 3, 'once for each service');
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      });
+      await pass();
+      eq(asked.trip.length, updated, 'nothing while the tab is hidden');
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+        document.querySelector('#journey-results').parentElement.hidden = true;
+      });
+      await pass();
+      eq(asked.trip.length, updated, 'nothing while the planner is off screen');
     },
   );
 }

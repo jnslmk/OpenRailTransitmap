@@ -3395,6 +3395,23 @@ body.chrome-hidden .map-tools {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.itin-was {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 13px;
+}
+.itin-running {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 12px;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.itin-verdict.is-past {
+  color: var(--muted);
+  font-weight: 400;
+}
 .itin-foot {
   display: flex;
   flex-wrap: wrap;
