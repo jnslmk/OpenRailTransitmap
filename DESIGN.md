@@ -187,8 +187,28 @@ A score is shown only when the data covers it, in green, amber or red with the
 words that say what it is.
 
 An open row shows the route first, then connection reliability, then price and
-booking. Each change states the time available, both platforms, the walk, and
-offers the next connection if missed, fetched only on request.
+booking. A change with room to spare is a line or two: minutes, walk, and an
+inline **If you miss it**, fetched only on request. It opens to both times and
+platforms when at most two minutes are spare after the walk, when it no longer
+works, or when a time or platform moved. A tight change does the sum in amber
+("5 min to change, 5 min walk, no spare time"); it never states odds that are not
+in the punctuality data.
+
+### A journey under way
+The planned time stands struck through over the live one when they differ, with
+"4 min late" in words; "On time" is said only where a live feed confirms it, and
+"planned times" where there is none. Platforms are outlined pills at both ends of
+a service; a train without one says "Platform not given", a bus stop says nothing;
+"Usually pl. 5" is set lighter than a platform given for the day.
+
+What live data broke is named in a red banner at the top of the open journey,
+with one button to look for another connection. It scrolls with the journey and
+never covers it. Close to its time, the journey leads with a pale blue box giving
+the next action large and the countdown under it; the current step is tinted and
+tagged **Now**, finished ones go grey but stay at full opacity.
+
+"Updated 3 min ago" always stands with an open journey. A failed update keeps the
+old times and says so beside their age.
 
 On a touch phone the form folds as soon as both places are chosen. The map
 corner keeps the location button, and the compass only while turned; full screen
@@ -220,15 +240,14 @@ colour. The palette cycles on longer journeys without equal adjacent leg colours
 Each transit-to-transit connection has one larger white, dark-outline numbered
 marker with a persistent station label and a matching sidebar change number.
 Walking arrival/departure boundaries form one interchange, including zero-length
-walks and adjacent trains; access/egress is not a train change. Connecting station
-names and walking duration remain explicit in the sidebar. One grouped marker
+walks and adjacent trains; access/egress is not a train change. The stops on
+either side name the station; the change states the walk. One grouped marker
 is retained at every zoom; choosing it in the sidebar fits the walking connection.
 
 Use native, visible-focus buttons beside the timeline to select a leg or a change,
 never nested inside the itinerary overview button. A pressed leg keeps its map
 segment vivid while other legs quieten; a pressed change emphasizes its numbered
-mark and fits the connection, with arrival/departure times and platforms shown
-when published. Touch targets are at least 44px on coarse pointers. Focused-leg
+mark and fits the connection. Touch targets are at least 44px on coarse pointers. Focused-leg
 state is temporary, resets when the itinerary changes, and does not alter trip
 URL state. Added map fitting is immediate for reduced-motion users.
 
