@@ -314,6 +314,9 @@ export interface Strings {
   planPriceCheckFlix: string;
   planBuyTicketBahn: string;
   planBuyTicketFlix: string;
+  planTypicalDepartureDelay: string;
+  planDelayExclusions: string;
+  planDepartureDelay: (minutes: number, openEnded: boolean) => [string, string, string, string];
   planReliability: string;
   planReliabilityOnTime: (threshold: number) => string;
   planAllTransfersCatch: (pct: number) => string;
@@ -741,6 +744,15 @@ const STRINGS: Strings = {
   planPriceCheckFlix: 'Live price on FlixBus',
   planBuyTicketBahn: 'Buy ticket on bahn.de',
   planBuyTicketFlix: 'Buy ticket on FlixBus',
+  planTypicalDepartureDelay: 'Typical departure delay',
+  planDelayExclusions: 'Delay estimates exclude cancelled trains.',
+  planDepartureDelay: (minutes, openEnded) => {
+    if (minutes === 0) return ['At least ', '90%', ' of trains leave ', 'on time or early.'];
+    const duration = `${minutes} minute${minutes === 1 ? '' : 's'}`;
+    return openEnded
+      ? ['At least ', '10%', ' of trains leave ', `${duration} late or more.`]
+      : ['About ', '10%', ' of trains leave ', `at least ${duration} late.`];
+  },
   planReliability: 'Connection reliability',
   planReliabilityOnTime: (threshold) => `chance of arriving on time (<${threshold} min)`,
   planAllTransfersCatch: (pct) => `Catching all connections: ${pct}%`,

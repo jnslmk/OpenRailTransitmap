@@ -1423,15 +1423,18 @@ function reliabilityPanel(
   }
 
   if (overall.median !== null && overall.p90 !== null) {
-    const mins = (v: number) => s.minutesLate(formatMinutes(v, meta.bucketEdges));
     const facts = el('dl', 'detail-meta punct-facts');
     facts.append(
-      el('dt', '', s.typicalDelay),
-      el('dd', '', mins(overall.median)),
-      el('dt', '', s.oneInTen),
-      el('dd', '', s.atLeast(mins(overall.p90))),
+      el('dt', '', s.planTypicalDepartureDelay),
+      el('dd', '', `${formatMinutes(overall.median, meta.bucketEdges)} min`),
     );
-    box.appendChild(facts);
+    const [prefix, share, action, delay] = s.planDepartureDelay(
+      overall.p90,
+      overall.p90 >= meta.bucketEdges[meta.bucketEdges.length - 1],
+    );
+    const risk = el('p', 'itin-rel-delay');
+    risk.append(prefix, el('strong', '', share), action, el('strong', '', delay));
+    box.append(facts, risk, el('p', 'itin-rel-note muted', s.planDelayExclusions));
   }
 
   for (const note of reliabilityNotes(reliability)) {
