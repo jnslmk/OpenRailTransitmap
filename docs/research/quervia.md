@@ -40,7 +40,7 @@ Here, the planner shows one `planFailed` message on purpose. Telling "offline" a
 
 ## Not worth adopting
 
-The self-hosted backend. This project ships static files and uses Transitous. Quervia's design answers different goals (no third parties, offline-capable releases, car routing) at a real running cost.
+The self-hosted backend. This project ships static files and a small disruption proxy, and uses Transitous. Quervia's design answers different goals (no third parties, its own data releases, car routing) at a real running cost.
 
 ## What their backend costs
 
@@ -54,7 +54,7 @@ From [`hosting.md`](https://github.com/quervia/quervia/blob/7a21e55/docs/hosting
 
 Disk goes mostly to the self-hosted world basemap (about 87 GB per weekly run, two side by side during a download). The 32 GB is for building and checking a new release beside the running one.
 
-What it would buy this project: control over feeds and feed matching, no dependency on Transitous limits or outages, and no journey queries leaving for a third party. Bike routing with heights is a further difference, though how Transitous handles elevation was not checked. Car routing, search and the world basemap are of no use here.
+What it would buy this project: control over feeds and feed matching, no dependency on Transitous limits or outages, and no journey queries leaving for a third party. Bike routing with heights is a further difference, though how Transitous handles elevation was not checked. Car routing and the world basemap are of no use here; search would matter only if this project left Transitous, whose geocoder the planner uses.
 
 ## DELFI
 
@@ -62,10 +62,12 @@ DELFI is the German states' joint timetable and prediction service. Transitous a
 
 One snapshot on 2026-12-23 at about 20:40 UTC:
 
-| Feed | Trip updates | With a Braunschweig stop id (`de:03101`) |
-| --- | --- | --- |
-| DELFI, as served at `germany.motis-project.org/gtfsrt` | 94,841 | 534 |
-| gtfs.de free feed | 45,226 | 0 |
+| Feed | Trips with updates |
+| --- | --- |
+| DELFI, as served at `germany.motis-project.org/gtfsrt` | 94,841 |
+| gtfs.de free feed | 45,226 |
+
+Coverage by city was not compared: DELFI stop ids carry a district code (`de:03101` is Braunschweig, 534 trips in this snapshot), gtfs.de's ids do not.
 
 - **Punctuality sampling** is where it could help. `pipeline/` samples gtfs.de's free feed; [mirror.traines.eu](https://mirror.traines.eu/german-delfi-gtfs-rt/) also archives DELFI's, at about 2 GB a day. Not checked: how many more lines would get a score, and whether trip ids join to an archived DELFI timetable. CC BY-SA 4.0.
 - **Braunschweig trams ([#62](https://github.com/jnslmk/OpenRailTransitmap/issues/62)): DELFI is not the fix.** Transitous drops Braunschweiger Verkehrs-GmbH from DELFI and takes it from VBN. In the same hour, VBN's realtime feed covered 12 of 13 tram trips visible on Transitous, with times at every listed stop, while Transitous marked all tram segments `realTime: false`. The data exists at VBN and is lost on the way; where is not yet known. A VBN fallback in `proxy/` is the other option.
