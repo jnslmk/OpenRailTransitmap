@@ -1446,7 +1446,11 @@ function interchangeDetail(
   const station = el('span', 'interchange-station');
   // German names run "Frankfurt(Main)Hbf"; let them wrap around the bracket.
   changePlace(change)
-    .split(/(?=\()|(?<=\))/)
+    .replace(/\(/g, '\n(')
+    .replace(/\)/g, ')\n')
+    // No lookbehind: Safari before 16.4 cannot parse one, and the app would not load.
+    .split('\n')
+    .filter(Boolean)
     .forEach((part, i) => station.append(...(i ? [el('wbr'), part] : [part])));
   head.append(number, station);
   if (minutes !== null) {

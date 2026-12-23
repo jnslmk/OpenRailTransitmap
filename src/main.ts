@@ -370,7 +370,12 @@ async function main() {
   const markTurned = () => {
     const turned = map.getBearing() !== 0 || map.getPitch() !== 0;
     // It hides once north is back, and must not take the keyboard with it.
-    if (!turned && document.activeElement?.classList.contains('maplibregl-ctrl-compass'))
+    // Map-only view keeps the compass, so focus stays on it there.
+    if (
+      !turned &&
+      !document.body.classList.contains('chrome-hidden') &&
+      document.activeElement?.classList.contains('maplibregl-ctrl-compass')
+    )
       map.getCanvas().focus({ preventScroll: true });
     map.getContainer().classList.toggle('map-turned', turned);
   };
