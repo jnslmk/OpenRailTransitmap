@@ -2125,6 +2125,8 @@ function openSavedJourney(entry: SavedJourney, mode: 'open' | 'live'): void {
   fieldText.from = entry.from.name;
   fieldText.to = entry.to.name;
   formCollapsed = onPhone();
+  // A list left open would keep the trip being loaded off screen.
+  savedOpen = false;
   host.persist();
   runPlan(undefined, { restore: true, refresh: mode === 'live', collapse: onPhone() });
 }
