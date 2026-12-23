@@ -38,6 +38,8 @@ export interface SavedJourney {
   from: Place;
   to: Place;
   queryTime: string;
+  /** The time the traveller asked for; null for "Leave now". */
+  requestedTime: string | null;
   cursor?: string;
   identity: string;
   arriveBy: boolean;
@@ -62,14 +64,17 @@ function defaultStorage(): Storage | null {
 }
 
 export function savedJourneyId(identity: string, from: Place, to: Place): string {
-  return `${placeParam(from)}|${placeParam(to)}|${identity}`;
+  // Round like the shared URL does, so a reload still recognises the journey.
+  const key = (p: Place) =>
+    p.stopId ?? placeParam({ ...p, lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5) });
+  return `${key(from)}|${key(to)}|${identity}`;
 }
 
 export function buildSavedJourney(
   itinerary: Itinerary,
   state: Pick<
     PlannerState,
-    'from' | 'to' | 'arriveBy' | 'groups' | 'fare' | 'bikeMinutes' | 'carriage'
+    'from' | 'to' | 'time' | 'arriveBy' | 'groups' | 'fare' | 'bikeMinutes' | 'carriage'
   >,
   queryTime: Date,
   cursor?: string,
@@ -89,6 +94,7 @@ export function buildSavedJourney(
     from: { ...state.from },
     to: { ...state.to },
     queryTime: queryTime.toISOString(),
+    requestedTime: state.time?.toISOString() ?? null,
     ...(cursor ? { cursor } : {}),
     identity,
     arriveBy: state.arriveBy,
@@ -130,6 +136,17 @@ function isValidIso(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
 }
 
+function isTimeZone(value: unknown): value is string | null {
+  if (value === null) return true;
+  if (typeof value !== 'string') return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function parseSavedJourney(value: unknown): SavedJourney | null {
   if (!value || typeof value !== 'object') return null;
   const v = value as Record<string, unknown>;
@@ -158,8 +175,8 @@ function parseSavedJourney(value: unknown): SavedJourney | null {
   if (
     !isValidIso(s.start) ||
     !isValidIso(s.end) ||
-    (s.startTz !== null && typeof s.startTz !== 'string') ||
-    (s.endTz !== null && typeof s.endTz !== 'string') ||
+    !isTimeZone(s.startTz) ||
+    !isTimeZone(s.endTz) ||
     typeof s.seconds !== 'number' ||
     !Number.isFinite(s.seconds) ||
     typeof s.transfers !== 'number' ||
@@ -180,6 +197,7 @@ function parseSavedJourney(value: unknown): SavedJourney | null {
     from: { ...v.from },
     to: { ...v.to },
     queryTime: v.queryTime,
+    requestedTime: isValidIso(v.requestedTime) ? v.requestedTime : null,
     ...(typeof v.cursor === 'string' && v.cursor ? { cursor: v.cursor } : {}),
     identity: v.identity,
     arriveBy: v.arriveBy,
@@ -270,7 +288,8 @@ export function applySavedJourney(
   );
   state.from = { ...saved.from };
   state.to = { ...saved.to };
-  state.time = replayDate;
+  // "Leave now" stays that way for later searches; only the replay is pinned.
+  state.time = saved.requestedTime === null ? null : replayDate;
   state.arriveBy = mode === 'live' ? false : saved.arriveBy;
   state.groups = new Set(saved.groups.length ? saved.groups : MODE_GROUPS.map((g) => g.key));
   state.fare = saved.fare;

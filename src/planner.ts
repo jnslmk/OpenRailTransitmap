@@ -2124,6 +2124,7 @@ function buildSavedJourneys(): HTMLElement | null {
   };
 
   const summary = el('summary', 'plan-saved-summary');
+  summary.dataset.savedFocus = 'summary';
   const title = el('span', 'plan-saved-title');
   title.append(icon('bookmark', 16), el('span', '', s.planSavedCount(savedJourneys.length)));
   const chevron = icon('chevron-down', 16);
@@ -2142,6 +2143,7 @@ function buildSavedJourneys(): HTMLElement | null {
     const routeLabel = `${entry.from.name} → ${entry.to.name}`;
 
     const openBtn = el('button', 'plan-saved-open');
+    openBtn.dataset.savedFocus = `open:${entry.id}`;
     openBtn.type = 'button';
     openBtn.onclick = () => openSavedJourney(entry, 'open');
 
@@ -2167,11 +2169,13 @@ function buildSavedJourneys(): HTMLElement | null {
 
     const controls = el('div', 'plan-saved-controls');
     const liveBtn = el('button', 'plan-page plan-saved-live');
+    liveBtn.dataset.savedFocus = `live:${entry.id}`;
     liveBtn.type = 'button';
     liveBtn.append(icon('refresh', 14), el('span', '', s.planSavedCheckLive));
     liveBtn.onclick = () => openSavedJourney(entry, 'live');
 
     const removeBtn = el('button', 'plan-saved-remove');
+    removeBtn.dataset.savedFocus = `remove:${entry.id}`;
     removeBtn.type = 'button';
     removeBtn.setAttribute('aria-label', s.planSavedRemove(routeLabel));
     removeBtn.title = s.planSavedRemove(routeLabel);
@@ -2183,7 +2187,7 @@ function buildSavedJourneys(): HTMLElement | null {
       const remaining = mount?.querySelectorAll<HTMLButtonElement>('.plan-saved-remove');
       const nextTarget =
         remaining?.[Math.min(entryIndex, Math.max(0, remaining.length - 1))] ??
-        mount?.querySelector<HTMLElement>('.plan-field input, .plan-edit');
+        mount?.querySelector<HTMLElement>('.plan-edit, .plan-submit');
       nextTarget?.focus({ preventScroll: true });
     };
 
@@ -2201,7 +2205,7 @@ function buildSavedJourneys(): HTMLElement | null {
     savedJourneys = [];
     saveSavedJourneys(savedJourneys);
     redraw();
-    mount?.querySelector<HTMLElement>('.plan-field input, .plan-edit')?.focus({
+    mount?.querySelector<HTMLElement>('.plan-edit, .plan-submit')?.focus({
       preventScroll: true,
     });
   };
@@ -2216,6 +2220,8 @@ function redraw(): void {
   const focused = mount.querySelector<HTMLInputElement>('.plan-field input:focus');
   const overview = mount.querySelector<HTMLButtonElement>('.itin:focus')?.dataset.itinerary;
   const saveFocused = mount.querySelector<HTMLButtonElement>('.itin-save:focus')?.dataset.itinerary;
+  const savedFocused = mount.querySelector<HTMLElement>('[data-saved-focus]:focus')?.dataset
+    .savedFocus;
   const sliderFocused = !!mount.querySelector('.plan-range:focus');
   const refreshFocused = !!mount.querySelector('.plan-refresh:focus, .plan-retry:focus');
   const bahnCardFocused = !!mount.querySelector('.plan-bahncard:focus');
@@ -2310,6 +2316,15 @@ function redraw(): void {
     mount.querySelector<HTMLSelectElement>('.plan-bahncard')?.focus({ preventScroll: true });
   }
   // Selection and arriving route results rebuild the form without ending typing.
+  if (savedFocused) {
+    const target = mount.querySelector<HTMLElement>(
+      `[data-saved-focus="${CSS.escape(savedFocused)}"]`,
+    );
+    target?.focus({ preventScroll: true });
+    // A closed list cannot hold focus, so the keyboard lands on its header.
+    if (target && document.activeElement !== target)
+      mount.querySelector<HTMLElement>('.plan-saved-summary')?.focus({ preventScroll: true });
+  }
   if (focused) {
     const input = mount.querySelector<HTMLInputElement>(`input[name="${focused.name}"]`);
     input?.focus({ preventScroll: true });

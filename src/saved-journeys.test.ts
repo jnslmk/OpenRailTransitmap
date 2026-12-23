@@ -179,6 +179,7 @@ describe('saved journeys', () => {
     state.carriage = false;
 
     const queryTime = new Date('2026-12-23T13:00:00Z');
+    state.time = queryTime;
     const saved = buildSavedJourney(sampleItinerary(), state, queryTime, 'page-2');
     assert.ok(saved);
 
@@ -213,6 +214,36 @@ describe('saved journeys', () => {
     const liveDelayed = defaultPlannerState();
     applySavedJourney(liveDelayed, savedDelayed, 'live');
     assert.equal(liveDelayed.time?.toISOString(), '2026-12-23T08:50:00.000Z');
+  });
+
+  it('keeps "Leave now" after reopening, while replaying the saved query time', () => {
+    const state = defaultPlannerState();
+    state.from = place('Map point', null, 52.1234567, 9.7654321);
+    state.to = place('Bremen Hbf', 'de:2', 53.08, 8.81);
+    const queryTime = new Date('2026-12-23T08:45:00Z');
+    const saved = buildSavedJourney(sampleItinerary(), state, queryTime);
+    assert.ok(saved);
+    for (const mode of ['open', 'live'] as const) {
+      const restored = defaultPlannerState();
+      applySavedJourney(restored, saved, mode);
+      assert.equal(restored.time, null);
+      assert.ok(restored.sharedJourney && restored.sharedJourney !== 'legacy');
+    }
+
+    // A reload reads coordinates rounded from the URL; it is the same journey.
+    state.from = place('Map point', null, 52.12346, 9.76543);
+    assert.equal(buildSavedJourney(sampleItinerary(), state, queryTime)?.id, saved.id);
+  });
+
+  it('drops a record whose time zone would break rendering', () => {
+    const storage = memoryStorage();
+    const state = defaultPlannerState();
+    state.from = place('Hannover Hbf', 'de:1', 52.37, 9.73);
+    state.to = place('Bremen Hbf', 'de:2', 53.08, 8.81);
+    const saved = buildSavedJourney(sampleItinerary(), state, new Date());
+    assert.ok(saved);
+    saveSavedJourneys([{ ...saved, summary: { ...saved.summary, startTz: 'Foo/Bar' } }], storage);
+    assert.deepEqual(loadSavedJourneys(storage), []);
   });
 
   it('returns null when origin or destination is missing', () => {
