@@ -35,7 +35,7 @@
  * Debouncing the geocoder is the UI's job, because only the UI knows what a keystroke is.
  */
 
-import { request, LiveDataError } from './live.ts';
+import { request, trainNumber, LiveDataError } from './live.ts';
 import { normaliseColour } from '../shared/lnvg.ts';
 
 export { LiveDataError };
@@ -415,8 +415,6 @@ export interface LegPlace {
   scheduledTrack?: string | null;
   /** `track` is what another day's timetable shows, not yet announced for this one. */
   trackUsual?: boolean;
-  /** `track` was looked up elsewhere, so the router's own updates say nothing of it. */
-  trackLookedUp?: boolean;
   /**
    * IANA zone of this stop. Kept per place rather than per journey because a
    * coach to Prague crosses one: a departure board reads in local time, and
@@ -437,6 +435,8 @@ export interface Leg {
   tripId?: string;
   /** The badge - `RE8`, `765`, `FlixBus 170` - or '' on a street leg. */
   line: string;
+  /** The number of this very train, or null; see `trainNumber` in `live.ts`. */
+  trainNumber?: string | null;
   headsign: string;
   operator: string;
   /** Feed-provided colour metadata, or null; independent of the UI's journey-leg colours. */
@@ -447,6 +447,10 @@ export interface Leg {
   metres: number | null;
   realTime: boolean;
   cancelled: boolean;
+  /** Deutsche Bahn's timetables had this train, and so the last word on it. */
+  dbLive?: boolean;
+  /** Why it is late or cancelled, and what it lacks: keys of `trainNotes` in `strings.ts`. */
+  notes?: string[];
   /**
    * `true` when the feed says bikes are carried, `null` when it says nothing.
    * Never `false` - see the module note: MOTIS cannot tell those two apart, so
@@ -577,6 +581,7 @@ interface RawLeg {
   scheduledStartTime?: string;
   scheduledEndTime?: string;
   routeShortName?: string;
+  tripShortName?: string;
   displayName?: string;
   headsign?: string;
   agencyName?: string;
@@ -673,6 +678,7 @@ function toLeg(raw: RawLeg): Leg {
     transit: TRANSIT_RESPONSE_MODES.has(mode),
     tripId: raw.tripId,
     line: badgeOf(raw.routeShortName ?? raw.displayName ?? ''),
+    trainNumber: trainNumber(raw),
     headsign: raw.headsign ?? '',
     operator: raw.agencyName ?? '',
     colour: normaliseColour(raw.routeColor ? `#${raw.routeColor.replace(/^#/, '')}` : undefined),
@@ -904,6 +910,17 @@ function cacheKey(q: PlanQuery): string {
   ]);
 }
 
+/** A copy that `applyLive` can write to without touching the original. */
+export const copyJourney = (itinerary: Itinerary): Itinerary => ({
+  ...itinerary,
+  legs: itinerary.legs.map((leg) => ({ ...leg, from: { ...leg.from }, to: { ...leg.to } })),
+});
+
+/** A copy whose times and platforms can be overruled without touching the cached answer. */
+function copyOf(result: PlanResult): PlanResult {
+  return { ...result, itineraries: result.itineraries.map(copyJourney) };
+}
+
 /** `refresh` bypasses even a fresh entry; ordinary callers keep cache reuse. */
 export async function plan(
   q: PlanQuery,
@@ -913,7 +930,7 @@ export async function plan(
   signal.throwIfAborted();
   const key = cacheKey(q);
   const hit = planCache.get(key);
-  if (!refresh && hit && Date.now() - hit.completedAt < PLAN_CACHE_TTL) return hit.result;
+  if (!refresh && hit && Date.now() - hit.completedAt < PLAN_CACHE_TTL) return copyOf(hit.result);
   planCache.delete(key);
 
   const data = await request<RawPlanResponse>('/plan', planParams(q), signal);
@@ -945,5 +962,5 @@ export async function plan(
   if (planCache.size > PLAN_CACHE_MAX) {
     planCache.delete(planCache.keys().next().value!);
   }
-  return result;
+  return copyOf(result);
 }

@@ -8,8 +8,9 @@
  */
 import { approxMetres, stationKey } from './itinerary.ts';
 import { request, LiveDataError } from './live.ts';
-import { fillPlatforms } from './platforms.ts';
+import { applyLive } from './db-live.ts';
 import {
+  copyJourney,
   toStopOnTheWay,
   type Itinerary,
   type Leg,
@@ -114,7 +115,6 @@ function updatedPlace(place: LegPlace, call: RawLegPlace, time: string | undefin
       // A platform published before and different now has changed, said or not.
       scheduledTrack: call.scheduledTrack?.trim() || before,
       trackUsual: false,
-      trackLookedUp: false,
     }),
     cancelled: !!call.cancelled,
   };
@@ -148,6 +148,9 @@ export function overlayTrip(leg: Leg, trip: RawJourneyTrip): Leg | null {
   const to = updatedPlace(leg.to, calls[toIndex], calls[toIndex].arrival);
   return {
     ...leg,
+    // Said of the times before.
+    dbLive: false,
+    notes: undefined,
     from,
     to,
     seconds:
@@ -165,22 +168,16 @@ const moved = (now: Date | null, before: Date | null) =>
   now && before ? now.getTime() - before.getTime() : 0;
 
 /**
- * How much sooner to set off for a first service that now leaves earlier. One
- * that leaves later changes nothing: the delay may yet shrink.
- */
-function accessShift(itinerary: Itinerary, updated: ReadonlyMap<number, Leg>): number {
-  const first = itinerary.legs.findIndex((leg) => leg.transit);
-  const service = updated.get(first);
-  if (first < 1 || !service || service.cancelled) return 0;
-  return Math.min(0, moved(service.from.actual, itinerary.legs[first - 1].to.actual));
-}
-
-/**
  * The journey with some legs replaced. Walks and the arrival move with the leg
- * before; the way to the first service moves so as to be there in time.
+ * before, the way to the first service with its departure, as `applyLive` moves
+ * them: were the two to differ, every update would push the start further.
  */
 export function withLegs(itinerary: Itinerary, updated: ReadonlyMap<number, Leg>): Itinerary {
-  let shift = accessShift(itinerary, updated);
+  const first = itinerary.legs.findIndex((leg) => leg.transit);
+  let shift = moved(
+    updated.get(first)?.from.actual ?? null,
+    itinerary.legs[first]?.from.actual ?? null,
+  );
   const legs = itinerary.legs.map((leg, index) => {
     if (leg.transit) {
       const next = updated.get(index) ?? leg;
@@ -222,39 +219,12 @@ export async function refreshJourney(
       updated.set(index, next);
     }),
   );
+  // Both sources before anything is shown, so that no train Deutsche Bahn has
+  // cancelled is back for as long as its answer takes.
+  const next = copyJourney(withLegs(itinerary, updated));
+  await applyLive([next]);
   signal.throwIfAborted();
-  return withLegs(itinerary, updated);
-}
-
-/**
- * The journey with the platforms Transitous does not have asked for again, or
- * null if that changes nothing. One that cannot be found now stays as it was.
- */
-export async function refreshPlatforms(itinerary: Itinerary, now: Date): Promise<Itinerary | null> {
-  const open = new Set(openLegs(itinerary, now));
-  const blank = (place: LegPlace): LegPlace =>
-    place.trackLookedUp
-      ? { ...place, track: null, scheduledTrack: null, trackUsual: false }
-      : { ...place };
-  const asked = itinerary.legs.map((leg, index) =>
-    open.has(index) ? { ...leg, from: blank(leg.from), to: blank(leg.to) } : leg,
-  );
-  if (!(await fillPlatforms([{ ...itinerary, legs: asked.filter((_, i) => open.has(i)) }])))
-    return null;
-  let changed = false;
-  const settle = (place: LegPlace, was: LegPlace): LegPlace => {
-    if (!place.track) return was;
-    changed ||=
-      place.track !== was.track ||
-      !!place.trackUsual !== !!was.trackUsual ||
-      (place.scheduledTrack ?? null) !== (was.scheduledTrack ?? null);
-    return place;
-  };
-  const legs = asked.map((leg, index) => {
-    const was = itinerary.legs[index];
-    return open.has(index)
-      ? { ...leg, from: settle(leg.from, was.from), to: settle(leg.to, was.to) }
-      : leg;
-  });
-  return changed ? { ...itinerary, legs } : null;
+  if ([...updated.keys()].some((i) => itinerary.legs[i].dbLive && !next.legs[i].dbLive))
+    throw new LiveDataError('Deutsche Bahn no longer answers for a train it had');
+  return next;
 }

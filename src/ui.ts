@@ -1132,6 +1132,7 @@ function buildFooter(): HTMLElement {
   // the build stamp, built from strings and constants this file owns.
   footer.innerHTML = `
     <span class="live-attrib" hidden>${s.liveAttribution}</span>
+    <span class="db-live-attrib" hidden>${s.dbLiveAttribution}</span>
     <span class="routing-attrib" hidden>${s.planAttribution}</span>
     <details><summary>${s.dataSources}</summary>
       <span class="punct-attrib" hidden>${s.punctualityAttribution}</span>
@@ -1146,6 +1147,8 @@ function buildFooter(): HTMLElement {
     </details>
     <a href="${REPO}">Source on GitHub</a>`;
   liveAttribEl = footer.querySelector('.live-attrib');
+  dbLiveAttribEl = footer.querySelector('.db-live-attrib');
+  if (dbLiveAttribEl) dbLiveAttribEl.hidden = !dbLiveUsed;
   liveAttribEl!.hidden = !liveDataUsed;
   punctAttribEl = footer.querySelector('.punct-attrib');
   punctAttribEl!.hidden = !punctualityUsed;
@@ -1174,6 +1177,15 @@ export function setLiveAttributionUsed() {
   if (liveDataUsed) return;
   liveDataUsed = true;
   if (liveAttribEl) liveAttribEl.hidden = false;
+}
+
+/** Likewise for Deutsche Bahn's live data, on a board or in a journey. */
+let dbLiveAttribEl: HTMLElement | null = null;
+let dbLiveUsed = false;
+
+export function setDbLiveAttributionUsed() {
+  dbLiveUsed = true;
+  if (dbLiveAttribEl) dbLiveAttribEl.hidden = false;
 }
 
 /**

@@ -135,4 +135,8 @@ test('the next connection leaves after the missed one and arrives soonest', () =
   const gone = leg('12:37', '14:03', { tripId: 'gone' });
   assert.equal(nextAfterMissed([early, same, slow, best, cancelled], gone, after), best);
   assert.equal(nextAfterMissed([early], gone, after), null);
+  const broken = journey('12:50', '14:10', {
+    legs: [leg('12:50', '13:30'), leg('13:25', '14:10')],
+  });
+  assert.equal(nextAfterMissed([broken, best], gone, after), best);
 });

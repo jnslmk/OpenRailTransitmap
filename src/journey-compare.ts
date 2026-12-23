@@ -173,6 +173,11 @@ export function nextAfterMissed(
       !!leaves &&
       leaves >= after &&
       !legs.some((l) => l.cancelled) &&
+      // Live times may have broken a change further on.
+      !legs.some((l, i) => {
+        const [comes, goes] = [legs[i - 1]?.to.actual, l.from.actual];
+        return !!comes && !!goes && goes < comes;
+      }) &&
       !(gone?.tripId && first.tripId === gone.tripId)
     );
   });

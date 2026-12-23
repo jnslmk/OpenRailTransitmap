@@ -593,8 +593,9 @@ request; aborted and failed responses are not cached.
 second `/plan` would reorder the list, and a journey whose change has broken is no
 longer an answer to it. So each service that has not finished is asked about once
 through `/trip`, and its times, platforms and cancellations are laid over the
-journey, all or nothing. Platforms that came from Deutsche Bahn's timetables are
-looked up again after that. That happens on **Update**, or by itself when the page
+journey, all or nothing. Deutsche Bahn's timetables are laid
+over that before anything is shown; if they stop answering for a train they covered,
+the update fails and the old times stay, with their age. That happens on **Update**, or by itself when the page
 becomes visible again and the times are over two minutes old. It never happens on a
 timer, for a journey more than three hours away or half an hour over, or twice at
 once; after a failure it waits a minute. Reopening a saved or shared journey still

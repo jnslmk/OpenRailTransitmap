@@ -1377,13 +1377,15 @@ async function openJourney(browser, clock, body, options = {}) {
     if (hold) await hold;
     await route.fulfill(fail ? { status: 503 } : { json: tripOf(trips, id) }).catch(() => {});
   });
+  // Deutsche Bahn only answers in the case that is about it.
   const db = { changes: '<timetable/>' };
   await context.route('https://iris.noncd.db.de/**', (route) => {
+    if (!options.db) return route.abort();
     const url = route.request().url();
     const body = url.includes('/station/')
       ? '<stations><station name="Braunschweig Hbf" eva="8000049"/></stations>'
       : url.includes('/plan/')
-        ? '<timetable><s id="x-1"><tl c="RE" n="1"/><dp pt="2611181817" pp="5" l="RE60" ppth="Peine|Hannover Hbf"/></s></timetable>'
+        ? '<timetable><s id="x-1"><tl c="RE" n="95784"/><dp pt="2611181817" pp="5" l="RE60" ppth="Peine|Hannover Hbf"/></s></timetable>'
         : db.changes;
     return route.fulfill({ body, headers: { 'access-control-allow-origin': '*' } });
   });
@@ -1691,20 +1693,22 @@ async function liveJourney(browser) {
   await journeyCase(
     'live M: a platform looked up at Deutsche Bahn arrives in place and is asked for again',
     '18:05',
-    JSON.parse(JSON.stringify(plan({ ...LIVE, re60Track: null })).replaceAll('"bs"', '"de-bs"')),
+    plan({ ...LIVE, re60Track: null }),
     async ({ page, text, away, db }) => {
       const pill = page.locator(`${LEG(3)} .platform`).first();
       await page.waitForFunction(
         (row) => /Pl\. 5/.test(document.querySelector(`${row} .platform`)?.textContent ?? ''),
         LEG(3),
       );
-      db.changes = '<timetable><s id="x-1"><dp cp="7"/></s></timetable>';
+      db.changes = '<timetable><s id="x-1"><dp cp="7" ct="2611181821"/></s></timetable>';
       await page.locator(`${LEG(3)} .leg-stops > summary`).click();
       await away(5);
       await pill.filter({ hasText: 'Pl. 7' }).waitFor();
       check(/Was Pl\. 5/.test(await text(LEG(3))), 'the move is said');
+      check(/18:21/.test(await text(LEG(3))), "with Deutsche Bahn's time for it");
       check(await page.locator(`${LEG(3)} .leg-stop-list`).isVisible(), 'stops stay open');
     },
+    { db: true },
   );
 
   await journeyCase(

@@ -1,5 +1,6 @@
 import { textOn } from '../shared/lnvg.ts';
 import { t } from './strings.ts';
+import { platformMoved, sameTrack } from './iris.ts';
 import { BIKE_MODES, type Itinerary, type Leg, type LegPlace } from './routing.ts';
 
 // Okabe–Ito hues, with darker amber for contrast against the white route casing.
@@ -87,13 +88,11 @@ export function transferPlatforms(change: Interchange): TransferPlatforms {
   const departureTrack = normalizedTrack(change.departure.track);
   const departureScheduledTrack = normalizedTrack(change.departure.scheduledTrack);
   const arrivalChanged =
-    !!arrivalTrack &&
-    !!arrivalScheduledTrack &&
-    arrivalTrack.toLocaleLowerCase() !== arrivalScheduledTrack.toLocaleLowerCase();
+    !!arrivalTrack && !!arrivalScheduledTrack && platformMoved(arrivalTrack, arrivalScheduledTrack);
   const departureChanged =
     !!departureTrack &&
     !!departureScheduledTrack &&
-    departureTrack.toLocaleLowerCase() !== departureScheduledTrack.toLocaleLowerCase();
+    platformMoved(departureTrack, departureScheduledTrack);
   // Another day's platform is no promise that the two trains will share one.
   const samePlatform =
     sameStation &&
@@ -101,7 +100,7 @@ export function transferPlatforms(change: Interchange): TransferPlatforms {
     !change.departure.trackUsual &&
     !!arrivalTrack &&
     !!departureTrack &&
-    arrivalTrack.toLocaleLowerCase() === departureTrack.toLocaleLowerCase();
+    sameTrack(arrivalTrack, departureTrack);
   return {
     arrivalTrack,
     arrivalScheduledTrack,

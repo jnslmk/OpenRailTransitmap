@@ -31,7 +31,7 @@ import { noticeInstant } from './timetable.ts';
  * The geocoder is debounced here, because only this module knows what a keystroke is.
  */
 
-import { t } from './strings.ts';
+import { noteTexts, t } from './strings.ts';
 import { icon } from './icons.ts';
 import {
   BIKE_MODES,
@@ -53,7 +53,8 @@ import {
   type TransitMode,
   type FareFilter,
 } from './routing.ts';
-import { fillPlatforms } from './platforms.ts';
+import { applyLive } from './db-live.ts';
+import { platformMoved } from './iris.ts';
 import {
   clearRecents,
   formatRecentDay,
@@ -126,7 +127,6 @@ import {
   isCurrent,
   LIVE_BEHIND,
   refreshJourney,
-  refreshPlatforms,
   RETRY_AFTER,
   STALE_AFTER,
 } from './journey-live.ts';
@@ -203,8 +203,10 @@ export interface PlannerHost {
   persist: () => void;
   /** A search answered with these journeys: credit the source, score them. */
   onRoutingUsed: (itineraries: Itinerary[]) => void;
-  /** Platforms from Deutsche Bahn's timetables are on show: credit the source. */
-  onPlatformsUsed: () => void;
+  /** Deutsche Bahn's live data is on show: credit the source. */
+  onDbLiveUsed: () => void;
+  /** The journeys on show have other times now: say them again on the map. */
+  onRetimed: () => void;
   /** Let the rider tap a point on the map to fill this endpoint. */
   onPickOnMap?: (which: 'from' | 'to') => void;
 }
@@ -248,8 +250,12 @@ type Missed = {
 /** What happens if a change is missed, per journey and change, once asked for. */
 const missed = new Map<string, Missed>();
 
+/** Runs whose answer may still change, also after a first one is on show. */
+const asking = new Set<AbortController>();
+
 function forgetMissed(): void {
-  for (const entry of missed.values()) if (entry.status === 'loading') entry.ac.abort();
+  for (const ac of asking) ac.abort();
+  asking.clear();
   missed.clear();
 }
 
@@ -547,10 +553,16 @@ function runPlan(
       host.persist();
       redraw();
       // Afterwards, so that a slow second source never holds up the journeys.
-      void fillPlatforms(r.itineraries).then((found) => {
+      void applyLive(r.itineraries).then((changed) => {
         // Not `result !== r`: an update of the open journey also makes a new list.
-        if (!found || ac.signal.aborted) return;
-        host.onPlatformsUsed();
+        if (!changed || ac.signal.aborted) return;
+        host.onDbLiveUsed();
+        host.onRetimed();
+        const shown =
+          host.state.selected === null ? null : result?.itineraries[host.state.selected];
+        if (shown) host.onItineraryTimes(shown);
+        // Worked out from the times before.
+        forgetMissed();
         keepingPlace(redrawInPlace);
       });
     })
@@ -1473,7 +1485,7 @@ function platformPill(place: LegPlace): HTMLElement | null {
   const s = t();
   const { track, scheduledTrack } = place;
   if (!track) return null;
-  const changed = !!scheduledTrack && scheduledTrack.toLowerCase() !== track.toLowerCase();
+  const changed = !!scheduledTrack && platformMoved(track, scheduledTrack);
   const pill = el('span', `platform${changed ? ' is-changed' : ''}`);
   pill.appendChild(el(place.trackUsual ? 'span' : 'strong', '', platformText(track, place)));
   if (changed) pill.append(' ', el('span', 'platform-was', s.planPlatformChanged(scheduledTrack)));
@@ -1653,6 +1665,8 @@ function legDetail(
     }
     if (flags.childElementCount) facts.appendChild(flags);
     body.appendChild(facts);
+    const notes = noteTexts(leg.notes);
+    if (notes.length) body.appendChild(el('div', 'leg-note', notes.join(' · ')));
   }
 
   li.appendChild(body);
@@ -1993,6 +2007,7 @@ function askMissed(itinerary: Itinerary, lookup: MissedLookup): void {
   const minute = Math.floor(now.getTime() / 60_000) * 60_000;
   const after = new Date(isCurrent(itinerary, now) ? Math.max(asked, minute) : asked);
   const ac = new AbortController();
+  asking.add(ac);
   missed.set(key, { status: 'loading', ac, after: asked });
   const update = () => {
     for (const block of mount?.querySelectorAll<HTMLElement>('.missed') ?? []) {
@@ -2023,22 +2038,30 @@ function askMissed(itinerary: Itinerary, lookup: MissedLookup): void {
     },
     ac.signal,
   )
-    .then((r) => {
+    .then(async (r) => {
       if (ac.signal.aborted) return;
-      const next = nextAfterMissed(r.itineraries, gone, after);
-      missed.set(key, { status: 'done', next, after: asked });
-      update();
-      void fillPlatforms(next ? [next] : []).then((found) => {
-        if (!found || ac.signal.aborted) return;
-        host.onPlatformsUsed();
+      const checked = new Set<Itinerary>();
+      // DB may know that the best answer is cancelled or late, which makes
+      // another one the best, and that has to be looked up in turn.
+      for (;;) {
+        const next = nextAfterMissed(r.itineraries, gone, after);
+        const answer: Missed = { status: 'done', next, after: asked };
+        missed.set(key, answer);
         update();
-      });
+        if (!next || checked.has(next) || checked.size === 3) return;
+        checked.add(next);
+        const changed = await applyLive([next]);
+        // Other times since then have made it another question.
+        if (ac.signal.aborted || missed.get(key) !== answer) return;
+        if (changed) host.onDbLiveUsed();
+      }
     })
     .catch(() => {
       if (ac.signal.aborted) return;
       missed.set(key, { status: 'error', after: asked });
       update();
-    });
+    })
+    .finally(() => asking.delete(ac));
 }
 
 function focusMissed(block: HTMLElement): void {
@@ -2213,7 +2236,9 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
   row.appendChild(head);
   row.appendChild(modeStrip(itinerary, axis));
 
-  const reliability = reliabilityOf(itinerary);
+  // How often it runs on time says nothing of a day it does not run.
+  const cancelled = itinerary.legs.some((leg) => leg.cancelled);
+  const reliability = cancelled ? null : reliabilityOf(itinerary);
   const foot = el('div', 'itin-foot');
   foot.appendChild(el('span', 'itin-transfers', changesText(itinerary)));
   const verdict = reliability ? rowVerdict(reliability, journeyView(itinerary).interchanges) : null;
@@ -2228,6 +2253,7 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
       ),
     );
   }
+  if (cancelled) tags.unshift(el('span', 'itin-verdict is-poor', s.planTrainCancelled));
   if (tags.length) {
     const side = el('span', 'itin-side');
     side.append(...tags);
@@ -2362,7 +2388,7 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
       wrap.appendChild(
         reliabilityPanel(reliability, punctualityData, view.interchanges.some(retimed)),
       );
-    } else if (!itinerary.direct) {
+    } else if (!itinerary.direct && !cancelled) {
       wrap.appendChild(
         el(
           'p',
@@ -3045,13 +3071,8 @@ function refreshOpen(asked = false): void {
       const before = problemTexts(itinerary);
       updatedAt.set(next, new Date());
       if (!replaceItinerary(itinerary, next)) return;
-      // Afterwards, so that a slow second source never holds up the times.
-      void refreshPlatforms(next, new Date()).then((filled) => {
-        // An update since then will bring its own.
-        if (!filled || refreshing?.itinerary === next) return;
-        updatedAt.set(filled, ageOf(next));
-        if (replaceItinerary(next, filled)) host.onPlatformsUsed();
-      });
+      if (next.legs.some((leg) => leg.dbLive)) host.onDbLiveUsed();
+      host.onRetimed();
       const broke = problemTexts(next).filter((text) => !before.includes(text));
       if (broke.length) say(broke.join(' '));
       else if (asked) say(t().planUpdateDone);
@@ -3107,19 +3128,26 @@ function watchClock(): void {
 
 /**
  * For news that arrives on its own, seconds after the list: a redraw that
- * leaves focus and open sections where the reader has them. It only adds text,
- * so both are found again by position.
+ * leaves focus and open sections where the reader has them. Both are found again
+ * by position. Answers about a missed change go back to their buttons, so what is
+ * in there does not count, and is found by its journey and change.
  */
 function redrawInPlace(): void {
-  const controls = () => [
-    ...(mount?.querySelectorAll<HTMLElement>('button, input, select, summary, a[href]') ?? []),
-  ];
+  const controls = () =>
+    [
+      ...(mount?.querySelectorAll<HTMLElement>('button, input, select, summary, a[href]') ?? []),
+    ].filter((control) => !control.closest('.missed'));
   const sections = () => [...(mount?.querySelectorAll('details') ?? [])];
   const focused = controls().indexOf(document.activeElement as HTMLElement);
+  const asked = document.activeElement?.closest<HTMLElement>('.missed')?.dataset.missed;
   const open = sections().map((d) => d.open);
   redraw();
   sections().forEach((d, i) => (d.open = open[i] ?? d.open));
   if (focused >= 0) controls()[focused]?.focus({ preventScroll: true });
+  if (asked)
+    mount
+      ?.querySelector<HTMLElement>(`.missed[data-missed="${CSS.escape(asked)}"] button`)
+      ?.focus({ preventScroll: true });
 }
 
 export function renderPlanner(container: HTMLElement, h: PlannerHost): void {

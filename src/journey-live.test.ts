@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { at, evening, leg, walk } from './journey-fixture.test-util.ts';
 import {
   canRefresh,
   isCurrent,
   overlayTrip,
   refreshJourney,
-  refreshPlatforms,
   withLegs,
   type RawJourneyTrip,
 } from './journey-live.ts';
@@ -73,17 +72,17 @@ test('a stop left out is as bad as a cancelled train', () => {
   assert.equal(overlayTrip(train, trip)!.cancelled, true);
 });
 
-test('the walks and the arrival move with the train before them', () => {
+test('the walks and both ends of the journey move with the train', () => {
   const it = evening([walk('Home', 'B', '18:10', 5), train, walk('D', 'Goal', '19:00', 6)]);
   const next = withLegs(it, new Map([[1, overlayTrip(train, run(7))!]]));
-  assert.equal(next.start.getTime(), at('18:10').getTime());
+  assert.equal(next.start.getTime(), at('18:17').getTime());
   assert.equal(next.end.getTime(), at('19:13').getTime());
   assert.equal(next.legs[2].from.actual?.getTime(), at('19:07').getTime());
-  assert.equal(next.seconds, 63 * 60);
+  assert.equal(next.seconds, 56 * 60);
   assert.equal(journeyIdentity(next), journeyIdentity(it), 'it is still the same journey');
 });
 
-test('the way to a first service that now leaves earlier starts earlier too', () => {
+test('the way to the first service moves with it, sooner as well as later', () => {
   const late = overlayTrip(train, run(10))!;
   const it = evening([walk('Home', 'B', '18:20', 10), late]);
   const next = withLegs(it, new Map([[1, overlayTrip(late, run(2))!]]));
@@ -92,10 +91,8 @@ test('the way to a first service that now leaves earlier starts earlier too', ()
   assert.equal(next.legs[0].to.actual?.getTime(), at('18:22').getTime(), 'there as it leaves');
   assert.equal(journeyNow(next, at('18:11')).phase, 'leave');
   assert.equal(journeyNow(next, at('18:23')).phase, 'ride');
-  // Time in hand is used up before anyone is hurried.
-  const early = evening([walk('Home', 'B', '18:05', 10), late]);
-  const same = withLegs(early, new Map([[1, overlayTrip(late, run(2))!]]));
-  assert.equal(same.start.getTime(), at('18:05').getTime());
+  const back = withLegs(next, new Map([[1, overlayTrip(late, run(10))!]]));
+  assert.equal(back.start.getTime(), it.start.getTime());
 });
 
 test("another stop's time in the same minute is not taken for this one's", () => {
@@ -138,6 +135,7 @@ test('a refresh asks once per service still to come, and is all or nothing', asy
   const asked: string[] = [];
   let ok = true;
   t.mock.method(globalThis, 'fetch', (url: string) => {
+    if (url.includes('iris')) return Promise.resolve(new Response('', { status: 503 }));
     asked.push(new URL(url).searchParams.get('tripId')!);
     return Promise.resolve(ok ? Response.json(run(7)) : new Response('', { status: 503 }));
   });
@@ -149,7 +147,7 @@ test('a refresh asks once per service still to come, and is all or nothing', asy
 });
 
 test("another day's platform is never what a train was moved from", () => {
-  const usual = { ...train.from, track: '9', trackUsual: true, trackLookedUp: true };
+  const usual = { ...train.from, track: '9', trackUsual: true };
   const trip = run();
   trip.legs![0].intermediateStops![0].track = '4';
   const next = overlayTrip({ ...train, from: usual }, trip)!;
@@ -159,38 +157,49 @@ test("another day's platform is never what a train was moved from", () => {
   assert.equal(overlayTrip({ ...train, from: usual }, run())!.from.track, '9', 'kept meanwhile');
 });
 
-test('a platform Transitous does not have is looked up again, and kept if that fails', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: at('18:00') });
-  let changes = '<timetable/>';
-  let down = false;
-  t.mock.method(globalThis, 'fetch', (url: string) => {
-    if (down) return Promise.resolve(new Response('', { status: 503 }));
+/** Answers for the train from Deutsche Bahn, whose trip here is always on time. */
+function serveBoth(context: TestContext, name: string) {
+  const db = { changes: '', down: false };
+  context.mock.timers.enable({ apis: ['Date'], now: at('18:00') });
+  context.mock.method(globalThis, 'fetch', (url: string) => {
+    if (!url.includes('iris')) return Promise.resolve(Response.json(run()));
+    if (db.down) return Promise.resolve(new Response('', { status: 503 }));
     const body = url.includes('/station/')
-      ? '<stations><station name="Bstadt" eva="8000001"/></stations>'
+      ? url.endsWith(name)
+        ? `<stations><station name="${name}" eva="80${name.length}0001"/></stations>`
+        : '<stations/>'
       : url.includes('/plan/')
-        ? '<timetable><s id="x-1"><tl c="RE" n="7"/><dp pt="2611181820" pp="5" l="RE1" ppth="D"/></s></timetable>'
-        : changes;
+        ? '<timetable><s id="x-1-1"><tl c="RE" n="7"/><dp pt="2611181820" pp="5" l="RE1" ppth="D"/></s></timetable>'
+        : `<timetable>${db.changes}</timetable>`;
     return Promise.resolve(new Response(body));
   });
-  const from = {
-    ...train.from,
-    name: 'Bstadt',
-    stopId: 'de-1',
-    track: '5',
-    scheduledTrack: '5',
-    trackLookedUp: true,
-  };
-  const it = evening([{ ...train, from }]);
-  assert.equal(await refreshPlatforms(it, new Date()), null, 'nothing new');
+  const from = { ...train.from, name };
+  const it = evening([walk('Home', name, '18:10', 10), { ...train, from }]);
+  return { db, it, ask: (of = it) => refreshJourney(of, new Date(), new AbortController().signal) };
+}
 
-  changes = '<timetable><s id="x-1"><dp cp="7"/></s></timetable>';
-  t.mock.timers.tick(2 * 60_000);
-  const moved = await refreshPlatforms(it, new Date());
-  assert.equal(moved?.legs[0].from.track, '7');
-  assert.equal(moved?.legs[0].from.scheduledTrack, '5');
-  assert.equal(it.legs[0].from.track, '5', 'the journey on show is not written to');
+test("a refresh brings Deutsche Bahn's word along, and does not drift", async (context) => {
+  const { db, it, ask } = serveBoth(context, 'Bstadt');
+  db.changes = '<s id="x-1-1"><dp ct="2611181830" cp="7"/></s>';
+  let next = it;
+  for (let i = 0; i < 3; i++) {
+    next = await ask(next);
+    assert.equal(next.start.getTime(), at('18:20').getTime(), 'the walk follows the train');
+    assert.equal(next.legs[1].from.actual?.getTime(), at('18:30').getTime());
+    assert.equal(next.end.getTime(), at('19:10').getTime());
+    assert.deepEqual([next.legs[1].from.track, next.legs[1].from.scheduledTrack], ['7', '5']);
+    context.mock.timers.tick(2 * 60_000);
+  }
+  assert.equal(it.legs[1].from.track, null, 'the journey on show is not written to');
+  assert.equal(it.start.getTime(), at('18:10').getTime());
+});
 
-  down = true;
-  t.mock.timers.tick(2 * 60_000);
-  assert.equal(await refreshPlatforms(moved, new Date()), null);
+test('a train Deutsche Bahn cancelled is not back because it stops answering', async (context) => {
+  const { db, ask } = serveBoth(context, 'Bneustadt');
+  db.changes = '<s id="x-1-1"><dp cs="c"/></s>';
+  const next = await ask();
+  assert.equal(next.legs[1].cancelled, true);
+  db.down = true;
+  context.mock.timers.tick(2 * 60_000);
+  await assert.rejects(ask(next));
 });
