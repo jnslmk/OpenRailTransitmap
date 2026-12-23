@@ -412,6 +412,7 @@ export interface LegPlace {
   scheduled: Date | null;
   actual: Date | null;
   track: string | null;
+  scheduledTrack?: string | null;
   /**
    * IANA zone of this stop. Kept per place rather than per journey because a
    * coach to Prague crosses one: a departure board reads in local time, and
@@ -616,6 +617,11 @@ function toDate(iso: string | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+function cleanTrack(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : null;
+}
+
 function toLegPlace(
   raw: RawLegPlace | undefined,
   side: 'from' | 'to',
@@ -624,6 +630,8 @@ function toLegPlace(
   const r = raw ?? {};
   const scheduled =
     toDate(side === 'from' ? r.scheduledDeparture : r.scheduledArrival) ?? toDate(scheduledTime);
+  const scheduledTrack = cleanTrack(r.scheduledTrack);
+  const track = cleanTrack(r.track) ?? scheduledTrack;
   return {
     name: r.name ?? '',
     stopId: r.stopId ?? null,
@@ -631,7 +639,8 @@ function toLegPlace(
     lat: r.lat ?? 0,
     scheduled,
     actual: toDate(side === 'from' ? r.departure : r.arrival) ?? scheduled,
-    track: r.track ?? r.scheduledTrack ?? null,
+    track,
+    scheduledTrack,
     tz: r.tz ?? null,
   };
 }

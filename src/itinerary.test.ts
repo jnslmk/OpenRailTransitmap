@@ -8,6 +8,7 @@ import {
   divergingAltPoint,
   pathLength,
   resolvePlaceName,
+  transferPlatforms,
   BIKE_LEG_COLOUR,
 } from './itinerary.ts';
 import type { Itinerary, Leg, LegPlace } from './routing.ts';
@@ -271,4 +272,51 @@ test('path length reflects distance rather than vertex count', () => {
         [0.002, 0],
       ]),
   );
+});
+
+test('transferPlatforms resolves arrival/departure tracks, same-platform, missing tracks, and live changes', () => {
+  const start = place('Göttingen', 9.92);
+  const end = place('Freiburg', 7.84);
+  const ffmArr: LegPlace = {
+    ...place('Frankfurt(Main)Hbf', 8.66),
+    track: '9',
+    scheduledTrack: '9',
+  };
+  const ffmDep: LegPlace = {
+    ...place('Frankfurt(Main)Hbf', 8.66),
+    track: '15',
+    scheduledTrack: '12',
+  };
+  const maArr: LegPlace = { ...place('Mannheim Hbf', 8.47), track: ' 4 ', scheduledTrack: '4' };
+  const maDep: LegPlace = { ...place('Mannheim Hbf', 8.47), track: '4', scheduledTrack: '4' };
+  const kaArr: LegPlace = { ...place('Karlsruhe Hbf', 8.4), track: '2' };
+  const kaDep: LegPlace = { ...place('Karlsruhe Hbf', 8.4), track: '   ' };
+  const otherA: LegPlace = { ...place('Lehrte', 9.97), stopId: 'a', track: '2' };
+  const otherB: LegPlace = { ...place('Lehrte tram', 9.98), stopId: 'b', track: '2' };
+
+  const cross = journeyView(itinerary([leg(start, ffmArr), leg(ffmDep, end)])).interchanges[0];
+  assert.deepEqual(transferPlatforms(cross), {
+    arrivalTrack: '9',
+    arrivalScheduledTrack: '9',
+    arrivalChanged: false,
+    departureTrack: '15',
+    departureScheduledTrack: '12',
+    departureChanged: true,
+    sameStation: true,
+    samePlatform: false,
+  });
+
+  const same = journeyView(itinerary([leg(start, maArr), leg(maDep, end)])).interchanges[0];
+  assert.equal(transferPlatforms(same).samePlatform, true);
+  assert.equal(transferPlatforms(same).arrivalTrack, '4');
+
+  const partial = journeyView(itinerary([leg(start, kaArr), leg(kaDep, end)])).interchanges[0];
+  assert.equal(transferPlatforms(partial).arrivalTrack, '2');
+  assert.equal(transferPlatforms(partial).departureTrack, null);
+  assert.equal(transferPlatforms(partial).samePlatform, false);
+
+  const differentStations = journeyView(itinerary([leg(start, otherA), leg(otherB, end)]))
+    .interchanges[0];
+  assert.equal(transferPlatforms(differentStations).sameStation, false);
+  assert.equal(transferPlatforms(differentStations).samePlatform, false);
 });

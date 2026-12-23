@@ -622,8 +622,12 @@ async function journeyLegibility(page) {
             details,
           );
           check(
-            /Arrive, 09:20, Lehrte, Pl. 2/.test(details) &&
-              /Depart, 09:25, Lehrte tram, Pl. 4/.test(details),
+            /Arrive\s+09:20/.test(details) &&
+              /Lehrte/.test(details) &&
+              /Pl\.\s*2/.test(details) &&
+              /Depart\s+09:25/.test(details) &&
+              /Lehrte tram/.test(details) &&
+              /Pl\.\s*4/.test(details),
             'connection times and platforms',
             details,
           );

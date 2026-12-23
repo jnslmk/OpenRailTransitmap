@@ -64,10 +64,22 @@ import {
   journeyView,
   resolvePlaceName,
   stationKey,
+  transferPlatforms,
   type JourneyLeg,
   type Interchange,
   type JourneyFocus,
 } from './itinerary.ts';
+import {
+  applySavedJourney,
+  buildSavedJourney,
+  isJourneySaved,
+  loadSavedJourneys,
+  removeSavedJourney,
+  savedJourneyId,
+  saveSavedJourneys,
+  upsertSavedJourney,
+  type SavedJourney,
+} from './saved-journeys.ts';
 import {
   formatFareAmount,
   loadBahnCard,
@@ -186,6 +198,9 @@ let bahnCard: BahnCard = 'none';
 let optionsOpen = false;
 let bikeOpen = false;
 let formCollapsed = false;
+let savedJourneys: SavedJourney[] = [];
+/** null = auto (open when no search results are on screen, folded when results show). */
+let savedOpen: boolean | null = null;
 let punctualityData: PunctualityFile | null = null;
 /** Whether the scores of the journeys on show are still on their way. */
 let punctualityPending = false;
@@ -1421,54 +1436,111 @@ function interchangeDetail(
   button.dataset.focusIndex = String(change.number);
   button.setAttribute('aria-pressed', 'false');
   button.onclick = () => selectPart({ kind: 'change', index: change.number });
+
+  const platforms = transferPlatforms(change);
+  const minutes = changeMinutes(change);
+
+  const head = el('span', 'interchange-head');
   const number = el('span', 'interchange-number', String(change.number));
   number.setAttribute('aria-hidden', 'true');
-  const content = el('span', 'interchange-body');
-  const minutes = changeMinutes(change);
-  content.appendChild(
-    el(
+  const station = el('span', 'interchange-station', changePlace(change));
+  head.append(number, station);
+  if (minutes !== null) {
+    const gap = el(
       'span',
-      'interchange-label',
-      minutes === null
-        ? s.planChange(change.number, changePlace(change))
-        : minutes < 0
-          ? `${s.planChangeGone}, ${changePlace(change)}`
-          : s.planToChange(minutes, changePlace(change)),
+      `interchange-gap${minutes < 0 ? ' is-gone' : ''}`,
+      minutes < 0 ? s.planChangeGoneShort : s.planChangeGap(minutes),
+    );
+    if (minutes < 0) gap.title = s.planChangeGone;
+    head.appendChild(gap);
+  }
+
+  const strip = el('span', 'interchange-transfer');
+  const buildEnd = (
+    kind: 'arr' | 'dep',
+    label: string,
+    place: Interchange['arrival'],
+    track: string | null,
+    scheduledTrack: string | null,
+    changed: boolean,
+  ): HTMLElement => {
+    const end = el('span', `interchange-end is-${kind}`);
+    const time = place.actual ?? place.scheduled;
+    const timeRow = el('span', 'interchange-end-time');
+    timeRow.append(
+      el('span', 'interchange-end-label', label),
+      document.createTextNode(' '),
+      el('strong', 'interchange-end-clock', time ? clockAt(time, place.tz) : s.planTimeUnknown),
+    );
+    end.appendChild(timeRow);
+    if (!platforms.sameStation && place.name) {
+      const placeName = resolvePlaceName(
+        place.name,
+        /^\s*start\s*$/i.test(place.name) ? host.state.from?.name : host.state.to?.name,
+      );
+      end.appendChild(el('span', 'interchange-end-place', placeName));
+    }
+    if (track) {
+      const pill = el(
+        'span',
+        `interchange-platform${changed ? ' is-changed' : ''}`,
+        s.planPlatform(track),
+      );
+      end.appendChild(pill);
+      if (changed && scheduledTrack) {
+        end.appendChild(
+          el('span', 'interchange-platform-was', s.planPlatformChanged(scheduledTrack)),
+        );
+      }
+    }
+    return end;
+  };
+
+  strip.append(
+    buildEnd(
+      'arr',
+      s.planArrival,
+      change.arrival,
+      platforms.arrivalTrack,
+      platforms.arrivalScheduledTrack,
+      platforms.arrivalChanged,
+    ),
+    el('span', 'interchange-arrow', '→'),
+    buildEnd(
+      'dep',
+      s.planDeparture,
+      change.departure,
+      platforms.departureTrack,
+      platforms.departureScheduledTrack,
+      platforms.departureChanged,
     ),
   );
-  const details = el('span', 'interchange-details');
-  for (const [label, place] of [
-    [s.planArrival, change.arrival],
-    [s.planDeparture, change.departure],
-  ] as const) {
-    const time = place.actual ?? place.scheduled;
-    const parts = [label, time ? clockAt(time, place.tz) : s.planTimeUnknown];
-    if (place.name)
-      parts.push(
-        resolvePlaceName(
-          place.name,
-          /^\s*start\s*$/i.test(place.name) ? host.state.from?.name : host.state.to?.name,
-        ),
-      );
-    if (place.track) parts.push(s.planPlatform(place.track));
-    details.appendChild(el('span', '', parts.join(', ')));
+  strip.querySelector('.interchange-arrow')?.setAttribute('aria-hidden', 'true');
+
+  const meta = el('span', 'interchange-meta');
+  if (platforms.samePlatform) {
+    meta.appendChild(el('span', 'interchange-same-platform', s.planSamePlatform));
   }
-  content.appendChild(details);
   if (change.hasWalking) {
-    content.appendChild(
-      el('span', 'interchange-walk', `${s.planWalk} ${formatDuration(change.walkingSeconds)}`),
+    const walk = el('span', 'interchange-walk');
+    walk.append(
+      icon('walk', 14),
+      el('span', '', `${s.planWalk} ${formatDuration(change.walkingSeconds)}`),
     );
+    meta.appendChild(walk);
   }
   if (retimed(change)) {
-    content.appendChild(el('span', 'interchange-catch is-unknown', s.planCatchRetimed));
+    meta.appendChild(el('span', 'interchange-catch is-unknown', s.planCatchRetimed));
   } else if (transfer && transfer.catchProbability !== null) {
     const catchRow = el('span', `interchange-catch is-${transfer.risk}`);
     catchRow.textContent = s.planCatchIt(Math.round(transfer.catchProbability * 100));
-    content.appendChild(catchRow);
+    meta.appendChild(catchRow);
   } else if (transfer) {
-    content.appendChild(el('span', 'interchange-catch is-unknown', s.planCatchUnknown));
+    meta.appendChild(el('span', 'interchange-catch is-unknown', s.planCatchUnknown));
   }
-  button.append(number, content);
+
+  button.append(head, strip);
+  if (meta.childElementCount) button.appendChild(meta);
   row.append(button, missedBlock(itinerary, change));
   return row;
 }
@@ -1818,6 +1890,33 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
   if (open) {
     const view = journeyView(itinerary);
     const ticket = bookingLink(itinerary);
+
+    if (host.state.from && host.state.to && result) {
+      const actions = el('div', 'itin-actions');
+      const id = savedJourneyId(journeyIdentity(itinerary), host.state.from, host.state.to);
+      const bookmarked = isJourneySaved(savedJourneys, id);
+      const saveBtn = el('button', `itin-save${bookmarked ? ' is-saved' : ''}`);
+      saveBtn.type = 'button';
+      saveBtn.dataset.itinerary = String(index);
+      saveBtn.setAttribute('aria-pressed', String(bookmarked));
+      saveBtn.append(
+        icon(bookmarked ? 'bookmark-filled' : 'bookmark', 16),
+        el('span', '', bookmarked ? s.planSavedJourney : s.planSaveJourney),
+      );
+      saveBtn.onclick = () => {
+        if (isJourneySaved(savedJourneys, id)) {
+          savedJourneys = removeSavedJourney(savedJourneys, id);
+        } else {
+          const entry = buildSavedJourney(itinerary, host.state, result!.queryTime, resultCursor);
+          if (entry) savedJourneys = upsertSavedJourney(savedJourneys, entry);
+        }
+        saveSavedJourneys(savedJourneys);
+        redraw();
+      };
+      actions.appendChild(saveBtn);
+      wrap.appendChild(actions);
+    }
+
     const list = el('ul', 'leg-list');
     const legRelByIndex = new Map(reliability?.legs.map((l) => [l.legIndex, l]) ?? []);
     const transferRelByNum = new Map(reliability?.transfers.map((tr) => [tr.number, tr]) ?? []);
@@ -2002,10 +2101,121 @@ function buildResults(): HTMLElement {
 
 let mount: HTMLElement | null = null;
 
+function openSavedJourney(entry: SavedJourney, mode: 'open' | 'live'): void {
+  applySavedJourney(host.state, entry, mode);
+  fieldText.from = entry.from.name;
+  fieldText.to = entry.to.name;
+  formCollapsed = onPhone();
+  host.persist();
+  runPlan(undefined, { restore: true, refresh: mode === 'live', collapse: onPhone() });
+}
+
+function buildSavedJourneys(): HTMLElement | null {
+  if (!savedJourneys.length) return null;
+  const s = t();
+  const hasActiveOutput = !!result?.itineraries.length || status !== 'idle';
+  const initialOpen = savedOpen ?? !hasActiveOutput;
+  const details = el('details', 'panel plan-saved');
+  details.open = initialOpen;
+  details.ontoggle = () => {
+    if (!details.isConnected) return;
+    if (savedOpen === null && details.open === initialOpen) return;
+    savedOpen = details.open;
+  };
+
+  const summary = el('summary', 'plan-saved-summary');
+  const title = el('span', 'plan-saved-title');
+  title.append(icon('bookmark', 16), el('span', '', s.planSavedCount(savedJourneys.length)));
+  const chevron = icon('chevron-down', 16);
+  chevron.classList.add('plan-disclosure-chevron');
+  summary.append(title, chevron);
+  details.appendChild(summary);
+
+  const body = el('div', 'plan-saved-body');
+  const list = el('ul', 'plan-saved-list');
+  const now = new Date();
+
+  for (const [entryIndex, entry] of savedJourneys.entries()) {
+    const li = el('li', 'plan-saved-item');
+    const start = new Date(entry.summary.start);
+    const end = new Date(entry.summary.end);
+    const routeLabel = `${entry.from.name} → ${entry.to.name}`;
+
+    const openBtn = el('button', 'plan-saved-open');
+    openBtn.type = 'button';
+    openBtn.onclick = () => openSavedJourney(entry, 'open');
+
+    openBtn.appendChild(el('span', 'plan-saved-route', routeLabel));
+
+    const whenRow = el('span', 'plan-saved-when');
+    const day = dayLabel(start, now, entry.summary.startTz);
+    const over = daysAfter(start, end, entry.summary.endTz);
+    const span = `${clockAt(start, entry.summary.startTz)} → ${clockAt(end, entry.summary.endTz)}${over ? ` +${over}` : ''}`;
+    whenRow.textContent = [day, span, formatDuration(entry.summary.seconds)].filter(Boolean).join(' · ');
+    openBtn.appendChild(whenRow);
+
+    const detailParts: string[] = [];
+    if (entry.summary.lines.length) detailParts.push(entry.summary.lines.join(' → '));
+    if (entry.summary.direct) {
+      detailParts.push(entry.summary.bikeSeconds > 0 ? s.planWholeWayBike : s.planWholeWayWalk);
+    } else {
+      detailParts.push(s.planTransfers(entry.summary.transfers));
+    }
+    if (detailParts.length) {
+      openBtn.appendChild(el('span', 'plan-saved-meta', detailParts.join(' · ')));
+    }
+
+    const controls = el('div', 'plan-saved-controls');
+    const liveBtn = el('button', 'plan-page plan-saved-live');
+    liveBtn.type = 'button';
+    liveBtn.append(icon('refresh', 14), el('span', '', s.planSavedCheckLive));
+    liveBtn.onclick = () => openSavedJourney(entry, 'live');
+
+    const removeBtn = el('button', 'plan-saved-remove');
+    removeBtn.type = 'button';
+    removeBtn.setAttribute('aria-label', s.planSavedRemove(routeLabel));
+    removeBtn.title = s.planSavedRemove(routeLabel);
+    removeBtn.appendChild(icon('x', 16));
+    removeBtn.onclick = () => {
+      savedJourneys = removeSavedJourney(savedJourneys, entry.id);
+      saveSavedJourneys(savedJourneys);
+      redraw();
+      const remaining = mount?.querySelectorAll<HTMLButtonElement>('.plan-saved-remove');
+      const nextTarget =
+        remaining?.[Math.min(entryIndex, Math.max(0, remaining.length - 1))] ??
+        mount?.querySelector<HTMLElement>('.plan-field input, .plan-edit');
+      nextTarget?.focus({ preventScroll: true });
+    };
+
+    controls.append(liveBtn, removeBtn);
+    li.append(openBtn, controls);
+    list.appendChild(li);
+  }
+
+  body.appendChild(list);
+  const foot = el('div', 'plan-saved-foot');
+  foot.appendChild(el('span', 'muted', s.planSavedNote));
+  const clearBtn = el('button', 'plan-saved-clear', s.planSavedClearAll);
+  clearBtn.type = 'button';
+  clearBtn.onclick = () => {
+    savedJourneys = [];
+    saveSavedJourneys(savedJourneys);
+    redraw();
+    mount?.querySelector<HTMLElement>('.plan-field input, .plan-edit')?.focus({
+      preventScroll: true,
+    });
+  };
+  foot.appendChild(clearBtn);
+  body.appendChild(foot);
+  details.appendChild(body);
+  return details;
+}
+
 function redraw(): void {
   if (!mount) return;
   const focused = mount.querySelector<HTMLInputElement>('.plan-field input:focus');
   const overview = mount.querySelector<HTMLButtonElement>('.itin:focus')?.dataset.itinerary;
+  const saveFocused = mount.querySelector<HTMLButtonElement>('.itin-save:focus')?.dataset.itinerary;
   const sliderFocused = !!mount.querySelector('.plan-range:focus');
   const refreshFocused = !!mount.querySelector('.plan-refresh:focus, .plan-retry:focus');
   const bahnCardFocused = !!mount.querySelector('.plan-bahncard:focus');
@@ -2067,10 +2277,20 @@ function redraw(): void {
     }
     mount.append(summary, results);
   } else mount.append(buildForm(), results);
+  const savedSection = buildSavedJourneys();
+  if (savedSection) {
+    if (!result || status !== 'idle') mount.appendChild(savedSection);
+    else results.before(savedSection);
+  }
   syncFocusedPart();
   if (overview !== undefined) {
     mount
       .querySelector<HTMLButtonElement>(`.itin[data-itinerary="${overview}"]`)
+      ?.focus({ preventScroll: true });
+  }
+  if (saveFocused !== undefined) {
+    mount
+      .querySelector<HTMLButtonElement>(`.itin-save[data-itinerary="${saveFocused}"]`)
       ?.focus({ preventScroll: true });
   }
   if (sliderFocused)
@@ -2101,6 +2321,7 @@ export function renderPlanner(container: HTMLElement, h: PlannerHost): void {
   host = h;
   mount = container;
   bahnCard = loadBahnCard();
+  savedJourneys = loadSavedJourneys();
   redraw();
 }
 
