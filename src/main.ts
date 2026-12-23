@@ -90,7 +90,7 @@ import {
   type PlannerHost,
   type AlternativeItinerary,
 } from './planner.ts';
-import { liveBoard } from './db-live.ts';
+import { boardRows, liveBoard } from './db-live.ts';
 import { nameIsShared, setNearbyStations, stationsNear } from './iris.ts';
 import {
   BIKE_MODES,
@@ -116,7 +116,7 @@ import { placeLabels, type Box } from './map-labels.ts';
 import { changeMinutes } from './journey-compare.ts';
 import { labelControls, ZoomReadoutControl, DEBUG } from './controls.ts';
 import { mountRail } from './rail.ts';
-import { fetchDepartures, LiveDataError, type Departure } from './live.ts';
+import { departureUnconfirmed, fetchDepartures, LiveDataError, type Departure } from './live.ts';
 import { LIVE_TRAIN_CAPSULES, mountLiveTrains } from './live-trains.ts';
 import { trainBadgeLookup } from './train-line-style.ts';
 import {
@@ -2920,12 +2920,14 @@ async function main() {
   // write, and is bumped whenever the inspector moves off the station, which
   // also aborts whatever was still in flight.
   let liveController: AbortController | null = null;
+  let liveRefresh: number | undefined;
   let liveToken = 0;
 
   /** Anything that takes the inspector away from a station ends its board. */
   function supersedeDepartures() {
     liveController?.abort();
     liveController = null;
+    window.clearTimeout(liveRefresh);
     liveToken++;
   }
 
@@ -3715,7 +3717,7 @@ async function main() {
   }
 
   /** Fetches and renders the departure board into an already-open inspector. */
-  function loadDepartures(container: HTMLElement, station: StationRecord) {
+  function loadDepartures(container: HTMLElement, station: StationRecord, refresh = false) {
     // A departure names its service only by ref, so a score is attached where
     // exactly one line at this station carries it. Long-distance services are
     // numbered by train, not by line, and are never matched this way.
@@ -3729,8 +3731,8 @@ async function main() {
     // Each board supersedes the last: a slow response for a station the reader
     // has already left must not paint under the one they are looking at now.
     // `liveToken` identifies the request currently allowed to write.
-    liveController?.abort();
-    const token = ++liveToken;
+    supersedeDepartures();
+    const token = liveToken;
     const controller = new AbortController();
     liveController = controller;
     // The API has no timeout of its own; abort a request that never
@@ -3745,36 +3747,47 @@ async function main() {
     const colourOf = (d: Departure) => stationColours.get(lineKey(d.line)) ?? d.colour;
 
     const hasTrains = station.lines.some((l) => !['tram', 'subway', 'coach'].includes(l.mode));
+    const lookBack = hasTrains && station.stopId.startsWith('de-');
     const at = { name: station.name, lon: station.at[0], lat: station.at[1] };
     const board = (rows: Departure[]) =>
       rows.length
         ? rows.map((d) => departureRow(d, colourOf(d), station.name, scoreOf(d))).join('')
         : `<p class="muted">${t().noDepartures}</p>`;
 
-    container.innerHTML = `<p class="muted">${t().loadingDepartures}</p>`;
+    const scheduleRefresh = () => {
+      if (!lookBack || token !== liveToken || !container.isConnected) return;
+      liveRefresh = window.setTimeout(() => {
+        if (document.hidden || !container.getClientRects().length) scheduleRefresh();
+        else loadDepartures(container, station, true);
+      }, 60_000);
+    };
+    if (!refresh) container.innerHTML = `<p class="muted">${t().loadingDepartures}</p>`;
 
-    fetchDepartures(station.stopId, controller.signal)
-      .then((departures) => {
+    fetchDepartures(station.stopId, controller.signal, 6, lookBack)
+      .then(async (departures) => {
         window.clearTimeout(timer);
         if (token !== liveToken) return; // superseded - the inspector has moved on
         // Built before marking anything "used": if a malformed entry makes
         // departureRow throw, this rejects and falls to .catch below instead
         // of crediting Transitous for a board that never actually rendered.
-        const body = board(departures);
-        markLiveDataUsed();
-        container.innerHTML = body;
-        updateDepartureScores();
-        // Afterwards, so that a slow second source never holds up the board.
-        if (!departures.length && !hasTrains) return;
-        void liveBoard(departures, at).then((rows) => {
-          if (!rows || token !== liveToken) return;
-          const live = board(rows);
-          markDbLiveUsed();
-          container.innerHTML = live;
+        const paint = (rows: Departure[]) => {
+          container.innerHTML = board(rows);
+          markLiveDataUsed();
           updateDepartureScores();
-        });
+        };
+        const fallback = lookBack ? boardRows(departures) : departures;
+        // Keep showing the previous reconciled board while a refresh is in flight.
+        if (!refresh) paint(fallback);
+        if (!departures.length && !hasTrains) {
+          if (refresh) paint(fallback);
+          return;
+        }
+        const rows = await liveBoard(departures, at, new Date(), hasTrains);
+        if (token !== liveToken) return;
+        if (rows || refresh) paint(rows ?? fallback);
+        if (rows) markDbLiveUsed();
       })
-      .catch((err: unknown) => {
+      .catch(async (err: unknown) => {
         window.clearTimeout(timer);
         if (token !== liveToken) return;
         // Quiet degrade either way - the inspector works without departures,
@@ -3797,17 +3810,17 @@ async function main() {
         // DB's trains are better than none. The way to ask again stays, for the
         // trams and the rest that only Transitous has.
         if (!expected || !hasTrains) return;
-        void liveBoard([], at).then((rows) => {
-          if (!rows?.length || token !== liveToken) return;
-          const live = board(rows);
-          markDbLiveUsed();
-          const hadFocus = document.activeElement === retry;
-          container.innerHTML = live;
-          container.appendChild(retry);
-          if (hadFocus) retry.focus({ preventScroll: true });
-          updateDepartureScores();
-        });
-      });
+        const rows = await liveBoard([], at);
+        if (!rows?.length || token !== liveToken) return;
+        const live = board(rows);
+        markDbLiveUsed();
+        const hadFocus = document.activeElement === retry;
+        container.innerHTML = live;
+        container.appendChild(retry);
+        if (hadFocus) retry.focus({ preventScroll: true });
+        updateDepartureScores();
+      })
+      .finally(scheduleRefresh);
   }
 
   map.on('moveend', () => {
@@ -4205,14 +4218,15 @@ function departureRow(
 
   // A delay under a minute reads as on-time - MOTIS timestamps carry
   // seconds, and rounding noise shouldn't make an on-time train look late.
-  const delayed = d.delayMinutes !== null && d.delayMinutes >= 1;
+  const pending = departureUnconfirmed(d, Date.now());
+  const delayed = !pending && d.delayMinutes !== null && d.delayMinutes >= 1;
   const time = d.actual ?? d.scheduled;
   // `realTime` distinguishes a confirmed live estimate from a bare schedule -
   // shown as a quiet italic, since "no live data yet" is a different fact
   // from "on time" and shouldn't read the same as either that or a delay.
   const timeHtml = time
-    ? `<span class="dep-time-value${d.realTime ? '' : ' scheduled-only'}"` +
-      `${d.realTime ? '' : ` title="${esc(s.scheduledOnly)}"`}>${formatTime(time, d.tz)}</span>` +
+    ? `<span class="dep-time-value${d.realTime && !pending ? '' : ' scheduled-only'}"` +
+      `${d.realTime || pending ? '' : ` title="${esc(s.scheduledOnly)}"`}>${formatTime(time, d.tz)}</span>` +
       (delayed ? ` <span class="dep-delay">+${d.delayMinutes}</span>` : '')
     : '';
 
@@ -4220,7 +4234,7 @@ function departureRow(
     <div class="dep-row${delayed ? ' delayed' : ''}">
       <span class="dep-time">${timeHtml}</span>
       <span class="dep-line"${lineStyle}>${esc(d.line)}</span>
-      <span class="dep-dest"><span class="dep-to">${esc(d.headsign)}</span>${note}${score}</span>
+      <span class="dep-dest"><span class="dep-to">${esc(d.headsign)}</span>${pending ? `<span class="dep-note">${s.departureUnconfirmed}</span>` : ''}${note}${score}</span>
       ${track}
     </div>`;
 }

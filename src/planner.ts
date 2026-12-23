@@ -54,6 +54,7 @@ import {
   type FareFilter,
 } from './routing.ts';
 import { applyLive } from './db-live.ts';
+import { departureUnconfirmed } from './live.ts';
 import { platformMoved } from './iris.ts';
 import {
   clearRecents,
@@ -1540,6 +1541,18 @@ function keepFold(details: HTMLDetailsElement, key: string): void {
 /** Says so where a service has only its planned times. */
 const plannedNote = (leg: Leg) => (leg.realTime || leg.cancelled ? '' : t().planPlannedTimes);
 
+function pendingDeparture(leg: Leg, now: number): boolean {
+  const arrival = leg.to.actual ?? leg.to.scheduled;
+  return (
+    platformExpected(leg) &&
+    leg.from.stopId?.startsWith('de-') === true &&
+    !leg.cancelled &&
+    !!arrival &&
+    +arrival > now &&
+    departureUnconfirmed(leg.from, now)
+  );
+}
+
 function stopsOnTheWay(leg: Leg, key: string): HTMLElement {
   const s = t();
   const fold = el('details', 'leg-stops');
@@ -1581,7 +1594,8 @@ function legDetail(
   const li = el('li', `leg${leg.transit ? '' : ' leg-street'}`);
   li.dataset.leg = String(index);
   // Times of a service that will not run compare with nothing.
-  const live = leg.transit && leg.realTime && !leg.cancelled;
+  const pending = pendingDeparture(leg, Date.now());
+  const live = leg.transit && leg.realTime && !leg.cancelled && !pending;
 
   li.appendChild(named ? el('span', 'leg-time') : timeCell(leg.from, live));
 
@@ -1638,6 +1652,7 @@ function legDetail(
     );
     const flags = el('div', 'leg-flags');
     if (leg.cancelled) flags.appendChild(el('span', 'flag flag-bad', s.planCancelled));
+    else if (pending) flags.appendChild(el('span', 'flag', s.departureUnconfirmed));
     if (leg.bikesAllowed === true)
       flags.appendChild(el('span', 'flag flag-yes', s.planBikesCarried));
     else if (host.state.bikeMinutes > 0) flags.appendChild(el('span', 'flag', s.planBikesUnknown));
@@ -2238,7 +2253,9 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
 
   // How often it runs on time says nothing of a day it does not run.
   const cancelled = itinerary.legs.some((leg) => leg.cancelled);
-  const reliability = cancelled ? null : reliabilityOf(itinerary);
+  const now = Date.now();
+  const pending = !cancelled && itinerary.legs.some((leg) => pendingDeparture(leg, now));
+  const reliability = cancelled || pending ? null : reliabilityOf(itinerary);
   const foot = el('div', 'itin-foot');
   foot.appendChild(el('span', 'itin-transfers', changesText(itinerary)));
   const verdict = reliability ? rowVerdict(reliability, journeyView(itinerary).interchanges) : null;
@@ -2254,6 +2271,7 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
     );
   }
   if (cancelled) tags.unshift(el('span', 'itin-verdict is-poor', s.planTrainCancelled));
+  else if (pending) tags.unshift(el('span', 'itin-verdict is-fair', s.departureUnconfirmed));
   if (tags.length) {
     const side = el('span', 'itin-side');
     side.append(...tags);

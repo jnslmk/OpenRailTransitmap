@@ -144,6 +144,7 @@ export async function requestDbTimetable(path: string): Promise<string> {
 interface RawPlace {
   scheduledDeparture?: string;
   departure?: string;
+  departureTimestampReason?: string;
   scheduledTrack?: string;
   track?: string;
   tz?: string;
@@ -180,6 +181,7 @@ export interface Departure {
   /** Cancelled at either the stop-time or the whole-trip level - both read as cancelled. */
   cancelled: boolean;
   realTime: boolean;
+  departureObserved?: boolean;
   scheduled: Date | null;
   /** Real-time estimate, or the scheduled time again when there is no live estimate. */
   actual: Date | null;
@@ -223,7 +225,8 @@ export function trainNumber(raw: {
 function toDeparture(raw: RawStopTime): Departure {
   const place = raw.place ?? {};
   const scheduled = toDate(place.scheduledDeparture);
-  const actual = toDate(place.departure) ?? scheduled;
+  const reported = toDate(place.departure);
+  const actual = reported ?? scheduled;
   const delayMinutes =
     scheduled && actual ? Math.round((actual.getTime() - scheduled.getTime()) / 60000) : null;
 
@@ -237,6 +240,9 @@ function toDeparture(raw: RawStopTime): Departure {
     headsign: raw.headsign ?? '',
     cancelled: !!(raw.cancelled || raw.tripCancelled),
     realTime: !!raw.realTime,
+    ...(reported && place.departureTimestampReason === 'OBSERVED'
+      ? { departureObserved: true }
+      : {}),
     scheduled,
     actual,
     delayMinutes,
@@ -246,18 +252,31 @@ function toDeparture(raw: RawStopTime): Departure {
   };
 }
 
-/** Next `n` rail departures at `stopId`, soonest first as the API returns them. */
+export const DEPARTURE_LOOKBACK_MS = 10 * 60_000;
+
+export function departureUnconfirmed(
+  departure: { actual: Date | null; scheduled: Date | null; departureObserved?: boolean },
+  now: number,
+): boolean {
+  const time = departure.actual ?? departure.scheduled;
+  return !departure.departureObserved && time !== null && +time < now;
+}
+
+/** Next `n` rail departures, optionally with recent trains for DB reconciliation. */
 export async function fetchDepartures(
   stopId: string,
   signal: AbortSignal,
   n = 6,
+  lookBack = false,
 ): Promise<Departure[]> {
+  const now = Date.now();
   const data = await request<RawStopTimesResponse>(
     '/stoptimes',
     {
       stopId,
-      n: String(n),
+      n: String(lookBack ? n + 24 : n),
       mode: RAIL_REQUEST_MODES,
+      ...(lookBack ? { time: new Date(now - DEPARTURE_LOOKBACK_MS).toISOString() } : {}),
     },
     signal,
   );
@@ -266,7 +285,13 @@ export async function fetchDepartures(
   // point of matching against a response-side set instead of the requested
   // value is distrust of this field's shape, so an entry we can't classify
   // does not get the benefit of the doubt on a rail map.
-  return (data.stopTimes ?? [])
+  const rows = (data.stopTimes ?? [])
     .filter((e): e is RawStopTime & { mode: string } => !!e.mode && RAIL_RESPONSE_MODES.has(e.mode))
     .map(toDeparture);
+  if (!lookBack) return rows;
+  const when = (d: Departure) => +(d.actual ?? d.scheduled ?? now);
+  const recent = rows.filter(
+    (d) => when(d) < now && !d.lineModes.includes('tram') && !d.lineModes.includes('subway'),
+  );
+  return [...recent, ...rows.filter((d) => when(d) >= now).slice(0, n)];
 }
