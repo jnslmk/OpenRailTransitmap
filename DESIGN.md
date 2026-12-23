@@ -149,9 +149,16 @@ The rail gives search results, lines in view, and planning a stable place beside
 ### Evidence inspector
 Keep selected identity before evidence. Pin the header while evidence scrolls, and keep dates, coverage, snapshot qualifications, and unavailable/error/empty states close to the claims they qualify. Native disclosures hold secondary metadata and explanatory legends without displacing the primary evidence.
 
-A line's punctuality and its timetable take turns behind the same segmented tabs
-as Explore and Plan, below the line's identity. The choice carries over to the
-next line selected, so lines can be compared one after another.
+A line's punctuality and its timetable take turns behind a segmented control (a
+grey bed with the chosen tab raised in white), below the line's identity. The
+choice carries over to the next line selected, so lines can be compared one
+after another.
+
+A station uses the same control for **Departures** and **Lines & punctuality**,
+under its From here and To here buttons, and opens on departures. Where a
+departure's line has a score, a dot in the punctuality colour and the share in
+words sit under its destination, saying whether it is this station's or the
+whole line's; the threshold and period are stated once above the board.
 
 ### Line timetable
 Controls run in the order of the questions: day, direction, departure, then the
@@ -193,6 +200,14 @@ network routes, and hide network station marks while retaining active mode,
 operator and line-selection filters for restoration. Origin, destination and
 interchange labels sit above the route with white text halos. Explore or clearing
 the journey restores normal network marks and route emphasis.
+
+Other journeys are grey lines, each labelled by a white, grey-bordered box with
+its changes and duration over its departure time. The box is a button (44px on
+touch) that sits beside the route, clear of the selected line, change names and
+map controls, and is dropped when there is no room. Pointing at a list row or an
+alternative draws that route in ink over a white casing and marks the row; this
+uses its own GeoJSON source so that pointing never restyles the itinerary. A
+change's name carries the minutes and platforms on a second line.
 
 Successive transit legs use Okabe–Ito hues (blue, vermilion, green, purple and
 contrast-darkened amber), shared by map strokes, numbered badges and timeline

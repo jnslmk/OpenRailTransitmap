@@ -21,7 +21,7 @@
  * talks to Transitous.
  */
 
-import { normaliseColour } from '../shared/lnvg.ts';
+import { normaliseColour, type Mode } from '../shared/lnvg.ts';
 
 const BASE_URL = 'https://api.transitous.org/api';
 
@@ -45,6 +45,15 @@ const RAIL_RESPONSE_MODES = new Set([
   'TRAM',
   'SUBWAY',
 ]);
+
+// Feeds file some S-Bahn runs as regional rail.
+const LINE_MODES: Record<string, Mode[]> = {
+  REGIONAL_RAIL: ['regional', 'suburban'],
+  SUBURBAN: ['suburban'],
+  METRO: ['suburban'],
+  SUBWAY: ['subway'],
+  TRAM: ['tram'],
+};
 
 /**
  * A live-data call that failed in an expected way: a bad HTTP status, a
@@ -140,6 +149,11 @@ export interface Departure {
   track: string | null;
   /** IANA zone for rendering `scheduled`/`actual` in the station's own local time. */
   tz: string | null;
+  /**
+   * The map's line modes this service's ref can name. None for long-distance
+   * services, which are numbered by train rather than by line.
+   */
+  lineModes: Mode[];
 }
 
 function toDate(iso: string | undefined): Date | null {
@@ -169,6 +183,7 @@ function toDeparture(raw: RawStopTime): Departure {
     delayMinutes,
     track: place.track ?? place.scheduledTrack ?? null,
     tz: place.tz ?? null,
+    lineModes: LINE_MODES[raw.mode ?? ''] ?? [],
   };
 }
 

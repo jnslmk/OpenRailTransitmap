@@ -48,6 +48,7 @@ import {
   renderLinePanel,
   renderClosurePanel,
   renderStationPanel,
+  updateDepartureScores,
   stationServicePosition,
   restoreStationServicePosition,
   type StationRecord,
@@ -80,6 +81,8 @@ import {
   setPlannerPunctualityPending,
   restorePlannerResult,
   selectPlannerItinerary,
+  setPlannerLinked,
+  formatDuration,
   focusPlannerPart,
   type PlannerHost,
   type AlternativeItinerary,
@@ -96,12 +99,16 @@ import {
   journeyView,
   snappedLegPaths,
   legOverlapOffsets,
-  divergingAltPoint,
+  divergingAltPath,
+  pathMidpoint,
   pathLength,
   resolvePlaceName,
   BIKE_LEG_COLOUR,
   type JourneyFocus,
+  type Interchange,
 } from './itinerary.ts';
+import { placeLabels, type Box } from './map-labels.ts';
+import { changeMinutes } from './journey-compare.ts';
 import { labelControls, ZoomReadoutControl, DEBUG } from './controls.ts';
 import { mountRail } from './rail.ts';
 import { fetchDepartures, LiveDataError, type Departure } from './live.ts';
@@ -699,6 +706,7 @@ async function main() {
   }
 
   function applySelection(stationName?: string) {
+    layoutAltLabels();
     syncLineControls();
     applyRouteEmphasis();
     applyStationFilters();
@@ -1357,14 +1365,6 @@ async function main() {
 
   let focusedJourneyPart: JourneyFocus = null;
 
-  function shortDuration(seconds: number): string {
-    const mins = Math.round(seconds / 60);
-    if (mins < 60) return `${mins} min`;
-    const h = Math.floor(mins / 60);
-    const m = mins % 60;
-    return m ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`;
-  }
-
   function itineraryData(it: Itinerary | null): GeoJSON.FeatureCollection {
     if (!it) return NO_ITINERARY;
     const features: GeoJSON.Feature[] = [];
@@ -1424,7 +1424,7 @@ async function main() {
       features.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: change.at },
-        properties: { kind: 'change', number: change.number, label: change.label },
+        properties: { kind: 'change', number: change.number, label: changeMapLabel(change) },
       });
     }
     const first = it.legs[0];
@@ -1449,46 +1449,211 @@ async function main() {
     return { type: 'FeatureCollection', features };
   }
 
+  /** The change point's name, and under it the time and platforms where known. */
+  function changeMapLabel(change: Interchange): string {
+    const s = t();
+    const minutes = changeMinutes(change);
+    const { track: from } = change.arrival;
+    const { track: to } = change.departure;
+    const detail = [
+      minutes === null || minutes < 0 ? '' : s.planMapChangeTime(minutes),
+      from && to ? s.planMapPlatforms(from, to) : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+    return detail ? `${change.label}\n${detail}` : change.label;
+  }
+
   function alternativesData(alts: AlternativeItinerary[]): GeoJSON.FeatureCollection {
     if (!alts.length) return NO_ITINERARY;
     const features: GeoJSON.Feature[] = [];
-    const s = t();
     for (const { itinerary: it, index } of alts) {
-      const view = journeyView(it);
-      const paths = snappedLegPaths(view);
-      let longestPath: [number, number][] = [];
-      let longestLength = 0;
-      for (const coords of paths) {
+      for (const coords of snappedLegPaths(journeyView(it))) {
         if (coords.length < 2) continue;
         features.push({
           type: 'Feature',
           geometry: { type: 'LineString', coordinates: coords },
           properties: { kind: 'alt-line', altIndex: index },
         });
-        const length = pathLength(coords);
-        if (length > longestLength) {
-          longestPath = coords;
-          longestLength = length;
-        }
-      }
-      const mid = divergingAltPoint(
-        longestPath,
-        shownItinerary ? snappedLegPaths(journeyView(shownItinerary)) : [],
-      );
-      if (mid) {
-        features.push({
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: mid },
-          properties: {
-            kind: 'alt-label',
-            altIndex: index,
-            label: s.planAlternative(shortDuration(it.seconds)),
-          },
-        });
       }
     }
     return { type: 'FeatureCollection', features };
   }
+
+  // --- boxed alternative labels and row/route linking ------------------------
+
+  const HOVER_SOURCE = 'itinerary-hover';
+  let hoverShown: Itinerary | null = null;
+  let altLabels: { marker: maplibregl.Marker; points: [number, number][] }[] = [];
+
+  /** Draw the route of the journey being pointed at, over whatever is selected. */
+  function showHoverRoute(it: Itinerary | null) {
+    const next = it === shownItinerary || !shownItinerary ? null : it;
+    if (next === hoverShown) return;
+    hoverShown = next;
+    map.getSource<GeoJSONSource>(HOVER_SOURCE)?.setData(
+      next
+        ? {
+            type: 'FeatureCollection',
+            features: snappedLegPaths(journeyView(next))
+              .filter((coords) => coords.length > 1)
+              .map((coords) => ({
+                type: 'Feature',
+                geometry: { type: 'LineString', coordinates: coords },
+                properties: {},
+              })),
+          }
+        : NO_ITINERARY,
+    );
+  }
+
+  /** Light the row and the route of one alternative, from the map's side. */
+  function linkAlternative(index: number | null) {
+    showHoverRoute(shownAlternatives.find((a) => a.index === index)?.itinerary ?? null);
+    setPlannerLinked(index);
+  }
+
+  function drawAltLabels() {
+    for (const { marker } of altLabels) marker.remove();
+    altLabels = [];
+    if (!shownItinerary) return;
+    const s = t();
+    const mainPaths = snappedLegPaths(journeyView(shownItinerary));
+    const mainDay = journeyDay(shownItinerary);
+    for (const { itinerary: it, index } of shownAlternatives) {
+      const longest = snappedLegPaths(journeyView(it))
+        .filter((coords) => coords.length > 1)
+        .sort((a, b) => pathLength(b) - pathLength(a))[0];
+      if (!longest) continue;
+      const stretch = divergingAltPath(longest, mainPaths);
+      const mid = pathMidpoint(stretch);
+      if (!mid) continue;
+      const points = [
+        mid,
+        ...[0.3, 0.7, 0.15, 0.85].map((f) => stretch[Math.floor(stretch.length * f)]),
+      ];
+      const tz = it.legs[0]?.from.tz ?? null;
+      const day = journeyDay(it);
+      const what = s.planMapAlternative(
+        it.direct ? null : Math.max(0, it.legs.filter((leg) => leg.transit).length - 1),
+        formatDuration(it.seconds),
+      );
+      const when = it.direct
+        ? ''
+        : s.planMapLeaves(`${day === mainDay ? '' : `${day} `}${formatTime(it.start, tz)}`);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'map-alt-label';
+      button.dataset.alt = String(index);
+      for (const text of [what, when]) {
+        if (!text) continue;
+        const line = document.createElement('span');
+        line.textContent = text;
+        button.appendChild(line);
+      }
+      // The map would take a click or a held finger on the label for one on itself.
+      // A drag that began on the label pans the map and chooses nothing.
+      let pressed: { x: number; y: number } | null = null;
+      button.addEventListener('pointerdown', (event) => {
+        pressed = { x: event.clientX, y: event.clientY };
+      });
+      button.addEventListener('click', (event) => {
+        // While a point is being picked, the map gets the click. A key press has
+        // no point to give it.
+        if (pickTarget && event.detail > 0) return;
+        event.stopPropagation();
+        const dragged =
+          event.detail > 0 &&
+          pressed &&
+          Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 5;
+        if (dragged) return;
+        selectPlannerItinerary(index, event.detail === 0);
+      });
+      button.addEventListener('contextmenu', (event) => event.stopPropagation());
+      button.addEventListener('pointerenter', (event) => {
+        if (event.pointerType === 'mouse') linkAlternative(index);
+      });
+      button.addEventListener('pointerleave', () => linkAlternative(null));
+      button.addEventListener('focus', () => linkAlternative(index));
+      button.addEventListener('blur', () => linkAlternative(null));
+      const marker = new maplibregl.Marker({ element: button }).setLngLat(mid).addTo(map);
+      button.setAttribute('aria-label', s.planMapShow([what, when].filter(Boolean).join(', ')));
+      altLabels.push({ marker, points });
+    }
+    layoutAltLabels();
+  }
+
+  function journeyDay(it: Itinerary): string {
+    return new Intl.DateTimeFormat('en-GB', {
+      weekday: 'short',
+      timeZone: it.legs[0]?.from.tz ?? undefined,
+    }).format(it.start);
+  }
+
+  /** Re-seat the labels for the current view, clear of each other and the controls. */
+  function layoutAltLabels() {
+    if (!altLabels.length) return;
+    const visible = state.tab === 'plan';
+    for (const { marker } of altLabels) marker.getElement().hidden = !visible;
+    if (!visible) return;
+    const container = map.getContainer();
+    const view = container.getBoundingClientRect();
+    const obstacles: Box[] = [];
+    const route: Box[] = [];
+    for (const node of document.querySelectorAll(
+      '.map-tools > *, .maplibregl-ctrl-group, .map-credits',
+    )) {
+      const r = node.getBoundingClientRect();
+      if (r.width && r.height)
+        obstacles.push({
+          left: r.left - view.left,
+          top: r.top - view.top,
+          right: r.right - view.left,
+          bottom: r.bottom - view.top,
+        });
+    }
+    // Start, finish and each change keep room for their mark and the name under
+    // it, and no label lies across the selected route.
+    for (const f of itineraryData(shownItinerary).features) {
+      if (f.geometry.type === 'Point' && f.properties?.kind !== 'joint') {
+        const { x, y } = map.project(f.geometry.coordinates as [number, number]);
+        obstacles.push({ left: x - 70, top: y - 14, right: x + 70, bottom: y + 46 });
+      }
+      if (f.geometry.type !== 'LineString') continue;
+      const screen = f.geometry.coordinates.map((c) => map.project(c as [number, number]));
+      for (let i = 1; i < screen.length; i++) {
+        const a = screen[i - 1];
+        const b = screen[i];
+        const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 6));
+        for (let step = 0; step < steps; step++) {
+          const x = a.x + ((b.x - a.x) * step) / steps;
+          const y = a.y + ((b.y - a.y) * step) / steps;
+          if (x < 0 || y < 0 || x > view.width || y > view.height) continue;
+          // One box per few pixels of route, however densely it is surveyed.
+          const last = route[route.length - 1];
+          if (last && Math.hypot(x - (last.left + 3), y - (last.top + 3)) < 5) continue;
+          route.push({ left: x - 3, top: y - 3, right: x + 3, bottom: y + 3 });
+        }
+      }
+    }
+    const spots = placeLabels(
+      altLabels.map(({ marker, points }) => ({
+        points: points.map((point) => map.project(point)),
+        width: marker.getElement().offsetWidth,
+        height: marker.getElement().offsetHeight,
+      })),
+      { width: view.width, height: view.height },
+      obstacles,
+      route,
+    );
+    spots.forEach((spot, i) => {
+      const { marker, points } = altLabels[i];
+      marker.getElement().classList.toggle('no-room', !spot);
+      if (spot) marker.setLngLat(points[spot.point]).setOffset(spot.offset);
+    });
+  }
+  map.on('moveend', layoutAltLabels);
+  map.on('resize', layoutAltLabels);
 
   const itineraryWidth = (scale: number): ExpressionSpecification => [
     'interpolate',
@@ -1521,7 +1686,6 @@ async function main() {
     'itinerary-transit',
     'itinerary-bike',
     'itinerary-walk',
-    'itinerary-alt-labels',
     'itinerary-alt-line',
   ];
 
@@ -1570,25 +1734,6 @@ async function main() {
         'line-opacity': 0.45,
       },
     });
-    map.addLayer({
-      id: 'itinerary-alt-labels',
-      type: 'symbol',
-      source: ITINERARY_ALT_SOURCE,
-      filter: ['==', ['get', 'kind'], 'alt-label'],
-      layout: {
-        'text-field': ['get', 'label'],
-        'text-font': FONT_MEDIUM,
-        'text-size': 11,
-        'text-padding': 6,
-        'text-allow-overlap': false,
-      },
-      paint: {
-        'text-color': '#444444',
-        'text-halo-color': LNVG.white,
-        'text-halo-width': 2.2,
-      },
-    });
-
     map.addLayer({
       id: 'itinerary-casing',
       type: 'line',
@@ -1640,6 +1785,21 @@ async function main() {
         'line-offset': itineraryOffset,
       },
     });
+    // The journey a list row or an alternative label is pointing at. A source of
+    // its own, so that pointing never re-parses the itinerary's tiles.
+    map.addSource(HOVER_SOURCE, { type: 'geojson', data: NO_ITINERARY });
+    for (const [id, colour, scale] of [
+      ['itinerary-hover-casing', LNVG.white, 1.9],
+      ['itinerary-hover', '#1a1a1a', 0.9],
+    ] as const) {
+      map.addLayer({
+        id,
+        type: 'line',
+        source: HOVER_SOURCE,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': colour, 'line-width': itineraryWidth(scale) },
+      });
+    }
     map.addLayer({
       id: 'itinerary-joints',
       type: 'circle',
@@ -1766,12 +1926,14 @@ async function main() {
     shownAlternatives = it ? alternatives : [];
     focusedJourneyPart = null;
     ensureItineraryLayers();
+    showHoverRoute(null);
     map.getSource<GeoJSONSource>(ITINERARY_SOURCE)?.setData(itineraryData(it));
     map
       .getSource<GeoJSONSource>(ITINERARY_ALT_SOURCE)
       ?.setData(alternativesData(shownAlternatives));
     applyJourneyFocus();
     applySelection();
+    drawAltLabels();
     if (it) fitItinerary(it);
   }
 
@@ -1855,10 +2017,12 @@ async function main() {
     for (const [layer, prop, normal] of [
       ['itinerary-alt-casing', 'line-opacity', 0.78],
       ['itinerary-alt-line', 'line-opacity', 0.45],
-      ['itinerary-alt-labels', 'text-opacity', 1],
     ] as const) {
       if (map.getLayer(layer)) setPaint(layer, prop, focusedJourneyPart ? normal * 0.25 : normal);
     }
+    for (const { marker } of altLabels)
+      // MapLibre owns the element's inline opacity, so it has to be asked.
+      marker.setOpacity(focusedJourneyPart ? '0.45' : '1');
     if (map.getLayer('itinerary-leg-badges')) {
       setPaint('itinerary-leg-badges', 'text-opacity', opacity);
     }
@@ -2944,9 +3108,7 @@ async function main() {
         focusPlannerPart({ kind: 'leg', index: Number(legHit.properties.leg) });
         return;
       }
-      const altHit = hits.find(
-        (f) => f.layer.id === 'itinerary-alt-labels' || f.layer.id === 'itinerary-alt-line',
-      );
+      const altHit = hits.find((f) => f.layer.id === 'itinerary-alt-line');
       if (altHit) {
         closeBundlePicker();
         selectPlannerItinerary(Number(altHit.properties.altIndex));
@@ -3073,6 +3235,8 @@ async function main() {
 
   map.on('mousemove', (e) => {
     if (window.matchMedia('(hover: none)').matches) return;
+    // A marker over the map answers for itself.
+    if (e.originalEvent.target !== map.getCanvas()) return;
     hoverPoint = e.point;
     scheduleMapHover();
   });
@@ -3116,6 +3280,8 @@ async function main() {
 
     if (shownItinerary && state.tab === 'plan') {
       hideHoverTip();
+      const alt = hits.find((f) => f.layer.id === 'itinerary-alt-line');
+      linkAlternative(alt ? Number(alt.properties.altIndex) : null);
       return;
     }
     const hasRoute = hits.some(
@@ -3159,6 +3325,8 @@ async function main() {
     cancelHover();
     if (bundlePicker.hidden) hideHoverTip();
   });
+  // `pointerleave`, which comes before a label's own `pointerenter`.
+  map.getCanvas().addEventListener('pointerleave', () => linkAlternative(null));
   map.on('movestart', () => {
     cancelHover();
     hideHoverTip();
@@ -3395,6 +3563,16 @@ async function main() {
 
   /** Fetches and renders the departure board into an already-open inspector. */
   function loadDepartures(container: HTMLElement, station: StationRecord) {
+    // A departure names its service only by ref, so a score is attached where
+    // exactly one line at this station carries it. Long-distance services are
+    // numbered by train, not by line, and are never matched this way.
+    const scoreOf = (d: Departure) => {
+      const matches = station.lines.filter(
+        (line) => d.lineModes.includes(line.mode) && lineKey(line.ref) === lineKey(d.line),
+      );
+      return matches.length === 1 ? matches[0].id : null;
+    };
+
     // Each board supersedes the last: a slow response for a station the reader
     // has already left must not paint under the one they are looking at now.
     // `liveToken` identifies the request currently allowed to write.
@@ -3413,7 +3591,7 @@ async function main() {
     const stationColours = new Map(station.lines.map((l) => [lineKey(l.ref), l.colour]));
     const colourOf = (d: Departure) => stationColours.get(lineKey(d.line)) ?? d.colour;
 
-    container.innerHTML = departuresSection(`<p class="muted">${t().loadingDepartures}</p>`);
+    container.innerHTML = `<p class="muted">${t().loadingDepartures}</p>`;
 
     fetchDepartures(station.stopId, controller.signal)
       .then((departures) => {
@@ -3423,10 +3601,11 @@ async function main() {
         // departureRow throw, this rejects and falls to .catch below instead
         // of crediting Transitous for a board that never actually rendered.
         const body = departures.length
-          ? departures.map((d) => departureRow(d, colourOf(d))).join('')
+          ? departures.map((d) => departureRow(d, colourOf(d), station.name, scoreOf(d))).join('')
           : `<p class="muted">${t().noDepartures}</p>`;
         markLiveDataUsed();
-        container.innerHTML = departuresSection(body);
+        container.innerHTML = body;
+        updateDepartureScores();
       })
       .catch((err: unknown) => {
         window.clearTimeout(timer);
@@ -3442,9 +3621,7 @@ async function main() {
           err instanceof LiveDataError ||
           (err instanceof DOMException && err.name === 'AbortError');
         if (!expected) console.error('[live] departures render failed unexpectedly:', err);
-        container.innerHTML = departuresSection(
-          `<p class="muted">${t().departuresUnavailable}</p>`,
-        );
+        container.innerHTML = `<p class="muted">${t().departuresUnavailable}</p>`;
         const retry = document.createElement('button');
         retry.className = 'text-action';
         retry.textContent = t().retry;
@@ -3470,6 +3647,7 @@ async function main() {
     onFocus: (focus) => {
       void focusJourneyPart(focus);
     },
+    onHover: showHoverRoute,
     persist,
     onRoutingUsed: (itineraries) => {
       setRoutingAttributionUsed();
@@ -3758,10 +3936,6 @@ function stationRecord(
   };
 }
 
-function departuresSection(bodyHtml: string): string {
-  return `<div class="pop-live-label">${t().departures}</div>${bodyHtml}`;
-}
-
 /** Departure text (headsigns, line refs) comes from an external API - escape
  *  it before it lands in innerHTML, unlike the tile-sourced strings above
  *  which are our own build output. */
@@ -3798,8 +3972,16 @@ function lineKey(ref: string): string {
     .toLowerCase();
 }
 
-function departureRow(d: Departure, colour: string | null): string {
+function departureRow(
+  d: Departure,
+  colour: string | null,
+  station: string,
+  scoreLine: string | null | undefined,
+): string {
   const s = t();
+  const score = scoreLine
+    ? `<span class="dep-score" data-score-line="${esc(scoreLine)}" data-station="${esc(station)}" hidden></span>`
+    : '';
   const track = d.track ? `<span class="dep-track">${esc(s.platform(d.track))}</span>` : '';
   // No colour anywhere for this service (a feed that doesn't set one, for a
   // line off this map) leaves the badge on its neutral CSS default.
@@ -3811,7 +3993,7 @@ function departureRow(d: Departure, colour: string | null): string {
       <div class="dep-row cancelled">
         <span class="dep-time">${time}</span>
         <span class="dep-line"${lineStyle}>${esc(d.line)}</span>
-        <span class="dep-dest">${esc(d.headsign)}</span>
+        <span class="dep-dest">${esc(d.headsign)}${score}</span>
         ${track}
         <span class="dep-status">${s.cancelled}</span>
       </div>`;
@@ -3834,7 +4016,7 @@ function departureRow(d: Departure, colour: string | null): string {
     <div class="dep-row${delayed ? ' delayed' : ''}">
       <span class="dep-time">${timeHtml}</span>
       <span class="dep-line"${lineStyle}>${esc(d.line)}</span>
-      <span class="dep-dest">${esc(d.headsign)}</span>
+      <span class="dep-dest">${esc(d.headsign)}${score}</span>
       ${track}
     </div>`;
 }

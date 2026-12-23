@@ -58,6 +58,12 @@ GitHub Pages and rebuilt nightly.
   lines it does not cover are estimated from sampled live delay predictions
   (gtfs.de, CC BY-SA 4.0) and labelled as estimates. See
   [`docs/punctuality.md`](docs/punctuality.md).
+- **The next train first.** A station opens on two tabs, **Departures** and
+  **Lines & punctuality**. A departure carries its line's on-time share where
+  its number names exactly one scored line at that station: the share at this
+  station when the record has one, else the whole line's, and the row says
+  which. Long-distance trains are numbered by run rather than by line, so their
+  scores stay on the lines tab.
 - **The line's timetable, day by day.** A second tab on the line panel: pick a
   date, a direction and a departure, and read that run stop by stop - clock
   times, minutes from the stop before, minutes since the start, and any wait of
@@ -128,11 +134,17 @@ GitHub Pages and rebuilt nightly.
   colours. Bike and walk legs stay dashed with white route casing. In Plan,
   background routes are quieter and network station marks are hidden; Explore
   or clearing the journey restores the filtered network. Actual transit changes
-  have larger numbered white markers and persistent station labels. A walk
+  have larger numbered white markers and persistent station labels, with the
+  time to change and both platforms under the name where published. A walk
   between trains is one change, not two; access/egress is not a train change.
   Select a sidebar leg to highlight it, or a numbered change to zoom to its
   walking connection and read arrival/departure times and platforms when given.
   These controls work by keyboard and touch; map movement honors reduced motion.
+  Up to three other journeys are drawn in grey, each with a boxed label giving
+  its changes, duration and departure; press one to choose it. A label with no
+  room in the current view is left out, and the list still has that journey.
+  Pointing at a row (or tabbing to it) draws its route on the map, and pointing
+  at an alternative on the map marks its row.
   Changes and connection zoom still work without supplied route geometry, using
   station positions; missing route geometry is not invented. Bike carriage is
   reported honestly: German feeds mostly do not publish it, and the panel says
