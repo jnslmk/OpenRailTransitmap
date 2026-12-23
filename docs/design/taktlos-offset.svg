@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Taktlos — Separate stops</title>
+  <g fill="none" stroke-width="10" stroke-linecap="round">
+    <path stroke="#e30513" d="M5 19H21A12 12 0 0 0 29.485 15.485L39.97 5"/>
+    <path stroke="#014895" d="M5 36H40A12 12 0 0 0 48.485 32.485L59 21.97"/>
+    <path stroke="#00887d" d="M5 52H59"/>
+  </g>
+  <rect x="27" y="28.5" width="10" height="31" rx="5" fill="#fff" stroke="#1a1a1a" stroke-width="3"/>
+  <circle cx="19" cy="19" r="5" fill="#fff" stroke="#1a1a1a" stroke-width="3"/>
+</svg>

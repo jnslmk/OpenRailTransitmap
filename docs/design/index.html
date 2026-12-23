@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenRailTransitmap design system</title>
+    <link rel="stylesheet" href="../../src/design-system.css" />
+    <link rel="stylesheet" href="guide.css" />
+  </head>
+  <body>
+    <header>
+      <img src="../../public/pwa-192.png" width="36" height="36" alt="" />
+      <h1>OpenRailTransitmap <span>Design system</span></h1>
+      <nav aria-label="Sections">
+        <a href="#identity">Identity</a>
+        <a href="#components">Components</a>
+        <a href="#tokens">Tokens</a>
+      </nav>
+    </header>
+    <main>
+      <section id="identity">
+        <h2>Twin bends for Taktlos</h2>
+        <p>
+          <strong lang="de">Taktlos</strong> means “tactless” in German. On a timetable,
+          <em lang="de">Takt</em> is the regular interval between services. The joke is what happens
+          when the rhythm breaks.
+        </p>
+        <div class="identity-study">
+          <img
+            width="360"
+            style="max-width: 100%"
+            src="taktlos-loop.svg"
+            alt="Taktlos in the selected Loop wordmark with the Twin bends symbol"
+          />
+          <p lang="de">Anschluss nicht ausgeschlossen.</p>
+          <p>Selected direction: Twin bends, Loop and IBM Plex Sans.</p>
+          <div class="proof">
+            <div class="sizes" aria-label="Symbol sizes">
+              <img src="taktlos-small.svg" width="32" alt="32 pixels" />
+              <img src="taktlos-small.svg" width="16" alt="16 pixels" />
+            </div>
+            <a href="type.html">Try wordmarks and fonts</a>
+            <a href="taktlos.html">Symbol study</a>
+          </div>
+        </div>
+        <details class="other-names">
+          <summary>Earlier junctions and colour options</summary>
+          <div class="identity-study">
+            <div class="signature">
+              <img class="symbol" src="taktlos-miss.svg" alt="" />
+              <img src="taktlos-wordmark.svg" alt="Taktlos" />
+            </div>
+            <p lang="de">Anschluss nicht ausgeschlossen.</p>
+            <div class="proof">
+              <div class="sizes" aria-label="Symbol sizes">
+                <img class="symbol" src="taktlos-miss.svg" width="32" alt="32 pixels" />
+                <img class="symbol" src="taktlos-miss.svg" width="16" alt="16 pixels" />
+              </div>
+              <a id="symbol-link" href="taktlos-miss.svg">Symbol SVG</a>
+              <a href="taktlos-wordmark.svg">Wordmark SVG</a>
+            </div>
+          </div>
+          <fieldset class="line-colours">
+            <legend>Line colours</legend>
+            <label><input type="radio" name="palette" value="network" checked />Network map</label>
+            <label><input type="radio" name="palette" value="journey" />Journey planner</label>
+          </fieldset>
+          <fieldset class="geometry">
+            <legend>Choose a junction</legend>
+            <label>
+              <input type="radio" name="junction" value="miss" checked />
+              <img class="symbol" src="taktlos-miss.svg" alt="" />
+              <span
+                ><strong lang="de">Knapp vorbei</strong>The first line turns away just before the
+                stop. The second takes the same 45° turn a moment later.</span
+              >
+            </label>
+            <label>
+              <input type="radio" name="junction" value="parallel" />
+              <img class="symbol" src="taktlos-parallel.svg" alt="" />
+              <span
+                ><strong lang="de">Gleichlauf</strong>Two services share the stop and follow
+                concentric 45° curves. The third runs straight through.</span
+              >
+            </label>
+            <label>
+              <input type="radio" name="junction" value="split" />
+              <img class="symbol" src="taktlos-split.svg" alt="" />
+              <span
+                ><strong lang="de">Drei Richtungen</strong>The outer lines split at 30° above and
+                below the middle one. The station bar joins only the top two.</span
+              >
+            </label>
+          </fieldset>
+        </details>
+        <details class="other-names">
+          <summary>More German names with a straight face</summary>
+          <dl lang="de">
+            <div>
+              <dt>Anschlussfrage</dt>
+              <dd>Schaff ich den noch?</dd>
+            </div>
+            <div>
+              <dt>Planmäßig</dt>
+              <dd>So war’s zumindest gedacht.</dd>
+            </div>
+            <div>
+              <dt>Zugzwang</dt>
+              <dd>Sie haben drei Minuten. Gleis 14.</dd>
+            </div>
+            <div>
+              <dt>Gleich da</dt>
+              <dd>Voraussichtlich.</dd>
+            </div>
+          </dl>
+        </details>
+        <details class="other-names">
+          <summary>Earlier proposals including Linienblick</summary>
+          <div class="directions">
+            <div class="direction">
+              <a href="linienblick.svg"><img src="linienblick.svg" alt="" />Linienblick</a>
+              <p>
+                Two lines stop. One passes through. The white station bar comes straight from the
+                map. The German name suggests a closer look at a line.
+              </p>
+              <div class="sizes" aria-hidden="true">
+                <img src="linienblick.svg" width="32" alt="" /><img
+                  src="linienblick.svg"
+                  width="16"
+                  alt=""
+                />
+              </div>
+            </div>
+            <div class="direction">
+              <a href="taktatlas.svg"><img src="taktatlas.svg" alt="" />Taktatlas</a>
+              <p>
+                A station clock doubles as a T. The name pairs the rhythm of a timetable with the
+                geography of an atlas.
+              </p>
+              <div class="sizes" aria-hidden="true">
+                <img src="taktatlas.svg" width="32" alt="" /><img
+                  src="taktatlas.svg"
+                  width="16"
+                  alt=""
+                />
+              </div>
+            </div>
+            <div class="direction">
+              <a href="stopfold.svg"><img src="stopfold.svg" alt="" />Stopfold</a>
+              <p>
+                A route folds into an S between two stops. This English name suits a journey planner
+                that covers trains, trams, buses and ferries.
+              </p>
+              <div class="sizes" aria-hidden="true">
+                <img src="stopfold.svg" width="32" alt="" /><img
+                  src="stopfold.svg"
+                  width="16"
+                  alt=""
+                />
+              </div>
+            </div>
+          </div>
+        </details>
+      </section>
+      <section id="components">
+        <h2>From a stop to a service</h2>
+        <p>
+          Filter a sample departure board, then switch the inspector between data states. All names,
+          times and figures here are illustrative.
+        </p>
+        <div class="examples">
+          <div>
+            <h3>Search and filters</h3>
+            <div class="panel">
+              <label for="query">Destination</label>
+              <input id="query" type="search" class="search" placeholder="Search stations" />
+              <div class="row" role="group" aria-label="Include modes">
+                <button class="chip on" aria-pressed="true">Train</button>
+                <button class="chip on" aria-pressed="true">Tram</button>
+                <button class="chip on" aria-pressed="true">Bus</button>
+              </div>
+              <div role="status" id="matches">
+                <div data-mode="Train">
+                  <span class="badge">RE 1</span>Hamburg Hbf<time>09:02</time>
+                </div>
+                <div data-mode="Tram">
+                  <span class="badge">4</span>Universität<time>09:06</time>
+                </div>
+                <div data-mode="Bus"><span class="badge">120</span>Rathaus<time>09:11</time></div>
+                <p hidden>No departures match. Try another station or include more modes.</p>
+              </div>
+            </div>
+            <p class="note">
+              <code>.search</code> takes a visible label. Each <code>.chip</code> toggles
+              independently. Keep the line number on every <code>.badge</code>.
+            </p>
+          </div>
+          <div>
+            <h3>Line inspector</h3>
+            <div class="panel">
+              <label for="state">Sample data state</label>
+              <select id="state" class="select">
+                <option value="ready">Available</option>
+                <option value="loading">Loading</option>
+                <option value="empty">No coverage</option>
+                <option value="error">Failed request</option>
+              </select>
+              <strong>RE 1 to Hamburg Hbf</strong>
+              <div class="tabs" role="tablist" aria-label="RE 1 service information">
+                <button
+                  class="tab on"
+                  role="tab"
+                  id="quality"
+                  aria-controls="scores"
+                  aria-selected="true"
+                >
+                  Punctuality
+                </button>
+                <button
+                  class="tab"
+                  role="tab"
+                  id="times"
+                  aria-controls="schedule"
+                  aria-selected="false"
+                  tabindex="-1"
+                >
+                  Timetable
+                </button>
+              </div>
+              <div id="output" aria-live="polite">
+                <div id="scores" role="tabpanel" aria-labelledby="quality" tabindex="0">
+                  <p class="sub">100 scheduled departures, 1–7 June 2026</p>
+                  <div class="punct-bands" aria-hidden="true"></div>
+                  <div class="punct-legend"></div>
+                </div>
+                <div id="schedule" role="tabpanel" aria-labelledby="times" tabindex="0" hidden>
+                  <p class="sub">Scheduled departures on 1 June 2026</p>
+                  <time>09:02</time> <time>10:02</time> <time>11:02</time>
+                </div>
+                <p id="message" hidden></p>
+                <button id="retry" class="chip" hidden>Retry</button>
+              </div>
+            </div>
+            <p class="note">
+              Use <code>.tabs</code> for one view at a time. Pair <code>.punct-bands</code> with
+              text counts. A missing score never means zero.
+            </p>
+          </div>
+        </div>
+      </section>
+      <section id="tokens">
+        <h2>Interface tokens</h2>
+        <p>
+          Blue marks an action or selection. Service colours identify routes. Delay colours belong
+          to the evidence and always have text labels.
+        </p>
+        <div id="palette"></div>
+        <dl id="metrics"></dl>
+        <p class="note">
+          The values above come from
+          <a href="../../src/design-system.css">the shared stylesheet</a>. See
+          <a href="../../DESIGN.md">DESIGN.md</a> for map geometry, responsive layouts and
+          interaction rules.
+        </p>
+      </section>
+    </main>
+    <script src="guide.js"></script>
+  </body>
+</html>

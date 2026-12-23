@@ -1,0 +1,391 @@
+body {
+  margin: auto;
+  max-width: 1024px;
+  padding: 0 clamp(16px, 5vw, 56px) 48px;
+  font-size: var(--text-body);
+  color: var(--ink);
+  background: var(--panel);
+  accent-color: var(--accent);
+  caret-color: var(--accent);
+}
+header,
+nav,
+.direction a,
+.sizes,
+[data-mode],
+#palette div {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+}
+header {
+  flex-wrap: wrap;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--grey);
+}
+h1,
+h2,
+h3,
+p,
+dl {
+  margin: 0;
+}
+h1 {
+  font-size: var(--text-heading);
+}
+h1 span {
+  font-weight: 400;
+  color: var(--muted);
+  display: block;
+  font-size: var(--text-control);
+}
+nav {
+  margin-left: auto;
+  gap: 20px;
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+nav a {
+  display: grid;
+  align-items: center;
+  min-height: var(--target-touch);
+}
+section {
+  padding-top: 40px;
+}
+h2 {
+  font-size: 23px;
+  letter-spacing: -0.02em;
+}
+h3 {
+  font-size: var(--text-heading);
+  margin-bottom: 12px;
+}
+p {
+  margin-top: 8px;
+  max-width: 68ch;
+  line-height: 1.55;
+}
+section > p,
+.note,
+.direction p {
+  color: var(--muted);
+}
+.directions,
+.examples,
+#palette {
+  margin-top: 22px;
+}
+.direction {
+  display: grid;
+  grid-template-columns: minmax(290px, 1fr) 1.15fr auto;
+  align-items: center;
+  gap: 24px;
+  padding: 26px 0;
+  border-top: 1px solid var(--grey);
+}
+.direction:last-child {
+  border-bottom: 1px solid var(--grey);
+}
+.direction a {
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  text-decoration: none;
+  width: fit-content;
+}
+.direction a:hover {
+  color: var(--accent);
+}
+.direction a img {
+  width: 64px;
+  height: 64px;
+}
+.direction p {
+  margin: 0;
+}
+.examples {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+}
+.panel {
+  display: grid;
+  gap: var(--space-lg);
+  align-content: start;
+}
+label {
+  font-weight: 500;
+  margin-bottom: -5px;
+}
+.search::placeholder {
+  color: var(--muted);
+}
+[data-mode] {
+  min-height: 38px;
+  border-top: 1px solid var(--grey);
+}
+.badge {
+  background: #9e2542;
+  cursor: default;
+}
+[data-mode='Tram'] .badge {
+  background: #21634e;
+}
+[data-mode='Bus'] .badge {
+  background: #534d89;
+}
+time,
+.punct-legend {
+  font-variant-numeric: tabular-nums;
+}
+time {
+  margin-left: auto;
+}
+time + time {
+  margin-left: 12px;
+}
+.sub {
+  margin-top: 4px;
+  margin-bottom: 12px;
+}
+#message {
+  margin: 0;
+}
+#retry {
+  margin-top: 8px;
+}
+.note {
+  font-size: var(--text-control);
+  margin-top: 12px;
+}
+code {
+  font-size: 0.95em;
+  color: var(--ink);
+}
+#palette {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+#palette span {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--grey);
+}
+#palette code {
+  display: grid;
+  gap: 3px;
+}
+#palette small {
+  color: var(--muted);
+  font-size: var(--text-support);
+}
+dl {
+  margin-top: 24px;
+}
+dl div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: baseline;
+  padding: 12px 0;
+  border-top: 1px solid var(--grey);
+}
+dt {
+  min-width: 160px;
+  font-weight: 600;
+}
+dd {
+  margin: 0;
+}
+@media (max-width: 780px) {
+  .direction {
+    grid-template-columns: 1fr auto;
+    gap: var(--space-lg);
+    padding: 20px 0;
+  }
+  .direction p {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+  .examples {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  #palette {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  nav {
+    width: 100%;
+    margin: 0;
+  }
+  header {
+    padding: 16px 0 4px;
+    gap: 8px;
+  }
+  section {
+    padding-top: 28px;
+  }
+  .direction a {
+    font-size: 26px;
+    gap: 10px;
+  }
+  .direction a img {
+    width: 44px;
+    height: 44px;
+  }
+  .sizes {
+    gap: 8px;
+  }
+  dt {
+    width: 100%;
+  }
+}
+@media (max-width: 360px) {
+  .direction a {
+    font-size: 22px;
+  }
+  #palette div {
+    gap: 6px;
+  }
+  #palette span {
+    width: 24px;
+    height: 32px;
+  }
+}
+
+/* Keep the proposed identity apart from the shipped controls. */
+.identity-study {
+  margin-top: 24px;
+  padding: 38px 0 0;
+  border-block: 1px solid var(--grey);
+  text-align: center;
+}
+.signature {
+  width: min(100%, 400px);
+  display: grid;
+  align-items: center;
+  grid-template-columns: 23% 72%;
+  gap: 5%;
+  margin: auto;
+}
+.signature img {
+  width: 100%;
+}
+.identity-study p {
+  margin: 14px auto 28px;
+  font-size: var(--text-title);
+}
+.proof,
+.line-colours,
+.line-colours label,
+.geometry label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  margin: 0;
+}
+.proof {
+  gap: 16px;
+  font-size: var(--text-control);
+  padding-block: 8px;
+}
+.proof .sizes {
+  margin-right: auto;
+}
+.proof a,
+.other-names summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--target-touch);
+}
+fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+legend {
+  padding: 0;
+  font-weight: 600;
+}
+.line-colours {
+  margin: 16px 0;
+  gap: 0 22px;
+  flex-wrap: wrap;
+}
+.line-colours legend {
+  float: left;
+  line-height: var(--target-touch);
+}
+.line-colours label,
+.geometry label {
+  cursor: pointer;
+  min-height: var(--target-touch);
+}
+fieldset input {
+  margin: 0;
+}
+.geometry label {
+  padding: 16px 0;
+  gap: 22px;
+  border-bottom: 1px solid var(--grey);
+  line-height: 1.45;
+  font-weight: 400;
+  color: var(--muted);
+}
+.geometry img {
+  width: 56px;
+}
+.geometry strong {
+  display: block;
+  color: var(--ink);
+  font-size: var(--text-heading);
+  margin-bottom: 2px;
+}
+.geometry label:has(input:checked) strong,
+.geometry label:hover strong {
+  color: var(--accent);
+}
+.other-names {
+  border-bottom: 1px solid var(--grey);
+}
+.other-names summary {
+  cursor: pointer;
+  color: var(--accent);
+  display: list-item;
+  align-content: center;
+  padding-block: 12px;
+}
+.other-names dl {
+  margin: 0;
+}
+@media (max-width: 540px) {
+  .line-colours {
+    gap: 0 12px;
+    font-size: var(--text-control);
+  }
+  .line-colours legend {
+    float: none;
+    line-height: 1.5;
+  }
+  .proof {
+    gap: 10px;
+    font-size: var(--text-support);
+  }
+  .geometry label {
+    gap: 12px;
+    font-size: var(--text-control);
+  }
+  .geometry img {
+    width: 44px;
+  }
+  .identity-study p {
+    font-size: var(--text-heading);
+  }
+}

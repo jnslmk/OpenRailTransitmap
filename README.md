@@ -420,6 +420,10 @@ Nationally, 55% of lines carry an OSM `colour` (43% on the Niedersachsen extract
 
 ## Running it locally
 
+For the [design system](DESIGN.md), open [the interactive guide](docs/design/index.html)
+directly in a browser. It uses the app's shared CSS and sample data, so you can
+try the controls and compare logo proposals without building the map.
+
 ```bash
 sudo apt-get install -y osmium-tool tippecanoe
 npm ci

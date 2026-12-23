@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Taktlos — Drei Richtungen</title>
+  <style>
+    #journey:target .first { stroke: #d55e00 }
+    #journey:target .second { stroke: #0072b2 }
+    #journey:target .third { stroke: #009e73 }
+  </style>
+  <g id="journey" fill="none" stroke-width="10" stroke-linecap="round">
+    <path class="first" stroke="#e30513" d="M5 17H31A16 16 0 0 0 39 14.856L55 5.619"/>
+    <path class="second" stroke="#014895" d="M5 32H59"/>
+    <path class="third" stroke="#00887d" d="M5 47H31A16 16 0 0 1 39 49.144L55 58.381"/>
+  </g>
+  <rect x="12" y="9.5" width="10" height="30" rx="5" fill="#fff" stroke="#1a1a1a" stroke-width="3.2"/>
+</svg>

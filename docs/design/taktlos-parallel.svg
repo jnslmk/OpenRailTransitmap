@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Taktlos — Gleichlauf</title>
+  <style>
+    #journey:target .first { stroke: #d55e00 }
+    #journey:target .second { stroke: #0072b2 }
+    #journey:target .third { stroke: #009e73 }
+  </style>
+  <g id="journey" fill="none" stroke-width="10" stroke-linecap="round">
+    <path class="first" stroke="#e30513" d="M5 22H22A14 14 0 0 0 31.9 17.9L44.8 5"/>
+    <path class="second" stroke="#014895" d="M5 37H22A29 29 0 0 0 42.506 28.506L59 12.012"/>
+    <path class="third" stroke="#00887d" d="M5 52H59"/>
+  </g>
+  <rect x="11" y="14.5" width="10" height="30" rx="5" fill="#fff" stroke="#1a1a1a" stroke-width="3.2"/>
+</svg>
