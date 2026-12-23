@@ -3383,6 +3383,20 @@ body.chrome-hidden .map-tools {
 .itin-reliability .punct-facts {
   margin: 6px 0 0;
 }
+.itin-reliability .punct-facts dd {
+  text-align: right;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.itin-rel-delay {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+.itin-rel-delay strong {
+  display: inline-block;
+}
 .itin-rel-transfers {
   display: flex;
   align-items: center;
