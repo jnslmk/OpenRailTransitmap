@@ -6,6 +6,7 @@
  * longer an answer to it, so the one case that matters would vanish. Asking
  * each service of the journey how it is running is cheap and says exactly that.
  */
+import { approxMetres, stationKey } from './itinerary.ts';
 import { request, LiveDataError } from './live.ts';
 import { fillPlatforms } from './platforms.ts';
 import {
@@ -61,14 +62,19 @@ export interface RawJourneyTrip {
   }[];
 }
 
+/** How far apart two platforms or bus stands of one stop can lie, in metres. */
+const SAME_STOP = 500;
+
 const when = (iso: string | undefined): number | null => {
   const at = iso ? Date.parse(iso) : NaN;
   return Number.isNaN(at) ? null : at;
 };
 
 /**
- * The call the rider uses, found by its planned time. The stop id only settles
- * two calls in one minute: it can change with the platform.
+ * The call the rider uses, found by its planned time. The stop id can change
+ * with the platform, so a like name or a place nearby will do as well, but some
+ * other stop in the same minute will not: its live time would be passed off as
+ * this one's.
  */
 function findCall(
   calls: readonly RawLegPlace[],
@@ -81,8 +87,15 @@ function findCall(
   const same = calls.flatMap((call, i) => (i >= from && when(call[side]) === planned ? [i] : []));
   return (
     same.find((i) => !!place.stopId && calls[i].stopId === place.stopId) ??
-    same.find((i) => calls[i].name === place.name) ??
-    same[0] ??
+    same.find((i) => stationKey(calls[i].name ?? '') === stationKey(place.name)) ??
+    same.find((i) => {
+      const { lat, lon } = calls[i];
+      return (
+        lat !== undefined &&
+        lon !== undefined &&
+        approxMetres([lon, lat], [place.lon, place.lat]) <= SAME_STOP
+      );
+    }) ??
     -1
   );
 }
@@ -111,6 +124,8 @@ function updatedPlace(place: LegPlace, call: RawLegPlace, time: string | undefin
 export function overlayTrip(leg: Leg, trip: RawJourneyTrip): Leg | null {
   const parts = trip.legs ?? [];
   const calls: RawLegPlace[] = [];
+  /** The last call of each part, to tell which parts are ridden. */
+  const ends: number[] = [];
   for (const part of parts) {
     for (const call of [part.from, ...(part.intermediateStops ?? []), part.to]) {
       if (!call) continue;
@@ -121,11 +136,14 @@ export function overlayTrip(leg: Leg, trip: RawJourneyTrip): Leg | null {
         calls[calls.length - 1] = { ...last, ...Object.fromEntries(given) };
       } else calls.push(call);
     }
+    ends.push(calls.length - 1);
   }
   const fromIndex = findCall(calls, leg.from, 'scheduledDeparture', 0);
   if (fromIndex < 0) return null;
   const toIndex = findCall(calls, leg.to, 'scheduledArrival', fromIndex + 1);
   if (toIndex < 0) return null;
+  // What happens to the train before boarding or after getting off is not ours.
+  const ridden = parts.filter((_, i) => (ends[i - 1] ?? 0) < toIndex && ends[i] > fromIndex);
   const from = updatedPlace(leg.from, calls[fromIndex], calls[fromIndex].departure);
   const to = updatedPlace(leg.to, calls[toIndex], calls[toIndex].arrival);
   return {
@@ -136,8 +154,8 @@ export function overlayTrip(leg: Leg, trip: RawJourneyTrip): Leg | null {
       from.actual && to.actual
         ? Math.max(0, (to.actual.getTime() - from.actual.getTime()) / 1000)
         : leg.seconds,
-    realTime: parts.some((part) => part.realTime),
-    cancelled: parts.every((part) => part.cancelled) || !!from.cancelled || !!to.cancelled,
+    realTime: ridden.some((part) => part.realTime),
+    cancelled: ridden.some((part) => part.cancelled) || !!from.cancelled || !!to.cancelled,
     intermediateStops: calls.slice(fromIndex + 1, toIndex).map(toStopOnTheWay),
   };
 }
@@ -146,9 +164,23 @@ const later = (date: Date | null, by: number) => date && new Date(date.getTime()
 const moved = (now: Date | null, before: Date | null) =>
   now && before ? now.getTime() - before.getTime() : 0;
 
-/** The journey with some legs replaced; walks and the arrival move with the leg before. */
+/**
+ * How much sooner to set off for a first service that now leaves earlier. One
+ * that leaves later changes nothing: the delay may yet shrink.
+ */
+function accessShift(itinerary: Itinerary, updated: ReadonlyMap<number, Leg>): number {
+  const first = itinerary.legs.findIndex((leg) => leg.transit);
+  const service = updated.get(first);
+  if (first < 1 || !service || service.cancelled) return 0;
+  return Math.min(0, moved(service.from.actual, itinerary.legs[first - 1].to.actual));
+}
+
+/**
+ * The journey with some legs replaced. Walks and the arrival move with the leg
+ * before; the way to the first service moves so as to be there in time.
+ */
 export function withLegs(itinerary: Itinerary, updated: ReadonlyMap<number, Leg>): Itinerary {
-  let shift = 0;
+  let shift = accessShift(itinerary, updated);
   const legs = itinerary.legs.map((leg, index) => {
     if (leg.transit) {
       const next = updated.get(index) ?? leg;

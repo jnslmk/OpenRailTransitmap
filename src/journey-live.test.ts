@@ -10,6 +10,7 @@ import {
   withLegs,
   type RawJourneyTrip,
 } from './journey-live.ts';
+import { journeyNow } from './journey-now.ts';
 import { journeyIdentity } from './routing.ts';
 
 const iso = (clock: string) => at(clock).toISOString();
@@ -80,6 +81,46 @@ test('the walks and the arrival move with the train before them', () => {
   assert.equal(next.legs[2].from.actual?.getTime(), at('19:07').getTime());
   assert.equal(next.seconds, 63 * 60);
   assert.equal(journeyIdentity(next), journeyIdentity(it), 'it is still the same journey');
+});
+
+test('the way to a first service that now leaves earlier starts earlier too', () => {
+  const late = overlayTrip(train, run(10))!;
+  const it = evening([walk('Home', 'B', '18:20', 10), late]);
+  const next = withLegs(it, new Map([[1, overlayTrip(late, run(2))!]]));
+  assert.equal(next.start.getTime(), at('18:12').getTime());
+  assert.equal(next.legs[0].from.actual?.getTime(), at('18:12').getTime());
+  assert.equal(next.legs[0].to.actual?.getTime(), at('18:22').getTime(), 'there as it leaves');
+  assert.equal(journeyNow(next, at('18:11')).phase, 'leave');
+  assert.equal(journeyNow(next, at('18:23')).phase, 'ride');
+  // Time in hand is used up before anyone is hurried.
+  const early = evening([walk('Home', 'B', '18:05', 10), late]);
+  const same = withLegs(early, new Map([[1, overlayTrip(late, run(2))!]]));
+  assert.equal(same.start.getTime(), at('18:05').getTime());
+});
+
+test("another stop's time in the same minute is not taken for this one's", () => {
+  const trip = run(5);
+  const stop = trip.legs![0].intermediateStops![0];
+  Object.assign(stop, { name: 'X', stopId: 'X', lat: 52.5, lon: 9.7 });
+  assert.equal(overlayTrip(train, trip), null);
+  // The same stop under another id and name is, going by where it lies.
+  Object.assign(stop, { lat: 52.401, lon: 9.7 });
+  assert.equal(overlayTrip(train, trip)!.from.actual?.getTime(), at('18:25').getTime());
+});
+
+test('only the stretch that is ridden says whether the train runs', () => {
+  const [whole] = run(4).legs!;
+  const [b, c, d] = whole.intermediateStops!;
+  const parts = (ridden: boolean, rest: boolean): RawJourneyTrip => ({
+    legs: [
+      { realTime: true, cancelled: rest, from: whole.from, to: b },
+      { realTime: false, cancelled: ridden, from: b, intermediateStops: [c], to: d },
+      { realTime: true, cancelled: rest, from: d, to: whole.to },
+    ],
+  });
+  const runs = overlayTrip(train, parts(false, true))!;
+  assert.deepEqual([runs.cancelled, runs.realTime], [false, false]);
+  assert.equal(overlayTrip(train, parts(true, false))!.cancelled, true);
 });
 
 test('only a journey near its time is worth asking about', () => {

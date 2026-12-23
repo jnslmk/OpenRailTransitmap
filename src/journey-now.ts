@@ -5,6 +5,7 @@
  * until the plan stops working: a cancelled service, or one that left before
  * they arrived, is where it ends, and nothing after it is claimed.
  */
+import { changeMinutes } from './journey-compare.ts';
 import { journeyView, type Interchange } from './itinerary.ts';
 import type { Itinerary, Leg } from './routing.ts';
 
@@ -33,10 +34,10 @@ const endOf = (leg: Leg) => leg.to.actual ?? leg.to.scheduled;
 
 function unusable(leg: Leg, change: Interchange | null): boolean {
   if (leg.cancelled) return true;
-  if (!change) return false;
-  const arrives = change.arrival.actual ?? change.arrival.scheduled;
-  const leaves = startOf(leg);
-  return !!arrives && !!leaves && leaves < arrives;
+  // In minutes, as the change card and the banner count it: a step that ends the
+  // journey over a few seconds would have nothing beside it to say why.
+  const minutes = change && changeMinutes(change);
+  return minutes !== null && minutes < 0;
 }
 
 export function journeyNow(itinerary: Itinerary, now: Date): JourneyNow {

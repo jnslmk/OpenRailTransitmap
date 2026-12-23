@@ -62,6 +62,13 @@ test('a rider is never put on a service that left before they arrived', () => {
   assert.deepEqual(step('20:00', broken), ['broken', 2, 1]);
 });
 
+test('seconds of overlap do not end a journey that its change card calls tight', () => {
+  const it = evening([leg('A', '18:00', 'B', '18:05'), leg('B', '18:05', 'C', '19:00')]);
+  it.legs[0].to.actual = new Date(at('18:05').getTime() + 20_000);
+  assert.deepEqual(step('18:04', it), ['ride', 0, 0]);
+  assert.deepEqual(step('18:06', it), ['ride', 1, 1]);
+});
+
 test('a cancelled service ends the plan before anyone sets off for it', () => {
   const first = evening([
     walk('Home', 'A', '17:55', 5),
