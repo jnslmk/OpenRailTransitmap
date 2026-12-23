@@ -87,6 +87,7 @@ import {
   type PlannerHost,
   type AlternativeItinerary,
 } from './planner.ts';
+import { fillDeparturePlatforms, numbersNear, setStationNumbers } from './platforms.ts';
 import {
   BIKE_MODES,
   placeFromLonLat,
@@ -234,6 +235,10 @@ async function main() {
     },
   });
   if (!drawsEveryOperator(state.operators)) await loadStationIndex();
+  setStationNumbers(async (lon, lat) => {
+    await loadStationIndex();
+    return numbersNear(stationData, lon, lat);
+  });
 
   const map = new MLMap({
     container: 'map',
@@ -427,14 +432,15 @@ async function main() {
   const sources = attribution.querySelector('.map-credits-sources')!;
 
   // Credits are earned once data is shown; adding one leaves the disclosure alone.
-  const earned = new Set<'live' | 'punctuality' | 'closures' | 'coach'>();
+  const earned = new Set<'live' | 'platforms' | 'punctuality' | 'closures' | 'coach'>();
 
-  function credit(source: 'live' | 'punctuality' | 'closures' | 'coach') {
+  function credit(source: 'live' | 'platforms' | 'punctuality' | 'closures' | 'coach') {
     if (earned.has(source)) return;
     earned.add(source);
     const s = t();
     const credits = {
       live: s.liveAttribution,
+      platforms: s.platformsAttribution,
       punctuality: s.punctualityAttribution,
       closures: s.closureAttribution,
       coach: s.coachAttribution,
@@ -3610,12 +3616,23 @@ async function main() {
         // Built before marking anything "used": if a malformed entry makes
         // departureRow throw, this rejects and falls to .catch below instead
         // of crediting Transitous for a board that never actually rendered.
-        const body = departures.length
-          ? departures.map((d) => departureRow(d, colourOf(d), station.name, scoreOf(d))).join('')
-          : `<p class="muted">${t().noDepartures}</p>`;
+        const board = () =>
+          departures.length
+            ? departures.map((d) => departureRow(d, colourOf(d), station.name, scoreOf(d))).join('')
+            : `<p class="muted">${t().noDepartures}</p>`;
+        const body = board();
         markLiveDataUsed();
         container.innerHTML = body;
         updateDepartureScores();
+        // Afterwards, so that a slow second source never holds up the board.
+        if (!station.stopId.startsWith('de-')) return;
+        const at = { name: station.name, lon: station.at[0], lat: station.at[1] };
+        void fillDeparturePlatforms(departures, at).then((found) => {
+          if (!found || token !== liveToken) return;
+          credit('platforms');
+          container.innerHTML = board();
+          updateDepartureScores();
+        });
       })
       .catch((err: unknown) => {
         window.clearTimeout(timer);
@@ -3664,6 +3681,7 @@ async function main() {
       refreshCoverage();
       void scoreJourneys(itineraries);
     },
+    onPlatformsUsed: () => credit('platforms'),
     onPickOnMap: startPickOnMap,
   };
 
@@ -3992,7 +4010,9 @@ function departureRow(
   const score = scoreLine
     ? `<span class="dep-score" data-score-line="${esc(scoreLine)}" data-station="${esc(station)}" hidden></span>`
     : '';
-  const track = d.track ? `<span class="dep-track">${esc(s.platform(d.track))}</span>` : '';
+  const track = d.track
+    ? `<span class="dep-track">${esc(d.trackUsual ? s.platformUsual(d.track) : s.platform(d.track))}</span>`
+    : '';
   // No colour anywhere for this service (a feed that doesn't set one, for a
   // line off this map) leaves the badge on its neutral CSS default.
   const lineStyle = colour ? ` style="background:${colour};color:${textOn(colour)}"` : '';

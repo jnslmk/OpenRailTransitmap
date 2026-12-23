@@ -581,6 +581,15 @@ keyboard-accessible **Credits** disclosure lists other map sources without
 covering the map on load, including in map-only and fullscreen views. Journey
 routing is credited to Transitous in the sidebar rather than repeated on the map.
 
+Transitous has no platforms for German regional trains. The planner looks the
+missing ones up in **Deutsche Bahn**'s public station timetables
+([IRIS](https://iris.noncd.db.de)), asking only for a station and an hour. A
+platform is shown only when line, planned time and a stop on the way agree.
+Stations are matched by the DB number in the map's station data, else by name.
+DB publishes less than a day ahead, so a later train is marked "Usually pl."
+with the platform it has at that time on the published day. `npm run test:db`
+checks the endpoint itself; it needs the network and is not part of `npm test`.
+
 Construction closures come from **DB InfraGO**'s
 [strecken.info](https://strecken-info.de), the infrastructure manager's own
 public possession register. It is published as information rather than under an
