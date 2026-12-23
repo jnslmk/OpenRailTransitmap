@@ -29,6 +29,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "test:db": "DB_LIVE=1 node --test --import tsx src/platforms.live.test.ts",
     "test": "node --test --import tsx 'pipeline/*.test.ts' 'src/*.test.ts'",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

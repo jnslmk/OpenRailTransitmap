@@ -117,6 +117,7 @@ export interface Strings {
   scheduledOnly: string;
   platform: (n: string) => string;
   liveAttribution: string;
+  platformsAttribution: string;
   punctuality: string;
   onTimeShare: string;
   onTimeOfRan: string;
@@ -319,6 +320,7 @@ export interface Strings {
   planWalk: string;
   planBikeLeg: string;
   planPlatform: (n: string) => string;
+  platformUsual: (n: string) => string;
   planSamePlatform: string;
   planPlatformChanged: (was: string) => string;
   planChange: (n: number, station: string) => string;
@@ -364,7 +366,7 @@ export interface Strings {
   planChangeGone: string;
   planIfMissed: string;
   planMissedNone: string;
-  planMissedNext: (line: string, time: string, track: string | null) => string;
+  planMissedNext: (line: string, time: string, platform: string | null) => string;
   planMissedArrives: (time: string, later: number) => string;
   planMissedChanges: (n: number) => string;
   planMissedFrom: (station: string, reach: string, bike: boolean) => string;
@@ -514,6 +516,7 @@ const STRINGS: Strings = {
   cancelled: 'Cancelled',
   scheduledOnly: 'Scheduled time (no live data)',
   platform: (n: string) => `Pl. ${n}`,
+  platformsAttribution: 'Missing platforms: <a href="https://www.bahn.de">Deutsche Bahn</a>',
   liveAttribution: 'Departures via <a href="https://transitous.org">Transitous</a>',
   punctuality: 'Punctuality',
   onTimeShare: 'On time',
@@ -777,6 +780,7 @@ const STRINGS: Strings = {
   planWalk: 'Walk',
   planBikeLeg: 'Cycle',
   planPlatform: (n) => `Pl. ${n}`,
+  platformUsual: (n) => `Usually pl. ${n}`,
   planSamePlatform: 'Same platform',
   planPlatformChanged: (was) => `Was Pl. ${was}`,
   planChange: (n, station) => `Change ${n}, ${station}`,
@@ -833,7 +837,7 @@ const STRINGS: Strings = {
   planChangeGone: 'Onward service leaves before you arrive',
   planIfMissed: 'If you miss it',
   planMissedNone: 'No later connection found.',
-  planMissedNext: (line, time, track) => `${line} at ${time}${track ? `, Pl. ${track}` : ''}.`,
+  planMissedNext: (line, time, platform) => `${line} at ${time}${platform ? `, ${platform}` : ''}.`,
   planMissedArrives: (time, later) =>
     later > 0 ? `Arrives ${time}, ${later} min later.` : `Arrives ${time}, no later.`,
   planMissedFrom: (station, reach, bike) =>

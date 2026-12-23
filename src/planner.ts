@@ -51,6 +51,7 @@ import {
   type TransitMode,
   type FareFilter,
 } from './routing.ts';
+import { fillPlatforms } from './platforms.ts';
 import {
   clearRecents,
   formatRecentDay,
@@ -179,6 +180,8 @@ export interface PlannerHost {
   persist: () => void;
   /** A search answered with these journeys: credit the source, score them. */
   onRoutingUsed: (itineraries: Itinerary[]) => void;
+  /** Platforms from Deutsche Bahn's timetables are on show: credit the source. */
+  onPlatformsUsed: () => void;
   /** Let the rider tap a point on the map to fill this endpoint. */
   onPickOnMap?: (which: 'from' | 'to') => void;
 }
@@ -294,6 +297,9 @@ function walkGlyph(): SVGSVGElement {
   return icon('walk');
 }
 
+const platformText = (track: string, place: { trackUsual?: boolean }) =>
+  place.trackUsual ? t().platformUsual(track) : t().planPlatform(track);
+
 const isBike = (leg: Leg) => BIKE_MODES.has(leg.mode);
 
 // ---------------------------------------------------------------------------
@@ -400,6 +406,12 @@ function runPlan(
       showSelected();
       host.persist();
       redraw();
+      // Afterwards, so that a slow second source never holds up the journeys.
+      void fillPlatforms(r.itineraries).then((found) => {
+        if (!found || result !== r) return;
+        host.onPlatformsUsed();
+        redrawInPlace();
+      });
     })
     .catch((err) => {
       if (ac.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
@@ -1360,7 +1372,7 @@ function legDetail(
   body.appendChild(title);
 
   const parts: string[] = [];
-  if (leg.transit && leg.from.track) parts.push(s.planPlatform(leg.from.track));
+  if (leg.transit && leg.from.track) parts.push(platformText(leg.from.track, leg.from));
   if (leg.transit) parts.push(formatDuration(leg.seconds));
   if (leg.intermediateStops) parts.push(s.planStops(leg.intermediateStops));
   if (parts.length) body.appendChild(el('div', 'leg-sub', parts.join(', ')));
@@ -1492,7 +1504,7 @@ function interchangeDetail(
       const pill = el(
         'span',
         `interchange-platform${changed ? ' is-changed' : ''}`,
-        s.planPlatform(track),
+        platformText(track, place),
       );
       end.appendChild(pill);
       if (changed && scheduledTrack) {
@@ -1613,7 +1625,7 @@ function missedText(itinerary: Itinerary, change: Interchange, next: Itinerary |
     s.planMissedNext(
       first.line || first.mode,
       [day, clockAt(leaves, first.from.tz)].filter(Boolean).join(' '),
-      first.from.track,
+      first.from.track && platformText(first.from.track, first.from),
     ),
     elsewhere
       ? s.planMissedFrom(
@@ -1671,8 +1683,14 @@ function askMissed(key: string, itinerary: Itinerary, change: Interchange): void
     .then((r) => {
       if (ac.signal.aborted) return;
       const gone = itinerary.legs[change.departureIndex];
-      missed.set(key, { status: 'done', next: nextAfterMissed(r.itineraries, gone, after) });
+      const next = nextAfterMissed(r.itineraries, gone, after);
+      missed.set(key, { status: 'done', next });
       update();
+      void fillPlatforms(next ? [next] : []).then((found) => {
+        if (!found || ac.signal.aborted) return;
+        host.onPlatformsUsed();
+        update();
+      });
     })
     .catch(() => {
       if (ac.signal.aborted) return;
@@ -2350,6 +2368,23 @@ function redraw(): void {
     input?.focus({ preventScroll: true });
     if (input) input.setSelectionRange(focused.selectionStart, focused.selectionEnd);
   }
+}
+
+/**
+ * For news that arrives on its own, seconds after the list: a redraw that
+ * leaves focus and open sections where the reader has them. It only adds text,
+ * so both are found again by position.
+ */
+function redrawInPlace(): void {
+  const controls = () => [
+    ...(mount?.querySelectorAll<HTMLElement>('button, input, select, summary, a[href]') ?? []),
+  ];
+  const sections = () => [...(mount?.querySelectorAll('details') ?? [])];
+  const focused = controls().indexOf(document.activeElement as HTMLElement);
+  const open = sections().map((d) => d.open);
+  redraw();
+  sections().forEach((d, i) => (d.open = open[i] ?? d.open));
+  if (focused >= 0) controls()[focused]?.focus({ preventScroll: true });
 }
 
 export function renderPlanner(container: HTMLElement, h: PlannerHost): void {

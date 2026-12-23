@@ -100,6 +100,25 @@ export async function request<T>(
   }
 }
 
+// --- Deutsche Bahn station timetables ---------------------------------------
+// The one other source: Transitous has no platforms for German regional trains.
+
+const DB_TIMETABLE_URL = 'https://iris.noncd.db.de/iris-tts/timetable';
+
+/** A station timetable as XML, for `platforms.ts`. */
+export async function requestDbTimetable(path: string, signal: AbortSignal): Promise<string> {
+  try {
+    const res = await fetch(`${DB_TIMETABLE_URL}${path}`, { signal });
+    if (!res.ok) throw new LiveDataError(`${path} responded ${res.status}`);
+    return await res.text();
+  } catch (err) {
+    if (err instanceof LiveDataError) throw err;
+    throw new LiveDataError(
+      `${path} request failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
 // --- /stoptimes -------------------------------------------------------------
 // Raw shapes are kept private and narrow (only the fields this app reads);
 // `trips[]` is deliberately not modelled here - it comes back empty on this
@@ -147,6 +166,8 @@ export interface Departure {
   /** `actual - scheduled` in whole minutes, or null when either side is missing. */
   delayMinutes: number | null;
   track: string | null;
+  /** `track` is what another day's timetable shows. */
+  trackUsual?: boolean;
   /** IANA zone for rendering `scheduled`/`actual` in the station's own local time. */
   tz: string | null;
   /**

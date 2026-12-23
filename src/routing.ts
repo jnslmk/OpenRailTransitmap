@@ -413,6 +413,8 @@ export interface LegPlace {
   actual: Date | null;
   track: string | null;
   scheduledTrack?: string | null;
+  /** `track` is what another day's timetable shows, not yet announced for this one. */
+  trackUsual?: boolean;
   /**
    * IANA zone of this stop. Kept per place rather than per journey because a
    * coach to Prague crosses one: a departure board reads in local time, and

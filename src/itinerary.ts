@@ -89,8 +89,11 @@ export function transferPlatforms(change: Interchange): TransferPlatforms {
     !!departureTrack &&
     !!departureScheduledTrack &&
     departureTrack.toLocaleLowerCase() !== departureScheduledTrack.toLocaleLowerCase();
+  // Another day's platform is no promise that the two trains will share one.
   const samePlatform =
     sameStation &&
+    !change.arrival.trackUsual &&
+    !change.departure.trackUsual &&
     !!arrivalTrack &&
     !!departureTrack &&
     arrivalTrack.toLocaleLowerCase() === departureTrack.toLocaleLowerCase();
