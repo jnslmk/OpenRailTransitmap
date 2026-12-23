@@ -67,7 +67,7 @@ One snapshot on 2026-12-23 at about 20:40 UTC:
 | DELFI, as served at `germany.motis-project.org/gtfsrt` | 94,841 |
 | gtfs.de free feed | 45,226 |
 
-Coverage by city was not compared: DELFI stop ids carry a district code (`de:03101` is Braunschweig, 534 trips in this snapshot), gtfs.de's ids do not.
+Coverage by city was not compared: DELFI stop ids carry a district code (`de:03101` is Braunschweig, 536 trips in this snapshot), gtfs.de's ids do not.
 
 - **Punctuality sampling** is where it could help. `pipeline/` samples gtfs.de's free feed; [mirror.traines.eu](https://mirror.traines.eu/german-delfi-gtfs-rt/) also archives DELFI's, at about 2 GB a day. Not checked: how many more lines would get a score, and whether trip ids join to an archived DELFI timetable. CC BY-SA 4.0.
 - **Braunschweig trams ([#62](https://github.com/jnslmk/OpenRailTransitmap/issues/62)): DELFI is not the fix.** Transitous drops Braunschweiger Verkehrs-GmbH from DELFI and takes it from VBN. In the same hour, VBN's realtime feed covered 12 of 13 tram trips visible on Transitous, with times at every listed stop, while Transitous marked all tram segments `realTime: false`. The data exists at VBN and is lost on the way; where is not yet known. A VBN fallback in `proxy/` is the other option.
