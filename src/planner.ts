@@ -328,43 +328,78 @@ function canResolve(which: 'from' | 'to'): boolean {
   return value.length >= 2 || (!!value && value === host.state[which]?.name.trim());
 }
 
+/** A field holds text that is not the name of its committed place. */
+const isTyped = (which: 'from' | 'to') =>
+  fieldValue(which) !== (host.state[which]?.name.trim() ?? '');
+
+/**
+ * The lookup of typed names, kept apart from `inFlight`: a search already
+ * running is only replaced once there are two places to replace it with.
+ */
+let lookup: AbortController | null = null;
+/** Held here so that a redraw during the lookup keeps the message. */
+let lookupNote = '';
+
+function cancelLookup(): void {
+  lookup?.abort();
+  lookup = null;
+  lookupNote = '';
+}
+
+function paintSubmit(form: ParentNode | null | undefined): void {
+  const button = form?.querySelector<HTMLButtonElement>('.plan-submit');
+  const note = form?.querySelector<HTMLElement>('.plan-submit-note');
+  if (!button || !note) return;
+  button.disabled = !!lookup || !canResolve('from') || !canResolve('to');
+  // After a failed search "Try again" stands in, but it would repeat the old places.
+  button.hidden = status === 'error' && !isTyped('from') && !isTyped('to');
+  note.textContent = lookupNote;
+  note.hidden = !lookupNote;
+}
+
+const paintForm = () => paintSubmit(mount?.querySelector('.plan-form'));
+
 /**
  * The Find routes button. A name typed but never picked from the suggestions is
  * taken as the geocoder's best hit, as Enter does in the field.
  */
-async function submitForm(button: HTMLButtonElement, note: HTMLElement): Promise<void> {
+async function submitForm(): Promise<void> {
   const typed = (['from', 'to'] as const)
-    .map((which) => ({ which, text: fieldText[which], place: host.state[which] }))
-    .filter(({ which, place }) => fieldValue(which) !== (place?.name.trim() ?? ''));
+    .filter(isTyped)
+    .map((which) => ({ which, text: fieldText[which], place: host.state[which] }));
   if (!typed.length) {
     query(true);
     return;
   }
 
-  inFlight?.abort();
+  cancelLookup();
   const ac = new AbortController();
-  inFlight = ac;
-  button.disabled = true;
-  note.hidden = false;
-  note.textContent = t().planSearching;
+  lookup = ac;
+  lookupNote = t().planSearching;
+  paintForm();
 
-  let found: (Place | undefined)[];
+  let found: (Place | undefined)[] = [];
+  let failed = false;
   try {
     found = await Promise.all(
       typed.map(async ({ which }) => (await geocode(fieldValue(which), ac.signal))[0]),
     );
   } catch {
-    if (ac.signal.aborted) return;
-    note.textContent = t().planFailed;
-    button.disabled = false;
-    return;
+    failed = true;
   }
-  // The rider may have typed on, or picked a place, while this was out.
   if (ac.signal.aborted) return;
-  if (typed.some((f) => fieldText[f.which] !== f.text || host.state[f.which] !== f.place)) return;
-  if (found.some((place) => !place)) {
-    note.textContent = t().planNoPlaces;
-    button.disabled = false;
+  lookup = null;
+  // The rider may have swapped the ends, or picked a place, while this was out.
+  const stale = typed.some((f) => fieldText[f.which] !== f.text || host.state[f.which] !== f.place);
+  lookupNote = stale
+    ? ''
+    : failed
+      ? t().planFailed
+      : found.some((place) => !place)
+        ? t().planNoPlaces
+        : '';
+  if (stale || lookupNote) {
+    paintForm();
     return;
   }
   typed.forEach(({ which }, i) => {
@@ -397,6 +432,7 @@ function runPlan(
     host.persist();
   }
 
+  cancelLookup();
   inFlight?.abort();
   const ac = new AbortController();
   inFlight = ac;
@@ -876,8 +912,8 @@ function placeField(
     close();
     const text = input.value;
     fieldText[which] = text;
-    const submit = input.closest('.plan-form')?.querySelector<HTMLButtonElement>('.plan-submit');
-    if (submit) submit.disabled = !canResolve('from') || !canResolve('to');
+    cancelLookup();
+    paintSubmit(input.closest('.plan-form'));
     if (!text.trim()) {
       showQuickOptions();
       return;
@@ -1243,13 +1279,11 @@ function buildForm(): HTMLElement {
   // --- go ------------------------------------------------------------------
   const submit = el('button', 'plan-submit', s.planSubmit);
   submit.type = 'button';
-  submit.disabled = !canResolve('from') || !canResolve('to');
-  submit.hidden = status === 'error';
+  submit.onclick = () => void submitForm();
   const submitNote = el('p', 'muted plan-submit-note');
   submitNote.setAttribute('role', 'status');
-  submitNote.hidden = true;
-  submit.onclick = () => void submitForm(submit, submitNote);
   box.append(submit, submitNote);
+  paintSubmit(box);
 
   return box;
 }

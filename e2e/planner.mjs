@@ -304,6 +304,25 @@ async function autocomplete(page) {
         'Escape clears active descendant',
       );
 
+      // A name that matches nothing must not strand a search already running.
+      let releasePlan;
+      const planGate = new Promise((resolve) => {
+        releasePlan = resolve;
+      });
+      const planHandler = async (route) => {
+        await planGate;
+        await route.fulfill({ json: { itineraries: [], direct: [] } }).catch(() => {});
+      };
+      await page.route('**/api/v*/plan?**', planHandler);
+      await page.goto(`${BASE}?from=${HANNOVER}&to=${RURAL}`, { waitUntil: 'load' });
+      await ready(page);
+      await page.fill(from, 'Nirgendwo');
+      await page.click('.plan-submit');
+      await page.waitForSelector('.plan-submit-note:has-text("No place of that name")');
+      releasePlan();
+      await page.waitForSelector('text=Searching…', { state: 'detached' });
+      await page.unroute('**/api/v*/plan?**', planHandler);
+
       // A name typed and left unpicked must not leave Find routes dead.
       await page.goto(BASE + '?tab=plan', { waitUntil: 'load' });
       await ready(page);
