@@ -46,7 +46,7 @@ const RAIL_RESPONSE_MODES = new Set([
   'SUBWAY',
 ]);
 
-// Feeds file some S-Bahn runs as regional rail and tram-trains either way.
+// Feeds file some S-Bahn runs as regional rail.
 const LINE_MODES: Record<string, Mode[]> = {
   REGIONAL_RAIL: ['regional', 'suburban'],
   SUBURBAN: ['suburban'],

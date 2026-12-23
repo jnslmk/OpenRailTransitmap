@@ -1558,8 +1558,9 @@ async function main() {
         pressed = { x: event.clientX, y: event.clientY };
       });
       button.addEventListener('click', (event) => {
-        // While a point is being picked, the map gets the click.
-        if (pickTarget) return;
+        // While a point is being picked, the map gets the click. A key press has
+        // no point to give it.
+        if (pickTarget && event.detail > 0) return;
         event.stopPropagation();
         const dragged =
           event.detail > 0 &&
