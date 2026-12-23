@@ -127,7 +127,8 @@ async function autocomplete(page) {
       const text = new URL(route.request().url()).searchParams.get('text');
       const gate = gates.get(text);
       if (gate) await gate.response;
-      const body = text === 'Braunsch' ? places : [address(`${text} 1`), address(`${text} 2`)];
+      const matches = text === 'Braunsch' ? places : [address(`${text} 1`), address(`${text} 2`)];
+      const body = text === 'Nirgendwo' ? [] : matches;
       // A superseded query can already have been aborted by the browser.
       await route.fulfill({ json: body }).catch(() => {});
     };
@@ -301,6 +302,23 @@ async function autocomplete(page) {
         await page.getAttribute(from, 'aria-activedescendant'),
         null,
         'Escape clears active descendant',
+      );
+
+      // A name typed and left unpicked must not leave Find routes dead.
+      await page.goto(BASE + '?tab=plan', { waitUntil: 'load' });
+      await ready(page);
+      await page.fill(from, 'Nirgendwo');
+      await page.fill(to, 'Schloss');
+      await page.click('.plan-submit');
+      await page.waitForSelector('.plan-submit-note:has-text("No place of that name")');
+      await page.fill(from, 'Altstadt');
+      await page.click('.plan-submit');
+      await page.waitForFunction(() => new URL(location.href).searchParams.has('from'));
+      const ends = new URL(page.url()).searchParams;
+      check(
+        ends.get('from').endsWith('Altstadt 1') && ends.get('to').endsWith('Schloss 1'),
+        'Find routes takes the best match for typed names',
+        page.url(),
       );
     } finally {
       for (const gate of gates.values()) gate.release();

@@ -318,6 +318,65 @@ function query(collapse = false): void {
   runPlan(undefined, { collapse });
 }
 
+/** What a place field shows: typed text, or else the committed place. */
+const fieldValue = (which: 'from' | 'to') =>
+  (fieldText[which] ?? host.state[which]?.name ?? '').trim();
+
+/** Whether a field holds a place, or enough text to look one up. */
+function canResolve(which: 'from' | 'to'): boolean {
+  const value = fieldValue(which);
+  return value.length >= 2 || (!!value && value === host.state[which]?.name.trim());
+}
+
+/**
+ * The Find routes button. A name typed but never picked from the suggestions is
+ * taken as the geocoder's best hit, as Enter does in the field.
+ */
+async function submitForm(button: HTMLButtonElement, note: HTMLElement): Promise<void> {
+  const typed = (['from', 'to'] as const)
+    .map((which) => ({ which, text: fieldText[which], place: host.state[which] }))
+    .filter(({ which, place }) => fieldValue(which) !== (place?.name.trim() ?? ''));
+  if (!typed.length) {
+    query(true);
+    return;
+  }
+
+  inFlight?.abort();
+  const ac = new AbortController();
+  inFlight = ac;
+  button.disabled = true;
+  note.hidden = false;
+  note.textContent = t().planSearching;
+
+  let found: (Place | undefined)[];
+  try {
+    found = await Promise.all(
+      typed.map(async ({ which }) => (await geocode(fieldValue(which), ac.signal))[0]),
+    );
+  } catch {
+    if (ac.signal.aborted) return;
+    note.textContent = t().planFailed;
+    button.disabled = false;
+    return;
+  }
+  // The rider may have typed on, or picked a place, while this was out.
+  if (ac.signal.aborted) return;
+  if (typed.some((f) => fieldText[f.which] !== f.text || host.state[f.which] !== f.place)) return;
+  if (found.some((place) => !place)) {
+    note.textContent = t().planNoPlaces;
+    button.disabled = false;
+    return;
+  }
+  typed.forEach(({ which }, i) => {
+    const place = found[i]!;
+    host.state[which] = place;
+    fieldText[which] = place.name;
+    recordRecentPlace(place);
+  });
+  host.persist();
+  query(true);
+}
+
 function runPlan(
   pageCursor: string | undefined,
   {
@@ -817,6 +876,8 @@ function placeField(
     close();
     const text = input.value;
     fieldText[which] = text;
+    const submit = input.closest('.plan-form')?.querySelector<HTMLButtonElement>('.plan-submit');
+    if (submit) submit.disabled = !canResolve('from') || !canResolve('to');
     if (!text.trim()) {
       showQuickOptions();
       return;
@@ -1182,10 +1243,13 @@ function buildForm(): HTMLElement {
   // --- go ------------------------------------------------------------------
   const submit = el('button', 'plan-submit', s.planSubmit);
   submit.type = 'button';
-  submit.disabled = !state.from || !state.to;
+  submit.disabled = !canResolve('from') || !canResolve('to');
   submit.hidden = status === 'error';
-  submit.onclick = () => query(true);
-  box.appendChild(submit);
+  const submitNote = el('p', 'muted plan-submit-note');
+  submitNote.setAttribute('role', 'status');
+  submitNote.hidden = true;
+  submit.onclick = () => void submitForm(submit, submitNote);
+  box.append(submit, submitNote);
 
   return box;
 }
