@@ -415,6 +415,8 @@ export interface LegPlace {
   scheduledTrack?: string | null;
   /** `track` is what another day's timetable shows, not yet announced for this one. */
   trackUsual?: boolean;
+  /** `track` was looked up elsewhere, so the router's own updates say nothing of it. */
+  trackLookedUp?: boolean;
   /**
    * IANA zone of this stop. Kept per place rather than per journey because a
    * coach to Prague crosses one: a departure board reads in local time, and
@@ -422,6 +424,8 @@ export interface LegPlace {
    * be a worse error than any this planner can otherwise make.
    */
   tz: string | null;
+  /** The service runs but will not call here, as far as the live feed knows. */
+  cancelled?: boolean;
 }
 
 export interface Leg {
@@ -451,8 +455,8 @@ export interface Leg {
   bikesAllowed: true | null;
   /** The service must be booked ahead - every coach, and rural Rufbus. */
   reservationRequired: boolean;
-  /** How many stops it calls at in between, for the "11 stops" fold. */
-  intermediateStops: number;
+  /** Where it calls in between, for the "11 stops" fold; timed by departure. */
+  intermediateStops: LegPlace[];
   /** The operator's page for this service, where the feed gives one. */
   url: string;
   /** Decoded `[lon, lat]`, ready for GeoJSON. */
@@ -484,8 +488,10 @@ export interface PlanResult {
   itineraries: Itinerary[];
   earlierCursor: string | null;
   laterCursor: string | null;
-  /** Absolute time of the request that produced this page, including on cache hits. */
+  /** The time asked for, including on cache hits. Not when it was asked: see `fetchedAt`. */
   queryTime: Date;
+  /** When the answer came in, which is how old its live times are. Kept on cache hits. */
+  fetchedAt: Date;
 }
 
 /** Match the service and leg sequence across responses even if live times change. */
@@ -550,7 +556,7 @@ interface RawGeometry {
   precision?: number;
 }
 
-interface RawLegPlace {
+export interface RawLegPlace {
   name?: string;
   stopId?: string;
   lat?: number;
@@ -562,6 +568,7 @@ interface RawLegPlace {
   track?: string;
   scheduledTrack?: string;
   tz?: string;
+  cancelled?: boolean;
 }
 
 interface RawLeg {
@@ -583,7 +590,7 @@ interface RawLeg {
   cancelled?: boolean;
   bikesAllowed?: boolean;
   reservation?: string;
-  intermediateStops?: unknown[];
+  intermediateStops?: RawLegPlace[];
   legGeometry?: RawGeometry;
 }
 
@@ -644,7 +651,13 @@ function toLegPlace(
     track,
     scheduledTrack,
     tz: r.tz ?? null,
+    ...(r.cancelled ? { cancelled: true } : {}),
   };
+}
+
+/** A stop on the way, by its departure, or by its arrival where it has none. */
+export function toStopOnTheWay(raw: RawLegPlace): LegPlace {
+  return toLegPlace(raw, raw.departure || raw.scheduledDeparture ? 'from' : 'to');
 }
 
 /** `RE8 (14045)` is a line and a trip number; only the line belongs on a badge. */
@@ -668,11 +681,12 @@ function toLeg(raw: RawLeg): Leg {
     seconds: raw.duration ?? 0,
     metres: typeof raw.distance === 'number' ? raw.distance : null,
     realTime: !!raw.realTime,
-    cancelled: !!raw.cancelled,
+    // A service that skips the stop you board or leave at is no use to you either.
+    cancelled: !!(raw.cancelled || raw.from?.cancelled || raw.to?.cancelled),
     // Narrowed to `true | null` on purpose - see the module note.
     bikesAllowed: raw.bikesAllowed === true ? true : null,
     reservationRequired: raw.reservation === 'COMPULSORY',
-    intermediateStops: raw.intermediateStops?.length ?? 0,
+    intermediateStops: (raw.intermediateStops ?? []).map(toStopOnTheWay),
     url: raw.routeUrl ?? '',
     path: geometry?.points ? decodePolyline(geometry.points, geometry.precision ?? 7) : [],
   };
@@ -924,6 +938,7 @@ export async function plan(
     earlierCursor: data.previousPageCursor ?? null,
     laterCursor: data.nextPageCursor ?? null,
     queryTime: q.time,
+    fetchedAt: new Date(completedAt),
   };
 
   planCache.set(key, { result, completedAt });

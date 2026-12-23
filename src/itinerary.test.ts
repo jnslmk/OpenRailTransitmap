@@ -38,7 +38,7 @@ const leg = (from: LegPlace, to: LegPlace, transit = true, seconds = 300): Leg =
   cancelled: false,
   bikesAllowed: null,
   reservationRequired: false,
-  intermediateStops: 0,
+  intermediateStops: [],
   url: '',
   path: [],
 });

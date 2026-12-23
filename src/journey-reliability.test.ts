@@ -70,7 +70,7 @@ function makeLeg(opts: {
     cancelled: false,
     bikesAllowed: null,
     reservationRequired: false,
-    intermediateStops: 0,
+    intermediateStops: [],
     url: '',
     path: [],
   };

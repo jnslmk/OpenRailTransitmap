@@ -40,7 +40,7 @@ function makeLeg(overrides: Partial<Leg> = {}): Leg {
     cancelled: false,
     bikesAllowed: null,
     reservationRequired: false,
-    intermediateStops: 8,
+    intermediateStops: [],
     url: '',
     path: [],
     ...overrides,

@@ -58,7 +58,7 @@ function sampleItinerary(
     cancelled: false,
     bikesAllowed: null,
     reservationRequired: false,
-    intermediateStops: 2,
+    intermediateStops: [],
     url: '',
     path: [],
   };
@@ -78,7 +78,7 @@ function sampleItinerary(
     cancelled: false,
     bikesAllowed: null,
     reservationRequired: false,
-    intermediateStops: 4,
+    intermediateStops: [],
     url: '',
     path: [],
   };

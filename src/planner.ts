@@ -1475,7 +1475,7 @@ function legDetail(
   const parts: string[] = [];
   if (leg.transit && leg.from.track) parts.push(platformText(leg.from.track, leg.from));
   if (leg.transit) parts.push(formatDuration(leg.seconds));
-  if (leg.intermediateStops) parts.push(s.planStops(leg.intermediateStops));
+  if (leg.intermediateStops.length) parts.push(s.planStops(leg.intermediateStops.length));
   if (parts.length) body.appendChild(el('div', 'leg-sub', parts.join(', ')));
 
   // The two facts a rider with a bike actually needs, and the one the API

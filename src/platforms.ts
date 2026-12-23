@@ -301,6 +301,7 @@ async function fillPlace(leg: Leg, side: Side): Promise<boolean> {
   place.track = found.track;
   place.scheduledTrack = found.scheduledTrack;
   place.trackUsual = found.usual;
+  place.trackLookedUp = true;
   return true;
 }
 
