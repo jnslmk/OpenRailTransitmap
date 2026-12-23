@@ -7,6 +7,7 @@
  *   node e2e/planner.mjs --relay-api                      # see below
  *   node e2e/planner.mjs --autocomplete-only              # deterministic keyboard regression
  *   node e2e/planner.mjs --journey-only --url http://127.0.0.1:5173/
+ *   node e2e/planner.mjs --journey-only --grep 'mobile|phone'  # only cases so named
  *
  * The planner is the one part of this app that cannot be checked from the
  * tiles: it is a live conversation with Transitous, and the shapes it returns
@@ -24,6 +25,7 @@
 
 import { chromium } from 'playwright';
 import { mkdir } from 'node:fs/promises';
+import { at as evening, plan, tripOf, onward, LIVE, BROKEN, TRIP } from './journey-fixture.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -35,6 +37,7 @@ const HEADED = args.includes('--headed');
 const RELAY = args.includes('--relay-api');
 const AUTOCOMPLETE_ONLY = args.includes('--autocomplete-only');
 const JOURNEY_ONLY = args.includes('--journey-only');
+const GREP = new RegExp(flag('grep', ''));
 const SCREENSHOTS = flag('screenshots', '/tmp/openrail-journey');
 
 /**
@@ -68,6 +71,7 @@ const eq = (actual, expected, what) =>
   );
 
 async function testCase(name, fn) {
+  if (!GREP.test(name)) return;
   currentCase = { name, checks: [], failed: false };
   results.push(currentCase);
   try {
@@ -654,16 +658,15 @@ async function journeyLegibility(page) {
           );
           const details = await page.locator('.interchange-select').first().textContent();
           check(
-            /Lehrte → Lehrte tram/.test(details) && /Walk 3 min/.test(details),
-            'connecting-station label includes walking duration',
+            /Lehrte → Lehrte tram/.test(details) &&
+              /5 min to change, 3 min walk, 2 min spare/.test(details),
+            'a tight change names its station and does the sum',
             details,
           );
           check(
             /Arrive\s+09:20/.test(details) &&
-              /Lehrte/.test(details) &&
               /Pl\.\s*2/.test(details) &&
               /Depart\s+09:25/.test(details) &&
-              /Lehrte tram/.test(details) &&
               /Pl\.\s*4/.test(details),
             'connection times and platforms',
             details,
@@ -1348,6 +1351,363 @@ async function phone(browser) {
   }
 }
 
+/**
+ * One open journey on a phone, at a fixed moment, with every answer made up here.
+ * `body` is what `/plan` says; `trips` what `/trip` says, by trip id.
+ */
+async function openJourney(browser, clock, body, options = {}) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: 'reduce',
+    timezoneId: options.timezone ?? 'Europe/Berlin',
+  });
+  const asked = { plan: [], trip: [] };
+  const seen = { trips: body, fail: false, hold: null };
+  await context.route('**/api/v*/plan?**', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    asked.plan.push(params);
+    return route.fulfill({ json: params.get('fromPlace') === 'hannover' ? onward : body });
+  });
+  await context.route('**/api/v*/trip?**', async (route) => {
+    const id = new URL(route.request().url()).searchParams.get('tripId');
+    asked.trip.push(id);
+    const { hold, fail, trips } = seen;
+    if (hold) await hold;
+    await route.fulfill(fail ? { status: 503 } : { json: tripOf(trips, id) }).catch(() => {});
+  });
+  const db = { changes: '<timetable/>' };
+  await context.route('https://iris.noncd.db.de/**', (route) => {
+    const url = route.request().url();
+    const body = url.includes('/station/')
+      ? '<stations><station name="Braunschweig Hbf" eva="8000049"/></stations>'
+      : url.includes('/plan/')
+        ? '<timetable><s id="x-1"><tl c="RE" n="1"/><dp pt="2611181817" pp="5" l="RE60" ppth="Peine|Hannover Hbf"/></s></timetable>'
+        : db.changes;
+    return route.fulfill({ body, headers: { 'access-control-allow-origin': '*' } });
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (err) => check(false, 'page error', err.message));
+  await page.clock.install({ time: new Date(options.date ?? evening(clock)) });
+  await page.goto(`${BASE}?tab=plan&${TRIP}&at=2026-11-18T16:50:00Z`);
+  await ready(page);
+  await page.locator('.itin').first().waitFor();
+  if (!options.closed) {
+    await page.locator('.itin').first().click();
+    await page.locator('.leg-list').waitFor();
+  }
+  const text = async (selector) =>
+    (await page.locator(selector).first().innerText()).replace(/\s+/g, ' ').trim();
+  /** Leave the tab for a while and come back to it. */
+  const away = async (minutes) => {
+    const hide = (hidden) =>
+      page.evaluate((hidden) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, hidden);
+    await hide(true);
+    await page.clock.fastForward(minutes * 60_000);
+    await hide(false);
+  };
+  return { context, page, asked, seen, db, text, away };
+}
+
+const CHANGE = (n) => `.interchange[data-change="${n}"]`;
+const LEG = (n) => `.leg[data-leg="${n}"]`;
+
+async function liveJourney(browser) {
+  const journeyCase = (name, clock, body, fn, options) =>
+    testCase(name, async () => {
+      const opened = await openJourney(browser, clock, body, options);
+      try {
+        await fn(opened);
+      } finally {
+        await opened.context.close();
+      }
+    });
+
+  await journeyCase(
+    'live A: an unscored tight change warns, and a comfortable one stays small',
+    '17:40',
+    plan({ busTimes: ['18:01', '18:12'], walkEnd: '18:17', re60Track: null }),
+    async ({ page, text }) => {
+      const tight = await text(CHANGE(1));
+      check(/5 min to change, 5 min walk, no spare time/.test(tight), 'the sum is said', tight);
+      check(!/%/.test(tight), 'no probability is invented', tight);
+      check(
+        await page
+          .locator(`${CHANGE(1)}.is-tight svg`)
+          .first()
+          .isVisible(),
+        'with an icon',
+      );
+      const small = `${await text(`${CHANGE(2)} .interchange-lead`)} ${await text(`${CHANGE(2)} .interchange-meta`)}`;
+      check(/18 min to change/.test(small) && /210 m/.test(small), 'time and distance', small);
+      check(!/19:20|Hannover/.test(small), 'nothing the stops already say', small);
+      check(await page.locator(`${CHANGE(2)}.is-compact`).isVisible(), 'compact');
+      const heights = await page
+        .locator('.interchange-select, .missed-ask, .leg-stops > summary, .journey-update')
+        .evaluateAll((nodes) => nodes.map((n) => Math.round(n.getBoundingClientRect().height)));
+      check(
+        heights.length >= 6 && heights.every((h) => h >= 44),
+        'every control is a 44 px target',
+        heights.join(),
+      );
+      check(/Platform not given/i.test(await text(LEG(3))), 'a missing train platform is said');
+      check(!/on time/i.test(await text(LEG(3))), 'a timetable time is not called on time');
+      check(/Planned times/i.test(await text(LEG(3))), 'but is called planned');
+      check(
+        /Pl\. 8/.test(await text(`${LEG(5)} .leg-arrival`)),
+        'the last service names its arrival platform',
+      );
+    },
+  );
+
+  await journeyCase(
+    'live B: late, on time, and stops on the way by keyboard',
+    '17:50',
+    plan({
+      ...LIVE,
+      re60Times: [
+        ['18:17', '18:28'],
+        ['19:02', '19:11'],
+      ],
+    }),
+    async ({ page, asked, text }) => {
+      const late = await text(LEG(3));
+      check(/18:17.*18:28/.test(late) && /11 min late/.test(late), 'late departure', late);
+      check(/19:02.*19:11/.test(late) && /9 min late/.test(late), 'late arrival', late);
+      check(/On time/.test(await text(LEG(1))), 'a live-confirmed time says so');
+      check(/On time/.test(await text(`${LEG(5)} .leg-arrival`)), 'so does an arrival');
+      const summary = page.locator(`${LEG(5)} .leg-stops > summary`);
+      check(await page.locator(`${LEG(5)} .leg-stop-list`).isHidden(), 'stops start folded');
+      await summary.focus();
+      await page.keyboard.press('Enter');
+      const stops = await text(`${LEG(5)} .leg-stop-list`);
+      check(/19:52 Nienburg.*20:40 Bremen Hbf.*20:55 Delmenhorst/.test(stops), 'stops', stops);
+      await page.clock.runFor(30_000);
+      check(await page.locator(`${LEG(5)} .leg-stop-list`).isVisible(), 'and stay open');
+      eq(asked.trip.length, 0, 'opening and waiting asks nothing');
+    },
+  );
+
+  await journeyCase(
+    'live C: a broken change is named on top, with the way out',
+    '18:40',
+    plan(BROKEN),
+    async ({ page, asked, text }) => {
+      const banner = await text('.journey-alert');
+      check(
+        /Change 2 no longer works: you arrive 19:22, RE1 leaves 19:20/.test(banner),
+        'the banner names what broke',
+        banner,
+      );
+      eq(await page.locator(`${CHANGE(2)} .missed-ask`).count(), 0, 'one button, not two');
+      check(await page.locator(`${CHANGE(2)}.is-bad`).isVisible(), 'its card is marked');
+      const before = asked.plan.length;
+      await page.locator('.journey-alert button').tap();
+      await page.locator('.journey-alert .missed-text', { hasText: 'IC 2032' }).waitFor();
+      eq(asked.plan.length, before + 1, 'one lookup');
+      eq(
+        asked.plan.at(-1).get('time'),
+        new Date(evening('19:26')).toISOString(),
+        'from the live arrival plus the walk',
+      );
+    },
+  );
+
+  await journeyCase(
+    'live D: a cancelled service is named, a planned-only squeeze is not',
+    '17:50',
+    plan({ ...LIVE, re60: { realTime: true, cancelled: true } }),
+    async ({ page, text }) => {
+      const banner = await text('.journey-alert');
+      check(/RE60/.test(banner) && /18:17/.test(banner), 'names the service', banner);
+      check(/cancelled/i.test(banner), 'and that it is cancelled', banner);
+      check(await page.locator('.journey-alert button').isVisible(), 'with a way out');
+    },
+  );
+  await journeyCase(
+    'live E: no banner without live evidence',
+    '17:50',
+    plan({ ...BROKEN, bus: {}, re60: {}, re1: {} }),
+    async ({ page }) => eq(await page.locator('.journey-alert').count(), 0, 'no banner'),
+  );
+
+  await journeyCase(
+    'live F: the present step moves with the clock and asks nothing',
+    '17:50',
+    plan(LIVE),
+    async ({ page, asked, text }) => {
+      const requests = asked.plan.length;
+      const steps = [
+        [0, /Leave at 17:56/, null],
+        [8, /Jasperallee/, '0'],
+        [5, /Get off at Hauptbahnhof Süd.*18:10/, '1'],
+        [9, /RE60.*18:17.*Pl\. 5/, 'change 1'],
+        [20, /Get off at Hannover Hbf, 19:02, Pl\. 9/, '3'],
+        [33, /RE1.*19:20.*Pl\. 8/, 'change 2'],
+        [30, /Get off at Oldenburg.*21:23, Pl\. 8/, '5'],
+        [117, /21:29/, null],
+      ];
+      for (const [minutes, words, current] of steps) {
+        if (minutes) {
+          await page.clock.fastForward(minutes * 60_000);
+          await page.clock.runFor(10_000);
+        }
+        const said = await text('.journey-now');
+        check(words.test(said), `after ${minutes} more minutes`, said);
+        if (current) {
+          const row = page.locator('.leg-list [aria-current="step"]');
+          eq(await row.count(), 1, 'one step is current');
+          eq(
+            await row.evaluate((r) => r.dataset.leg ?? `change ${r.dataset.change}`),
+            current,
+            'and it is the right one',
+          );
+        }
+      }
+      eq(asked.plan.length + asked.trip.length, requests, 'time passing costs no request');
+    },
+  );
+
+  await journeyCase(
+    'live G: coming back refreshes once, only when stale, and stays put',
+    '18:20',
+    plan(LIVE),
+    async ({ page, asked, seen, text, away }) => {
+      await away(1);
+      eq(asked.trip.length, 0, 'fresh times are left alone');
+      seen.trips = plan(BROKEN);
+      let release;
+      seen.hold = new Promise((resolve) => (release = resolve));
+      const focus = page.locator(`${LEG(5)} .leg-select`);
+      await page.locator(`${LEG(5)} .leg-stops > summary`).click();
+      await focus.focus();
+      await focus.evaluate((n) => n.scrollIntoView({ block: 'center' }));
+      const top = (await focus.boundingBox()).y;
+      const plans = asked.plan.length;
+      await away(4);
+      await page.waitForFunction(() =>
+        /Updating/.test(document.querySelector('.journey-age').textContent),
+      );
+      await away(0.2);
+      eq(asked.trip.join(), 'trip-bus,trip-re60,trip-re1', 'each service once, no overlap');
+      release();
+      seen.hold = null;
+      await page.locator('.journey-alert').waitFor();
+      check(/Updated just now/.test(await text('.journey-age')), 'the age starts over');
+      check(/19:22/.test(await text(LEG(3))), 'new times are shown');
+      eq(asked.plan.length, plans, 'no new search');
+      check(await focus.evaluate((n) => n === document.activeElement), 'focus stays');
+      check(await page.locator(`${LEG(5)} .leg-stop-list`).isVisible(), 'open stops stay open');
+      const moved = Math.abs((await focus.boundingBox()).y - top);
+      check(moved < 3, 'what was being read has not moved', `${moved} px`);
+      const labels = await page.evaluate(async () =>
+        (await window.__map.getSource('itinerary').getData()).features
+          .map((f) => f.properties.label ?? '')
+          .join('|'),
+      );
+      check(
+        /Hannover Hbf/.test(labels) && !/18 min/.test(labels),
+        'the map keeps the change, without the time it no longer has',
+        labels,
+      );
+    },
+  );
+
+  await journeyCase(
+    'live H: a failed refresh keeps the times and says how old they are',
+    '18:20',
+    plan(LIVE),
+    async ({ page, asked, seen, text, away }) => {
+      seen.fail = true;
+      await away(5);
+      await page.waitForFunction(() =>
+        /5 min ago/.test(document.querySelector('.journey-age').textContent),
+      );
+      const age = await text('.journey-age');
+      check(/Could not update/i.test(age), 'the failure is said', age);
+      check(/19:02/.test(await text(LEG(3))), 'the old times stand');
+      const tried = asked.trip.length;
+      await away(0.5);
+      eq(asked.trip.length, tried, 'not tried again at once');
+      seen.fail = false;
+      await page.locator('.journey-update').tap();
+      await page.waitForFunction(() =>
+        /Updated just now/.test(document.querySelector('.journey-age').textContent),
+      );
+      check(asked.trip.length > tried, 'but on request');
+    },
+  );
+
+  for (const [name, date] of [
+    ['live I: a journey days away is not refreshed', '2026-11-15T12:00:00+01:00'],
+    ['live J: a finished journey is not refreshed', '2026-11-18T22:30:00+01:00'],
+  ])
+    await journeyCase(
+      name,
+      '',
+      plan(LIVE),
+      async ({ page, asked, away }) => {
+        await away(10);
+        await page.waitForTimeout(300);
+        eq(asked.trip.length, 0, 'nothing is asked');
+        check(await page.locator('.journey-now').isHidden(), 'and there is no present step');
+        check(await page.locator('.journey-update').isHidden(), 'nor an update to ask for');
+      },
+      { date },
+    );
+
+  await journeyCase(
+    'live K: times are the station clock, whatever the phone is set to',
+    '18:52',
+    plan(LIVE),
+    async ({ text }) => {
+      const said = await text('.journey-now');
+      check(/Get off at Hannover Hbf, 19:02/.test(said), 'the present step', said);
+    },
+    { timezone: 'America/New_York' },
+  );
+
+  await journeyCase(
+    'live M: a platform looked up at Deutsche Bahn arrives in place and is asked for again',
+    '18:05',
+    JSON.parse(JSON.stringify(plan({ ...LIVE, re60Track: null })).replaceAll('"bs"', '"de-bs"')),
+    async ({ page, text, away, db }) => {
+      const pill = page.locator(`${LEG(3)} .platform`).first();
+      await page.waitForFunction(
+        (row) => /Pl\. 5/.test(document.querySelector(`${row} .platform`)?.textContent ?? ''),
+        LEG(3),
+      );
+      db.changes = '<timetable><s id="x-1"><dp cp="7"/></s></timetable>';
+      await page.locator(`${LEG(3)} .leg-stops > summary`).click();
+      await away(5);
+      await pill.filter({ hasText: 'Pl. 7' }).waitFor();
+      check(/Was Pl\. 5/.test(await text(LEG(3))), 'the move is said');
+      check(await page.locator(`${LEG(3)} .leg-stop-list`).isVisible(), 'stops stay open');
+    },
+  );
+
+  await journeyCase(
+    'live L: a saved journey under way says so and opens on its present step',
+    '18:52',
+    plan(LIVE),
+    async ({ page, asked, text }) => {
+      await page.getByRole('button', { name: 'Save journey' }).tap();
+      await page.goto(`${BASE}?tab=plan`);
+      await ready(page);
+      check(/Under way/.test(await text('.plan-saved-item, .plan-saved')), 'tagged in the list');
+      const plans = asked.plan.length;
+      await page.locator('.plan-saved-route').first().tap();
+      await page.locator('.journey-now:not([hidden])').waitFor();
+      check(/Get off at Hannover Hbf/.test(await text('.journey-now')), 'the present step shows');
+      eq(asked.plan.length, plans + 1, 'one request to open it');
+    },
+  );
+}
+
 async function run(page) {
   let navigatorLanguage = '';
 
@@ -1554,6 +1914,7 @@ console.log(`planner e2e against ${BASE}${RELAY ? ' (API relayed through Node)' 
 if (!JOURNEY_ONLY) await autocomplete(page);
 if (!AUTOCOMPLETE_ONLY) await journeyLegibility(page);
 if (!AUTOCOMPLETE_ONLY) await phone(browser);
+if (!AUTOCOMPLETE_ONLY) await liveJourney(browser);
 if (!AUTOCOMPLETE_ONLY && !JOURNEY_ONLY) await run(page);
 if (!AUTOCOMPLETE_ONLY && !JOURNEY_ONLY) await stationBoard(page);
 await browser.close();
