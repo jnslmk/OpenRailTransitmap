@@ -36,10 +36,19 @@ test('bundled short samples are available to the inspector without becoming reli
     onTimeThresholdMin: 6,
     lines: { 'suburban|gvh|s21': line },
   };
-  assert.equal(Object.keys(departureSamples).length, 17);
-  assert.equal(lineDepartureSample('coach|flixbus|144')?.scheduled, 135);
+  assert.ok(Object.keys(departureSamples).length > 100);
   assert.equal(lineDepartureSample('tram|gvh|12')?.onTime, 99);
-  for (const id of Object.keys(departureSamples)) assert.equal(lineScore(recorded, id), null);
+  for (const id of Object.keys(departureSamples)) {
+    const entry = lineDepartureSample(id)!;
+    assert.equal(lineScore(recorded, id), null);
+    assert.ok(entry.predicted > 0, id);
+    assert.ok(entry.onTime >= 0 && entry.onTime <= entry.predicted, id);
+    assert.ok(entry.median >= 0 && entry.median <= entry.p90, id);
+    if (entry.source === 'flixbus') {
+      assert.ok(entry.predicted >= 10, id);
+      assert.ok((entry.scheduled ?? 0) >= entry.predicted, id);
+    }
+  }
   assert.equal(lineDepartureSample('tram|gvh|16'), null);
   assert.equal(lineScore(recorded, 'suburban|gvh|s21'), line);
 });

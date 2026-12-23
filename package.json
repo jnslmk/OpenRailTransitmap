@@ -15,6 +15,7 @@
     "build:long-distance-stations": "tsx pipeline/long-distance-stations.ts",
     "build:punctuality": "tsx pipeline/punctuality.ts",
     "build:punctuality-local": "tsx pipeline/punctuality-local.ts",
+    "build:punctuality-flixbus": "tsx pipeline/punctuality-flixbus.ts",
     "build:closures": "tsx pipeline/closures.ts",
     "build:coach": "tsx pipeline/coach.ts",
     "build:disruption-network": "tsx pipeline/disruption-network.ts",

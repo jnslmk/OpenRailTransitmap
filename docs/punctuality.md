@@ -27,7 +27,7 @@ stations is needed.
 | Recorded scores (rail) | `pipeline/punctuality.ts` → `data/punctuality.json` |
 | Positions of the long-distance stations, to match journey legs | `pipeline/long-distance-stations.ts` → `data/long-distance-stations.json` |
 | Sampled estimates (tram, U-Bahn, operators outside DB's record) | `pipeline/punctuality-local.ts` → `data/punctuality-local.json` |
-| Short departure prediction samples (selected coach and tram routes) | `data/punctuality-samples.json` |
+| Short departure prediction samples (FlixBus coach network and Hannover tram 12) | `pipeline/punctuality-flixbus.ts` → `data/punctuality-samples.json` |
 | Tests | `pipeline/punctuality*.test.ts`, `pipeline/train-lines.test.ts`, `src/punctuality.test.ts` |
 | Client lookup | `src/punctuality.ts` (an index of scored lines, then one file per line; recorded scores win over rolling estimates; the inspector can also use bundled short samples) |
 | Rendering | `src/main.ts:refreshCoverage` supplies the list and inspector through `src/ui.ts:setCoverage` |
@@ -369,7 +369,12 @@ it into `public/`. A human refreshes them.
 3. Then `npm run build:punctuality-local`, which takes its window from step 2.
    The first run downloads about 60 GB and takes some five hours; it resumes
    where it stopped, and `PUNCTUALITY_LOCAL_BATCH=n` bounds one run to n days.
-4. Commit the changed files in `data/`.
+4. For FlixBus coach samples: `npm run build:punctuality-flixbus` (about 7
+   minutes for the default two complete Monday–Sunday weeks from
+   `mirror.traines.eu/flixbus-gtfs-rt/` + `mirror.traines.eu/transitous-gtfs/`).
+   Caches per-day extractions in `.work/flixbus/rt/` and preserves non-FlixBus
+   entries (such as `tram|gvh|12`) in `data/punctuality-samples.json`.
+5. Commit the changed files in `data/`.
 
 ## Coverage
 
@@ -386,10 +391,13 @@ Window 2025-12 … 2026-11.
 | **All** | **1783** | **805** | **358** | **620** |
 
 The rolling estimates exclude coach. The line inspector also shows dated
-departure prediction samples for 16 FlixBus routes and Hannover tram 12.
-These show prediction counts and, where known, their share of the timetable.
-They do not supply cancellation bands, station scores or journey reliability.
-An available rolling score takes precedence. See the
+departure prediction samples for 302 of the 364 FlixBus coach lines (two
+complete weeks, 2026-12-07 … 2026-12-20; 28,617 of 89,420 scheduled pickup
+departures predicted, 32.0% coverage; lines require at least 10 predicted
+departures and 5% coverage) and Hannover tram 12. These show prediction counts
+and, where known, their share of the timetable. They do not supply cancellation
+bands, station scores or journey reliability. An available rolling score takes
+precedence. Built by `pipeline/punctuality-flixbus.ts`; see the
 [sample sources and method](research/hannover-route-punctuality.md).
 
 Why the other non-long-distance lines have none (the counts below are
