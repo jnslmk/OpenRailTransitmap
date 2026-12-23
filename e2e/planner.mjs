@@ -732,7 +732,11 @@ async function journeyLegibility(page) {
             };
           });
           eq(
-            labelSafety.labels.sort().join('|'),
+            // A change also carries its time and platforms, on a second line.
+            labelSafety.labels
+              .map((label) => label.split('\n')[0])
+              .sort()
+              .join('|'),
             'East|Lehrte → Lehrte tram|Origin|Destination'.split('|').sort().join('|'),
             'origin, destination and change labels remain rendered',
           );
@@ -743,6 +747,32 @@ async function journeyLegibility(page) {
           );
           eq(labelSafety.edges.join(','), '', 'journey labels do not intersect map edges');
           await page.screenshot({ path: `${SCREENSHOTS}/${surface}-overview.png` });
+          const alternative = page.locator('.map-alt-label');
+          eq(await alternative.count(), 1, 'the other journey has a label on the map');
+          check(await alternative.isVisible(), 'the alternative label is shown');
+          check(
+            /leaves \d\d:\d\d/.test(await alternative.textContent()),
+            'the label says when the alternative leaves',
+          );
+          if (surface === 'desktop') {
+            const hovered = () =>
+              page.evaluate(
+                async () =>
+                  (await window.__map.getSource('itinerary-hover').getData()).features.length,
+              );
+            await page.locator('.itin').nth(1).hover();
+            check((await hovered()) > 0, 'pointing at a row draws its route');
+            await page.mouse.move(0, 0);
+            eq(await hovered(), 0, 'leaving the row removes it');
+            await alternative.hover();
+            eq(await page.locator('.itin-wrap.linked').count(), 1, 'the label lights its row');
+            await page.mouse.move(0, 0);
+          } else {
+            check(
+              (await alternative.boundingBox()).height >= 44,
+              'the label is a 44 px touch target',
+            );
+          }
           const before = new URL(page.url()).searchParams;
           const legControl = page.locator('[data-focus-kind="leg"][data-focus-index="3"]');
           await legControl.focus();
@@ -1081,6 +1111,64 @@ async function journeyLegibility(page) {
 }
 
 /** A real touch phone: narrow and coarse, which a resized desktop page is not. */
+async function stationBoard(page) {
+  await testCase('a station opens on departures, with punctuality beside them', async () => {
+    const stoptimes = (route) =>
+      route.fulfill({
+        json: {
+          stopTimes: ['S5', 'ICE 5'].map((routeShortName, i) => ({
+            routeShortName,
+            headsign: `Terminus ${i}`,
+            mode: i ? 'HIGHSPEED_RAIL' : 'SUBURBAN',
+            place: {
+              scheduledDeparture: `2027-01-12T08:0${i}:00Z`,
+              departure: `2027-01-12T08:0${i}:00Z`,
+              tz: 'Europe/Berlin',
+            },
+          })),
+        },
+      });
+    await page.route('**/api/v1/stoptimes?**', stoptimes);
+    try {
+      for (const viewport of [
+        { width: 1280, height: 900 },
+        { width: 390, height: 844 },
+      ]) {
+        await page.setViewportSize(viewport);
+        await page.goto(BASE, { waitUntil: 'load' });
+        await ready(page);
+        await page.fill('.map-search input', 'Hannover Hbf');
+        await page.locator('.station-matches .line-row[data-stop]').first().click();
+        await page.waitForSelector('#detail .dep-row');
+        const where = `${viewport.width}px`;
+        eq(
+          await page.getAttribute('#station-departures', 'aria-selected'),
+          'true',
+          `${where}: departures come first`,
+        );
+        const first = await page.locator('#detail .dep-row').first().boundingBox();
+        check(first.y + first.height <= viewport.height, `${where}: the next train is on screen`);
+        await page.waitForSelector('#detail .dep-score:not([hidden])');
+        eq(
+          await page.locator('#detail .dep-score:not([hidden])').count(),
+          1,
+          `${where}: only the line the ref identifies carries a score`,
+        );
+        await page.focus('#station-departures');
+        await page.keyboard.press('ArrowRight');
+        check(
+          await page.locator('#station-panel-lines .pop-lines').isVisible(),
+          `${where}: the arrow key opens lines and punctuality`,
+        );
+        await page.keyboard.press('ArrowLeft');
+      }
+    } finally {
+      await page.unroute('**/api/v1/stoptimes?**', stoptimes);
+      await page.setViewportSize({ width: 1280, height: 900 });
+    }
+  });
+}
+
 async function phone(browser) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -1407,6 +1495,7 @@ if (!JOURNEY_ONLY) await autocomplete(page);
 if (!AUTOCOMPLETE_ONLY) await journeyLegibility(page);
 if (!AUTOCOMPLETE_ONLY) await phone(browser);
 if (!AUTOCOMPLETE_ONLY && !JOURNEY_ONLY) await run(page);
+if (!AUTOCOMPLETE_ONLY && !JOURNEY_ONLY) await stationBoard(page);
 await browser.close();
 
 let failed = 0;

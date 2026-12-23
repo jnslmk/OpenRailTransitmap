@@ -140,6 +140,8 @@ export interface Departure {
   track: string | null;
   /** IANA zone for rendering `scheduled`/`actual` in the station's own local time. */
   tz: string | null;
+  /** Long-distance services are numbered by train, so their ref names no line. */
+  longDistance: boolean;
 }
 
 function toDate(iso: string | undefined): Date | null {
@@ -169,6 +171,7 @@ function toDeparture(raw: RawStopTime): Departure {
     delayMinutes,
     track: place.track ?? place.scheduledTrack ?? null,
     tz: place.tz ?? null,
+    longDistance: raw.mode === 'HIGHSPEED_RAIL' || raw.mode === 'LONG_DISTANCE',
   };
 }
 

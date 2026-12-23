@@ -34,6 +34,12 @@ export interface Strings {
   noTrainChanges: string;
   coverageUnknown: string;
   stationScore: (threshold: number, period: string) => string;
+  stationSections: string;
+  stationDeparturesTab: string;
+  stationLinesTab: string;
+  departureShareHere: (pct: number) => string;
+  departureShareLine: (pct: number) => string;
+  sampleShort: string;
   stationShare: (pct: number) => string;
   noStationScore: string;
   scheduled: (n: number) => string;
@@ -103,7 +109,6 @@ export interface Strings {
   stationCount: (n: number) => string;
   loading: string;
   dataDate: string;
-  departures: string;
   loadingDepartures: string;
   departuresUnavailable: string;
   noDepartures: string;
@@ -319,7 +324,11 @@ export interface Strings {
   planDeparture: string;
   planTimeUnknown: string;
   planJourneyColours: string;
-  planAlternative: (dur: string) => string;
+  planMapAlternative: (changes: number | null, dur: string) => string;
+  planMapLeaves: (time: string) => string;
+  planMapShow: (journey: string) => string;
+  planMapChangeTime: (mins: number) => string;
+  planMapPlatforms: (from: string, to: string) => string;
   planStart: string;
   planDTicketBadge: string;
   planDTicketNote: string;
@@ -479,7 +488,12 @@ const STRINGS: Strings = {
   stationCount: (n: number) => `${n} stations`,
   loading: 'Loading map…',
   dataDate: 'Data as of',
-  departures: 'Next departures',
+  stationSections: 'Station information',
+  stationDeparturesTab: 'Departures',
+  stationLinesTab: 'Lines & punctuality',
+  departureShareHere: (pct) => `${pct}% on time here`,
+  departureShareLine: (pct) => `${pct}% on time, whole line`,
+  sampleShort: 'short sample',
   loadingDepartures: 'Loading departures…',
   departuresUnavailable: 'Departures unavailable right now',
   noDepartures: 'No departures found',
@@ -755,7 +769,14 @@ const STRINGS: Strings = {
   planDeparture: 'Depart',
   planTimeUnknown: 'Time not published',
   planJourneyColours: 'Leg colours differ from line colours. Select a leg or change to inspect.',
-  planAlternative: (dur: string) => `Alt, ${dur}`,
+  planMapAlternative: (changes, dur) =>
+    changes === null
+      ? dur
+      : `${changes === 0 ? 'Direct' : changes === 1 ? '1 change' : `${changes} changes`}, ${dur}`,
+  planMapLeaves: (time) => `leaves ${time}`,
+  planMapShow: (journey) => `Show alternative journey: ${journey}`,
+  planMapChangeTime: (mins) => `${mins} min`,
+  planMapPlatforms: (from, to) => `Pl. ${from} to ${to}`,
   planStart: 'Start',
   planDTicketBadge: 'D-Ticket',
   planDTicketNote: 'Included in Deutschland-Ticket',

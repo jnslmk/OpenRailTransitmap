@@ -1385,6 +1385,40 @@ function updateStationNote() {
       : s.coverageUnknown;
 }
 
+/**
+ * A line's on-time share beside each of its departures, where the line is one
+ * the data scores. The station's own figure is preferred; a share for the whole
+ * line says so rather than passing for this stop's.
+ */
+export function updateDepartureScores() {
+  const s = t();
+  let shown = false;
+  for (const slot of document.querySelectorAll<HTMLElement>('.dep-score[data-score-line]')) {
+    const score = lineScore(coverage, slot.dataset.scoreLine!);
+    const station = score && stationScoreName(score, slot.dataset.station!);
+    const share = score && (station ? score.stations[station] : score.aggregate).onTime;
+    slot.hidden = share === null || share === undefined;
+    if (share === null || share === undefined) {
+      slot.replaceChildren();
+      continue;
+    }
+    shown = true;
+    const swatch = el('span', 'dep-score-mark');
+    swatch.style.background = punctualityColour(share);
+    const pct = formatOnTimePercent(share);
+    const text = station ? s.departureShareHere(pct) : s.departureShareLine(pct);
+    slot.replaceChildren(swatch, score!.sampled ? `${text} (${s.sampleShort})` : text);
+  }
+  const note = document.querySelector<HTMLElement>('.departure-note');
+  if (!note) return;
+  note.hidden = !shown || !coverage;
+  if (coverage)
+    note.textContent = s.stationScore(
+      coverage.onTimeThresholdMin,
+      s.punctualityWindow(coverage.window.months, formatMonth(coverage.window.to)),
+    );
+}
+
 export function setCoverageLoading() {
   coverageLoading = true;
   setCoverage(undefined);
@@ -1406,6 +1440,7 @@ export function setCoverage(file: PunctualityFile | null | undefined, pending = 
   coverage = file;
   scoresPending = pending;
   updateStationNote();
+  updateDepartureScores();
   document.querySelectorAll<HTMLElement>('.coverage-key').forEach(updateKey);
   document.querySelectorAll<HTMLElement>('.line-row[data-line]').forEach(updateCoverage);
   if (opts.state.selected) fillLinePunctuality(opts.state.selected);
@@ -2001,37 +2036,8 @@ function evidenceTabs(
   onTimetable: (stationOverride?: string) => void,
 ): { bar: HTMLElement; showTimetableAt: (stationName: string) => void } {
   const s = t();
-  const bar = el('div', 'tabs evidence-tabs');
-  bar.setAttribute('role', 'tablist');
-  bar.setAttribute('aria-label', s.evidence);
-  const keys: Evidence[] = ['punctuality', 'timetable'];
-  const buttons = keys.map((key) => {
-    const b = el('button', 'tab', s[key]);
-    b.type = 'button';
-    b.id = `evidence-${key}`;
-    b.setAttribute('role', 'tab');
-    b.setAttribute('aria-controls', `evidence-panel-${key}`);
-    b.onclick = () => {
-      show(key);
-      onEvidence(key);
-    };
-    b.onkeydown = (event) => {
-      const other = keys[1 - keys.indexOf(key)];
-      const to = { ArrowLeft: other, ArrowRight: other, Home: keys[0], End: keys[1] }[event.key];
-      if (!to) return;
-      event.preventDefault();
-      const target = buttons[keys.indexOf(to)];
-      target.click();
-      target.focus();
-    };
-    const panel = panels[key];
-    panel.id = `evidence-panel-${key}`;
-    panel.setAttribute('role', 'tabpanel');
-    panel.setAttribute('aria-labelledby', b.id);
-    bar.appendChild(b);
-    return b;
-  });
   let asked = false;
+  let override: string | undefined;
   function flushPendingStationFocus() {
     const pending = panels.punctuality.querySelector<HTMLElement>('[data-pending-focus="true"]');
     if (!pending) return;
@@ -2042,30 +2048,89 @@ function evidenceTabs(
       pending.focus({ preventScroll: true });
     });
   }
-  function show(active: Evidence, stationOverride?: string) {
-    keys.forEach((key, i) => {
-      const on = key === active;
-      buttons[i].classList.toggle('on', on);
-      buttons[i].setAttribute('aria-selected', String(on));
-      buttons[i].tabIndex = on ? 0 : -1;
-      panels[key].hidden = !on;
-    });
-    if (active === 'punctuality') flushPendingStationFocus();
-    if (active === 'timetable' && (!asked || stationOverride !== undefined)) {
-      asked = true;
-      onTimetable(stationOverride);
-    }
-  }
-  show(opts.state.evidence);
+  const tabs = segmentedTabs<Evidence>({
+    idPrefix: 'evidence',
+    label: s.evidence,
+    keys: ['punctuality', 'timetable'],
+    names: { punctuality: s.punctuality, timetable: s.timetable },
+    panels,
+    onPick: onEvidence,
+    onShow: (active) => {
+      if (active === 'punctuality') flushPendingStationFocus();
+      if (active === 'timetable' && (!asked || override !== undefined)) {
+        asked = true;
+        onTimetable(override);
+      }
+    },
+  });
+  tabs.show(opts.state.evidence);
   return {
-    bar,
+    bar: tabs.bar,
     showTimetableAt: (stationName: string) => {
-      show('timetable', stationName);
+      override = stationName;
+      tabs.show('timetable');
+      override = undefined;
       onEvidence('timetable');
-      buttons[1].focus({ preventScroll: true });
+      tabs.buttons.timetable.focus({ preventScroll: true });
     },
   };
 }
+
+/** Two panels taking turns behind the segmented control Explore and Plan use. */
+function segmentedTabs<K extends string>(spec: {
+  idPrefix: string;
+  label: string;
+  keys: [K, K];
+  names: Record<K, string>;
+  panels: Record<K, HTMLElement>;
+  onPick: (key: K) => void;
+  onShow?: (key: K) => void;
+}): { bar: HTMLElement; buttons: Record<K, HTMLButtonElement>; show: (key: K) => void } {
+  const { keys, panels, idPrefix } = spec;
+  const bar = el('div', `tabs ${idPrefix}-tabs`);
+  bar.setAttribute('role', 'tablist');
+  bar.setAttribute('aria-label', spec.label);
+  const buttons = {} as Record<K, HTMLButtonElement>;
+  const show = (active: K) => {
+    for (const key of keys) {
+      const on = key === active;
+      buttons[key].classList.toggle('on', on);
+      buttons[key].setAttribute('aria-selected', String(on));
+      buttons[key].tabIndex = on ? 0 : -1;
+      panels[key].hidden = !on;
+    }
+    spec.onShow?.(active);
+  };
+  for (const key of keys) {
+    const b = el('button', 'tab', spec.names[key]);
+    b.type = 'button';
+    b.id = `${idPrefix}-${key}`;
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-controls', `${idPrefix}-panel-${key}`);
+    b.onclick = () => {
+      show(key);
+      spec.onPick(key);
+    };
+    b.onkeydown = (event) => {
+      const other = keys[1 - keys.indexOf(key)];
+      const to = { ArrowLeft: other, ArrowRight: other, Home: keys[0], End: keys[1] }[event.key];
+      if (!to) return;
+      event.preventDefault();
+      buttons[to].click();
+      buttons[to].focus();
+    };
+    const panel = panels[key];
+    panel.id = `${idPrefix}-panel-${key}`;
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', b.id);
+    buttons[key] = b;
+    bar.appendChild(b);
+  }
+  return { bar, buttons, show };
+}
+
+/** Which half of a station the reader last looked at, kept for the next one. */
+let stationTab: 'departures' | 'lines' = 'departures';
 
 function formatDelayPhrase(value: number, edges: number[], atLeast = false): string {
   const s = t();
@@ -2903,6 +2968,8 @@ export function stationServicePosition(lineId: string): StationServicePosition {
 export function restoreStationServicePosition(position: StationServicePosition): void {
   const body = document.querySelector<HTMLElement>('#detail .inspector-body');
   if (!body) return;
+  // The row being returned to lives behind the lines tab.
+  body.querySelector<HTMLButtonElement>('#station-lines')?.click();
   const more = body.querySelector<HTMLDetailsElement>('.pop-lines .more-services');
   if (more) more.open = position.expanded;
   body.scrollTop = position.scrollTop;
@@ -2970,20 +3037,36 @@ export function renderStationPanel(station: StationRecord, handlers: StationHand
   };
   actions.append(action('from', s.planDirectionsFrom), action('to', s.planDirectionsTo));
   body.appendChild(actions);
-  body.append(
+  const lines = el('div', 'station-lines');
+  lines.append(
     el('h3', 'pop-lines-label', s.lineCount(station.lines.length)),
     el('p', 'station-note'),
     services,
   );
-  updateStationNote();
 
   // A station with no resolved stopId has no board to show, and a labelled
   // empty section would be a claim about a station rather than about the data.
   if (station.stopId) {
+    const departures = el('div', 'station-departures');
     const live = el('div', 'pop-live');
-    body.appendChild(live);
+    const note = el('p', 'departure-note');
+    note.hidden = true;
+    departures.append(note, live);
+    const tabs = segmentedTabs({
+      idPrefix: 'station',
+      label: s.stationSections,
+      keys: ['departures', 'lines'],
+      names: { departures: s.stationDeparturesTab, lines: s.stationLinesTab },
+      panels: { departures, lines },
+      onPick: (key) => {
+        stationTab = key;
+      },
+    });
+    tabs.show(stationTab);
+    body.append(tabs.bar, departures, lines);
     handlers.loadDepartures(live);
-  }
+  } else body.appendChild(lines);
+  updateStationNote();
 
   const rows: [string, string][] = [];
   if (station.uicRef) rows.push([s.uicRef, station.uicRef]);

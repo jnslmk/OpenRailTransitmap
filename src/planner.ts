@@ -157,6 +157,8 @@ export interface AlternativeItinerary {
 
 export interface PlannerHost {
   state: PlannerState;
+  /** Show on the map the journey whose row is being pointed at, or none. */
+  onHover: (itinerary: Itinerary | null) => void;
   /** Draw this itinerary on the map (with optional alternative routes), or clear it. */
   onItinerary: (itinerary: Itinerary | null, alternatives?: AlternativeItinerary[]) => void;
   /** Highlight a leg, or zoom to a numbered interchange. Not part of URL state. */
@@ -246,7 +248,7 @@ function clockAt(date: Date, tz: string | null): string {
 }
 
 /** `1h42` / `47 min` - a duration a rider compares at a glance, not a precise one. */
-function duration(seconds: number): string {
+export function formatDuration(seconds: number): string {
   const mins = Math.round(seconds / 60);
   if (mins < 60) return `${mins} min`;
   const h = Math.floor(mins / 60);
@@ -1244,7 +1246,8 @@ function changesText(itinerary: Itinerary): string {
     return only && isBike(only) ? s.planWholeWayBike : s.planWholeWayWalk;
   }
   const { interchanges } = journeyView(itinerary);
-  const riding = itinerary.bikeSeconds > 0 ? s.planRiding(duration(itinerary.bikeSeconds)) : '';
+  const riding =
+    itinerary.bikeSeconds > 0 ? s.planRiding(formatDuration(itinerary.bikeSeconds)) : '';
   const mixed = itinerary.legs.some((leg) => !leg.transit && leg.mode !== 'WALK');
   let text: string;
   if (!interchanges.length) text = mixed ? s.planNoTransitChanges : s.planDirect;
@@ -1328,7 +1331,7 @@ function legDetail(
       el(
         'span',
         'leg-dest',
-        `${isBike(leg) ? s.planBikeLeg : s.planWalk} ${duration(leg.seconds)}${km}`,
+        `${isBike(leg) ? s.planBikeLeg : s.planWalk} ${formatDuration(leg.seconds)}${km}`,
       ),
     );
   }
@@ -1343,7 +1346,7 @@ function legDetail(
 
   const parts: string[] = [];
   if (leg.transit && leg.from.track) parts.push(s.planPlatform(leg.from.track));
-  if (leg.transit) parts.push(duration(leg.seconds));
+  if (leg.transit) parts.push(formatDuration(leg.seconds));
   if (leg.intermediateStops) parts.push(s.planStops(leg.intermediateStops));
   if (parts.length) body.appendChild(el('div', 'leg-sub', parts.join(', ')));
 
@@ -1453,7 +1456,7 @@ function interchangeDetail(
   content.appendChild(details);
   if (change.hasWalking) {
     content.appendChild(
-      el('span', 'interchange-walk', `${s.planWalk} ${duration(change.walkingSeconds)}`),
+      el('span', 'interchange-walk', `${s.planWalk} ${formatDuration(change.walkingSeconds)}`),
     );
   }
   if (retimed(change)) {
@@ -1535,7 +1538,7 @@ function missedText(itinerary: Itinerary, change: Interchange, next: Itinerary |
     elsewhere
       ? s.planMissedFrom(
           first.from.name,
-          reach ? duration(reach) : '',
+          reach ? formatDuration(reach) : '',
           access.some((leg) => isBike(leg)),
         )
       : '',
@@ -1761,7 +1764,7 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
     tags.push(badge);
   }
   if (dTicket) tags.push(el('span', 'itin-fare is-dticket', s.planDTicketBadge));
-  head.append(el('span', 'itin-dur', duration(itinerary.seconds)));
+  head.append(el('span', 'itin-dur', formatDuration(itinerary.seconds)));
   row.appendChild(head);
   row.appendChild(modeStrip(itinerary, axis));
 
@@ -1801,6 +1804,15 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
     host.persist();
     redraw();
   };
+  // Pointing or tabbing to a row draws its route; a touch only selects.
+  row.onpointerenter = (event) => {
+    if (event.pointerType === 'mouse') host.onHover(itinerary);
+  };
+  row.onpointerleave = () => host.onHover(null);
+  row.onfocus = () => {
+    if (row.matches(':focus-visible')) host.onHover(itinerary);
+  };
+  row.onblur = () => host.onHover(null);
   wrap.appendChild(row);
 
   if (open) {
@@ -2139,7 +2151,7 @@ export function clearPlannerSelection(): void {
 }
 
 /** Select an itinerary by index (e.g. clicking an alternative route on the map). */
-export function selectPlannerItinerary(index: number): void {
+export function selectPlannerItinerary(index: number, focus = false): void {
   if (!host || !result || index < 0 || index >= result.itineraries.length) return;
   if (host.state.selected === index && expanded === index) return;
   host.state.selected = index;
@@ -2148,9 +2160,17 @@ export function selectPlannerItinerary(index: number): void {
   showSelected();
   host.persist();
   redraw();
-  mount
-    ?.querySelector<HTMLElement>(`.itin[data-itinerary="${index}"]`)
-    ?.scrollIntoView({ block: 'nearest' });
+  const row = mount?.querySelector<HTMLElement>(`.itin[data-itinerary="${index}"]`);
+  row?.scrollIntoView({ block: 'nearest' });
+  // Chosen by keyboard from the map, where the label it sat on is now gone.
+  if (focus) row?.focus({ preventScroll: true });
+}
+
+/** Mark the row whose route is being pointed at on the map. */
+export function setPlannerLinked(index: number | null): void {
+  mount?.querySelectorAll<HTMLElement>('.itin').forEach((row) => {
+    row.parentElement!.classList.toggle('linked', Number(row.dataset.itinerary) === index);
+  });
 }
 
 /** Focus or toggle a leg or interchange from a map click, synced with the sidebar. */

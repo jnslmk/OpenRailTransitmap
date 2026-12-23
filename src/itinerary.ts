@@ -306,6 +306,14 @@ export function divergingAltPoint(
   altPath: readonly [number, number][],
   mainPaths: readonly [number, number][][],
 ): [number, number] | null {
+  return pathMidpoint(divergingAltPath(altPath, mainPaths));
+}
+
+/** The longest stretch of an alternative over 150 m from the main routes, or all of it. */
+export function divergingAltPath(
+  altPath: readonly [number, number][],
+  mainPaths: readonly [number, number][][],
+): readonly [number, number][] {
   // Index segment bounding boxes so samples only test nearby geometry. Very
   // large segments stay in a separate list to bound index construction cost.
   type Segment = { a: [number, number]; b: [number, number] };
@@ -394,5 +402,5 @@ export function divergingAltPoint(
       }
     }
   }
-  return pathMidpoint(longest.length ? longest : altPath);
+  return longest.length ? longest : altPath;
 }
