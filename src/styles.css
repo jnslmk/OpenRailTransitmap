@@ -4521,9 +4521,6 @@ details.filter-disclosure > summary:focus-visible,
 .map-alt-label:focus-visible {
   outline: 2px solid var(--accent);
 }
-.map-alt-label.quiet {
-  opacity: 0.45;
-}
 .map-alt-label[hidden] {
   display: none;
 }

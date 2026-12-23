@@ -1392,7 +1392,8 @@ function updateStationNote() {
  */
 export function updateDepartureScores() {
   const s = t();
-  let shown = false;
+  let recorded = false;
+  let estimated = false;
   for (const slot of document.querySelectorAll<HTMLElement>('.dep-score[data-score-line]')) {
     const score = lineScore(coverage, slot.dataset.scoreLine!);
     const station = score && stationScoreName(score, slot.dataset.station!);
@@ -1402,21 +1403,29 @@ export function updateDepartureScores() {
       slot.replaceChildren();
       continue;
     }
-    shown = true;
+    if (score!.sampled) estimated = true;
+    else recorded = true;
     const swatch = el('span', 'dep-score-mark');
     swatch.style.background = punctualityColour(share);
     const pct = formatOnTimePercent(share);
     const text = station ? s.departureShareHere(pct) : s.departureShareLine(pct);
-    slot.replaceChildren(swatch, score!.sampled ? `${text} (${s.sampleShort})` : text);
+    slot.replaceChildren(swatch, score!.sampled ? `${text} (${s.estimatedShort})` : text);
   }
   const note = document.querySelector<HTMLElement>('.departure-note');
   if (!note) return;
-  note.hidden = !shown || !coverage;
-  if (coverage)
-    note.textContent = s.stationScore(
-      coverage.onTimeThresholdMin,
-      s.punctualityWindow(coverage.window.months, formatMonth(coverage.window.to)),
-    );
+  note.hidden = !coverage || !(recorded || estimated);
+  if (!coverage) return;
+  // The recorded period describes recorded figures only.
+  const measured = s.stationScore(
+    coverage.onTimeThresholdMin,
+    s.punctualityWindow(coverage.window.months, formatMonth(coverage.window.to)),
+  );
+  note.textContent = [
+    recorded ? measured : '',
+    estimated ? s.departureEstimateNote(coverage.onTimeThresholdMin) : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export function setCoverageLoading() {
@@ -2128,9 +2137,6 @@ function segmentedTabs<K extends string>(spec: {
   }
   return { bar, buttons, show };
 }
-
-/** Which half of a station the reader last looked at, kept for the next one. */
-let stationTab: 'departures' | 'lines' = 'departures';
 
 function formatDelayPhrase(value: number, edges: number[], atLeast = false): string {
   const s = t();
@@ -3058,11 +3064,10 @@ export function renderStationPanel(station: StationRecord, handlers: StationHand
       keys: ['departures', 'lines'],
       names: { departures: s.stationDeparturesTab, lines: s.stationLinesTab },
       panels: { departures, lines },
-      onPick: (key) => {
-        stationTab = key;
-      },
+      onPick: () => {},
     });
-    tabs.show(stationTab);
+    // Every station opens on its next trains.
+    tabs.show('departures');
     body.append(tabs.bar, departures, lines);
     handlers.loadDepartures(live);
   } else body.appendChild(lines);

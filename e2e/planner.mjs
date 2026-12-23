@@ -1146,8 +1146,17 @@ async function stationBoard(page) {
           'true',
           `${where}: departures come first`,
         );
-        const first = await page.locator('#detail .dep-row').first().boundingBox();
-        check(first.y + first.height <= viewport.height, `${where}: the next train is on screen`);
+        check(
+          await page
+            .locator('#detail .dep-row')
+            .first()
+            .evaluate((row) => {
+              const r = row.getBoundingClientRect();
+              const body = row.closest('.inspector-body').getBoundingClientRect();
+              return r.top >= body.top && r.bottom <= Math.min(body.bottom, window.innerHeight);
+            }),
+          `${where}: the next train is on screen`,
+        );
         await page.waitForSelector('#detail .dep-score:not([hidden])');
         eq(
           await page.locator('#detail .dep-score:not([hidden])').count(),
@@ -1160,7 +1169,17 @@ async function stationBoard(page) {
           await page.locator('#station-panel-lines .pop-lines').isVisible(),
           `${where}: the arrow key opens lines and punctuality`,
         );
-        await page.keyboard.press('ArrowLeft');
+        // The next station opened starts on departures again.
+        await page
+          .locator('#detail .inspector-back:visible, #detail .close:visible')
+          .first()
+          .click();
+        await page.locator('.station-matches .line-row[data-stop]').first().click();
+        eq(
+          await page.getAttribute('#station-departures', 'aria-selected'),
+          'true',
+          `${where}: reopening starts on departures`,
+        );
       }
     } finally {
       await page.unroute('**/api/v1/stoptimes?**', stoptimes);

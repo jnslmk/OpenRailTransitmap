@@ -39,7 +39,8 @@ export interface Strings {
   stationLinesTab: string;
   departureShareHere: (pct: number) => string;
   departureShareLine: (pct: number) => string;
-  sampleShort: string;
+  estimatedShort: string;
+  departureEstimateNote: (threshold: number) => string;
   stationShare: (pct: number) => string;
   noStationScore: string;
   scheduled: (n: number) => string;
@@ -493,7 +494,9 @@ const STRINGS: Strings = {
   stationLinesTab: 'Lines & punctuality',
   departureShareHere: (pct) => `${pct}% on time here`,
   departureShareLine: (pct) => `${pct}% on time, whole line`,
-  sampleShort: 'short sample',
+  estimatedShort: 'estimated',
+  departureEstimateNote: (threshold) =>
+    `Estimated: under ${threshold} min late in sampled live predictions, not a delay record.`,
   loadingDepartures: 'Loading departures…',
   departuresUnavailable: 'Departures unavailable right now',
   noDepartures: 'No departures found',

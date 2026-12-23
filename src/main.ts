@@ -1552,8 +1552,20 @@ async function main() {
         button.appendChild(line);
       }
       // The map would take a click or a held finger on the label for one on itself.
+      // A drag that began on the label pans the map and chooses nothing.
+      let pressed: { x: number; y: number } | null = null;
+      button.addEventListener('pointerdown', (event) => {
+        pressed = { x: event.clientX, y: event.clientY };
+      });
       button.addEventListener('click', (event) => {
+        // While a point is being picked, the map gets the click.
+        if (pickTarget) return;
         event.stopPropagation();
+        const dragged =
+          event.detail > 0 &&
+          pressed &&
+          Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 5;
+        if (dragged) return;
         selectPlannerItinerary(index, event.detail === 0);
       });
       button.addEventListener('contextmenu', (event) => event.stopPropagation());
@@ -2008,7 +2020,8 @@ async function main() {
       if (map.getLayer(layer)) setPaint(layer, prop, focusedJourneyPart ? normal * 0.25 : normal);
     }
     for (const { marker } of altLabels)
-      marker.getElement().classList.toggle('quiet', !!focusedJourneyPart);
+      // MapLibre owns the element's inline opacity, so it has to be asked.
+      marker.setOpacity(focusedJourneyPart ? '0.45' : '1');
     if (map.getLayer('itinerary-leg-badges')) {
       setPaint('itinerary-leg-badges', 'text-opacity', opacity);
     }
@@ -3311,6 +3324,8 @@ async function main() {
     cancelHover();
     if (bundlePicker.hidden) hideHoverTip();
   });
+  // `pointerleave`, which comes before a label's own `pointerenter`.
+  map.getCanvas().addEventListener('pointerleave', () => linkAlternative(null));
   map.on('movestart', () => {
     cancelHover();
     hideHoverTip();
@@ -3550,13 +3565,12 @@ async function main() {
     // A departure names its service only by ref, so a score is attached where
     // exactly one line at this station carries it. Long-distance services are
     // numbered by train, not by line, and are never matched this way.
-    const scored = new Map<string, string | null>();
-    for (const line of station.lines) {
-      if (line.mode === 'longdistance') continue;
-      const key = lineKey(line.ref);
-      scored.set(key, scored.has(key) ? null : line.id);
-    }
-    const scoreOf = (d: Departure) => (d.longDistance ? null : scored.get(lineKey(d.line)));
+    const scoreOf = (d: Departure) => {
+      const matches = station.lines.filter(
+        (line) => d.lineModes.includes(line.mode) && lineKey(line.ref) === lineKey(d.line),
+      );
+      return matches.length === 1 ? matches[0].id : null;
+    };
 
     // Each board supersedes the last: a slow response for a station the reader
     // has already left must not paint under the one they are looking at now.
