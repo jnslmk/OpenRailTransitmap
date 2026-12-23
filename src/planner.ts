@@ -1443,7 +1443,11 @@ function interchangeDetail(
   const head = el('span', 'interchange-head');
   const number = el('span', 'interchange-number', String(change.number));
   number.setAttribute('aria-hidden', 'true');
-  const station = el('span', 'interchange-station', changePlace(change));
+  const station = el('span', 'interchange-station');
+  // German names run "Frankfurt(Main)Hbf"; let them wrap around the bracket.
+  changePlace(change)
+    .split(/(?=\()|(?<=\))/)
+    .forEach((part, i) => station.append(...(i ? [el('wbr'), part] : [part])));
   head.append(number, station);
   if (minutes !== null) {
     const gap = el(
@@ -2101,6 +2105,17 @@ function buildResults(): HTMLElement {
 
 let mount: HTMLElement | null = null;
 
+/** The saved list is gone; keep the keyboard in the planner without opening a field. */
+function focusAfterSaved(): void {
+  if (!mount) return;
+  const target = mount.querySelector<HTMLElement>('.plan-edit, .plan-results');
+  target?.focus({ preventScroll: true });
+  // An empty planner has no results box on screen to take focus.
+  if (target && document.activeElement === target) return;
+  mount.tabIndex = -1;
+  mount.focus({ preventScroll: true });
+}
+
 function openSavedJourney(entry: SavedJourney, mode: 'open' | 'live'): void {
   applySavedJourney(host.state, entry, mode);
   fieldText.from = entry.from.name;
@@ -2185,10 +2200,9 @@ function buildSavedJourneys(): HTMLElement | null {
       saveSavedJourneys(savedJourneys);
       redraw();
       const remaining = mount?.querySelectorAll<HTMLButtonElement>('.plan-saved-remove');
-      const nextTarget =
-        remaining?.[Math.min(entryIndex, Math.max(0, remaining.length - 1))] ??
-        mount?.querySelector<HTMLElement>('.plan-edit, .plan-submit');
-      nextTarget?.focus({ preventScroll: true });
+      const next = remaining?.[Math.min(entryIndex, remaining.length - 1)];
+      if (next) next.focus({ preventScroll: true });
+      else focusAfterSaved();
     };
 
     controls.append(liveBtn, removeBtn);
@@ -2205,9 +2219,7 @@ function buildSavedJourneys(): HTMLElement | null {
     savedJourneys = [];
     saveSavedJourneys(savedJourneys);
     redraw();
-    mount?.querySelector<HTMLElement>('.plan-edit, .plan-submit')?.focus({
-      preventScroll: true,
-    });
+    focusAfterSaved();
   };
   foot.appendChild(clearBtn);
   body.appendChild(foot);
