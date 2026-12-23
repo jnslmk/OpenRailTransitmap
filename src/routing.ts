@@ -422,6 +422,8 @@ export interface LegPlace {
    * be a worse error than any this planner can otherwise make.
    */
   tz: string | null;
+  /** The service runs but will not call here, as far as the live feed knows. */
+  cancelled?: boolean;
 }
 
 export interface Leg {
@@ -445,6 +447,8 @@ export interface Leg {
   metres: number | null;
   realTime: boolean;
   cancelled: boolean;
+  /** Deutsche Bahn's timetables had this train, and so the last word on it. */
+  dbLive?: { from: boolean; to: boolean };
   /** Why it is late or cancelled, and what it lacks: keys of `trainNotes` in `strings.ts`. */
   notes?: string[];
   /**
@@ -455,8 +459,8 @@ export interface Leg {
   bikesAllowed: true | null;
   /** The service must be booked ahead - every coach, and rural Rufbus. */
   reservationRequired: boolean;
-  /** How many stops it calls at in between, for the "11 stops" fold. */
-  intermediateStops: number;
+  /** Where it calls in between, for the "11 stops" fold; timed by departure. */
+  intermediateStops: LegPlace[];
   /** The operator's page for this service, where the feed gives one. */
   url: string;
   /** Decoded `[lon, lat]`, ready for GeoJSON. */
@@ -488,8 +492,10 @@ export interface PlanResult {
   itineraries: Itinerary[];
   earlierCursor: string | null;
   laterCursor: string | null;
-  /** Absolute time of the request that produced this page, including on cache hits. */
+  /** The time asked for, including on cache hits. Not when it was asked: see `fetchedAt`. */
   queryTime: Date;
+  /** When the answer came in, which is how old its live times are. Kept on cache hits. */
+  fetchedAt: Date;
 }
 
 /** Match the service and leg sequence across responses even if live times change. */
@@ -554,7 +560,7 @@ interface RawGeometry {
   precision?: number;
 }
 
-interface RawLegPlace {
+export interface RawLegPlace {
   name?: string;
   stopId?: string;
   lat?: number;
@@ -566,6 +572,7 @@ interface RawLegPlace {
   track?: string;
   scheduledTrack?: string;
   tz?: string;
+  cancelled?: boolean;
 }
 
 interface RawLeg {
@@ -588,7 +595,7 @@ interface RawLeg {
   cancelled?: boolean;
   bikesAllowed?: boolean;
   reservation?: string;
-  intermediateStops?: unknown[];
+  intermediateStops?: RawLegPlace[];
   legGeometry?: RawGeometry;
 }
 
@@ -649,7 +656,13 @@ function toLegPlace(
     track,
     scheduledTrack,
     tz: r.tz ?? null,
+    ...(r.cancelled ? { cancelled: true } : {}),
   };
+}
+
+/** A stop on the way, by its departure, or by its arrival where it has none. */
+export function toStopOnTheWay(raw: RawLegPlace): LegPlace {
+  return toLegPlace(raw, raw.departure || raw.scheduledDeparture ? 'from' : 'to');
 }
 
 /** `RE8 (14045)` is a line and a trip number; only the line belongs on a badge. */
@@ -674,11 +687,12 @@ function toLeg(raw: RawLeg): Leg {
     seconds: raw.duration ?? 0,
     metres: typeof raw.distance === 'number' ? raw.distance : null,
     realTime: !!raw.realTime,
-    cancelled: !!raw.cancelled,
+    // A service that skips the stop you board or leave at is no use to you either.
+    cancelled: !!(raw.cancelled || raw.from?.cancelled || raw.to?.cancelled),
     // Narrowed to `true | null` on purpose - see the module note.
     bikesAllowed: raw.bikesAllowed === true ? true : null,
     reservationRequired: raw.reservation === 'COMPULSORY',
-    intermediateStops: raw.intermediateStops?.length ?? 0,
+    intermediateStops: (raw.intermediateStops ?? []).map(toStopOnTheWay),
     url: raw.routeUrl ?? '',
     path: geometry?.points ? decodePolyline(geometry.points, geometry.precision ?? 7) : [],
   };
@@ -896,13 +910,15 @@ function cacheKey(q: PlanQuery): string {
   ]);
 }
 
+/** A copy that `applyLive` can write to without touching the original. */
+export const copyJourney = (itinerary: Itinerary): Itinerary => ({
+  ...itinerary,
+  legs: itinerary.legs.map((leg) => ({ ...leg, from: { ...leg.from }, to: { ...leg.to } })),
+});
+
 /** A copy whose times and platforms can be overruled without touching the cached answer. */
 function copyOf(result: PlanResult): PlanResult {
-  const itineraries = result.itineraries.map((itinerary) => ({
-    ...itinerary,
-    legs: itinerary.legs.map((leg) => ({ ...leg, from: { ...leg.from }, to: { ...leg.to } })),
-  }));
-  return { ...result, itineraries };
+  return { ...result, itineraries: result.itineraries.map(copyJourney) };
 }
 
 /** `refresh` bypasses even a fresh entry; ordinary callers keep cache reuse. */
@@ -939,6 +955,7 @@ export async function plan(
     earlierCursor: data.previousPageCursor ?? null,
     laterCursor: data.nextPageCursor ?? null,
     queryTime: q.time,
+    fetchedAt: new Date(completedAt),
   };
 
   planCache.set(key, { result, completedAt });

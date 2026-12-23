@@ -110,7 +110,7 @@ const leg = (from: LegPlace, to: LegPlace, more: Partial<Leg> = {}): Leg => ({
   cancelled: false,
   bikesAllowed: null,
   reservationRequired: false,
-  intermediateStops: 0,
+  intermediateStops: [],
   url: '',
   path: [],
   ...more,
@@ -229,6 +229,18 @@ describe('journeys', () => {
     await applyLive([it]);
     assert.equal(clock(it.legs[1].from.actual), '18:50');
     assert.equal(clock(it.legs[1].to.actual), '19:20');
+  });
+
+  it('moves the stops on the way along', async (context) => {
+    serve(context, {
+      a: { plan: TRAINS.a, changes: change('r1-2612231810-1', '<dp ct="2612231825"/>') },
+      b: { plan: '', changes: '' },
+    });
+    const it = twoTrains();
+    it.legs[1].intermediateStops = [place('Zwischen', 1.5, '18:25')];
+    await applyLive([it]);
+    assert.equal(clock(it.legs[1].intermediateStops[0].actual), '18:40');
+    assert.equal(clock(it.legs[1].intermediateStops[0].scheduled), '18:25');
   });
 
   it('does not make a train early because it leaves on time after all', async (context) => {

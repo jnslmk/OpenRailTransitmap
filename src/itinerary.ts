@@ -47,6 +47,11 @@ export interface Interchange {
   arrival: LegPlace;
   departure: LegPlace;
   walkingSeconds: number;
+  /** Null where any part of the walk has no published length. */
+  walkingMetres: number | null;
+  /** Whether each side's time comes from a live feed rather than the timetable. */
+  arrivalLive: boolean;
+  departureLive: boolean;
   label: string;
   hasWalking: boolean;
   at: [number, number];
@@ -153,6 +158,17 @@ export function journeyView(itinerary: Itinerary): {
           (seconds, { leg }) => seconds + (leg.mode === 'WALK' ? leg.seconds : 0),
           0,
         ),
+        walkingMetres: connections.reduce<number | null>(
+          (metres, { leg }) =>
+            leg.mode !== 'WALK'
+              ? metres
+              : metres === null || leg.metres === null
+                ? null
+                : metres + leg.metres,
+          0,
+        ),
+        arrivalLive: previous.leg.realTime,
+        departureLive: next.leg.realTime,
         hasWalking: connections.some(({ leg }) => leg.mode === 'WALK'),
         label: sameStation ? arrival.name : `${arrival.name} → ${departure.name}`,
         at: (walkPath.length >= 2 && pathMidpoint(walkPath)) || [

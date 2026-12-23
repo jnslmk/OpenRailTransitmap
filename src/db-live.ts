@@ -127,6 +127,15 @@ function applyTimes(leg: Leg, dp: StationEvent | null, ar: StationEvent | null):
     arrives = new Date(Math.max(moved, Math.min(+to.actual, +to.scheduled)));
   }
   if (+arrives < +(leaves ?? from.actual)) return false;
+  const by = leaves ? +leaves - +from.actual : 0;
+  const latest = +arrives;
+  leg.intermediateStops = leg.intermediateStops.map((stop) => {
+    if (!stop.actual) return stop;
+    // Moved along with the departure, on the same terms as an arrival.
+    const early = Math.min(+stop.actual, +(stop.scheduled ?? stop.actual));
+    const at = Math.min(latest, Math.max(+stop.actual + by, early));
+    return { ...stop, actual: new Date(at) };
+  });
   from.actual = leaves ?? from.actual;
   to.actual = arrives;
   leg.realTime = true;
@@ -139,6 +148,7 @@ function applyLeg(leg: Leg, ends: Ends): boolean {
 
   const live = [ends.dp, ends.ar].flatMap((s) => (s?.kind === 'live' ? [s] : []));
   const [dp, ar] = [ends.dp, ends.ar].map((s) => (s?.kind === 'live' ? s.event : null));
+  if (live.length) leg.dbLive = { from: !!dp, to: !!ar };
   if (live.some((s) => s.event.cancelled)) {
     leg.cancelled = changed = true;
   } else {

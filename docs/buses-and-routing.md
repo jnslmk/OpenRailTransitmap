@@ -589,5 +589,17 @@ Repeated activation while loading is ignored, and keyboard focus survives the
 loading and result redraws. Other query changes still cancel an in-flight
 request; aborted and failed responses are not cached.
 
+**An open journey is updated without a new search** (`src/journey-live.ts`). A
+second `/plan` would reorder the list, and a journey whose change has broken is no
+longer an answer to it. So each service that has not finished is asked about once
+through `/trip`, and its times, platforms and cancellations are laid over the
+journey, all or nothing. Deutsche Bahn's timetables are laid
+over that before anything is shown; if they stop answering for a train they covered,
+the update fails and the old times stay, with their age. That happens on **Update**, or by itself when the page
+becomes visible again and the times are over two minutes old. It never happens on a
+timer, for a journey more than three hours away or half an hour over, or twice at
+once; after a failure it waits a minute. Reopening a saved or shared journey still
+runs `/plan`, so one that the router no longer offers cannot be reopened.
+
 Transitous still has not been asked about any of this, and should be before the
 planner is announced anywhere. That remains open question 3.

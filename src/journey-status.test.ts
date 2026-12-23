@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { journeyView } from './itinerary.ts';
+import {
+  changeRoom,
+  journeyProblems,
+  platformExpected,
+  spareMinutes,
+  stopTiming,
+} from './journey-status.ts';
+import { evening, at, leg, walk } from './journey-fixture.test-util.ts';
+import type { LegPlace } from './routing.ts';
+
+const place = (scheduled: Date | null, actual: Date | null = scheduled) =>
+  ({ scheduled, actual }) as LegPlace;
+
+test('a time is live only when its service reports, never because it is there', () => {
+  const same = place(at('18:01'));
+  assert.equal(stopTiming(same, false).state, 'planned');
+  assert.equal(stopTiming(same, true).state, 'onTime');
+  const late = place(at('18:01'), at('18:06'));
+  assert.deepEqual([stopTiming(late, true).state, stopTiming(late, true).minutes], ['late', 5]);
+  assert.equal(stopTiming(late, false).state, 'planned');
+  const early = stopTiming(place(at('18:01'), at('17:59')), true);
+  assert.deepEqual([early.state, early.minutes], ['early', 2]);
+  assert.equal(stopTiming(place(null, at('18:01')), true).state, 'planned');
+});
+
+test('lateness is counted between the clock times shown', () => {
+  // 18:01:50 to 18:02:10 is twenty seconds, but reads as a minute.
+  const planned = new Date(at('18:01').getTime() + 50_000);
+  const actual = new Date(planned.getTime() + 20_000);
+  assert.equal(stopTiming(place(planned, actual), true).minutes, 1);
+});
+
+const change = (arrives: string, leaves: string, walkMinutes: number) => {
+  const it = evening([
+    leg('A', '17:00', 'B', arrives),
+    walk('B', 'B', arrives, walkMinutes),
+    leg('B', leaves, 'C', '20:00'),
+  ]);
+  return journeyView(it).interchanges[0];
+};
+
+test('spare time is what the walk leaves, and running out of it has names', () => {
+  assert.equal(spareMinutes(change('18:12', '18:17', 5)), 0);
+  assert.equal(changeRoom(change('18:12', '18:17', 5)), 'tight');
+  assert.equal(changeRoom(change('18:10', '18:17', 5)), 'tight');
+  assert.equal(changeRoom(change('18:09', '18:17', 5)), 'ok');
+  assert.equal(changeRoom(change('18:14', '18:17', 5)), 'short');
+  assert.equal(changeRoom(change('18:18', '18:17', 5)), 'gone');
+});
+
+const problems = (...legs: Parameters<typeof evening>[0]) => {
+  const it = evening(legs);
+  return journeyProblems(it, journeyView(it).interchanges);
+};
+
+test('a broken change is reported only on live evidence', () => {
+  const broken = (realTime: boolean) =>
+    problems(
+      leg('A', '17:00', 'B', ['19:02', '19:22'], { realTime }),
+      leg('B', '19:20', 'C', '20:00'),
+    );
+  assert.deepEqual(
+    broken(true).map((p) => [p.kind, p.legIndex]),
+    [['gone', 1]],
+  );
+  assert.deepEqual(broken(false), []);
+});
+
+test('too little time for the walk is news only if a delay caused it', () => {
+  const short = (planned: string) =>
+    problems(
+      leg('A', '17:00', 'B', [planned, '19:17'], { realTime: true }),
+      walk('B', 'B', '19:17', 5),
+      leg('B', '19:20', 'C', '20:00'),
+    ).map((p) => p.kind);
+  assert.deepEqual(short('19:02'), ['short']);
+  assert.deepEqual(short('19:17'), []);
+});
+
+test('a cancelled service is one problem, not one per change around it', () => {
+  const found = problems(
+    leg('A', '17:00', 'B', '18:00', { cancelled: true, realTime: true }),
+    leg('B', '17:50', 'C', '20:00', { realTime: true }),
+  );
+  assert.equal(found.length, 1);
+  assert.deepEqual([found[0].kind, found[0].legIndex, found[0].change], ['cancelled', 0, null]);
+  const second = problems(
+    leg('A', '17:00', 'B', '18:00'),
+    leg('B', '18:10', 'C', '20:00', { cancelled: true }),
+  );
+  assert.equal(second[0].change?.number, 1);
+});
+
+test('only trains are missing a platform', () => {
+  assert.ok(platformExpected(leg('A', '17:00', 'B', '18:00')));
+  assert.ok(!platformExpected(leg('A', '17:00', 'B', '18:00', { mode: 'BUS' })));
+  assert.ok(!platformExpected(leg('A', '17:00', 'B', '18:00', { mode: 'TRAM' })));
+});
