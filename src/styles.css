@@ -3578,9 +3578,25 @@ body.chrome-hidden .map-tools {
   margin: 0;
 }
 .leg-status {
-  flex-basis: 100%;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
+}
+/* Duration, stops and operator share a line while they fit. */
+.leg-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+}
+.leg-facts > .leg-flags {
+  margin: 0 0 4px;
+}
+.leg-facts > .leg-stops:not([open]) {
+  margin-bottom: 4px;
+}
+.leg-stops[open] {
+  flex-basis: 100%;
 }
 .leg-arrival {
   align-self: start;
@@ -3850,7 +3866,6 @@ body.chrome-hidden .map-tools {
 .leg-sub {
   color: var(--muted);
   font-size: 13px;
-  margin-top: 1px;
 }
 .leg-flags {
   display: flex;
@@ -4242,7 +4257,7 @@ body.chrome-hidden .map-tools {
 }
 
 .missed {
-  padding: 0 8px 4px 37px;
+  padding: 0 8px 4px;
   font-size: 12px;
 }
 /* On a card with nothing to say, the way out sits at the end of its line. */
@@ -4277,6 +4292,14 @@ body.chrome-hidden .map-tools {
   .leg-stops > summary {
     min-width: 44px;
     min-height: 44px;
+  }
+  /* The tall target reaches into the card's own padding, not into a gap. */
+  .interchange:not(.is-compact) > .missed:not(:has(.missed-text:not(:empty))) {
+    margin-top: -12px;
+    padding-bottom: 0;
+  }
+  .interchange > .missed > .missed-ask {
+    position: relative;
   }
 }
 

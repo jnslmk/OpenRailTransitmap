@@ -196,7 +196,8 @@ in the punctuality data.
 
 ### A journey under way
 The planned time stands struck through over the live one when they differ, with
-"4 min late" in words; "On time" is said only where a live feed confirms it, and
+"4 min late" in words; "On time" is said only where a live feed confirms it, never of
+the end of a walk, and
 "planned times" where there is none. Platforms are outlined pills at both ends of
 a service; a train without one says "Platform not given", a bus stop says nothing;
 "Usually pl. 5" is set lighter than a platform given for the day.

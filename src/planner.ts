@@ -1487,7 +1487,8 @@ function platformPill(place: LegPlace): HTMLElement | null {
 function stopLine(name: string, place: LegPlace, live: boolean, leg: Leg | null): HTMLElement {
   const s = t();
   const line = el('div', 'leg-stop');
-  line.appendChild(el('span', 'leg-place', name));
+  const label = el('span', 'leg-place', name);
+  line.appendChild(label);
   if (leg) {
     const pill = platformPill(place);
     if (pill) line.appendChild(pill);
@@ -1497,7 +1498,8 @@ function stopLine(name: string, place: LegPlace, live: boolean, leg: Leg | null)
   }
   const { state, minutes } = stopTiming(place, live);
   if (state !== 'planned')
-    line.appendChild(
+    label.append(
+      ' ',
       el(
         'span',
         `leg-status is-${state}`,
@@ -1523,6 +1525,9 @@ function keepFold(details: HTMLDetailsElement, key: string): void {
   };
 }
 
+/** Says so where a service has only its planned times. */
+const plannedNote = (leg: Leg) => (leg.realTime || leg.cancelled ? '' : t().planPlannedTimes);
+
 function stopsOnTheWay(leg: Leg, key: string): HTMLElement {
   const s = t();
   const fold = el('details', 'leg-stops');
@@ -1531,7 +1536,12 @@ function stopsOnTheWay(leg: Leg, key: string): HTMLElement {
   summary.dataset.keep = key;
   const chevron = icon('chevron-down', 16);
   chevron.classList.add('plan-disclosure-chevron');
-  summary.append(el('span', '', s.planStops(leg.intermediateStops.length)), chevron);
+  summary.append(
+    el('span', '', `${formatDuration(leg.seconds)}, ${s.planStops(leg.intermediateStops.length)}`),
+    chevron,
+  );
+  const planned = plannedNote(leg);
+  if (planned) summary.append(' ', el('span', 'leg-sub', planned));
   const list = el('ol', 'leg-stop-list');
   for (const stop of leg.intermediateStops) {
     const row = el('li', stop.cancelled ? 'is-cancelled' : '');
@@ -1604,14 +1614,15 @@ function legDetail(
   // The facts a rider with a bike actually needs, and the one the API
   // cannot give honestly is said as not-given rather than as no.
   if (leg.transit) {
-    body.appendChild(
-      el(
-        'div',
-        'leg-sub',
-        [formatDuration(leg.seconds), leg.realTime || leg.cancelled ? '' : s.planPlannedTimes]
-          .filter(Boolean)
-          .join(', '),
-      ),
+    const facts = el('div', 'leg-facts');
+    facts.appendChild(
+      leg.intermediateStops.length
+        ? stopsOnTheWay(leg, stopsKey)
+        : el(
+            'span',
+            'leg-sub',
+            [formatDuration(leg.seconds), plannedNote(leg)].filter(Boolean).join(', '),
+          ),
     );
     const flags = el('div', 'leg-flags');
     if (leg.cancelled) flags.appendChild(el('span', 'flag flag-bad', s.planCancelled));
@@ -1640,8 +1651,8 @@ function legDetail(
     } else if (leg.operator) {
       flags.appendChild(el('span', 'flag flag-quiet', leg.operator));
     }
-    if (flags.childElementCount) body.appendChild(flags);
-    if (leg.intermediateStops.length) body.appendChild(stopsOnTheWay(leg, stopsKey));
+    if (flags.childElementCount) facts.appendChild(flags);
+    body.appendChild(facts);
   }
 
   li.appendChild(body);
@@ -2326,7 +2337,11 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
       const end = el('li', 'leg leg-end');
       // A walk from the last stop runs as late as the service before it.
       const service = [...itinerary.legs].reverse().find((l) => l.transit);
-      const live = !!service?.realTime && !service.cancelled;
+      // But no feed confirms a walk, so its end is never called on time.
+      const live =
+        !!service?.realTime &&
+        !service.cancelled &&
+        (last.transit || stopTiming(last.to, true).state !== 'onTime');
       const name = resolvePlaceName(last.to.name, host.state.to?.name);
       const body = el('div', 'leg-body');
       body.appendChild(stopLine(name, last.to, live, last.transit ? last : null));

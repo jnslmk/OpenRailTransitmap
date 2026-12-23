@@ -1454,6 +1454,17 @@ async function liveJourney(browser) {
         'every control is a 44 px target',
         heights.join(),
       );
+      // Reaching into the card's padding must not cost the button its upper edge.
+      check(
+        await page.locator(`${CHANGE(1)} .missed-ask`).evaluate((node) => {
+          node.scrollIntoView({ block: 'center' });
+          const box = node.getBoundingClientRect();
+          return [box.top + 2, box.bottom - 2].every(
+            (y) => document.elementFromPoint(box.left + 10, y) === node,
+          );
+        }),
+        'the way out takes a tap over its whole height',
+      );
       check(/Platform not given/i.test(await text(LEG(3))), 'a missing train platform is said');
       check(!/on time/i.test(await text(LEG(3))), 'a timetable time is not called on time');
       check(/Planned times/i.test(await text(LEG(3))), 'but is called planned');
@@ -1480,6 +1491,12 @@ async function liveJourney(browser) {
       check(/19:02.*19:11/.test(late) && /9 min late/.test(late), 'late arrival', late);
       check(/On time/.test(await text(LEG(1))), 'a live-confirmed time says so');
       check(/On time/.test(await text(`${LEG(5)} .leg-arrival`)), 'so does an arrival');
+      const end = await text('.leg-end');
+      check(!/On time/.test(end), 'but not the end of a walk', end);
+      check(
+        /45 min|43 min/.test(await text(`${LEG(3)} .leg-stops > summary`)),
+        'duration and stops share a line',
+      );
       const summary = page.locator(`${LEG(5)} .leg-stops > summary`);
       check(await page.locator(`${LEG(5)} .leg-stop-list`).isHidden(), 'stops start folded');
       await summary.focus();
