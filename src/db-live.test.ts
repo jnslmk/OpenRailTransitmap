@@ -28,7 +28,10 @@ let fetched: string[] = [];
 const DB_NAMES = ['', 'Astadt Hbf', 'Bdorf', 'Cheim'];
 
 /** Serves plans and changes keyed by station letter; anything else is a 404. */
-function serve(context: TestContext, feed: Record<string, { plan: string; changes?: string }>) {
+function serve(
+  context: TestContext,
+  feed: Record<string, { plan: string; changes?: string; name?: string }>,
+) {
   const byEva = new Map(Object.entries(evas()).map(([letter, eva]) => [eva, feed[letter]]));
   context.mock.timers.enable({ apis: ['Date'], now: NOW });
   context.mock.method(globalThis, 'fetch', (url: string) => {
@@ -42,7 +45,7 @@ function serve(context: TestContext, feed: Record<string, { plan: string; change
     if (kind === 'station')
       return Promise.resolve(
         new Response(
-          `<stations><station name="${DB_NAMES[Number(eva) % 10]}" eva="${eva}"/></stations>`,
+          `<stations><station name="${byEva.get(eva)?.name ?? DB_NAMES[Number(eva) % 10]}" eva="${eva}"/></stations>`,
         ),
       );
     const station = byEva.get(eva);
@@ -413,6 +416,47 @@ const station = { name: 'Astadt Hauptbahnhof', lon: 11, lat: 52 };
 const lines = (board: Departure[] | null) => board?.map((d) => d.line);
 
 describe('a departure board', () => {
+  it('keeps the cancelled 20:20 Hannover RE 4432 visible when the feed still predicts it or drops it', async (context) => {
+    const id = '-7095795228517801950-2612232020-1';
+    const now = at('20:26');
+    const hannover = { name: 'Hannover Hauptbahnhof', lon: 11, lat: 52 };
+    const predicted = departure({
+      time: '20:20',
+      line: 'RE8 (4432)',
+      trainNumber: '4432',
+      headsign: 'Bremen Hbf',
+      realTime: true,
+    });
+    serve(context, {
+      a: {
+        name: 'Hannover Hbf',
+        plan: `<s id="${id}"><tl f="N" t="p" o="800295" c="RE" n="4432"/>
+          <dp pt="2612232020" pp="12" l="RE8" ppth="Wunstorf|Bremen Hbf"/></s>`,
+        changes: change(id, '<dp ct="2612232020" cs="c" clt="2612232019" l="RE8"/>'),
+      },
+    });
+    setNearbyStations(() => Promise.resolve([{ eva: evas().a, name: 'Hannover Hbf' }]));
+
+    const cityService = { ...tram, scheduled: at('20:30'), actual: at('20:30') };
+    const otherTrain = { ...predicted, line: 'RE8 (4436)', trainNumber: '4436' };
+    for (const departures of [[predicted], [], [cityService], [otherTrain]]) {
+      const board = await liveBoard(departures, hannover, now, true);
+      assert.equal(board?.[0]?.trainNumber, '4432');
+      assert.equal(board?.[0]?.cancelled, true);
+      assert.equal(clock(board?.[0]?.scheduled ?? null), '20:20');
+    }
+
+    const first = leg(
+      { ...place(hannover.name, 1, '20:20'), track: '12' },
+      place('Bremen Hbf', 2, '21:39'),
+      { line: 'RE8', trainNumber: '4432', realTime: true },
+    );
+    const connection = leg(place('Bremen Hbf', 2, '21:54'), place('Oldenburg Hbf', 3, '22:23'));
+    await applyLive([journey(first, connection)]);
+    assert.equal(first.cancelled, true);
+    assert.equal(connection.cancelled, false);
+  });
+
   it('overrules the rows it knows and adds the trains left out', async (context) => {
     serve(context, {
       a: {
@@ -455,12 +499,15 @@ describe('a departure board', () => {
     assert.deepEqual(lines(await liveBoard(rows, station, NOW)), ['RE1 (101)']);
   });
 
-  it('drops a train DB knows to have left', async (context) => {
+  it('keeps a recently elapsed DB prediction until a departure is observed', async (context) => {
     serve(context, {
-      a: { plan: BOARD_PLAN, changes: change('d4-1', '<dp ct="2612231750"/>') },
+      a: { plan: BOARD_PLAN, changes: change('d4-1', '<dp ct="2612231755"/>') },
     });
     const late = departure({ time: '17:45', line: 'RB7', trainNumber: '77', actual: at('18:05') });
-    assert.deepEqual(lines(await liveBoard([late, tram], station, NOW))?.includes('RB7'), false);
+    const pending = await liveBoard([late, tram], station, NOW);
+    assert.equal(clock(pending?.find((d) => d.line === 'RB7')?.actual ?? null), '17:55');
+    const observed = { ...late, actual: at('17:57'), departureObserved: true };
+    assert.equal(lines(await liveBoard([observed, tram], station, NOW))?.includes('RB7'), false);
   });
 
   it('looks for a train by a name two towns share, but lists none of its others', async (context) => {

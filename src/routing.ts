@@ -411,6 +411,7 @@ export interface LegPlace {
   lat: number;
   scheduled: Date | null;
   actual: Date | null;
+  departureObserved?: boolean;
   track: string | null;
   scheduledTrack?: string | null;
   /** `track` is what another day's timetable shows, not yet announced for this one. */
@@ -567,6 +568,7 @@ export interface RawLegPlace {
   lon?: number;
   scheduledDeparture?: string;
   departure?: string;
+  departureTimestampReason?: string;
   scheduledArrival?: string;
   arrival?: string;
   track?: string;
@@ -653,6 +655,9 @@ function toLegPlace(
     lat: r.lat ?? 0,
     scheduled,
     actual: toDate(side === 'from' ? r.departure : r.arrival) ?? scheduled,
+    ...(side === 'from' && r.departureTimestampReason === 'OBSERVED' && toDate(r.departure)
+      ? { departureObserved: true }
+      : {}),
     track,
     scheduledTrack,
     tz: r.tz ?? null,

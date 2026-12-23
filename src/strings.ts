@@ -115,6 +115,7 @@ export interface Strings {
   departuresUnavailable: string;
   noDepartures: string;
   cancelled: string;
+  departureUnconfirmed: string;
   scheduledOnly: string;
   platform: (n: string) => string;
   liveAttribution: string;
@@ -687,6 +688,7 @@ const STRINGS: Strings = {
   departuresUnavailable: 'Departures unavailable right now',
   noDepartures: 'No departures found',
   cancelled: 'Cancelled',
+  departureUnconfirmed: 'Departure unconfirmed',
   scheduledOnly: 'Scheduled time (no live data)',
   platform: (n: string) => `Pl. ${n}`,
   platformWas: (n) => `was ${n}`,

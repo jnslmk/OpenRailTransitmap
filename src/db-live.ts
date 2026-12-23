@@ -26,7 +26,7 @@ import {
   type StationTrain,
   type WantedTrain,
 } from './iris.ts';
-import type { Departure } from './live.ts';
+import { DEPARTURE_LOOKBACK_MS, type Departure } from './live.ts';
 import { badgeOf, type Itinerary, type Leg, type LegPlace } from './routing.ts';
 
 const RAIL_MODES = new Set([
@@ -118,7 +118,7 @@ function applyPlatform(place: LegPlace, sighting: Sighting | null): boolean {
 function applyTimes(leg: Leg, dp: StationEvent | null, ar: StationEvent | null): boolean {
   const { from, to } = leg;
   if (!from.scheduled || !to.scheduled || !from.actual || !to.actual) return false;
-  const leaves = dp && expectedAt(dp, from.scheduled);
+  const leaves = dp && !from.departureObserved ? expectedAt(dp, from.scheduled) : null;
   let arrives = ar && expectedAt(ar, to.scheduled);
   if (!leaves && !arrives) return false;
   if (!arrives || (leaves && arrives < leaves)) {
@@ -241,7 +241,7 @@ function boardRow(
   const scheduled = row?.scheduled ?? dbInstant(event.planned ?? '', new Date());
   if (!scheduled) return null;
   const line = row?.line ?? lineName(train, event);
-  const expected = expectedAt(event, scheduled);
+  const expected = row?.departureObserved ? null : expectedAt(event, scheduled);
   const cancelled = event.cancelled || (!event.live && !!row?.cancelled);
   const actual = cancelled ? scheduled : (expected ?? row?.actual ?? scheduled);
   const track = event.platform ?? row?.track ?? null;
@@ -279,6 +279,19 @@ function boardRow(
 
 const due = (d: Departure) => +((d.cancelled ? d.scheduled : (d.actual ?? d.scheduled)) ?? 0);
 
+/** Give recent cancellations priority without crowding out upcoming trains. */
+export function boardRows(departures: Departure[], now = Date.now()): Departure[] {
+  const recent = departures.filter(
+    (d) =>
+      due(d) >= now - DEPARTURE_LOOKBACK_MS &&
+      due(d) < now &&
+      (d.cancelled || !d.departureObserved),
+  );
+  recent.sort((a, b) => Number(b.cancelled) - Number(a.cancelled) || due(b) - due(a));
+  const upcoming = departures.filter((d) => due(d) >= now || !due(d));
+  return [...recent.slice(0, 2).sort((a, b) => due(a) - due(b)), ...upcoming];
+}
+
 /** Fills in the usual platform of a train too far ahead for DB's timetable. */
 async function usualTrack(d: Departure, station: Station, now: Date): Promise<boolean> {
   if (d.track || +d.scheduled! - +now < PUBLISHED_MS) return false;
@@ -301,18 +314,21 @@ export async function liveBoard(
   departures: Departure[],
   station: Station,
   now = new Date(),
+  knownRailStation = false,
 ): Promise<Departure[] | null> {
   const isRail = (d: Departure) =>
     !!d.scheduled && !d.lineModes.includes('tram') && !d.lineModes.includes('subway');
   // A tram or U-Bahn stop is none of DB's.
-  if (departures.length && !departures.some(isRail)) return null;
-  const until = departures.length ? Math.max(...departures.map(due)) : +now + ALONE.ms;
+  const rail = departures.filter(isRail);
+  if (departures.length && !rail.length && !knownRailStation) return null;
+  const until = rail.length ? Math.max(...departures.map(due)) : -Infinity;
+  const horizon = until >= +now ? until : +now + ALONE.ms;
 
   // A train that is still to come may have been due in the hour before.
-  const hours = new Set(departures.filter(isRail).map((d) => dbTime(d.scheduled!).slice(0, 8)));
-  for (let at = +now - ALONE.ms; at <= Math.min(until, +now + 2 * ALONE.ms); at += ALONE.ms)
+  const hours = new Set(rail.map((d) => dbTime(d.scheduled!).slice(0, 8)));
+  for (let at = +now - ALONE.ms; at <= Math.min(horizon, +now + 2 * ALONE.ms); at += ALONE.ms)
     hours.add(dbTime(new Date(at)).slice(0, 8));
-  hours.add(dbTime(new Date(Math.min(until, +now + 2 * ALONE.ms))).slice(0, 8));
+  hours.add(dbTime(new Date(Math.min(horizon, +now + 2 * ALONE.ms))).slice(0, 8));
 
   const places = await soon(
     (async () => {
@@ -351,9 +367,7 @@ export async function liveBoard(
       if (seen.has(train.id)) return [];
       seen.add(train.id);
       const row = boardRow(train, train.dp!, d) ?? d;
-      // DB may know that a train has left which Transitous still expects.
-      const gone = train.dp!.live && !row.cancelled && due(row) < +now - MINUTE_MS;
-      return gone ? [] : [row];
+      return [row];
     }
     const copy = { ...d };
     unsure.push(copy);
@@ -365,9 +379,9 @@ export async function liveBoard(
   const listed = (row: Departure, numbers: string[]) =>
     unsure.some((d) => {
       const apart = Math.abs(+d.scheduled! - +row.scheduled!);
-      return d.trainNumber && numbers.includes(d.trainNumber)
-        ? apart <= 10 * MINUTE_MS
-        : !apart && nameKey(badgeOf(d.line)) === nameKey(badgeOf(row.line));
+      if (d.trainNumber && numbers.includes(d.trainNumber)) return apart <= DEPARTURE_LOOKBACK_MS;
+      if (row.cancelled && d.trainNumber && numbers.length) return false;
+      return !apart && nameKey(badgeOf(d.line)) === nameKey(badgeOf(row.line));
     });
   const added = places
     .filter((place) => place.own)
@@ -376,7 +390,8 @@ export async function liveBoard(
       const event = train.dp;
       if (!event || event.hidden || !isTrain(train) || seen.has(train.id)) return [];
       const row = boardRow(train, event, null);
-      if (!row || due(row) < +now || due(row) > until || listed(row, train.numbers)) return [];
+      if (!row || due(row) > horizon || listed(row, train.numbers)) return [];
+      if (due(row) < +now && (!row.cancelled || due(row) < +now - DEPARTURE_LOOKBACK_MS)) return [];
       seen.add(train.id);
       return [row];
     });
@@ -385,5 +400,6 @@ export async function liveBoard(
   if (!seen.size && !usual.includes(true)) return null;
 
   const board = [...rows, ...added].sort((a, b) => due(a) - due(b));
-  return departures.length ? board : board.slice(0, ALONE.rows);
+  const visible = boardRows(board, +now);
+  return departures.length ? visible : visible.slice(0, ALONE.rows);
 }
