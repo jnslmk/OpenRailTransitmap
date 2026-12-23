@@ -336,6 +336,7 @@ export interface Strings {
   planReliabilityPartial: (scored: number, total: number) => string;
   planReliabilityUnavailable: string;
   planReliabilityAdjustedNote: string;
+  planReliabilityCorridorNote: (combined: boolean) => string;
   planTimeOfDay: {
     night: string;
     morning: string;
@@ -741,7 +742,7 @@ const STRINGS: Strings = {
   planBuyTicketBahn: 'Buy ticket on bahn.de',
   planBuyTicketFlix: 'Buy ticket on FlixBus',
   planReliability: 'Connection reliability',
-  planReliabilityOnTime: (threshold) => `likely on time (<${threshold} min)`,
+  planReliabilityOnTime: (threshold) => `chance of arriving on time (<${threshold} min)`,
   planAllTransfersCatch: (pct) => `Catching all connections: ${pct}%`,
   fullScreen: 'Full screen',
   planCatchIt: (pct) => `${pct}% chance to catch it`,
@@ -765,6 +766,10 @@ const STRINGS: Strings = {
   planReliabilityPartial: (scored, total) => `${scored} of ${total} legs scored`,
   planReliabilityUnavailable: 'No reliability data',
   planReliabilityAdjustedNote: 'Adjusted by time of day and weekday',
+  planReliabilityCorridorNote: (combined) =>
+    combined
+      ? "Long-distance estimate combines lines serving both stations, not this train number's own record."
+      : "Long-distance estimate uses the line serving both stations, not this train number's own record.",
   planTimeOfDay: {
     night: 'Night (00–05)',
     morning: 'Morning peak (06–09)',
