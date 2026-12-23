@@ -47,6 +47,8 @@ import {
   renderChrome,
   renderLinePanel,
   renderClosurePanel,
+  renderDisruptionPanel,
+  setDisruptions,
   renderStationPanel,
   updateDepartureScores,
   stationServicePosition,
@@ -130,6 +132,16 @@ import { readDiversions } from '../shared/construction.ts';
 import { servicePlan } from './service-plans.ts';
 import { drawConstruction, type Departure as ConstructionDeparture } from './construction.ts';
 import { parseClosure, formatDate, type ClosureRecord } from './closures.ts';
+import {
+  DISRUPTION_HIT_LAYER_IDS,
+  DISRUPTION_LAYER_IDS,
+  DISRUPTION_SOURCE,
+  disruptionFeatures,
+  disruptionLayers,
+  inBounds as disruptionInBounds,
+  watchDisruptions,
+  type DisruptionReading,
+} from './disruptions.ts';
 import { findStationHit, resolveStationOrClosure, stopNameOf } from './hover.ts';
 import {
   operatorExpression,
@@ -441,9 +453,13 @@ async function main() {
   const sources = attribution.querySelector('.map-credits-sources')!;
 
   // Credits are earned once data is shown; adding one leaves the disclosure alone.
-  const earned = new Set<'live' | 'dbLive' | 'punctuality' | 'closures' | 'coach'>();
+  const earned = new Set<
+    'live' | 'dbLive' | 'punctuality' | 'closures' | 'disruptions' | 'coach'
+  >();
 
-  function credit(source: 'live' | 'dbLive' | 'punctuality' | 'closures' | 'coach') {
+  function credit(
+    source: 'live' | 'dbLive' | 'punctuality' | 'closures' | 'disruptions' | 'coach',
+  ) {
     if (earned.has(source)) return;
     earned.add(source);
     const s = t();
@@ -452,6 +468,7 @@ async function main() {
       dbLive: s.dbLiveAttribution,
       punctuality: s.punctualityAttribution,
       closures: s.closureAttribution,
+      disruptions: s.disruptions.attribution,
       coach: s.coachAttribution,
     };
     const row = document.createElement('p');
@@ -952,6 +969,8 @@ async function main() {
    * without it, closing the closure panel could not know whether to leave the
    * slot empty or hand it back to a line that was never deselected.
    */
+  /** `shownClosure` for a live disruption, which shares the closure's slot. */
+  const DISRUPTION_PANEL = 'disruption:';
   let shownClosure: string | null = null;
   /**
    * The station the inspector is showing, if any. Same role as `shownClosure`:
@@ -1006,7 +1025,9 @@ async function main() {
         setLayout(id, 'visibility', state.closures ? 'visible' : 'none');
       }
     }
-    if (!state.closures && shownClosure) closeClosure();
+    if (!state.closures && shownClosure && !shownClosure.startsWith(DISRUPTION_PANEL)) {
+      closeClosure();
+    }
     legendKey = '';
     cancelLegend();
     persist();
@@ -1303,6 +1324,81 @@ async function main() {
    * overlay describes is read off the first feature - it is the same for all of
    * them, being a property of the build.
    */
+  // --- live disruptions ------------------------------------------------------
+
+  let disruptionReading: DisruptionReading = { feed: null, failed: false };
+  const disruptionPoll = watchDisruptions(
+    () => state.disruptions,
+    (reading) => {
+      disruptionReading = reading;
+      drawDisruptions();
+      const open = shownClosure?.startsWith(DISRUPTION_PANEL)
+        ? shownClosure.slice(DISRUPTION_PANEL.length)
+        : null;
+      if (open) showDisruption(open, false);
+    },
+  );
+
+  function drawDisruptions() {
+    const source = map.getSource<GeoJSONSource>(DISRUPTION_SOURCE);
+    const all = disruptionReading.feed?.disruptions ?? [];
+    source?.setData(disruptionFeatures(all));
+    if (source && all.length) credit('disruptions');
+    countDisruptions();
+  }
+
+  function countDisruptions() {
+    const bounds = map.getBounds().toArray().flat();
+    const inView = (disruptionReading.feed?.disruptions ?? [])
+      .filter((d) => disruptionInBounds(d, bounds))
+      .sort((a, b) => a.section.localeCompare(b.section, 'de'));
+    setDisruptions({ ...disruptionReading, inView });
+  }
+
+  function addDisruptionLayers() {
+    map.addSource(DISRUPTION_SOURCE, { type: 'geojson', data: disruptionFeatures([]) });
+    // Under the stations, which are the map's anchors, as the closures are.
+    const before = STATION_LAYERS.find((id) => map.getLayer(id));
+    for (const layer of disruptionLayers(FONT_BOLD)) map.addLayer(layer, before);
+    applyDisruptions();
+    drawDisruptions();
+    map.on('moveend', countDisruptions);
+  }
+
+  function applyDisruptions() {
+    for (const id of DISRUPTION_LAYER_IDS) {
+      if (map.getLayer(id)) {
+        setLayout(id, 'visibility', state.disruptions ? 'visible' : 'none');
+      }
+    }
+    if (!state.disruptions && shownClosure?.startsWith(DISRUPTION_PANEL)) closeClosure();
+    disruptionPoll.sync();
+    persist();
+  }
+
+  /** `reveal` is false when a new reading only refreshes an open panel. */
+  function showDisruption(id: string, reveal = true) {
+    const record = disruptionReading.feed?.disruptions.find((d) => d.id === id);
+    // One DB no longer reports stays as it was read until it is closed.
+    if (!record) return;
+    if (reveal) {
+      resetTrace();
+      hideHoverTip();
+      returnStation = null;
+      const hadSelection = state.selected !== null;
+      state.selected = null;
+      shownStation = null;
+      shownClosure = DISRUPTION_PANEL + id;
+      supersedeDepartures();
+      if (hadSelection) applySelection();
+    }
+    renderDisruptionPanel(record, disruptionReading, closeClosure);
+    if (reveal) {
+      revealSheet();
+      persist();
+    }
+  }
+
   function countClosures() {
     const layers = CLOSURE_HIT_LAYER_IDS.filter((id) => map.getLayer(id));
     if (!layers.length || !state.closures) {
@@ -2826,6 +2922,7 @@ async function main() {
   const clickable = () => [
     ...activeItineraryLayers(),
     ...STATION_LAYERS.filter((id) => map.getLayer(id)),
+    ...DISRUPTION_HIT_LAYER_IDS.filter((id) => map.getLayer(id)),
     ...CLOSURE_HIT_LAYER_IDS.filter((id) => map.getLayer(id)),
     ...routeLayers.filter((id) => map.getLayer(id)),
     ...['route-badges', 'ld-count-badges'].filter((id) => map.getLayer(id)),
@@ -3183,6 +3280,13 @@ async function main() {
       return;
     }
 
+    const disruption = hits.find((f) => DISRUPTION_HIT_LAYER_IDS.includes(f.layer.id));
+    if (disruption) {
+      closeBundlePicker();
+      showDisruption(String(disruption.properties.id));
+      return;
+    }
+
     const closure = hits.find((f) => CLOSURE_HIT_LAYER_IDS.includes(f.layer.id));
     if (closure) {
       closeBundlePicker();
@@ -3322,7 +3426,7 @@ async function main() {
     );
     const stationOrClosure = resolveStationOrClosure(hits, {
       stationLayers: STATION_LAYERS,
-      closureLayers: CLOSURE_HIT_LAYER_IDS,
+      closureLayers: [...CLOSURE_HIT_LAYER_IDS, ...DISRUPTION_HIT_LAYER_IDS],
       point,
       zoom: map.getZoom(),
       bearing: map.getBearing(),
@@ -3773,6 +3877,11 @@ async function main() {
     loadLineStations,
     onRetryScores: () => refreshCoverage(true),
     onOpenClosure: showClosure,
+    onOpenDisruption: showDisruption,
+    onToggleDisruptions: (on) => {
+      state.disruptions = on;
+      applyDisruptions();
+    },
     onOpenStation: (station) => {
       if (!station.partial) return openStation(station);
       // A result clicked before the ids arrived: open it once they have, unless
@@ -3818,6 +3927,7 @@ async function main() {
   void map.once('style.load', () => {
     applyFilters();
     applyClosures();
+    addDisruptionLayers();
     ensureItineraryLayers();
     applySelection();
   });

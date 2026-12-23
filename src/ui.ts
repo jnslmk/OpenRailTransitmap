@@ -39,6 +39,8 @@ import { addDays, berlinDate, isDay } from './timetable.ts';
 import { servicePlan, type ServicePlan } from './service-plans.ts';
 import { impactText, impactDetail, type Departure } from './construction.ts';
 import { MAX_MOVES, spanDays } from '../shared/closures.ts';
+import type { Disruption, DisruptionFeed } from '../shared/disruptions.ts';
+import { formatWallClock, STALE_MS, type DisruptionReading } from './disruptions.ts';
 import {
   allOperators,
   drawsEveryOperator,
@@ -70,6 +72,8 @@ export interface ChromeOptions {
   loadLineStations: (line: LineRecord) => Promise<{ name: string; at: [number, number] }[]>;
   onRetryScores: () => void;
   onOpenClosure: (record: ClosureRecord) => void;
+  onToggleDisruptions: (on: boolean) => void;
+  onOpenDisruption: (id: string) => void;
   /** Fly to a station and open its inspector. */
   onOpenStation: (station: StationRecord) => void;
   /** Fly to a geocoded place and offer From here / To here. */
@@ -583,10 +587,151 @@ function fillClosures() {
     });
 }
 
+// Live disruptions share the construction panel: both are trouble on the line,
+// one planned and one not.
+
+let disruptionStatus: HTMLElement;
+let disruptionList: HTMLDetailsElement;
+let disruptionSummary: HTMLElement;
+let disruptionRows: HTMLElement;
+let disruptionNote: HTMLElement;
+
+export interface DisruptionView extends DisruptionReading {
+  inView: Disruption[];
+}
+let disruptionView: DisruptionView = { feed: null, failed: false, inView: [] };
+
+export function setDisruptions(view: DisruptionView) {
+  disruptionView = view;
+  syncDisruptions();
+}
+
+const clockTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Berlin',
+  });
+
+function readingAge(feed: DisruptionFeed, failed: boolean): string {
+  const s = t().disruptions;
+  const time = clockTime(feed.fetchedAt);
+  const stale = failed || Date.now() - Date.parse(feed.fetchedAt) > STALE_MS;
+  return stale ? s.stale(time) : s.updated(time);
+}
+
+const disruptionCause = (d: Disruption) =>
+  t().disruptions.cause[d.cause] ?? (d.cause || t().disruptions.title);
+
+function syncDisruptions() {
+  const s = t().disruptions;
+  const { feed, failed, inView } = disruptionView;
+  const on = opts.state.disruptions;
+  disruptionList.hidden = !on || !inView.length;
+  disruptionStatus.hidden = !on || !!inView.length;
+  disruptionStatus.textContent = feed ? s.none : failed ? s.unavailable : s.loading;
+  disruptionSummary.textContent = s.count(inView.length);
+  const unmapped = feed?.disruptions.filter((d) => !d.geometry.length).length ?? 0;
+  disruptionNote.hidden = !on || !feed;
+  disruptionNote.textContent = feed
+    ? [readingAge(feed, failed), ...(unmapped ? [s.unmapped(unmapped)] : [])].join('. ')
+    : '';
+  if (!inView.length) disruptionList.open = false;
+  if (disruptionList.open) fillDisruptions();
+}
+
+function fillDisruptions() {
+  const focused = document.activeElement;
+  const previous = focused instanceof HTMLElement ? focused.dataset.disruption : undefined;
+  const rows = disruptionView.inView.map((d) => {
+    const row = el('button', 'closure-row');
+    row.dataset.disruption = d.id;
+    row.append(el('span', '', d.section), el('span', 'muted', disruptionCause(d)));
+    row.onclick = () => opts.onOpenDisruption(d.id);
+    if (returnFocus?.dataset.disruption === d.id) returnFocus = row;
+    return row;
+  });
+  disruptionRows.replaceChildren(...rows);
+  if (previous)
+    (rows.find((row) => row.dataset.disruption === previous) ?? disruptionSummary).focus({
+      preventScroll: true,
+    });
+}
+
+function buildDisruptions(): HTMLElement[] {
+  const row = el('label', 'toggle');
+  const cb = el('input');
+  cb.type = 'checkbox';
+  cb.checked = opts.state.disruptions;
+  cb.onchange = () => {
+    opts.onToggleDisruptions(cb.checked);
+    syncDisruptions();
+  };
+  const swatch = el('span', 'disruption-swatch');
+  swatch.setAttribute('aria-hidden', 'true');
+  row.append(cb, el('span', 'label', t().disruptions.show), swatch);
+  disruptionStatus = el('p', 'muted');
+  disruptionList = el('details', 'closure-list');
+  disruptionSummary = el('summary');
+  disruptionRows = el('div', 'closure-rows');
+  disruptionList.append(disruptionSummary, disruptionRows);
+  disruptionList.ontoggle = () => {
+    if (disruptionList.open) fillDisruptions();
+  };
+  disruptionNote = el('p', 'muted small');
+  syncDisruptions();
+  return [row, disruptionStatus, disruptionList, disruptionNote];
+}
+
+export function renderDisruptionPanel(
+  d: Disruption,
+  reading: DisruptionReading,
+  onClose: () => void,
+) {
+  inspectorClose = onClose;
+  const key = `disruption:${d.id}:${reading.feed?.fetchedAt}:${reading.failed}`;
+  if (key === shownKey) return;
+
+  const s = t().disruptions;
+  const badge = el('span', 'badge big disruption-badge');
+  badge.appendChild(icon('alert-triangle'));
+  const cause = disruptionCause(d);
+  const body = openInspector(d.section || cause, [badge, el('h2', 'detail-title', cause)]);
+  shownKey = key;
+  body.appendChild(el('p', 'closure-section', d.section));
+  if (d.subcause) {
+    const sub = el('p', '', d.subcause);
+    sub.lang = 'de';
+    body.appendChild(sub);
+  }
+  const effects = el('ul', 'disruption-effects');
+  for (const { effect, modes } of d.effects) {
+    const item = el('li', '', s.effect[effect]);
+    item.appendChild(el('span', 'muted', modes.map((m) => s.mode[m]).join(', ')));
+    effects.appendChild(item);
+  }
+  body.appendChild(effects);
+
+  const meta = el('dl', 'detail-meta');
+  const add = (term: string, value: string) => meta.append(el('dt', '', term), el('dd', '', value));
+  add(s.since, formatWallClock(d.begin));
+  add(s.until, formatWallClock(d.end));
+  if (d.lines.length) add(s.line, d.lines.join(', '));
+  body.appendChild(meta);
+
+  if (d.text) {
+    const message = el('p', 'disruption-text', d.text);
+    message.lang = 'de';
+    body.append(el('h3', '', s.message), message);
+  }
+  if (reading.feed) body.appendChild(el('p', 'snapshot', readingAge(reading.feed, reading.failed)));
+}
+
 function buildClosures(): HTMLElement {
   const s = t();
   const box = el('div', 'panel');
   box.appendChild(el('h2', '', s.closures));
+  box.append(...buildDisruptions());
 
   const row = el('label', 'toggle');
   const cb = el('input');

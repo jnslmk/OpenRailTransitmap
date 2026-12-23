@@ -11,6 +11,7 @@ public/punctuality/
 public/line-stations/
 public/operator-logos.json
 public/places.geojson
+public/disruption-network.json.gz
 public/line-bounds.json
 public/diversions.json
 public/stations-search.json

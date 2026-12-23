@@ -59,8 +59,8 @@ POST /api/streckenruhen   hours a line is not staffed
 wss://strecken-info.de/api/websocket
 ```
 
-Only `baustellen` is read. `stoerungen` are incidents rather than construction
-and belong with the live-data work in `docs/live-data.md`; `streckenruhen` are
+Only `baustellen` is read by the build. `stoerungen` are incidents rather than
+construction and are read live ([`disruptions.md`](disruptions.md)); `streckenruhen` are
 signal-box opening hours, which are neither.
 
 **Every read wants a `revision`** — the planning database's version counter —

@@ -1,0 +1,63 @@
+# Current disruptions
+
+Unplanned disruptions from DB InfraGO's strecken.info (`Störungen`), drawn live
+over the map. Construction possessions are a separate, nightly overlay
+(`closures.md`).
+
+## Why a proxy
+
+The API answers only `https://strecken-info.de` (CORS), and many disruptions are
+over within hours, so neither the browser nor the nightly build can show them.
+`proxy/server.ts` is a small service in between, at
+`https://rail-api.lemke.dev/disruptions`.
+
+It asks DB at most once a minute however many visitors there are, keeps serving
+the last good answer when DB is unreachable (`fetchedAt` says how old it is),
+and sends CORS headers for the map's origin only. CORS does not stop scripts;
+the rate limit in front of it does.
+
+## Placing a record on the map
+
+Many records name only RIL 100 station codes. The nightly build publishes
+`disruption-network.json.gz` (`pipeline/disruption-network.ts`): heavy-rail
+track, and the position of every OSM node with a `railway:ref`. The proxy reads
+it every six hours and routes each section with the same router as the closures
+(`pipeline/lib/railpath.ts`). In a probe of 23 December 2026, OSM had 67 of the
+75 codes the feed named.
+
+- A section whose ends have no track between them is marked at its ends, never
+  drawn as a straight line.
+- DB's own coordinates are used only when no code can be placed.
+- What still cannot be placed is counted in the panel.
+
+Freight-only and finished records are left out.
+
+## Terms
+
+As with the closures, DB InfraGO publishes this as information with no licence
+grant. The map credits it wherever it is shown. Unlike the closures, the proxy
+republishes a live copy of the current records.
+
+## Running it
+
+| Variable          | Default                                  |
+| ----------------- | ---------------------------------------- |
+| `PORT`            | `8080`                                   |
+| `ALLOWED_ORIGINS` | `https://jnslmk.github.io` (comma list)  |
+| `NETWORK_URL`     | the published `disruption-network.json.gz` |
+
+Local development:
+
+```bash
+ALLOWED_ORIGINS=http://localhost:5173 npm run proxy
+VITE_DISRUPTIONS_URL=http://localhost:8080/disruptions npm run dev
+```
+
+`/healthz` is liveness only: a DB outage must not restart the container and
+lose the last good answer.
+
+## Release
+
+`.github/workflows/proxy.yml` pushes `ghcr.io/jnslmk/openrail-disruptions` from
+`main`, tagged with `proxy/VERSION`. Bump that file to release. The deployment
+is pinned in the `nas-ansible` repository.

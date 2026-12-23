@@ -54,6 +54,9 @@ ROUTES=(r/type=route r/type=route_master)
 # Exporting the stop positions lets build.ts snap each one to its station.
 STOPS=n/public_transport=stop_position
 PLACES=n/place=city,town
+# Every node carrying a RIL 100 code, stations or not. DB names the ends of an
+# unplanned disruption by these (pipeline/disruption-network.ts).
+OPERATING_POINTS=n/railway:ref
 
 # --- the two passes over the source -------------------------------------------
 # -R excludes referenced objects: we want the relations alone, not the ways and
@@ -64,7 +67,7 @@ osmium tags-filter "$PBF" -R "${ROUTES[@]}" "$STOPS" "$PLACES" \
 
 step "reading railway ways and stations"
 osmium tags-filter "$PBF" "$RAIL_WAYS" "${STATIONS[@]}" \
-  -o "$OUT/with-nodes.osm.pbf" --overwrite
+  "$OPERATING_POINTS" -o "$OUT/with-nodes.osm.pbf" --overwrite
 
 # --- the layers ----------------------------------------------------------------
 # layer NAME SOURCE GEOMETRY FILTER...
@@ -86,6 +89,7 @@ echo "    $(wc -l < "$OUT/routes.opl") relations"
 
 layer rail-ways with-nodes linestring "$RAIL_WAYS"
 layer stations with-nodes point "${STATIONS[@]}"
+layer operating-points with-nodes point "$OPERATING_POINTS"
 layer stops alone point -R "$STOPS"
 layer places alone point -R "$PLACES"
 
