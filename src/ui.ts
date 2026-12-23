@@ -1045,12 +1045,12 @@ function buildMapActions(): HTMLElement {
   button(s.zoomIn, () => opts.onZoom(1)).classList.add('map-zoom');
   button(s.zoomOut, () => opts.onZoom(-1)).classList.add('map-zoom');
   if (document.fullscreenEnabled) {
-    const full = button(s.fullScreen, () => {
+    const full = button(s.fullscreen, () => {
       if (document.fullscreenElement) void document.exitFullscreen();
       else void document.body.requestFullscreen();
     });
     document.addEventListener('fullscreenchange', () => {
-      full.textContent = document.fullscreenElement ? s.exitFullscreen : s.fullScreen;
+      full.textContent = document.fullscreenElement ? s.exitFullscreen : s.fullscreen;
     });
   }
   return row;

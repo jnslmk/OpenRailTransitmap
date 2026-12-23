@@ -355,7 +355,6 @@ export interface Strings {
   planReliabilityOnTime: (threshold: number) => string;
   planAllTransfersCatch: (pct: number) => string;
   planCatchIt: (pct: number) => string;
-  fullScreen: string;
   planCatchUnknown: string;
   planCatchRetimed: string;
   planRowCatch: (pcts: number[]) => string;
@@ -823,7 +822,6 @@ const STRINGS: Strings = {
   planReliability: 'Connection reliability',
   planReliabilityOnTime: (threshold) => `chance of arriving on time (<${threshold} min)`,
   planAllTransfersCatch: (pct) => `Catching all connections: ${pct}%`,
-  fullScreen: 'Full screen',
   planCatchIt: (pct) => `${pct}% chance to catch it`,
   planCatchUnknown: 'No estimate for catching it',
   planCatchRetimed: 'Times have changed; no catch estimate',

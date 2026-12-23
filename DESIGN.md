@@ -190,9 +190,11 @@ An open row shows the route first, then connection reliability, then price and
 booking. Each change states the time available, both platforms, the walk, and
 offers the next connection if missed, fetched only on request.
 
-On a touch phone the form folds as soon as both places are chosen. The map keeps
-the location button, and the compass only while turned; zoom and full screen sit
-in the legend panel. Desktop keeps every map control.
+On a touch phone the form folds as soon as both places are chosen. The map
+corner keeps the location button, and the compass only while turned; full screen
+sits in the legend panel. A desktop also keeps zoom buttons, which a touch phone
+moves to that panel. Up to 820px wide the legend is an icon at the head of the
+right-hand column. Map-only view keeps every corner button.
 
 ### Journey legibility
 In Plan, a selected journey is the foreground: keep its white casing, quiet the

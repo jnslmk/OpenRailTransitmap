@@ -366,11 +366,13 @@ async function main() {
     // the status toast live outside the map container and would be hidden.
     map.addControl(new maplibregl.FullscreenControl({ container: document.body }), 'bottom-right');
   }
-  // A phone shows the compass only while there is something for it to undo.
+  // The compass shows only while there is something for it to undo.
   const markTurned = () => {
-    map
-      .getContainer()
-      .classList.toggle('map-turned', map.getBearing() !== 0 || map.getPitch() !== 0);
+    const turned = map.getBearing() !== 0 || map.getPitch() !== 0;
+    // It hides once north is back, and must not take the keyboard with it.
+    if (!turned && document.activeElement?.classList.contains('maplibregl-ctrl-compass'))
+      map.getCanvas().focus({ preventScroll: true });
+    map.getContainer().classList.toggle('map-turned', turned);
   };
   map.on('rotate', markTurned);
   map.on('pitch', markTurned);

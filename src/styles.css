@@ -4920,6 +4920,11 @@ body:not(.chrome-hidden)
 .map-actions .map-zoom {
   display: none;
 }
+@media (pointer: coarse) {
+  .map-actions button {
+    min-height: 44px;
+  }
+}
 @media (max-width: 820px) and (pointer: coarse) {
   body:not(.chrome-hidden)
     :is(
@@ -4937,9 +4942,6 @@ body:not(.chrome-hidden)
     flex-wrap: wrap;
     gap: 6px;
     margin-bottom: 8px;
-  }
-  .map-actions button {
-    min-height: 44px;
   }
   .map-actions .map-zoom {
     display: block;

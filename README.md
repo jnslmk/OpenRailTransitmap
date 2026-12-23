@@ -194,9 +194,9 @@ GitHub Pages and rebuilt nightly.
   Panel visibility and phone sheet size are URL state (`?ui=map`, `?ui=peek`,
   `?ui=expanded`).
 - **Own location**, with an accuracy circle and continuous tracking, and a
-  compass that puts the map back to north after an accidental twist. A touch
-  phone leaves zooming to the pinch and shows the compass only while the map is
-  turned; zoom and full screen buttons are under **Layers & legend**.
+  compass, shown while the map is turned, that puts it back to north after an
+  accidental twist. Full screen is under **Layers & legend**, as are the zoom
+  buttons on a touch phone, which leaves zooming to the pinch.
 - **A minimal OpenFreeMap vector basemap underneath**, tuned to the light-grey
   ground so the rail bands dominate, with classic dashed railway tracks beneath
   the routes and muted street names at high zoom (so a tram stop can be placed
