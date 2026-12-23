@@ -320,7 +320,7 @@ async function autocomplete(page) {
       await page.click('.plan-submit');
       await page.waitForSelector('.plan-submit-note:has-text("No place of that name")');
       releasePlan();
-      await page.waitForSelector('text=Searching…', { state: 'detached' });
+      await page.waitForSelector('text=No journeys found');
       await page.unroute('**/api/v*/plan?**', planHandler);
 
       // A name typed and left unpicked must not leave Find routes dead.

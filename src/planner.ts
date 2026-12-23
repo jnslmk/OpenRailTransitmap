@@ -490,6 +490,9 @@ function runPlan(
         }
         if (
           collapse &&
+          // A lookup still out, or its message, needs the form to be seen.
+          !lookup &&
+          !lookupNote &&
           !mount?.querySelector(
             '.plan-form input:focus, .plan-form select:focus, .plan-options button:focus',
           )
