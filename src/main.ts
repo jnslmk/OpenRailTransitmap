@@ -1469,8 +1469,10 @@ async function main() {
   function changeMapLabel(change: Interchange): string {
     const s = t();
     const minutes = changeMinutes(change);
-    const { track: from } = change.arrival;
-    const { track: to } = change.departure;
+    const { arrival, departure } = change;
+    // The label has no room to say that a platform is only the usual one.
+    const from = arrival.trackUsual ? null : arrival.track;
+    const to = departure.trackUsual ? null : departure.track;
     const detail = [
       minutes === null || minutes < 0 ? '' : s.planMapChangeTime(minutes),
       from && to ? s.planMapPlatforms(from, to) : '',
@@ -1951,6 +1953,23 @@ async function main() {
     applySelection();
     drawAltLabels();
     if (it) fitItinerary(it);
+  }
+
+  /**
+   * The same journey with other times: its change labels follow, but the view,
+   * the focused part and anything opened over it stay as the reader left them.
+   */
+  function relabelItinerary(it: Itinerary) {
+    if (!shownItinerary) return;
+    shownItinerary = it;
+    const draw = () => {
+      if (shownItinerary === it)
+        map.getSource<GeoJSONSource>(ITINERARY_SOURCE)?.setData(itineraryData(it));
+    };
+    // A phone takes the map's context from a page in the background. Until it
+    // gives it back there is no style to draw into, and MapLibre throws.
+    if (map.style) draw();
+    else void map.once('style.load', draw);
   }
 
   /** Bring the whole journey into view, the way picking a route out of a list should. */
@@ -3671,6 +3690,7 @@ async function main() {
   const plannerHost: PlannerHost = {
     state: state.plan,
     onItinerary: drawItinerary,
+    onItineraryTimes: relabelItinerary,
     onFocus: (focus) => {
       void focusJourneyPart(focus);
     },

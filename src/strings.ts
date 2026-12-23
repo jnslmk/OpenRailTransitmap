@@ -317,15 +317,60 @@ export interface Strings {
   planReservation: string;
   planCancelled: string;
   planDelayed: (mins: number) => string;
+  planEarly: (mins: number) => string;
+  planOnTime: string;
+  planPlannedTimes: string;
+  planPlannedSpoken: string;
+  planExpectedSpoken: string;
   planWalk: string;
   planBikeLeg: string;
   planPlatform: (n: string) => string;
   platformUsual: (n: string) => string;
+  planPlatformUnknown: string;
   planSamePlatform: string;
   planPlatformChanged: (was: string) => string;
   planChange: (n: number, station: string) => string;
-  planChangeGap: (mins: number) => string;
-  planChangeGoneShort: string;
+  planChangeTime: (mins: number) => string;
+  planChangeSpare: (mins: number, walk: number) => string;
+  planChangeWas: (mins: number) => string;
+  planChangeHere: string;
+  planChangeCancelled: (line: string) => string;
+  planWalkFor: (mins: number, distance: string) => string;
+  planOnFoot: (distance: string) => string;
+  planAlertGone: (n: number, arrives: string, line: string, leaves: string) => string;
+  planAlertShort: (n: number, mins: number, walk: number) => string;
+  planAlertCancelled: (line: string, station: string, time: string) => string;
+  planFindLater: string;
+  planFindOther: string;
+  planUpdated: (mins: number) => string;
+  planUpdate: string;
+  planUpdateLabel: string;
+  planUpdating: string;
+  planUpdateFailed: string;
+  planUpdateDone: string;
+  planNowTag: string;
+  planDoneTag: string;
+  planUnderWay: string;
+  planNow: {
+    leave: (time: string) => string;
+    walkTo: (place: string) => string;
+    cycleTo: (place: string) => string;
+    board: (line: string, time: string) => string;
+    getOff: (place: string, time: string) => string;
+    change: (line: string, time: string) => string;
+    over: (time: string) => string;
+    in: (minutes: string) => string;
+    now: string;
+    at: (place: string) => string;
+    towards: (place: string) => string;
+    by: (time: string) => string;
+    thenBoard: (line: string, time: string) => string;
+    thenChange: (line: string, time: string) => string;
+    thenWalk: (place: string) => string;
+    lastStop: string;
+    walkFirst: (duration: string, place: string) => string;
+    planned: string;
+  };
   planShowLeg: (n: number | null, service: string) => string;
   planArrival: string;
   planDeparture: string;
@@ -357,7 +402,6 @@ export interface Strings {
   planReliabilityOnTime: (threshold: number) => string;
   planAllTransfersCatch: (pct: number) => string;
   planCatchIt: (pct: number) => string;
-  planCatchUnknown: string;
   planCatchRetimed: string;
   planRowCatch: (pcts: number[]) => string;
   planDirect: string;
@@ -777,15 +821,74 @@ const STRINGS: Strings = {
   planReservation: 'Booking required',
   planCancelled: 'Cancelled',
   planDelayed: (mins) => `${mins} min late`,
+  planEarly: (mins) => `${mins} min early`,
+  planOnTime: 'On time',
+  planPlannedTimes: 'planned times',
+  planPlannedSpoken: 'planned ',
+  planExpectedSpoken: ', now expected ',
   planWalk: 'Walk',
   planBikeLeg: 'Cycle',
   planPlatform: (n) => `Pl. ${n}`,
   platformUsual: (n) => `Usually pl. ${n}`,
+  planPlatformUnknown: 'Platform not given',
   planSamePlatform: 'Same platform',
   planPlatformChanged: (was) => `Was Pl. ${was}`,
   planChange: (n, station) => `Change ${n}, ${station}`,
-  planChangeGap: (mins) => `${mins} min`,
-  planChangeGoneShort: 'Missed',
+  planChangeTime: (mins) => `${mins} min to change`,
+  planChangeSpare: (mins, walk) => {
+    const spare = mins - walk;
+    const left =
+      spare === 0 ? 'no spare time' : spare < 0 ? `${-spare} min short` : `${spare} min spare`;
+    return `${mins} min to change${walk ? `, ${walk} min walk` : ''}, ${left}`;
+  },
+  planChangeWas: (mins) => `Planned ${mins} min to change`,
+  planChangeHere: 'Change here',
+  planChangeCancelled: (line) => `${line} is cancelled`,
+  planWalkFor: (mins, distance) => `Walk ${mins} min${distance ? `, ${distance}` : ''}`,
+  planOnFoot: (distance) => `${distance} on foot`,
+  planAlertGone: (n, arrives, line, leaves) =>
+    `Change ${n} no longer works: you arrive ${arrives}, ${line} leaves ${leaves}.`,
+  planAlertShort: (n, mins, walk) =>
+    `Change ${n} may not work: ${mins} min to change, ${walk} min walk.`,
+  planAlertCancelled: (line, station, time) => `${line} from ${station} at ${time} is cancelled.`,
+  planFindLater: 'Find a later connection',
+  planFindOther: 'Find another connection',
+  planUpdated: (mins) => {
+    if (mins < 1) return 'Updated just now';
+    if (mins < 60) return `Updated ${mins} min ago`;
+    const hours = Math.floor(mins / 60);
+    return hours < 24
+      ? `Updated ${hours} h ${mins % 60} min ago`
+      : `Updated ${Math.floor(hours / 24)} d ago`;
+  },
+  planUpdate: 'Update',
+  planUpdateLabel: 'Update live times',
+  planUpdating: 'Updating…',
+  planUpdateFailed: 'Could not update.',
+  planUpdateDone: 'Live times updated',
+  planNowTag: 'Now',
+  planDoneTag: 'Done',
+  planUnderWay: 'Under way',
+  planNow: {
+    leave: (time) => `Leave at ${time}`,
+    walkTo: (place) => `Walk to ${place}`,
+    cycleTo: (place) => `Cycle to ${place}`,
+    board: (line, time) => `Board ${line} at ${time}`,
+    getOff: (place, time) => `Get off at ${place}, ${time}`,
+    change: (line, time) => `Change to ${line} at ${time}`,
+    over: (time) => `Journey ended ${time}`,
+    in: (minutes) => `In ${minutes}`,
+    now: 'Now',
+    at: (place) => `At ${place}`,
+    towards: (place) => `Towards ${place}`,
+    by: (time) => `By ${time}`,
+    thenBoard: (line, time) => `Then ${line} at ${time}`,
+    thenChange: (line, time) => `Then change to ${line} at ${time}`,
+    thenWalk: (place) => `Then on to ${place}`,
+    lastStop: 'Last stop of your journey',
+    walkFirst: (duration, place) => `Walk ${duration} to ${place}`,
+    planned: 'Planned time, no live data',
+  },
   planShowLeg: (n, service) => `Show ${n === null ? service : `leg ${n}, ${service}`} on map`,
   planArrival: 'Arrive',
   planDeparture: 'Depart',
@@ -827,7 +930,6 @@ const STRINGS: Strings = {
   planReliabilityOnTime: (threshold) => `chance of arriving on time (<${threshold} min)`,
   planAllTransfersCatch: (pct) => `Catching all connections: ${pct}%`,
   planCatchIt: (pct) => `${pct}% chance to catch it`,
-  planCatchUnknown: 'No estimate for catching it',
   planCatchRetimed: 'Times have changed; no catch estimate',
   planRowCatch: (pcts) => `${pcts.map((p) => `${p}%`).join(' and ')} catch`,
   planDirect: 'Direct',

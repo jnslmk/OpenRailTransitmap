@@ -27,6 +27,7 @@ import { noticeInstant } from './timetable.ts';
  * `plan()` is called only on a deliberate act: submit, a slider release, a
  * mode chip, Earlier/Later, Refresh routes, **If you miss it** on one change.
  * Never on a pan, never on a keystroke, never for a journey merely listed.
+ * The open journey is brought up to date without searching: see `refreshOpen`.
  * The geocoder is debounced here, because only this module knows what a keystroke is.
  */
 
@@ -48,6 +49,7 @@ import {
   type PlanResult,
   type Itinerary,
   type Leg,
+  type LegPlace,
   type TransitMode,
   type FareFilter,
 } from './routing.ts';
@@ -109,6 +111,25 @@ import {
   rowVerdict,
   type TimeAxis,
 } from './journey-compare.ts';
+import {
+  changeRoom,
+  journeyProblems,
+  plannedChangeMinutes,
+  platformExpected,
+  stopTiming,
+  walkMinutes,
+  type JourneyProblem,
+} from './journey-status.ts';
+import { journeyNow, type JourneyNow } from './journey-now.ts';
+import {
+  canRefresh,
+  isCurrent,
+  LIVE_BEHIND,
+  refreshJourney,
+  refreshPlatforms,
+  RETRY_AFTER,
+  STALE_AFTER,
+} from './journey-live.ts';
 
 // ---------------------------------------------------------------------------
 // State
@@ -174,6 +195,8 @@ export interface PlannerHost {
   onHover: (itinerary: Itinerary | null) => void;
   /** Draw this itinerary on the map (with optional alternative routes), or clear it. */
   onItinerary: (itinerary: Itinerary | null, alternatives?: AlternativeItinerary[]) => void;
+  /** The journey on the map has new times: relabel it, but leave the view alone. */
+  onItineraryTimes: (itinerary: Itinerary) => void;
   /** Highlight a leg, or zoom to a numbered interchange. Not part of URL state. */
   onFocus: (focus: JourneyFocus) => void;
   /** Write the planner's state back into the URL. */
@@ -214,10 +237,14 @@ let punctualityPending = false;
  */
 let expanded: number | null = null;
 
-type Missed =
+type Missed = {
+  /** The earliest departure it was asked for; other times make it another question. */
+  after: number;
+} & (
   | { status: 'loading'; ac: AbortController }
   | { status: 'done'; next: Itinerary | null }
-  | { status: 'error' };
+  | { status: 'error' }
+);
 /** What happens if a change is missed, per journey and change, once asked for. */
 const missed = new Map<string, Missed>();
 
@@ -225,6 +252,17 @@ function forgetMissed(): void {
   for (const entry of missed.values()) if (entry.status === 'loading') entry.ac.abort();
   missed.clear();
 }
+
+/** When a journey brought up to date on its own got its times; else its list's. */
+const updatedAt = new WeakMap<Itinerary, Date>();
+/** One at a time, whoever asked: see `refreshOpen`. */
+let refreshing: { itinerary: Itinerary; ac: AbortController; at: number } | null = null;
+/** The longest a refresh may take. */
+const REFRESH_LIMIT = 20_000;
+/** The last attempt that failed, for the note beside the age and the pause after it. */
+let failedRefresh: { itinerary: Itinerary; at: number } | null = null;
+/** Folds the reader opened, kept over a redraw they did not ask for. */
+const openFolds = new Set<string>();
 
 /** A phone, where the finished form is in the way of the answer. */
 export const PHONE = '(max-width: 820px) and (pointer: coarse)';
@@ -434,6 +472,10 @@ function runPlan(
 
   cancelLookup();
   inFlight?.abort();
+  refreshing?.ac.abort();
+  refreshing = null;
+  failedRefresh = null;
+  openFolds.clear();
   const ac = new AbortController();
   inFlight = ac;
   status = 'loading';
@@ -506,9 +548,10 @@ function runPlan(
       redraw();
       // Afterwards, so that a slow second source never holds up the journeys.
       void fillPlatforms(r.itineraries).then((found) => {
-        if (!found || result !== r) return;
+        // Not `result !== r`: an update of the open journey also makes a new list.
+        if (!found || ac.signal.aborted) return;
         host.onPlatformsUsed();
-        redrawInPlace();
+        keepingPlace(redrawInPlace);
       });
     })
     .catch((err) => {
@@ -1400,28 +1443,125 @@ function reliabilityOf(itinerary: Itinerary): JourneyReliability | null {
     : null;
 }
 
-function delayMinutes(scheduled: Date | null, actual: Date | null): number {
-  if (!scheduled || !actual) return 0;
-  return Math.round((actual.getTime() - scheduled.getTime()) / 60000);
-}
-
 function punctualityColour(onTime: number): string {
   const scaled = Math.min(1, Math.max(0, (onTime - 0.5) / 0.5));
   const hue = Math.round(scaled * 120);
   return `hsl(${hue} 70% 42%)`;
 }
 
+/** The planned time, and the live one under it when they differ. */
+function timeCell(place: LegPlace, live: boolean): HTMLElement {
+  const s = t();
+  const cell = el('span', 'leg-time');
+  const { planned, time, state } = stopTiming(place, live);
+  if (!time) return cell;
+  const clock = clockAt(time, place.tz);
+  if (!planned || state === 'planned' || state === 'onTime') {
+    cell.append(el('span', state === 'onTime' ? 'leg-clock is-onTime' : 'leg-clock', clock));
+    return cell;
+  }
+  cell.append(
+    el('span', 'sr-only', s.planPlannedSpoken),
+    el('s', 'leg-clock', clockAt(planned, place.tz)),
+    el('span', 'sr-only', s.planExpectedSpoken),
+    el('strong', `leg-clock is-${state}`, clock),
+  );
+  return cell;
+}
+
+function platformPill(place: LegPlace): HTMLElement | null {
+  const s = t();
+  const { track, scheduledTrack } = place;
+  if (!track) return null;
+  const changed = !!scheduledTrack && scheduledTrack.toLowerCase() !== track.toLowerCase();
+  const pill = el('span', `platform${changed ? ' is-changed' : ''}`);
+  pill.appendChild(el(place.trackUsual ? 'span' : 'strong', '', platformText(track, place)));
+  if (changed) pill.append(' ', el('span', 'platform-was', s.planPlatformChanged(scheduledTrack)));
+  return pill;
+}
+
+/**
+ * A stop of the journey: its name, its platform, and how the live time compares.
+ * `leg` is the service calling there, or null where none does.
+ */
+function stopLine(name: string, place: LegPlace, live: boolean, leg: Leg | null): HTMLElement {
+  const s = t();
+  const line = el('div', 'leg-stop');
+  line.appendChild(el('span', 'leg-place', name));
+  if (leg) {
+    const pill = platformPill(place);
+    if (pill) line.appendChild(pill);
+    // Said only of trains: a bus stop has no platform to be missing.
+    else if (platformExpected(leg))
+      line.appendChild(el('span', 'platform is-missing', s.planPlatformUnknown));
+  }
+  const { state, minutes } = stopTiming(place, live);
+  if (state !== 'planned')
+    line.appendChild(
+      el(
+        'span',
+        `leg-status is-${state}`,
+        state === 'onTime'
+          ? s.planOnTime
+          : state === 'late'
+            ? s.planDelayed(minutes)
+            : s.planEarly(minutes),
+      ),
+    );
+  return line;
+}
+
+/** Key of a fold in the open journey, whose row a redraw builds anew. */
+const foldKey = (itinerary: Itinerary, part: string) => `${journeyIdentity(itinerary)}#${part}`;
+
+function keepFold(details: HTMLDetailsElement, key: string): void {
+  details.open = openFolds.has(key);
+  details.ontoggle = () => {
+    if (!details.isConnected) return;
+    if (details.open) openFolds.add(key);
+    else openFolds.delete(key);
+  };
+}
+
+function stopsOnTheWay(leg: Leg, key: string): HTMLElement {
+  const s = t();
+  const fold = el('details', 'leg-stops');
+  keepFold(fold, key);
+  const summary = el('summary', '');
+  summary.dataset.keep = key;
+  const chevron = icon('chevron-down', 16);
+  chevron.classList.add('plan-disclosure-chevron');
+  summary.append(el('span', '', s.planStops(leg.intermediateStops.length)), chevron);
+  const list = el('ol', 'leg-stop-list');
+  for (const stop of leg.intermediateStops) {
+    const row = el('li', stop.cancelled ? 'is-cancelled' : '');
+    const live = leg.realTime && !stop.cancelled && !leg.cancelled;
+    row.append(timeCell(stop, live), el('span', 'leg-stop-name', stop.name));
+    if (stop.cancelled) row.appendChild(el('span', 'flag flag-bad', s.planCancelled));
+    list.appendChild(row);
+  }
+  fold.append(summary, list);
+  return fold;
+}
+
+const lineName = (leg: Leg) => leg.line || leg.mode;
+
 function legDetail(
   { leg, index, number, colour, textColour }: JourneyLeg,
+  /** Whether to say where it arrives. The last leg leaves that to the journey's end. */
+  arrival: boolean,
+  /** Whether the leg before has just named the stop this walk sets off from. */
+  named: boolean,
+  stopsKey: string,
   rel?: LegReliability,
 ): HTMLElement {
   const s = t();
   const li = el('li', `leg${leg.transit ? '' : ' leg-street'}`);
   li.dataset.leg = String(index);
+  // Times of a service that will not run compare with nothing.
+  const live = leg.transit && leg.realTime && !leg.cancelled;
 
-  const time = el('span', 'leg-time');
-  if (leg.from.actual) time.textContent = clockAt(leg.from.actual, leg.from.tz);
-  li.appendChild(time);
+  li.appendChild(named ? el('span', 'leg-time') : timeCell(leg.from, live));
 
   const mark = el('span', 'leg-mark');
   mark.style.background = colour;
@@ -1432,6 +1572,7 @@ function legDetail(
   title.type = 'button';
   title.dataset.focusKind = 'leg';
   title.dataset.focusIndex = String(index);
+  title.dataset.keep = `leg:${index}`;
   title.setAttribute('aria-pressed', 'false');
   title.setAttribute(
     'aria-label',
@@ -1440,57 +1581,44 @@ function legDetail(
   title.onclick = () => selectPart({ kind: 'leg', index });
 
   if (leg.transit) {
-    const badge = el('span', 'badge', `${number}, ${leg.line || leg.mode}`);
+    const badge = el('span', 'badge', `${number}, ${lineName(leg)}`);
     badge.style.background = colour;
     badge.style.color = textColour;
     title.append(badge);
-    if (leg.headsign)
-      title.append(
-        el(
-          'span',
-          'leg-dest',
-          `→ ${resolvePlaceName(leg.headsign, /^\s*start\s*$/i.test(leg.headsign) ? host.state.from?.name : host.state.to?.name)}`,
-        ),
-      );
+    if (leg.headsign) title.append(el('span', 'leg-dest', `→ ${placeName(leg.headsign)}`));
   } else {
     title.appendChild(isBike(leg) ? bikeGlyph() : walkGlyph());
-    const km = leg.metres !== null ? `, ${(leg.metres / 1000).toFixed(1)} km` : '';
+    const distance = leg.metres !== null ? `, ${formatDistance(leg.metres)}` : '';
     title.append(
       el(
         'span',
         'leg-dest',
-        `${isBike(leg) ? s.planBikeLeg : s.planWalk} ${formatDuration(leg.seconds)}${km}`,
+        `${isBike(leg) ? s.planBikeLeg : s.planWalk} ${formatDuration(leg.seconds)}${distance}`,
       ),
     );
   }
-  const place =
-    leg.from.name &&
-    resolvePlaceName(
-      leg.from.name,
-      /^\s*start\s*$/i.test(leg.from.name || '') ? host.state.from?.name : host.state.to?.name,
-    );
-  if (place) body.appendChild(el('div', 'leg-place', place));
+  if (leg.from.name && !named)
+    body.appendChild(stopLine(placeName(leg.from.name), leg.from, live, leg.transit ? leg : null));
   body.appendChild(title);
 
-  const parts: string[] = [];
-  if (leg.transit && leg.from.track) parts.push(platformText(leg.from.track, leg.from));
-  if (leg.transit) parts.push(formatDuration(leg.seconds));
-  if (leg.intermediateStops.length) parts.push(s.planStops(leg.intermediateStops.length));
-  if (parts.length) body.appendChild(el('div', 'leg-sub', parts.join(', ')));
-
-  // The two facts a rider with a bike actually needs, and the one the API
+  // The facts a rider with a bike actually needs, and the one the API
   // cannot give honestly is said as not-given rather than as no.
   if (leg.transit) {
+    body.appendChild(
+      el(
+        'div',
+        'leg-sub',
+        [formatDuration(leg.seconds), leg.realTime || leg.cancelled ? '' : s.planPlannedTimes]
+          .filter(Boolean)
+          .join(', '),
+      ),
+    );
     const flags = el('div', 'leg-flags');
+    if (leg.cancelled) flags.appendChild(el('span', 'flag flag-bad', s.planCancelled));
     if (leg.bikesAllowed === true)
       flags.appendChild(el('span', 'flag flag-yes', s.planBikesCarried));
     else if (host.state.bikeMinutes > 0) flags.appendChild(el('span', 'flag', s.planBikesUnknown));
     if (leg.reservationRequired) flags.appendChild(el('span', 'flag', s.planReservation));
-    if (leg.cancelled) flags.appendChild(el('span', 'flag flag-bad', s.planCancelled));
-    const late = delayMinutes(leg.from.scheduled, leg.from.actual);
-    if (leg.realTime && late > 0) {
-      flags.appendChild(el('span', 'flag flag-bad', s.planDelayed(late)));
-    }
     if (rel?.scored && rel.onTime !== null) {
       const pct = Math.round(rel.onTime * 100);
       const pill = el('span', 'flag flag-reliability');
@@ -1513,10 +1641,29 @@ function legDetail(
       flags.appendChild(el('span', 'flag flag-quiet', leg.operator));
     }
     if (flags.childElementCount) body.appendChild(flags);
+    if (leg.intermediateStops.length) body.appendChild(stopsOnTheWay(leg, stopsKey));
   }
 
   li.appendChild(body);
+  if (leg.transit && arrival) {
+    li.classList.add('has-arrival');
+    const arrives = el('div', 'leg-body leg-arrival');
+    arrives.appendChild(stopLine(placeName(leg.to.name), leg.to, live, leg));
+    li.append(timeCell(leg.to, live), arrives);
+  }
   return li;
+}
+
+/** A stop's name, with the router's START and END read as the places searched for. */
+function placeName(name: string): string {
+  return resolvePlaceName(
+    name,
+    /^\s*start\s*$/i.test(name) ? host.state.from?.name : host.state.to?.name,
+  );
+}
+
+function formatDistance(metres: number): string {
+  return metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(1)} km`;
 }
 
 function selectPart(focus: Exclude<JourneyFocus, null>): void {
@@ -1536,155 +1683,239 @@ function syncFocusedPart(): void {
   }
 }
 
+/**
+ * One change. Enough time and nothing moved takes a line or two, since the stops
+ * above and below already say where and when; anything to worry about opens up.
+ */
 function interchangeDetail(
   itinerary: Itinerary,
   change: Interchange,
+  lookup: MissedLookup | null,
   transfer?: TransferReliability,
 ): HTMLElement {
   const s = t();
-  const row = el('li', 'interchange');
+  const platforms = transferPlatforms(change);
+  const minutes = changeMinutes(change);
+  const planned = plannedChangeMinutes(change);
+  const room = changeRoom(change);
+  const cancelled = [change.arrivalIndex, change.departureIndex]
+    .map((i) => itinerary.legs[i])
+    .find((leg) => leg.cancelled);
+  const moved = retimed(change);
+  const bad = !!cancelled || room === 'gone' || room === 'short';
+  const tight = !bad && room === 'tight';
+  const full = bad || tight || moved || platforms.arrivalChanged || platforms.departureChanged;
+
+  const row = el(
+    'li',
+    `interchange${full ? '' : ' is-compact'}${bad ? ' is-bad' : tight ? ' is-tight' : ''}`,
+  );
+  row.dataset.change = String(change.number);
   const button = el('button', 'interchange-select');
   button.type = 'button';
   button.dataset.focusKind = 'change';
   button.dataset.focusIndex = String(change.number);
+  button.dataset.keep = `change:${change.number}`;
   button.setAttribute('aria-pressed', 'false');
   button.onclick = () => selectPart({ kind: 'change', index: change.number });
-
-  const platforms = transferPlatforms(change);
-  const minutes = changeMinutes(change);
 
   const head = el('span', 'interchange-head');
   const number = el('span', 'interchange-number', String(change.number));
   number.setAttribute('aria-hidden', 'true');
-  const station = el('span', 'interchange-station');
-  // German names run "Frankfurt(Main)Hbf"; let them wrap around the bracket.
-  changePlace(change)
-    .replace(/\(/g, '\n(')
-    .replace(/\)/g, ')\n')
-    // No lookbehind: Safari before 16.4 cannot parse one, and the app would not load.
-    .split('\n')
-    .filter(Boolean)
-    .forEach((part, i) => station.append(...(i ? [el('wbr'), part] : [part])));
-  head.append(number, station);
-  if (minutes !== null) {
-    const gap = el(
-      'span',
-      `interchange-gap${minutes < 0 ? ' is-gone' : ''}`,
-      minutes < 0 ? s.planChangeGoneShort : s.planChangeGap(minutes),
-    );
-    if (minutes < 0) gap.title = s.planChangeGone;
-    head.appendChild(gap);
-  }
-
-  const strip = el('span', 'interchange-transfer');
-  const buildEnd = (
-    kind: 'arr' | 'dep',
-    label: string,
-    place: Interchange['arrival'],
-    track: string | null,
-    scheduledTrack: string | null,
-    changed: boolean,
-  ): HTMLElement => {
-    const end = el('span', `interchange-end is-${kind}`);
-    const time = place.actual ?? place.scheduled;
-    const timeRow = el('span', 'interchange-end-time');
-    timeRow.append(
-      el('span', 'interchange-end-label', label),
-      document.createTextNode(' '),
-      el('strong', 'interchange-end-clock', time ? clockAt(time, place.tz) : s.planTimeUnknown),
-    );
-    end.appendChild(timeRow);
-    if (!platforms.sameStation && place.name) {
-      const placeName = resolvePlaceName(
-        place.name,
-        /^\s*start\s*$/i.test(place.name) ? host.state.from?.name : host.state.to?.name,
-      );
-      end.appendChild(el('span', 'interchange-end-place', placeName));
-    }
-    if (track) {
-      const pill = el(
-        'span',
-        `interchange-platform${changed ? ' is-changed' : ''}`,
-        platformText(track, place),
-      );
-      end.appendChild(pill);
-      if (changed && scheduledTrack) {
-        end.appendChild(
-          el('span', 'interchange-platform-was', s.planPlatformChanged(scheduledTrack)),
-        );
-      }
-    }
-    return end;
-  };
-
-  strip.append(
-    buildEnd(
-      'arr',
-      s.planArrival,
-      change.arrival,
-      platforms.arrivalTrack,
-      platforms.arrivalScheduledTrack,
-      platforms.arrivalChanged,
-    ),
-    el('span', 'interchange-arrow', '→'),
-    buildEnd(
-      'dep',
-      s.planDeparture,
-      change.departure,
-      platforms.departureTrack,
-      platforms.departureScheduledTrack,
-      platforms.departureChanged,
-    ),
+  const lead = el('span', 'interchange-lead');
+  const walk = walkMinutes(change);
+  if (cancelled) lead.textContent = s.planChangeCancelled(lineName(cancelled));
+  else if (room === 'gone') lead.textContent = s.planChangeGone;
+  else if (minutes === null) lead.textContent = s.planChangeHere;
+  else if (full && room !== 'ok') lead.textContent = s.planChangeSpare(minutes, walk);
+  else lead.textContent = s.planChangeTime(minutes);
+  head.append(
+    number,
+    el('span', 'sr-only', `${s.planChange(change.number, changePlace(change))}. `),
   );
-  strip.querySelector('.interchange-arrow')?.setAttribute('aria-hidden', 'true');
+  if (bad || tight) head.appendChild(icon('alert-triangle', 16));
+  head.appendChild(lead);
+  button.appendChild(head);
+
+  if (full && !cancelled) {
+    const strip = el('span', 'interchange-transfer');
+    const buildEnd = (
+      kind: 'arr' | 'dep',
+      label: string,
+      place: LegPlace,
+      live: boolean,
+    ): HTMLElement => {
+      const end = el('span', `interchange-end is-${kind}`);
+      const time = timeCell(place, live);
+      if (!time.childElementCount) time.textContent = s.planTimeUnknown;
+      end.append(el('span', 'interchange-end-label', label), ' ', time);
+      const pill = platformPill(place);
+      if (pill) end.append(' ', pill);
+      return end;
+    };
+    const arrow = el('span', 'interchange-arrow', '→');
+    arrow.setAttribute('aria-hidden', 'true');
+    strip.append(
+      buildEnd('arr', s.planArrival, change.arrival, change.arrivalLive),
+      arrow,
+      buildEnd('dep', s.planDeparture, change.departure, change.departureLive),
+    );
+    button.appendChild(strip);
+  }
 
   const meta = el('span', 'interchange-meta');
-  if (platforms.samePlatform) {
-    meta.appendChild(el('span', 'interchange-same-platform', s.planSamePlatform));
-  }
-  if (change.hasWalking) {
-    const walk = el('span', 'interchange-walk');
-    walk.append(
+  // Zero metres is how the router says it has no path, not that there is none.
+  const distance = change.walkingMetres ? formatDistance(change.walkingMetres) : '';
+  const saidWalk = full && room !== 'ok' && room !== 'gone' && walk > 0 && !cancelled;
+  if (change.hasWalking && (!saidWalk || distance)) {
+    const item = el('span', 'interchange-walk');
+    item.append(
       icon('walk', 14),
-      el('span', '', `${s.planWalk} ${formatDuration(change.walkingSeconds)}`),
+      el('span', '', saidWalk ? s.planOnFoot(distance) : s.planWalkFor(walk, distance)),
     );
-    meta.appendChild(walk);
+    meta.appendChild(item);
   }
-  if (retimed(change)) {
-    meta.appendChild(el('span', 'interchange-catch is-unknown', s.planCatchRetimed));
-  } else if (transfer && transfer.catchProbability !== null) {
-    const catchRow = el('span', `interchange-catch is-${transfer.risk}`);
-    catchRow.textContent = s.planCatchIt(Math.round(transfer.catchProbability * 100));
-    meta.appendChild(catchRow);
-  } else if (transfer) {
-    meta.appendChild(el('span', 'interchange-catch is-unknown', s.planCatchUnknown));
+  if (platforms.samePlatform)
+    meta.appendChild(el('span', 'interchange-same-platform', s.planSamePlatform));
+  if (moved && planned !== null && !cancelled)
+    meta.appendChild(el('span', 'interchange-was', s.planChangeWas(planned)));
+  if (transfer && transfer.catchProbability !== null && !cancelled) {
+    if (moved) meta.appendChild(el('span', 'interchange-catch is-unknown', s.planCatchRetimed));
+    else
+      meta.appendChild(
+        el(
+          'span',
+          `interchange-catch is-${transfer.risk}`,
+          s.planCatchIt(Math.round(transfer.catchProbability * 100)),
+        ),
+      );
   }
-
-  button.append(head, strip);
   if (meta.childElementCount) button.appendChild(meta);
-  row.append(button, missedBlock(itinerary, change));
+
+  row.appendChild(button);
+  if (lookup) row.appendChild(missedBlock(itinerary, lookup));
   return row;
+}
+
+// ---------------------------------------------------------------------------
+// What broke
+// ---------------------------------------------------------------------------
+
+function problemText(itinerary: Itinerary, problem: JourneyProblem): string {
+  const s = t();
+  const leg = itinerary.legs[problem.legIndex];
+  const clock = (place: LegPlace) => {
+    const at = place.actual ?? place.scheduled;
+    return at ? clockAt(at, place.tz) : s.planTimeUnknown;
+  };
+  if (problem.kind === 'cancelled') {
+    // The plan is what the rider knows it by; a cancelled service has no other time.
+    const { scheduled, actual, tz } = leg.from;
+    const at = scheduled ?? actual;
+    return s.planAlertCancelled(
+      lineName(leg),
+      placeName(leg.from.name),
+      at ? clockAt(at, tz) : s.planTimeUnknown,
+    );
+  }
+  const { change } = problem;
+  return problem.kind === 'gone'
+    ? s.planAlertGone(change.number, clock(change.arrival), lineName(leg), clock(change.departure))
+    : s.planAlertShort(change.number, changeMinutes(change)!, walkMinutes(change));
+}
+
+function journeyAlert(
+  itinerary: Itinerary,
+  problems: readonly JourneyProblem[],
+  lookup: MissedLookup | null,
+): HTMLElement {
+  const box = el('section', 'journey-alert');
+  const text = el('div', 'journey-alert-text');
+  for (const problem of problems) text.appendChild(el('p', '', problemText(itinerary, problem)));
+  box.append(icon('alert-triangle', 20), text);
+  if (lookup) box.appendChild(missedBlock(itinerary, lookup));
+  return box;
 }
 
 // ---------------------------------------------------------------------------
 // A missed change
 // ---------------------------------------------------------------------------
 
+/** Where a rider would look for something else, from when, and instead of what. */
+interface MissedLookup {
+  key: string;
+  from: LegPlace;
+  after: Date;
+  gone: Leg;
+  /** What the button says. */
+  ask: string;
+}
+
+function lookupForChange(itinerary: Itinerary, change: Interchange): MissedLookup | null {
+  const s = t();
+  const gone = itinerary.legs[change.departureIndex];
+  const arrives = change.arrival.actual ?? change.arrival.scheduled;
+  // Nothing to wait for on a cancelled service: go as soon as you are there.
+  const after =
+    gone.cancelled && arrives
+      ? new Date(arrives.getTime() + change.walkingSeconds * 1000)
+      : earliestAfterMissed(change);
+  if (!after) return null;
+  return {
+    key: `${journeyIdentity(itinerary)}#${change.number}`,
+    from: change.departure,
+    after,
+    gone,
+    ask: gone.cancelled
+      ? s.planFindOther
+      : changeRoom(change) === 'gone'
+        ? s.planFindLater
+        : s.planIfMissed,
+  };
+}
+
+function lookupForProblem(itinerary: Itinerary, problem: JourneyProblem): MissedLookup | null {
+  const s = t();
+  if (problem.change) {
+    const lookup = lookupForChange(itinerary, problem.change);
+    return (
+      lookup && { ...lookup, ask: problem.kind === 'cancelled' ? s.planFindOther : s.planFindLater }
+    );
+  }
+  const gone = itinerary.legs[problem.legIndex];
+  const after = gone.from.scheduled ?? gone.from.actual;
+  return (
+    after && {
+      key: `${journeyIdentity(itinerary)}#0`,
+      from: gone.from,
+      after,
+      gone,
+      ask: s.planFindOther,
+    }
+  );
+}
+
 /**
  * What the rider would take instead. It costs a routing request, so it is asked
  * for by hand, one change at a time, and never for a journey merely listed.
  */
-function missedBlock(itinerary: Itinerary, change: Interchange): HTMLElement {
+function missedBlock(itinerary: Itinerary, lookup: MissedLookup): HTMLElement {
   const block = el('div', 'missed');
-  block.dataset.missed = `${journeyIdentity(itinerary)}#${change.number}`;
-  fillMissed(block, itinerary, change);
+  block.dataset.missed = lookup.key;
+  block.dataset.keep = `missed:${lookup.key}`;
+  const entry = missed.get(lookup.key);
+  // New times ask a new question; an answer to the old one would mislead.
+  if (entry && entry.after !== lookup.after.getTime()) {
+    if (entry.status === 'loading') entry.ac.abort();
+    missed.delete(lookup.key);
+  }
+  fillMissed(block, itinerary, lookup);
   return block;
 }
 
-function fillMissed(block: HTMLElement, itinerary: Itinerary, change: Interchange): void {
+function fillMissed(block: HTMLElement, itinerary: Itinerary, lookup: MissedLookup): void {
   const s = t();
-  const key = block.dataset.missed!;
-  const entry = missed.get(key);
+  const entry = missed.get(lookup.key);
   // One live region for the life of the block: a screen reader speaks a change
   // to it, and often says nothing of a region that arrives already filled.
   let out = block.querySelector<HTMLElement>('.missed-text');
@@ -1697,18 +1928,18 @@ function fillMissed(block: HTMLElement, itinerary: Itinerary, change: Interchang
   block.querySelector('.missed-ask')?.remove();
   if (!entry || entry.status === 'error') {
     if (entry) out.textContent = s.planFailed;
-    const ask = el('button', 'plan-page missed-ask', entry ? s.planTryAgain : s.planIfMissed);
+    const ask = el('button', 'missed-ask', entry ? s.planTryAgain : lookup.ask);
     ask.type = 'button';
-    ask.onclick = () => askMissed(key, itinerary, change);
+    ask.onclick = () => askMissed(itinerary, lookup);
     block.appendChild(ask);
   } else if (entry.status === 'loading') out.textContent = s.planLoading;
   else {
-    out.appendChild(el('strong', '', s.planIfMissed));
-    out.appendChild(el('span', '', missedText(itinerary, change, entry.next)));
+    if (lookup.ask === s.planIfMissed) out.appendChild(el('strong', '', s.planIfMissed));
+    out.appendChild(el('span', '', missedText(itinerary, lookup, entry.next)));
   }
 }
 
-function missedText(itinerary: Itinerary, change: Interchange, next: Itinerary | null): string {
+function missedText(itinerary: Itinerary, lookup: MissedLookup, next: Itinerary | null): string {
   const s = t();
   const legs = next?.legs.filter((l) => l.transit) ?? [];
   const first = legs[0];
@@ -1718,8 +1949,7 @@ function missedText(itinerary: Itinerary, change: Interchange, next: Itinerary |
   const later = Math.round((next.end.getTime() - itinerary.end.getTime()) / 60000);
   const last = next.legs[next.legs.length - 1];
   // The router may send the rider elsewhere to board: then say where, and how.
-  const elsewhere =
-    first.from.name && stationKey(first.from.name) !== stationKey(change.departure.name);
+  const elsewhere = first.from.name && stationKey(first.from.name) !== stationKey(lookup.from.name);
   const access = next.legs.slice(0, next.legs.indexOf(first));
   const reach = access.reduce((sum, leg) => sum + leg.seconds, 0);
   return [
@@ -1742,33 +1972,34 @@ function missedText(itinerary: Itinerary, change: Interchange, next: Itinerary |
     .join(' ');
 }
 
-function askMissed(key: string, itinerary: Itinerary, change: Interchange): void {
+function askMissed(itinerary: Itinerary, lookup: MissedLookup): void {
   const state = host.state;
-  const { departure } = change;
-  const after = earliestAfterMissed(change);
-  if (!state.to || !after) return;
+  const { key, from, gone } = lookup;
+  if (!state.to) return;
+  const asked = lookup.after.getTime();
+  // On a journey under way, what left before this minute is gone as well.
+  const now = new Date();
+  const minute = Math.floor(now.getTime() / 60_000) * 60_000;
+  const after = new Date(isCurrent(itinerary, now) ? Math.max(asked, minute) : asked);
   const ac = new AbortController();
-  missed.set(key, { status: 'loading', ac });
+  missed.set(key, { status: 'loading', ac, after: asked });
   const update = () => {
     for (const block of mount?.querySelectorAll<HTMLElement>('.missed') ?? []) {
       if (block.dataset.missed !== key) continue;
       const hadFocus = block.contains(document.activeElement);
-      fillMissed(block, itinerary, change);
+      fillMissed(block, itinerary, lookup);
       // The button that had focus is gone; keep the keyboard where the answer is.
-      if (hadFocus) {
-        block.tabIndex = -1;
-        (block.querySelector('button') ?? block).focus({ preventScroll: true });
-      }
+      if (hadFocus) focusMissed(block);
     }
   };
   update();
   plan(
     {
       from: {
-        name: departure.name,
-        lat: departure.lat,
-        lon: departure.lon,
-        stopId: departure.stopId,
+        name: from.name,
+        lat: from.lat,
+        lon: from.lon,
+        stopId: from.stopId,
         area: '',
         kind: 'STOP',
       },
@@ -1783,9 +2014,8 @@ function askMissed(key: string, itinerary: Itinerary, change: Interchange): void
   )
     .then((r) => {
       if (ac.signal.aborted) return;
-      const gone = itinerary.legs[change.departureIndex];
       const next = nextAfterMissed(r.itineraries, gone, after);
-      missed.set(key, { status: 'done', next });
+      missed.set(key, { status: 'done', next, after: asked });
       update();
       void fillPlatforms(next ? [next] : []).then((found) => {
         if (!found || ac.signal.aborted) return;
@@ -1795,9 +2025,14 @@ function askMissed(key: string, itinerary: Itinerary, change: Interchange): void
     })
     .catch(() => {
       if (ac.signal.aborted) return;
-      missed.set(key, { status: 'error' });
+      missed.set(key, { status: 'error', after: asked });
       update();
     });
+}
+
+function focusMissed(block: HTMLElement): void {
+  block.tabIndex = -1;
+  (block.querySelector('button') ?? block).focus({ preventScroll: true });
 }
 
 function fareBadgeText(fare: FareDisplay): string {
@@ -2040,9 +2275,17 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
         saveSavedJourneys(savedJourneys);
         redraw();
       };
-      actions.appendChild(saveBtn);
+      actions.append(ageNote(itinerary), saveBtn);
       wrap.appendChild(actions);
     }
+
+    const problems = journeyProblems(itinerary, view.interchanges);
+    // The banner carries the way out of the first problem, so its card need not.
+    const alertLookup = problems.length ? lookupForProblem(itinerary, problems[0]) : null;
+    if (problems.length) wrap.appendChild(journeyAlert(itinerary, problems, alertLookup));
+    const nowBox = el('div', 'journey-now');
+    nowBox.hidden = true;
+    wrap.appendChild(nowBox);
 
     const list = el('ul', 'leg-list');
     const legRelByIndex = new Map(reliability?.legs.map((l) => [l.legIndex, l]) ?? []);
@@ -2054,26 +2297,46 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
     );
     for (const leg of view.legs) {
       if (transferWalks.has(leg.index)) continue;
-      list.appendChild(legDetail(leg, legRelByIndex.get(leg.index)));
+      list.appendChild(
+        legDetail(
+          leg,
+          leg.index < itinerary.legs.length - 1,
+          !leg.leg.transit && !!itinerary.legs[leg.index - 1]?.transit,
+          foldKey(itinerary, `stops:${leg.index}`),
+          legRelByIndex.get(leg.index),
+        ),
+      );
       const change = view.interchanges.find((c) => c.arrivalIndex === leg.index);
-      if (change)
-        list.appendChild(interchangeDetail(itinerary, change, transferRelByNum.get(change.number)));
+      if (change) {
+        const lookup = lookupForChange(itinerary, change);
+        list.appendChild(
+          interchangeDetail(
+            itinerary,
+            change,
+            lookup?.key === alertLookup?.key ? null : lookup,
+            transferRelByNum.get(change.number),
+          ),
+        );
+      }
     }
     // The arrival has no leg of its own, and a journey that does not say when
     // it ends is not an itinerary.
     const last = itinerary.legs[itinerary.legs.length - 1];
     if (last) {
       const end = el('li', 'leg leg-end');
-      end.append(
-        el('span', 'leg-time', last.to.actual ? clockAt(last.to.actual, last.to.tz) : ''),
-        el('span', 'leg-mark leg-mark-end'),
-        el('div', 'leg-body', resolvePlaceName(last.to.name, host.state.to?.name)),
-      );
+      // A walk from the last stop runs as late as the service before it.
+      const service = [...itinerary.legs].reverse().find((l) => l.transit);
+      const live = !!service?.realTime && !service.cancelled;
+      const name = resolvePlaceName(last.to.name, host.state.to?.name);
+      const body = el('div', 'leg-body');
+      body.appendChild(stopLine(name, last.to, live, last.transit ? last : null));
+      end.append(timeCell(last.to, live), el('span', 'leg-mark leg-mark-end'), body);
       list.appendChild(end);
     }
     wrap.appendChild(list);
     if (!itinerary.direct) {
       const instructions = el('details', 'journey-instructions');
+      keepFold(instructions, foldKey(itinerary, 'colours'));
       instructions.append(
         el('summary', '', s.planRouteInstructions),
         el('p', 'journey-colour-note', s.planJourneyColours),
@@ -2288,6 +2551,8 @@ function buildSavedJourneys(): HTMLElement | null {
     openBtn.onclick = () => openSavedJourney(entry, 'open');
 
     openBtn.appendChild(el('span', 'plan-saved-route', routeLabel));
+    if (start <= now && now <= end)
+      openBtn.appendChild(el('span', 'plan-saved-now', s.planUnderWay));
 
     const whenRow = el('span', 'plan-saved-when');
     const day = dayLabel(start, now, entry.summary.startTz);
@@ -2365,6 +2630,7 @@ function redraw(): void {
   const refreshFocused = !!mount.querySelector('.plan-refresh:focus, .plan-retry:focus');
   const bahnCardFocused = !!mount.querySelector('.plan-bahncard:focus');
   const fareFocused = !!mount.querySelector('.plan-fare:focus');
+  const kept = keptKey(document.activeElement);
   const focusedChip = [...mount.querySelectorAll('.plan-options .chip')].findIndex(
     (chip) => chip === document.activeElement,
   );
@@ -2469,6 +2735,359 @@ function redraw(): void {
     input?.focus({ preventScroll: true });
     if (input) input.setSelectionRange(focused.selectionStart, focused.selectionEnd);
   }
+  if (kept) focusKept(kept);
+  syncNow();
+}
+
+// ---------------------------------------------------------------------------
+// The open journey as time passes
+// ---------------------------------------------------------------------------
+
+/** What stands for an element across a redraw. */
+const keptKey = (node: Element | null): string | undefined =>
+  mount?.contains(node) ? node?.closest<HTMLElement>('[data-keep]')?.dataset.keep : undefined;
+
+const findKept = (key: string) =>
+  mount?.querySelector<HTMLElement>(`[data-keep="${CSS.escape(key)}"]`) ?? null;
+
+function focusKept(key: string): void {
+  const target = findKept(key);
+  if (target?.classList.contains('missed')) focusMissed(target);
+  else target?.focus({ preventScroll: true });
+}
+
+/** Run something that changes the list without what is being read moving away. */
+function keepingPlace(change: () => void): void {
+  let scroller = mount?.parentElement ?? null;
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+    scroller = scroller.parentElement;
+  const view = scroller?.getBoundingClientRect();
+  const inView = (node: HTMLElement) => {
+    const { top, height } = node.getBoundingClientRect();
+    return height > 0 && !!view && top >= view.top && top < view.bottom;
+  };
+  // What has the keyboard is what is being read; else whatever is topmost.
+  const nodes = [...(mount?.querySelectorAll<HTMLElement>('[data-keep]') ?? [])].filter(inView);
+  const anchor = nodes.find((node) => node.contains(document.activeElement)) ?? nodes[0];
+  const key = anchor?.dataset.keep;
+  const before = anchor?.getBoundingClientRect().top;
+  change();
+  // At the very top there is nothing above to be pushed away by.
+  if (!scroller || !scroller.scrollTop || !key || before === undefined) return;
+  const after = findKept(key)?.getBoundingClientRect().top;
+  // Writing even the same offset would stop a scroll that is still gliding.
+  if (after !== undefined && Math.abs(after - before) >= 1) scroller.scrollTop += after - before;
+}
+
+const openItinerary = (): Itinerary | null =>
+  status === 'idle' && expanded !== null ? (result?.itineraries[expanded] ?? null) : null;
+
+const ageOf = (itinerary: Itinerary): Date =>
+  updatedAt.get(itinerary) ?? result?.fetchedAt ?? new Date();
+
+/** How old the times are, and a way to ask again. Filled in by `syncAge`. */
+function ageNote(itinerary: Itinerary): HTMLElement {
+  const box = el('div', 'journey-age');
+  box.appendChild(el('span', 'journey-age-text'));
+  const button = el('button', 'journey-update', t().planUpdate);
+  button.type = 'button';
+  button.dataset.keep = 'update';
+  button.setAttribute('aria-label', t().planUpdateLabel);
+  button.onclick = () => refreshOpen(true);
+  box.appendChild(button);
+  syncAge(box, itinerary, new Date());
+  return box;
+}
+
+function syncAge(box: Element, itinerary: Itinerary, now: Date): void {
+  const s = t();
+  const text = box.querySelector('.journey-age-text')!;
+  const button = box.querySelector<HTMLButtonElement>('.journey-update')!;
+  const loading = refreshing?.itinerary === itinerary;
+  const failed = failedRefresh?.itinerary === itinerary;
+  const minutes = Math.floor((now.getTime() - ageOf(itinerary).getTime()) / 60_000);
+  const said = loading
+    ? s.planUpdating
+    : [failed ? s.planUpdateFailed : '', s.planUpdated(minutes)].filter(Boolean).join(' ');
+  if (text.textContent !== said) text.textContent = said;
+  // Kept focusable while it works, so the keyboard does not lose its place.
+  button.setAttribute('aria-disabled', String(loading));
+  button.hidden = !canRefresh(itinerary, now);
+}
+
+/** Speaks from outside the list, which a redraw empties. */
+let announcer: HTMLElement | null = null;
+function say(text: string): void {
+  if (!announcer) {
+    announcer = el('div', 'sr-only');
+    announcer.setAttribute('role', 'status');
+    document.body.appendChild(announcer);
+  }
+  announcer.textContent = text;
+}
+
+/** The step the rider is on, for telling a new one from the same one a minute later. */
+let saidStep = '';
+
+/**
+ * Lay the present moment over the open journey: how old its times are, the next
+ * thing to do, and which steps are behind. Costs no request, so it runs on a clock.
+ */
+function syncNow(ticking = false): void {
+  const itinerary = openItinerary();
+  const wrap = mount?.querySelector<HTMLElement>('.itin-wrap.open');
+  if (!itinerary || !wrap) {
+    saidStep = '';
+    return;
+  }
+  const s = t();
+  const now = new Date();
+  const age = wrap.querySelector('.journey-age');
+  if (age) syncAge(age, itinerary, now);
+
+  const over = now.getTime() > itinerary.end.getTime() + LIVE_BEHIND;
+  const alert = wrap.querySelector<HTMLElement>('.journey-alert');
+  // Nothing to be done any more about a journey long finished.
+  if (alert) alert.hidden = over;
+
+  const step = isCurrent(itinerary, now) ? journeyNow(itinerary, now) : null;
+  const box = wrap.querySelector<HTMLElement>('.journey-now');
+  // A broken journey has no next step to give; the banner leads on from there.
+  const words = step && step.phase !== 'broken' ? nowWords(itinerary, step, now) : null;
+  if (box) {
+    box.hidden = !words;
+    if (words) {
+      if (!box.childElementCount)
+        box.append(el('strong', 'journey-now-lead'), el('span', 'journey-now-detail'));
+      const [lead, detail] = box.children;
+      if (lead.textContent !== words.lead) lead.textContent = words.lead;
+      if (detail.textContent !== words.detail) detail.textContent = words.detail;
+    }
+  }
+
+  const key = step ? `${journeyIdentity(itinerary)}#${step.phase}#${step.legIndex}` : '';
+  if (ticking && key && key !== saidStep && words) say(words.lead);
+  saidStep = key;
+
+  const started = !!step && (step.done > 0 || !['leave', 'board'].includes(step.phase));
+  for (const row of wrap.querySelectorAll<HTMLElement>('.leg-list > li')) {
+    const leg = row.dataset.leg === undefined ? null : Number(row.dataset.leg);
+    const change = row.dataset.change === undefined ? null : Number(row.dataset.change);
+    const atChange = step?.change?.number ?? null;
+    const current =
+      !!step &&
+      step.phase !== 'over' &&
+      (atChange !== null ? change === atChange : leg !== null && leg === step.legIndex);
+    // A finished journey is all read alike, so none of it is dimmed.
+    const done =
+      started &&
+      step.phase !== 'over' &&
+      !current &&
+      (leg !== null
+        ? leg < step.done
+        : change !== null &&
+          (journeyView(itinerary).interchanges[change - 1]?.departureIndex ?? Infinity) <=
+            step.done);
+    row.classList.toggle('is-now', current);
+    row.classList.toggle('is-done', done);
+    if (current) row.setAttribute('aria-current', 'step');
+    else row.removeAttribute('aria-current');
+    let tag = row.querySelector<HTMLElement>('.step-tag');
+    if (!current && !done) tag?.remove();
+    else {
+      if (!tag) {
+        tag = el('span', 'step-tag');
+        // Under the time of a leg, whose other columns are taken.
+        if (leg === null) row.prepend(tag);
+        else row.querySelector('.leg-time')?.append(tag);
+      }
+      tag.classList.toggle('sr-only', done);
+      const label = done ? s.planDoneTag : s.planNowTag;
+      if (tag.textContent !== label) tag.textContent = label;
+    }
+  }
+}
+
+/** The next thing to do in a few words, and what goes with it. */
+function nowWords(
+  itinerary: Itinerary,
+  step: JourneyNow,
+  now: Date,
+): { lead: string; detail: string } | null {
+  const s = t().planNow;
+  const { legs } = itinerary;
+  const clock = (place: LegPlace) => {
+    const at = place.actual ?? place.scheduled;
+    return at ? clockAt(at, place.tz) : t().planTimeUnknown;
+  };
+  const platform = (place: LegPlace) =>
+    place.track ? `, ${platformText(place.track, place)}` : '';
+  const last = legs[legs.length - 1];
+  if (step.phase === 'over') return last ? { lead: s.over(clock(last.to)), detail: '' } : null;
+  const leg = step.legIndex === null ? null : legs[step.legIndex];
+  if (!leg) return null;
+
+  const minutes = step.until
+    ? Math.floor(step.until.getTime() / 60_000) - Math.floor(now.getTime() / 60_000)
+    : null;
+  const countdown =
+    minutes === null ? '' : minutes < 1 ? s.now : s.in(formatDuration(minutes * 60));
+  const live = leg.transit && leg.realTime;
+  const note = leg.transit && !live ? s.planned : '';
+  const nextService = legs.find((l, i) => i > step.legIndex! && l.transit);
+  let lead: string;
+  let rest: string[];
+  switch (step.phase) {
+    case 'leave':
+      lead = s.leave(clock(leg.from));
+      rest = [
+        (isBike(leg) ? s.cycleTo : s.walkTo)(placeName(leg.to.name)),
+        nextService ? s.thenBoard(lineName(nextService), clock(nextService.from)) : '',
+      ];
+      break;
+    case 'street':
+      lead = (isBike(leg) ? s.cycleTo : s.walkTo)(placeName(leg.to.name));
+      rest = [
+        s.by(clock(leg.to)),
+        nextService
+          ? s.thenBoard(lineName(nextService), clock(nextService.from)) + platform(nextService.from)
+          : '',
+      ];
+      break;
+    case 'board':
+      lead = s.board(lineName(leg), clock(leg.from)) + platform(leg.from);
+      rest = [
+        s.at(placeName(leg.from.name)),
+        leg.headsign ? s.towards(placeName(leg.headsign)) : '',
+      ];
+      break;
+    case 'change': {
+      const { change } = step;
+      const walk = change?.walkingSeconds ?? 0;
+      const arrived = change?.arrival.actual ?? change?.arrival.scheduled;
+      const walking = !!arrived && now.getTime() < arrived.getTime() + walk * 1000;
+      lead = s.change(lineName(leg), clock(leg.from)) + platform(leg.from);
+      rest = [
+        walking && walk
+          ? s.walkFirst(formatDuration(walk), placeName(leg.from.name))
+          : s.at(placeName(leg.from.name)),
+      ];
+      break;
+    }
+    default: {
+      lead = s.getOff(placeName(leg.to.name), clock(leg.to)) + platform(leg.to);
+      const change = journeyView(itinerary).interchanges.find(
+        (c) => c.arrivalIndex === step.legIndex,
+      );
+      const onwards = change ? legs[change.departureIndex] : null;
+      // Not promised once it no longer works; the banner says why.
+      const works = onwards && !onwards.cancelled && changeRoom(change!) !== 'gone';
+      rest = [
+        onwards
+          ? works
+            ? s.thenChange(lineName(onwards), clock(onwards.from))
+            : ''
+          : step.legIndex! < legs.length - 1
+            ? s.thenWalk(placeName(last.to.name))
+            : s.lastStop,
+      ];
+    }
+  }
+  return { lead, detail: [countdown, ...rest, note].filter(Boolean).join('. ') + '.' };
+}
+
+/**
+ * Ask how the open journey is running. Unasked, only on coming back to the page,
+ * only near its time, and only once its times are stale; never two at once. The
+ * list, the scroll and the keyboard stay put, and a failure leaves the old times
+ * standing with their age beside them.
+ */
+function refreshOpen(asked = false): void {
+  const itinerary = openItinerary();
+  if (!itinerary) return;
+  const now = new Date();
+  // One cut off by the phone going to sleep is past its time, whether or not the
+  // timer that ends it has run yet.
+  if (refreshing?.itinerary === itinerary && now.getTime() - refreshing.at < REFRESH_LIMIT) return;
+  if (!canRefresh(itinerary, now)) return;
+  if (!asked) {
+    if (now.getTime() - ageOf(itinerary).getTime() < STALE_AFTER) return;
+    if (failedRefresh?.itinerary === itinerary && now.getTime() - failedRefresh.at < RETRY_AFTER)
+      return;
+  }
+  refreshing?.ac.abort();
+  const ac = new AbortController();
+  const current = { itinerary, ac, at: now.getTime() };
+  refreshing = current;
+  failedRefresh = null;
+  // A request that never ends would stand in the way of every later one.
+  const timeout = window.setTimeout(() => ac.abort(), REFRESH_LIMIT);
+  syncNow();
+  refreshJourney(itinerary, now, ac.signal)
+    .then((next) => {
+      if (refreshing !== current) return;
+      refreshing = null;
+      const before = problemTexts(itinerary);
+      updatedAt.set(next, new Date());
+      if (!replaceItinerary(itinerary, next)) return;
+      // Afterwards, so that a slow second source never holds up the times.
+      void refreshPlatforms(next, new Date()).then((filled) => {
+        // An update since then will bring its own.
+        if (!filled || refreshing?.itinerary === next) return;
+        updatedAt.set(filled, ageOf(next));
+        if (replaceItinerary(next, filled)) host.onPlatformsUsed();
+      });
+      const broke = problemTexts(next).filter((text) => !before.includes(text));
+      if (broke.length) say(broke.join(' '));
+      else if (asked) say(t().planUpdateDone);
+    })
+    .catch(() => {
+      // Superseded by a newer request, which has taken the slot.
+      if (refreshing !== current) return;
+      refreshing = null;
+      failedRefresh = { itinerary, at: Date.now() };
+      syncNow();
+      if (asked) say(t().planUpdateFailed);
+    })
+    .finally(() => window.clearTimeout(timeout));
+}
+
+/** Put newer times in a journey's place in the list; false if it is gone from there. */
+function replaceItinerary(old: Itinerary, next: Itinerary): boolean {
+  const index = result?.itineraries.indexOf(old) ?? -1;
+  if (!result || index < 0) return false;
+  result = { ...result, itineraries: result.itineraries.map((it) => (it === old ? next : it)) };
+  if (host.state.selected === index) host.onItineraryTimes(next);
+  keepingPlace(redraw);
+  return true;
+}
+
+const problemTexts = (itinerary: Itinerary): string[] =>
+  journeyProblems(itinerary, journeyView(itinerary).interchanges).map((problem) =>
+    problemText(itinerary, problem),
+  );
+
+let watching = false;
+/** Often enough that a minute is never shown long after it has passed. */
+const TICK = 10_000;
+
+function watchClock(): void {
+  if (watching) return;
+  watching = true;
+  const tick = () => {
+    if (!document.hidden && openItinerary()) keepingPlace(() => syncNow(true));
+  };
+  window.setInterval(tick, TICK);
+  const back = () => {
+    if (document.hidden) return;
+    tick();
+    refreshOpen();
+  };
+  document.addEventListener('visibilitychange', back);
+  // A page restored from the back-forward cache may only say so here.
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) back();
+  });
 }
 
 /**
@@ -2493,6 +3112,7 @@ export function renderPlanner(container: HTMLElement, h: PlannerHost): void {
   mount = container;
   bahnCard = loadBahnCard();
   savedJourneys = loadSavedJourneys();
+  watchClock();
   redraw();
 }
 

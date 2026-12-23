@@ -3533,11 +3533,285 @@ body.chrome-hidden .map-tools {
   gap: 6px;
   padding-top: 8px;
 }
+/* The leg's bar runs on to where it arrives. */
+.leg.has-arrival {
+  grid-template-rows: 1fr auto;
+}
+.leg.has-arrival > .leg-mark {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
 .leg-time {
+  display: flex;
+  flex-direction: column;
   font-size: 13px;
-  color: var(--muted);
+  line-height: 1.3;
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
-  padding-top: 2px;
+  padding-top: 1px;
+}
+.leg-time s {
+  color: var(--muted);
+}
+.leg-clock.is-onTime,
+.leg-status.is-onTime {
+  color: #1d6b35;
+}
+.leg-clock.is-early,
+.leg-status.is-early {
+  color: #7a5800;
+}
+.leg-clock.is-late,
+.leg-status.is-late {
+  color: #8f2020;
+}
+.leg-stop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 8px;
+  margin-bottom: 4px;
+}
+.leg-stop > .leg-place {
+  flex: 1;
+  min-width: 55%;
+  margin: 0;
+}
+.leg-status {
+  flex-basis: 100%;
+  font-size: 12px;
+  font-weight: 600;
+}
+.leg-arrival {
+  align-self: start;
+}
+.leg-arrival > .leg-stop {
+  margin-bottom: 0;
+}
+.platform {
+  flex-shrink: 0;
+  max-width: 100%;
+  padding: 1px 6px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.platform > strong {
+  font-weight: 700;
+}
+.platform.is-changed {
+  border-color: #a52a12;
+  background: #fbe3e3;
+  color: #8f2020;
+}
+.platform-was {
+  font-size: 12px;
+}
+.platform.is-missing {
+  padding-inline: 0;
+  border-color: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.leg-stops > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  font-size: 13px;
+  color: var(--accent);
+  list-style: none;
+}
+.leg-stops > summary::-webkit-details-marker {
+  display: none;
+}
+.leg-stops > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.leg-stops[open] > summary .plan-disclosure-chevron {
+  transform: rotate(180deg);
+}
+.leg-stop-list {
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+  font-size: 13px;
+}
+.leg-stop-list > li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+}
+.leg-stop-list .leg-time {
+  flex: 0 0 38px;
+}
+.leg-stop-name {
+  min-width: 0;
+}
+.is-cancelled > .leg-stop-name {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+/* --- the journey as it runs ----------------------------------------------- */
+
+.journey-age {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin-right: auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.journey-update,
+.missed-ask {
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.journey-update[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+}
+.journey-update:focus-visible,
+.missed-ask:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.journey-alert {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 4px 8px;
+  margin: 0 9px 9px;
+  padding: 9px 10px;
+  border: 1px solid #a52a12;
+  border-radius: 6px;
+  background: #fbe3e3;
+  color: #8f2020;
+}
+.journey-alert-text > p {
+  margin: 0 0 2px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.journey-alert > .missed {
+  grid-column: 2;
+  padding: 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+.journey-alert .missed-ask {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid #a52a12;
+  border-radius: 4px;
+  background: var(--panel);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.journey-alert .missed-ask:hover {
+  border-color: var(--accent);
+}
+
+.journey-now {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 9px 9px;
+  padding: 9px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: #edf4fc;
+}
+.journey-now-lead {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
+}
+.journey-now-detail {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.step-tag:not(.sr-only) {
+  align-self: flex-start;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.leg-time > .step-tag:not(.sr-only) {
+  margin-top: 3px;
+}
+.interchange > .step-tag:not(.sr-only) {
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-radius: 0 0 0 3px;
+}
+.leg.is-now {
+  margin-top: 8px;
+  padding-bottom: 6px;
+  border-radius: 6px;
+  background: #edf4fc;
+}
+.interchange.is-now {
+  border-color: var(--accent);
+}
+/* Quieter by colour, not by opacity, so that finished steps still read. */
+.is-done :is(.leg-time, .leg-clock, .leg-status, .leg-place, .leg-dest, .interchange-lead) {
+  color: var(--muted);
+}
+.is-done :is(.leg-place, .interchange-lead, .platform > strong) {
+  font-weight: 400;
+}
+.is-done :is(.platform, .interchange-number) {
+  border-color: var(--grey);
+  color: var(--muted);
+}
+.is-done :is(.badge, .leg-mark) {
+  filter: saturate(0.35);
+}
+/* A change that is behind has nothing left to warn about or to miss. */
+.leg-list > .interchange.is-done {
+  border-color: var(--grey);
+}
+.interchange.is-done > .missed,
+.interchange.is-done .interchange-head > svg {
+  display: none;
+}
+
+.plan-saved-now {
+  align-self: flex-start;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
 }
 
 /* Journey-leg colour shared by the map stroke and sidebar badge. */
@@ -3781,7 +4055,31 @@ body.chrome-hidden .map-tools {
   border: 1px solid var(--grey);
   border-radius: 6px;
   background: var(--panel);
+  position: relative;
   overflow: hidden;
+}
+.interchange.is-compact {
+  display: flex;
+  align-items: stretch;
+}
+.interchange.is-compact > .interchange-select {
+  flex: 1;
+  min-width: 0;
+}
+.interchange.is-tight {
+  border-color: #7a5800;
+}
+.interchange.is-tight .interchange-head {
+  color: #7a5800;
+}
+.interchange.is-bad {
+  border-color: #a52a12;
+}
+.interchange.is-bad .interchange-head {
+  color: #8f2020;
+}
+.interchange-head > svg {
+  flex-shrink: 0;
 }
 
 .interchange:hover {
@@ -3839,30 +4137,13 @@ body.chrome-hidden .map-tools {
   font-variant-numeric: tabular-nums;
 }
 
-.interchange-station {
+.interchange-lead {
   flex: 1;
   min-width: 0;
   font-size: 13px;
   font-weight: 600;
-  line-height: 1.25;
-  overflow-wrap: break-word;
-}
-
-.interchange-gap {
-  flex-shrink: 0;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--ground);
-  color: var(--ink);
-  font-size: 11px;
-  font-weight: 600;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.interchange-gap.is-gone {
-  background: #fbe3e3;
-  color: #8f2020;
 }
 
 .interchange-transfer {
@@ -3888,36 +4169,19 @@ body.chrome-hidden .map-tools {
   text-align: right;
 }
 
-.interchange-end-time {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  font-size: 13px;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-}
-
-.interchange-end.is-dep .interchange-end-time {
-  align-items: flex-end;
-}
-
 .interchange-end-label {
   color: var(--muted);
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 12px;
 }
 
-.interchange-end-clock {
+.interchange-end .leg-time {
+  flex-flow: row wrap;
+  gap: 0 5px;
+  padding: 0;
   font-weight: 600;
-  color: var(--ink);
 }
-
-.interchange-end-place {
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 1.2;
-  overflow-wrap: anywhere;
+.interchange-end.is-dep .leg-time {
+  justify-content: flex-end;
 }
 
 .interchange-arrow {
@@ -3926,40 +4190,18 @@ body.chrome-hidden .map-tools {
   line-height: 1;
 }
 
-.interchange-platform {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  padding: 1px 6px;
-  border: 1px solid var(--grey);
-  border-radius: 3px;
-  background: var(--panel);
-  color: var(--ink);
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-  overflow-wrap: break-word;
-}
-
-.interchange-platform.is-changed {
-  border-color: #a52a12;
-  background: #fbe3e3;
-  color: #8f2020;
-}
-
-.interchange-platform-was {
-  font-size: 10px;
-  color: #8f2020;
-  line-height: 1.2;
-}
-
 .interchange-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
   font-size: 12px;
+}
+.is-compact .interchange-meta {
+  padding-left: 29px;
+}
+.interchange-was {
+  color: var(--muted);
 }
 
 .interchange-same-platform {
@@ -4000,10 +4242,27 @@ body.chrome-hidden .map-tools {
 }
 
 .missed {
-  padding: 6px 8px;
-  border-top: 1px solid var(--ground);
-  background: color-mix(in srgb, var(--ground) 45%, var(--panel));
+  padding: 0 8px 4px 37px;
   font-size: 12px;
+}
+/* On a card with nothing to say, the way out sits at the end of its line. */
+.is-compact > .missed {
+  flex: none;
+  align-self: center;
+  max-width: 45%;
+  padding: 0 8px;
+}
+.is-compact:has(.missed-text:not(:empty)) {
+  flex-direction: column;
+}
+.is-compact:has(.missed-text:not(:empty)) > .missed {
+  align-self: stretch;
+  max-width: none;
+  padding: 0 8px 6px 37px;
+}
+.missed:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .missed-text > * {
   display: block;
@@ -4011,13 +4270,12 @@ body.chrome-hidden .map-tools {
 .missed-text:not(:empty) {
   margin-bottom: 4px;
 }
-.missed-ask {
-  min-height: 30px;
-  padding: 3px 9px;
-  font-size: 12px;
-}
 @media (pointer: coarse) {
-  .missed-ask {
+  .missed-ask,
+  .journey-alert .missed-ask,
+  .journey-update,
+  .leg-stops > summary {
+    min-width: 44px;
     min-height: 44px;
   }
 }
@@ -4035,6 +4293,8 @@ body.chrome-hidden .map-tools {
 
 .itin-save {
   display: inline-flex;
+  flex-shrink: 0;
+  white-space: nowrap;
   align-items: center;
   gap: 5px;
   min-height: 32px;
