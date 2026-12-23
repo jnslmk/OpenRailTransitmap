@@ -98,7 +98,12 @@ GitHub Pages and rebuilt nightly.
   changes from the station down the road to any station in the county.
   Typing a city name or its beginning highlights its main railway station
   (for example, `Braunsch` offers Braunschweig Hbf), when one is available;
-  specific station names and addresses retain their own matches. Up/Down arrows
+  specific station names and addresses retain their own matches. Focusing an
+  empty From or To field offers current location, picking a point on the map,
+  and browser-local recent trips and places (clearable anytime) below both
+  fields so the destination stays visible. Right-clicking (desktop) or holding
+  (touch) any point on the map drops an adjustable pin with **From here** and
+  **To here**. Up/Down arrows
   move the highlighted suggestion, and Enter selects it directly—even if the
   search is still loading. The selected field stays focused after Enter, so
   typing can continue without clicking it again. On a phone, choosing the second
@@ -134,8 +139,10 @@ GitHub Pages and rebuilt nightly.
   so rather than inventing a refusal. A plan is a link, itinerary and all. Runs on the
   [Transitous](https://transitous.org) MOTIS API; see
   [`docs/buses-and-routing.md`](docs/buses-and-routing.md).
-- **Search, mode and operator filters**, and deep-linkable URLs that restore
-  position, filters and selection.
+- **Unified search, mode and operator filters**, and deep-linkable URLs that
+  restore position, filters and selection. The top search covers stations,
+  lines, and debounced Transitous place/address results, with a **Go** button
+  on stations and places to jump straight to directions.
   Selecting a connection hides stops it does not serve; clearing the selection
   restores them, respecting the active mode filters.
 - **A legend of what is actually on screen.** Only modes with lines in the

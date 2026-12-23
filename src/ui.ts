@@ -25,6 +25,7 @@ import {
 import type { ChromeMode, Evidence, Tab, ViewState } from './state.ts';
 import { stopTimetable } from './timetable-view.ts';
 import { renderPlanner, type PlannerHost } from './planner.ts';
+import { geocode, type Place } from './routing.ts';
 import {
   workIntervals,
   endMoved,
@@ -71,6 +72,10 @@ export interface ChromeOptions {
   onOpenClosure: (record: ClosureRecord) => void;
   /** Fly to a station and open its inspector. */
   onOpenStation: (station: StationRecord) => void;
+  /** Fly to a geocoded place and offer From here / To here. */
+  onOpenPlace: (place: Place) => void;
+  /** Open Plan with this place as the destination. */
+  onDirectionsTo: (place: Place) => void;
   loadSearchStations: () => Promise<void>;
   searchStations: (q: string) => StationRecord[] | null;
   nationwideStations: () => boolean;
@@ -886,6 +891,7 @@ function buildSidebar() {
   };
   input.oninput = () => {
     window.clearTimeout(timer);
+    cancelPlaceSearch();
     refreshSearch = () => {};
     results.replaceChildren();
     const searching = input.value.trim().length >= 2;
@@ -1448,15 +1454,65 @@ function lineRow(l: LineRecord, station?: string): HTMLElement {
   return row;
 }
 
+let placeSearchTimer: number | undefined;
+let placeSearchAbort: AbortController | null = null;
+
+function cancelPlaceSearch() {
+  window.clearTimeout(placeSearchTimer);
+  placeSearchTimer = undefined;
+  placeSearchAbort?.abort();
+  placeSearchAbort = null;
+}
+
+function stationToPlace(st: StationRecord): Place {
+  return {
+    name: st.name,
+    lat: st.at[1],
+    lon: st.at[0],
+    stopId: st.stopId || null,
+    area: '',
+    kind: st.stopId ? 'STOP' : 'PLACE',
+  };
+}
+
+function sameSearchSpot(
+  a: { name: string; lat: number; lon: number; stopId: string | null },
+  b: { name: string; lat: number; lon: number; stopId: string | null },
+): boolean {
+  if (a.stopId && b.stopId && a.stopId === b.stopId) return true;
+  const distM =
+    111_000 * Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180));
+  if (distM > 500) return false;
+  const norm = (v: string) =>
+    v
+      .toLowerCase()
+      .replace(/\bhauptbahnhof\b/g, 'hbf')
+      .replace(/[^a-z0-9äöüß]+/g, '');
+  return norm(a.name) === norm(b.name);
+}
+
+function searchResultRow(main: HTMLButtonElement, place: Place): HTMLElement {
+  const s = t();
+  const wrap = el('div', 'search-result-row');
+  const go = el('button', 'search-go', s.searchGo);
+  go.type = 'button';
+  go.setAttribute('aria-label', s.searchGoTo(place.name));
+  go.onclick = () => opts.onDirectionsTo(place);
+  wrap.append(main, go);
+  return wrap;
+}
+
 function runSearch(query: string, container: HTMLElement) {
+  cancelPlaceSearch();
   const q = query.trim();
   if (q.length < 2) return;
   const s = t();
   const lines = matchingLines(opts.registry.lines, q);
   const limit = 6;
-  container.appendChild(lineHeading(`${s.lines} (${lines.length})`));
-  if (!lines.length) container.appendChild(el('p', 'muted', s.noResults));
-  for (const line of lines.slice(0, limit)) container.appendChild(lineRow(line));
+  const lineBox = el('div', 'line-matches');
+  lineBox.appendChild(lineHeading(`${s.lines} (${lines.length})`));
+  if (!lines.length) lineBox.appendChild(el('p', 'muted', s.noResults));
+  for (const line of lines.slice(0, limit)) lineBox.appendChild(lineRow(line));
   if (lines.length > limit) {
     const more = el('details', 'more-services');
     more.appendChild(el('summary', '', s.moreMatches(lines.length - limit)));
@@ -1465,26 +1521,74 @@ function runSearch(query: string, container: HTMLElement) {
         for (const line of lines.slice(limit)) more.appendChild(lineRow(line));
       }
     };
-    container.appendChild(more);
+    lineBox.appendChild(more);
   }
 
-  // Keep the line nodes and disclosure intact while station results arrive.
+  // Keep the line nodes and disclosure intact while station and place results arrive.
   const stops = el('div', 'station-matches');
+  const placesBox = el('div', 'place-matches');
   const lineFirst = !!lines.length && refKey(lines[0].ref).startsWith(refKey(q));
+
+  let geocoded: Place[] | null = null;
+  let geocodeFailed = false;
+
+  const renderPlaceRow = (p: Place): HTMLElement => {
+    const row = el('button', 'line-row');
+    row.type = 'button';
+    row.onclick = () => opts.onOpenPlace(p);
+    const name = el('span', 'line-name', p.name);
+    name.title = p.area ? `${p.name}, ${p.area}` : p.name;
+    row.append(name);
+    if (p.area) row.append(el('span', 'station-match-context muted', p.area));
+    return searchResultRow(row, p);
+  };
+
+  const renderPlaces = (localStations: StationRecord[]) => {
+    const localSpots = localStations.map(stationToPlace);
+    const extraStops = (geocoded ?? []).filter(
+      (p) => p.kind === 'STOP' && !localSpots.some((st) => sameSearchSpot(st, p)),
+    );
+    const nonStops = (geocoded ?? []).filter(
+      (p) => p.kind !== 'STOP' && !localSpots.some((st) => sameSearchSpot(st, p)),
+    );
+    const heading = el(
+      'h2',
+      'station-heading',
+      geocoded ? `${s.placesHeading} (${nonStops.length})` : s.placesHeading,
+    );
+    placesBox.replaceChildren(heading);
+    if (geocodeFailed) {
+      placesBox.appendChild(el('p', 'muted', s.placesUnavailable));
+    } else if (geocoded === null) {
+      placesBox.appendChild(el('p', 'muted', s.searchingPlaces));
+    } else if (!nonStops.length) {
+      placesBox.appendChild(el('p', 'muted', s.noPlaces));
+    } else {
+      for (const p of nonStops.slice(0, 6)) placesBox.appendChild(renderPlaceRow(p));
+    }
+    return extraStops;
+  };
+
   const refresh = () => {
     const stations = opts.searchStations(q);
     const nationwide = opts.nationwideStations();
     stops.toggleAttribute('data-loading', stations === null);
+    const extraStops = renderPlaces(stations ?? []);
+    const totalStops = (stations?.length ?? 0) + extraStops.length;
     const heading = el(
       'h2',
       'station-heading',
       nationwide
-        ? `${s.stationsNationwide}${stations ? ` (${stations.length})` : ''}`
-        : s.stationsNearby,
+        ? `${s.stationsNationwide}${stations ? ` (${totalStops})` : ''}`
+        : extraStops.length
+          ? `${s.stations} (${totalStops})`
+          : s.stationsNearby,
     );
     const previous = document.activeElement;
+    const stopButtons: HTMLButtonElement[] = [];
     const rows = (stations ?? []).map((st) => {
       const row = el('button', 'line-row');
+      row.type = 'button';
       // Not the id: rows drawn before the ids arrive must be found again after.
       row.dataset.stop = `${st.name}@${st.at.join()}`;
       row.onclick = () => opts.onOpenStation(st);
@@ -1508,10 +1612,14 @@ function runSearch(query: string, container: HTMLElement) {
         row.setAttribute('aria-label', `${st.name}, ${context}`);
         if (services && sameRefs) row.title = `${services}, ${location}`;
       } else if (services) row.append(el('span', 'station-match-context muted', services));
-      return row;
+      stopButtons.push(row);
+      return searchResultRow(row, stationToPlace(st));
     });
+    for (const extra of extraStops.slice(0, 4)) {
+      rows.push(renderPlaceRow(extra));
+    }
     const restore = (old: HTMLElement) =>
-      rows.find((row) => row.dataset.stop === old.dataset.stop) ??
+      stopButtons.find((row) => row.dataset.stop === old.dataset.stop) ??
       container.parentElement!.querySelector('input')!;
     if (returnFocus && stops.contains(returnFocus)) returnFocus = restore(returnFocus);
     const focused =
@@ -1519,11 +1627,11 @@ function runSearch(query: string, container: HTMLElement) {
     stops.replaceChildren(heading, ...rows);
     if (!rows.length) {
       const hint =
-        stations === null ? s.loadingStations : nationwide ? s.noResults : s.stationSearchHint;
+        stations === null ? s.loadingStations : nationwide ? s.noStations : s.stationSearchHint;
       stops.appendChild(el('p', 'muted', hint));
     }
-    if (!lineFirst) container.prepend(stops);
-    else container.appendChild(stops);
+    if (lineFirst) container.replaceChildren(lineBox, stops, placesBox);
+    else container.replaceChildren(stops, placesBox, lineBox);
     focused?.focus({ preventScroll: true });
   };
   refreshSearch = refresh;
@@ -1533,6 +1641,24 @@ function runSearch(query: string, container: HTMLElement) {
       if (refreshSearch === refresh) refresh();
     });
   }
+  placeSearchTimer = window.setTimeout(() => {
+    placeSearchTimer = undefined;
+    const ac = new AbortController();
+    placeSearchAbort = ac;
+    geocode(q, ac.signal, 6)
+      .then((places) => {
+        if (ac.signal.aborted || refreshSearch !== refresh) return;
+        placeSearchAbort = null;
+        geocoded = places;
+        refresh();
+      })
+      .catch(() => {
+        if (ac.signal.aborted || refreshSearch !== refresh) return;
+        placeSearchAbort = null;
+        geocodeFailed = true;
+        refresh();
+      });
+  }, 350);
 }
 
 // ---------------------------------------------------------------------------

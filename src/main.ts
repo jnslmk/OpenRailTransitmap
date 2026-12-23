@@ -84,7 +84,13 @@ import {
   type PlannerHost,
   type AlternativeItinerary,
 } from './planner.ts';
-import { BIKE_MODES, type Itinerary, type Place } from './routing.ts';
+import {
+  BIKE_MODES,
+  placeFromLonLat,
+  reverseGeocode,
+  type Itinerary,
+  type Place,
+} from './routing.ts';
 import type { TimetableStation } from './timetable.ts';
 import {
   journeyView,
@@ -2631,8 +2637,249 @@ async function main() {
     ...['route-badges', 'ld-count-badges'].filter((id) => map.getLayer(id)),
   ];
 
+  // --- map point pin (right-click, touch long-press, search place) & pick-on-map ---
+  const mapWrap = map.getContainer();
+  let mapPinMarker: maplibregl.Marker | null = null;
+  let mapPinCard: HTMLElement | null = null;
+  let mapPinAbort: AbortController | null = null;
+  let mapPickBanner: HTMLElement | null = null;
+  let pickTarget: 'from' | 'to' | null = null;
+  let pickPreviousChrome: ChromeMode | null = null;
+  let suppressClickUntil = 0;
+
+  function formatCoordLabel(lon: number, lat: number): string {
+    return `${lat.toFixed(4)}°, ${lon.toFixed(4)}°`;
+  }
+
+  function closeMapPoint() {
+    mapPinAbort?.abort();
+    mapPinAbort = null;
+    mapPinMarker?.remove();
+    mapPinMarker = null;
+    mapPinCard?.remove();
+    mapPinCard = null;
+  }
+
+  function cancelPickOnMap(restoreSheetMode = true) {
+    if (!pickTarget) return;
+    pickTarget = null;
+    map.getContainer().classList.remove('is-picking');
+    mapPickBanner?.remove();
+    mapPickBanner = null;
+    if (restoreSheetMode && pickPreviousChrome && state.chrome === 'peek') {
+      setChrome(pickPreviousChrome);
+    }
+    pickPreviousChrome = null;
+  }
+
+  function startPickOnMap(which: 'from' | 'to') {
+    closeMapPoint();
+    cancelPickOnMap(false);
+    pickTarget = which;
+    map.getContainer().classList.add('is-picking');
+    if (window.matchMedia('(max-width: 820px)').matches && state.chrome !== 'peek') {
+      pickPreviousChrome = state.chrome;
+      setChrome('peek');
+    } else {
+      pickPreviousChrome = null;
+    }
+    const s = t();
+    const banner = document.createElement('div');
+    banner.className = 'map-pick-banner';
+    banner.setAttribute('role', 'status');
+    const prompt = document.createElement('span');
+    prompt.textContent = s.planPickMapPrompt(which);
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'map-pick-cancel';
+    cancel.textContent = s.planCancel;
+    cancel.onclick = () => cancelPickOnMap(true);
+    banner.append(prompt, cancel);
+    banner.addEventListener('click', (e) => e.stopPropagation());
+    mapWrap.appendChild(banner);
+    mapPickBanner = banner;
+  }
+
+  function openMapPoint(lon: number, lat: number, knownPlace?: Place) {
+    cancelPickOnMap(false);
+    closeMapPoint();
+    closeBundlePicker();
+    const s = t();
+    let currentPlace: Place = knownPlace ?? placeFromLonLat(lon, lat, formatCoordLabel(lon, lat));
+
+    const dot = document.createElement('div');
+    dot.className = 'map-pin-dot';
+    mapPinMarker = new maplibregl.Marker({ element: dot, draggable: true })
+      .setLngLat([lon, lat])
+      .addTo(map);
+
+    const card = document.createElement('div');
+    card.className = 'map-pin-card';
+    card.setAttribute('role', 'region');
+    card.setAttribute('aria-label', s.planMapPoint);
+
+    const head = document.createElement('div');
+    head.className = 'map-pin-head';
+    const title = document.createElement('strong');
+    title.className = 'map-pin-title';
+    title.textContent = knownPlace ? knownPlace.name : s.loading;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'map-pin-close';
+    closeBtn.setAttribute('aria-label', s.close);
+    closeBtn.appendChild(icon('x', 16));
+    closeBtn.onclick = closeMapPoint;
+    head.append(title, closeBtn);
+
+    const hint = document.createElement('p');
+    hint.className = 'muted map-pin-hint';
+    hint.textContent = knownPlace?.area ? knownPlace.area : s.planMapPointHint;
+
+    const actions = document.createElement('div');
+    actions.className = 'map-pin-actions';
+    const fromBtn = document.createElement('button');
+    fromBtn.type = 'button';
+    fromBtn.className = 'map-pin-btn map-pin-primary';
+    fromBtn.textContent = s.planDirectionsFrom;
+    fromBtn.onclick = () => {
+      const p = currentPlace;
+      closeMapPoint();
+      planFromPlace(p, 'from');
+    };
+    const toBtn = document.createElement('button');
+    toBtn.type = 'button';
+    toBtn.className = 'map-pin-btn map-pin-secondary';
+    toBtn.textContent = s.planDirectionsTo;
+    toBtn.onclick = () => {
+      const p = currentPlace;
+      closeMapPoint();
+      planFromPlace(p, 'to');
+    };
+    actions.append(fromBtn, toBtn);
+
+    card.append(head, hint, actions);
+    card.addEventListener('click', (e) => e.stopPropagation());
+    card.addEventListener('contextmenu', (e) => e.stopPropagation());
+    mapWrap.appendChild(card);
+    mapPinCard = card;
+
+    const resolveAt = (lng: number, lt: number) => {
+      mapPinAbort?.abort();
+      const ac = new AbortController();
+      mapPinAbort = ac;
+      title.textContent = s.loading;
+      currentPlace = placeFromLonLat(lng, lt, formatCoordLabel(lng, lt));
+      reverseGeocode(lng, lt, ac.signal)
+        .then((place) => {
+          if (ac.signal.aborted) return;
+          if (place) {
+            currentPlace = { ...place, lat: lt, lon: lng };
+            title.textContent = place.name;
+            hint.textContent = place.area || s.planMapPointHint;
+          } else {
+            title.textContent = formatCoordLabel(lng, lt);
+            hint.textContent = s.planMapPointHint;
+          }
+        })
+        .catch(() => {
+          if (ac.signal.aborted) return;
+          title.textContent = formatCoordLabel(lng, lt);
+          hint.textContent = s.planMapPointHint;
+        });
+    };
+
+    if (!knownPlace) resolveAt(lon, lat);
+
+    mapPinMarker.on('dragend', () => {
+      const pos = mapPinMarker?.getLngLat();
+      if (pos) resolveAt(pos.lng, pos.lat);
+    });
+  }
+
+  map.on('contextmenu', (e) => {
+    e.preventDefault();
+    openMapPoint(e.lngLat.lng, e.lngLat.lat);
+  });
+
+  // Single-finger touch long-press (500ms) for From here / To here.
+  // Cancels immediately on multi-touch (pinch), >10px movement (pan), or release (tap).
+  const canvasWrap = map.getCanvasContainer();
+  let longPressTimer: number | undefined;
+  let longPressStart: { x: number; y: number } | null = null;
+  const cancelLongPress = () => {
+    window.clearTimeout(longPressTimer);
+    longPressTimer = undefined;
+    longPressStart = null;
+  };
+  canvasWrap.addEventListener(
+    'touchstart',
+    (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        cancelLongPress();
+        return;
+      }
+      const touch = e.touches[0];
+      longPressStart = { x: touch.clientX, y: touch.clientY };
+      longPressTimer = window.setTimeout(() => {
+        if (!longPressStart) return;
+        const rect = canvasWrap.getBoundingClientRect();
+        const lngLat = map.unproject([longPressStart.x - rect.left, longPressStart.y - rect.top]);
+        cancelLongPress();
+        suppressClickUntil = Date.now() + 450;
+        openMapPoint(lngLat.lng, lngLat.lat);
+      }, 500);
+    },
+    { passive: true },
+  );
+  canvasWrap.addEventListener(
+    'touchmove',
+    (e: TouchEvent) => {
+      if (!longPressStart) return;
+      if (e.touches.length !== 1) {
+        cancelLongPress();
+        return;
+      }
+      const touch = e.touches[0];
+      if (Math.hypot(touch.clientX - longPressStart.x, touch.clientY - longPressStart.y) > 10) {
+        cancelLongPress();
+      }
+    },
+    { passive: true },
+  );
+  canvasWrap.addEventListener('touchend', cancelLongPress, { passive: true });
+  canvasWrap.addEventListener('touchcancel', cancelLongPress, { passive: true });
+
+  window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      if (pickTarget) cancelPickOnMap(true);
+      else if (mapPinCard) closeMapPoint();
+    }
+  });
+
   map.on('click', (e) => {
     cancelHover();
+    if (Date.now() < suppressClickUntil) return;
+    if (pickTarget) {
+      const target = pickTarget;
+      cancelPickOnMap(false);
+      const { lng, lat } = e.lngLat;
+      const ac = new AbortController();
+      const timer = window.setTimeout(() => ac.abort(), 4000);
+      reverseGeocode(lng, lat, ac.signal)
+        .then((place) => {
+          window.clearTimeout(timer);
+          const chosen = place
+            ? { ...place, lat, lon: lng }
+            : placeFromLonLat(lng, lat, formatCoordLabel(lng, lat));
+          planFromPlace(chosen, target);
+        })
+        .catch(() => {
+          window.clearTimeout(timer);
+          planFromPlace(placeFromLonLat(lng, lat, formatCoordLabel(lng, lat)), target);
+        });
+      return;
+    }
+    if (mapPinCard) closeMapPoint();
     if (!bundlePicker.hidden) {
       closeBundlePicker();
       return;
@@ -3083,12 +3330,24 @@ async function main() {
    * request outranks it: a folded or map-only sheet comes back to working size,
    * while `expanded` is left alone because it is already readable.
    */
-  function planFrom(station: StationRecord, dir: 'from' | 'to') {
+  function planFromPlace(place: Place, dir: 'from' | 'to') {
     if (window.matchMedia('(max-width: 1199px)').matches) select(null);
     state.tab = 'plan';
     liveTrains.sync();
     renderChrome.rerender();
     if (state.chrome === 'hidden' || state.chrome === 'peek') setChrome('full');
+    setPlannerPlace(dir, place);
+    // Focus the empty counterpart, or the field just filled when both are set.
+    const fields = document.querySelectorAll<HTMLInputElement>('.plan-root .plan-field input');
+    const filled = dir === 'from' ? 0 : 1;
+    const counterpart = fields[1 - filled];
+    const next = counterpart && !counterpart.value.trim() ? counterpart : fields[filled];
+    // With both ends set a phone has its answer coming; a keyboard would hide it.
+    if (!(state.plan.from && state.plan.to && window.matchMedia(PHONE).matches)) next?.focus();
+    persist();
+  }
+
+  function planFrom(station: StationRecord, dir: 'from' | 'to') {
     const place: Place = {
       name: station.name,
       lat: station.at[1],
@@ -3099,15 +3358,7 @@ async function main() {
       area: '',
       kind: station.stopId ? 'STOP' : 'PLACE',
     };
-    setPlannerPlace(dir, place);
-    // Focus the empty counterpart, or the field just filled when both are set.
-    const fields = document.querySelectorAll<HTMLInputElement>('.plan-root .plan-field input');
-    const filled = dir === 'from' ? 0 : 1;
-    const counterpart = fields[1 - filled];
-    const next = counterpart && !counterpart.value.trim() ? counterpart : fields[filled];
-    // With both ends set a phone has its answer coming; a keyboard would hide it.
-    if (!(state.plan.from && state.plan.to && window.matchMedia(PHONE).matches)) next?.focus();
-    persist();
+    planFromPlace(place, dir);
   }
 
   /** Fetches and renders the departure board into an already-open inspector. */
@@ -3193,6 +3444,7 @@ async function main() {
       refreshCoverage();
       void scoreJourneys(itineraries);
     },
+    onPickOnMap: startPickOnMap,
   };
 
   renderChrome({
@@ -3256,6 +3508,17 @@ async function main() {
         openStation(completeStation(station));
       });
     },
+    onOpenPlace: (place) => {
+      const targetZoom = Math.max(map.getZoom(), 13);
+      map.flyTo({
+        center: [place.lon, place.lat],
+        zoom: targetZoom,
+        duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500,
+      });
+      if (window.matchMedia('(max-width: 820px)').matches) setChrome('peek');
+      openMapPoint(place.lon, place.lat, place);
+    },
+    onDirectionsTo: (place) => planFromPlace(place, 'to'),
     // What a result shows first, then the rest, which opening one needs.
     loadSearchStations: () =>
       loadStationSearch().then(() => {

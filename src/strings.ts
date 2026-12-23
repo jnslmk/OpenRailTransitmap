@@ -6,6 +6,13 @@ export interface Strings {
   search: string;
   linesInView: string;
   noResults: string;
+  noStations: string;
+  noPlaces: string;
+  placesHeading: string;
+  searchingPlaces: string;
+  placesUnavailable: string;
+  searchGo: string;
+  searchGoTo: (name: string) => string;
   stationsNearby: string;
   stationsNationwide: string;
   loadingStations: string;
@@ -222,6 +229,19 @@ export interface Strings {
   planTo: string;
   planSwap: string;
   planUseMap: string;
+  planCurrentLocation: string;
+  planLocating: string;
+  planRecentTrips: string;
+  planRecentPlaces: string;
+  planRepeat: string;
+  planClearRecents: string;
+  planClearRecentsLabel: string;
+  planPickMapPrompt: (which: 'from' | 'to') => string;
+  planCancel: string;
+  planMapPoint: string;
+  planMapPointHint: string;
+  planToday: string;
+  planYesterday: string;
   planSearching: string;
   planNoPlaces: string;
   planWhen: string;
@@ -354,9 +374,16 @@ export interface Strings {
 }
 
 const STRINGS: Strings = {
-  search: 'Line or station…',
+  search: 'Station, line or address…',
   linesInView: 'Lines in view',
   noResults: 'No matching lines',
+  noStations: 'No matching stations',
+  noPlaces: 'No matching places',
+  placesHeading: 'Places',
+  searchingPlaces: 'Searching places…',
+  placesUnavailable: 'Place search unavailable',
+  searchGo: 'Go',
+  searchGoTo: (name) => `Directions to ${name}`,
   stationsNearby: 'Stations in loaded map tiles',
   stationsNationwide: 'Stations nationwide',
   loadingStations: 'Searching stations…',
@@ -792,6 +819,22 @@ const STRINGS: Strings = {
   planDayOfWeek: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
   planDirectionsFrom: 'From here',
   planDirectionsTo: 'To here',
+  planCurrentLocation: 'Current location',
+  planLocating: 'Finding your location…',
+  planRecentTrips: 'Recent trips',
+  planRecentPlaces: 'Recent places',
+  planRepeat: 'Repeat',
+  planClearRecents: 'Clear',
+  planClearRecentsLabel: 'Clear recent trips and places',
+  planPickMapPrompt: (which) =>
+    which === 'from'
+      ? 'Tap the map to choose the start point'
+      : 'Tap the map to choose the destination',
+  planCancel: 'Cancel',
+  planMapPoint: 'Map point',
+  planMapPointHint: 'Hold or right-click the map anywhere. Drag the pin to adjust.',
+  planToday: 'Today',
+  planYesterday: 'Yesterday',
   planAttribution: 'Routing: <a href="https://transitous.org">Transitous</a>',
 };
 

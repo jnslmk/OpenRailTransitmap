@@ -139,7 +139,9 @@ Panels are white with a 1px grey border, 6px corners, and 12px internal padding.
 Search and select fields use white fill, 1px grey border, 4px corners, and 8px by 10px padding. Focus receives a 2px blue outline inset by 1px. Keep native input semantics and visible focus rather than replacing fields with decorative lookalikes.
 
 ### Navigation
-The floating search field and Plan button share the top left of the map. Focusing search opens browsing in the rail or phone sheet. Plan restores the journey form. Keep the query and planner inputs mounted across switches.
+The floating search field and Plan button share the top left of the map. Focusing search opens browsing in the rail or phone sheet and searches stations, lines, and debounced Transitous places, with a sibling **Go** action on stations and places to fill the destination and open Plan. Plan restores the journey form. Keep the query and planner inputs mounted across switches.
+
+In Plan, focusing an empty From or To field opens current location, pick on the map, and clearable browser-local recent trips and places in flow below both place fields so the destination stays visible. Right-clicking or holding any point on the map drops a draggable pin with **From here** and **To here**.
 
 ### Browse rail and mobile sheet
 The rail gives search results, lines in view, and planning a stable place beside the map. On compact desktop, selection replaces the left drawer's content; on a phone, a shared control row remains between the map and the single active sheet, and selection replaces the sheet body. Back restores query, filters, disclosures, planner input, scroll and visible focus, including across layout changes. Collapsing and reopening the chrome retains selected evidence and its map highlight. Sheet sizing transitions briefly unless reduced motion is requested.

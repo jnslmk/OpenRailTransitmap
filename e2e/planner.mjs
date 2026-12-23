@@ -307,6 +307,162 @@ async function autocomplete(page) {
       await page.unroute('**/api/v1/geocode?**', routeHandler);
     }
   });
+
+  await testCase(
+    'empty From field offers quick actions and recents without covering To',
+    async () => {
+      await page.goto(BASE + '?tab=plan', { waitUntil: 'load' });
+      await ready(page);
+      await page.evaluate(() => {
+        localStorage.setItem(
+          'openrail.recent-places.v1',
+          JSON.stringify([
+            {
+              place: {
+                name: 'Hannover Hbf',
+                lat: 52.3767,
+                lon: 9.741,
+                stopId: 'de_DELFI_de:03241:31',
+                area: 'Hannover',
+                kind: 'STOP',
+              },
+              at: Date.now() - 3600_000,
+            },
+          ]),
+        );
+        localStorage.setItem(
+          'openrail.recent-trips.v1',
+          JSON.stringify([
+            {
+              from: {
+                name: 'Göttingen',
+                lat: 51.5368,
+                lon: 9.9261,
+                stopId: 'de_DELFI_de:03159:1',
+                area: 'Göttingen',
+                kind: 'STOP',
+              },
+              to: {
+                name: 'Freiburg (Breisgau) Hbf',
+                lat: 47.9977,
+                lon: 7.8412,
+                stopId: 'de_DELFI_de:08311:6507',
+                area: 'Freiburg',
+                kind: 'STOP',
+              },
+              bikeMinutes: 20,
+              carriage: false,
+              at: Date.now() - 86_400_000,
+            },
+          ]),
+        );
+      });
+      const from = page.locator('.plan-field input[name="from"]');
+      await from.focus();
+      await page.waitForSelector('#plan-from-suggestions.open');
+      const layout = await page.evaluate(() => {
+        const toBox = document
+          .querySelector('.plan-field input[name="to"]')
+          .getBoundingClientRect();
+        const listBox = document.getElementById('plan-from-suggestions').getBoundingClientRect();
+        return {
+          toBottom: toBox.bottom,
+          listTop: listBox.top,
+          text: document.getElementById('plan-from-suggestions').textContent ?? '',
+        };
+      });
+      check(
+        layout.listTop >= layout.toBottom - 1,
+        'From options sit below the To field without obscuring it',
+        JSON.stringify(layout),
+      );
+      check(layout.text.includes('Current location'), 'offers Current location');
+      check(layout.text.includes('Pick on the map'), 'offers Pick on the map');
+      check(layout.text.includes('Göttingen → Freiburg (Breisgau) Hbf'), 'offers recent trips');
+      check(layout.text.includes('Hannover Hbf'), 'offers recent places');
+
+      // Clear removes recents immediately.
+      await page.locator('#plan-from-suggestions .plan-quick-clear').click();
+      const afterClear = await page
+        .locator('#plan-from-suggestions')
+        .evaluate((el) => el.textContent ?? '');
+      check(!afterClear.includes('Hannover Hbf'), 'Clear removes recent places');
+      check(!afterClear.includes('Göttingen'), 'Clear removes recent trips');
+    },
+  );
+
+  await testCase('right-clicking the map offers From here / To here and fills Plan', async () => {
+    const revHandler = async (route) => {
+      await route.fulfill({
+        json: [
+          {
+            type: 'ADDRESS',
+            name: 'Domhof 1',
+            lat: 52.15,
+            lon: 9.95,
+            areas: [{ name: 'Hildesheim', adminLevel: 8, default: true }],
+          },
+        ],
+      });
+    };
+    await page.route('**/api/v1/reverse-geocode?**', revHandler);
+    try {
+      await page.goto(BASE, { waitUntil: 'load' });
+      await ready(page);
+      const box = await page.locator('#map').boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+      await page.waitForSelector('.map-pin-card');
+      await page.waitForFunction(
+        () => document.querySelector('.map-pin-title')?.textContent === 'Domhof 1',
+      );
+      await page.locator('.map-pin-card .map-pin-primary').click();
+      const fromVal = await page.locator('.plan-field input[name="from"]').inputValue();
+      eq(fromVal, 'Domhof 1', 'From here populates the planner origin');
+    } finally {
+      await page.unroute('**/api/v1/reverse-geocode?**', revHandler);
+    }
+  });
+
+  await testCase('top search includes geocoded places and Go button for directions', async () => {
+    const geoHandler = async (route) => {
+      await route.fulfill({
+        json: [
+          {
+            type: 'STOP',
+            id: 'de_DELFI_de:08311:6507',
+            name: 'Freiburg (Breisgau) Hbf',
+            lat: 47.9977,
+            lon: 7.8412,
+            areas: [{ name: 'Freiburg im Breisgau', adminLevel: 8, default: true }],
+            modes: ['HIGHSPEED_RAIL', 'REGIONAL_RAIL'],
+          },
+          {
+            type: 'PLACE',
+            name: 'Marienplatz',
+            lat: 48.1372,
+            lon: 11.5755,
+            areas: [{ name: 'München', adminLevel: 8, default: true }],
+          },
+        ],
+      });
+    };
+    await page.route('**/api/v1/geocode?**', geoHandler);
+    try {
+      await page.goto(BASE, { waitUntil: 'load' });
+      await ready(page);
+      const search = page.locator('.map-search input.search');
+      await search.fill('Freibrug');
+      await page.waitForSelector('#search-results .place-matches .search-go', { timeout: 5000 });
+      const text = await page.locator('#search-results').textContent();
+      check(text?.includes('Freiburg (Breisgau) Hbf'), 'typo surfaces geocoded station');
+      check(text?.includes('Marienplatz'), 'top search shows geocoded places');
+      await page.locator('#search-results .place-matches .search-go').first().click();
+      const toVal = await page.locator('.plan-field input[name="to"]').inputValue();
+      eq(toVal, 'Marienplatz', 'Go fills the destination in Plan');
+    } finally {
+      await page.unroute('**/api/v1/geocode?**', geoHandler);
+    }
+  });
 }
 
 async function journeyLegibility(page) {

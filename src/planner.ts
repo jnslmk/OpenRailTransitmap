@@ -38,7 +38,9 @@ import {
   geocode,
   isDeutschlandTicketEligible,
   journeyIdentity,
+  placeFromLonLat,
   plan,
+  reverseGeocode,
   MODE_GROUPS,
   FARE_MODES,
   ALL_TRANSIT_MODES,
@@ -49,6 +51,15 @@ import {
   type TransitMode,
   type FareFilter,
 } from './routing.ts';
+import {
+  clearRecents,
+  formatRecentDay,
+  loadRecentPlaces,
+  loadRecentTrips,
+  recordRecentPlace,
+  recordRecentTrip,
+  type RecentTrip,
+} from './recents.ts';
 import {
   journeyView,
   resolvePlaceName,
@@ -154,6 +165,8 @@ export interface PlannerHost {
   persist: () => void;
   /** A search answered with these journeys: credit the source, score them. */
   onRoutingUsed: (itineraries: Itinerary[]) => void;
+  /** Let the rider tap a point on the map to fill this endpoint. */
+  onPickOnMap?: (which: 'from' | 'to') => void;
 }
 
 let host: PlannerHost;
@@ -349,6 +362,14 @@ function runPlan(
       // Keep an unavailable link intact across reloads while offering fresh results.
       if (!sharedUnavailable) syncSharedJourney();
       if (r.itineraries.length) {
+        if (!restore && s.from && s.to) {
+          recordRecentTrip({
+            from: s.from,
+            to: s.to,
+            bikeMinutes: s.bikeMinutes,
+            carriage: s.carriage,
+          });
+        }
         if (
           collapse &&
           !mount?.querySelector(
@@ -432,7 +453,11 @@ function showSelected(): void {
  * name costs one geocode rather than one per letter - the cheapest of the two
  * things this module owes Transitous.
  */
-function placeField(which: 'from' | 'to'): HTMLElement {
+function placeField(
+  which: 'from' | 'to',
+  listHost: HTMLElement,
+  closeOther: () => void,
+): { box: HTMLElement; close: () => void } {
   const s = t();
   const state = host.state;
   const current = which === 'from' ? state.from : state.to;
@@ -454,11 +479,12 @@ function placeField(which: 'from' | 'to'): HTMLElement {
   list.id = `plan-${which}-suggestions`;
   list.setAttribute('role', 'listbox');
   list.setAttribute('aria-label', input.placeholder);
-  box.append(input, list);
+  box.append(input);
+  listHost.append(list);
 
   let timer: number | undefined;
   let ac: AbortController | null = null;
-  let offered: Place[] = [];
+  let options: { row: HTMLElement; run: () => void }[] = [];
   let active = -1;
   /** An Enter that arrived before the geocoder answered, to honour when it does. */
   let takeFirst = false;
@@ -472,20 +498,24 @@ function placeField(which: 'from' | 'to'): HTMLElement {
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
     list.innerHTML = '';
-    list.classList.remove('open');
-    offered = [];
+    list.classList.remove('open', 'is-quick');
+    options = [];
   };
 
   const activate = (index: number) => {
     active = index;
-    for (let i = 0; i < list.children.length; i++) {
-      const row = list.children[i];
+    for (let i = 0; i < options.length; i++) {
+      const { row } = options[i];
       row.classList.toggle('is-active', i === active);
       row.setAttribute('aria-selected', String(i === active));
     }
-    const row = list.children[active];
-    input.setAttribute('aria-activedescendant', row.id);
-    row.scrollIntoView({ block: 'nearest' });
+    const currentOpt = options[active];
+    if (currentOpt) {
+      input.setAttribute('aria-activedescendant', currentOpt.row.id);
+      currentOpt.row.scrollIntoView({ block: 'nearest' });
+    } else {
+      input.removeAttribute('aria-activedescendant');
+    }
   };
 
   function choose(place: Place) {
@@ -493,6 +523,7 @@ function placeField(which: 'from' | 'to'): HTMLElement {
     else state.to = place;
     fieldText[which] = place.name;
     input.value = place.name;
+    recordRecentPlace(place);
     close();
     host.persist();
     const complete = !!(state.from && state.to);
@@ -509,15 +540,192 @@ function placeField(which: 'from' | 'to'): HTMLElement {
     else redraw();
   }
 
-  function search(text: string): void {
-    if (!input.isConnected) return;
+  function repeatTrip(trip: RecentTrip) {
+    state.from = trip.from;
+    state.to = trip.to;
+    state.bikeMinutes = trip.bikeMinutes;
+    state.carriage = trip.carriage;
+    fieldText.from = trip.from.name;
+    fieldText.to = trip.to.name;
+    recordRecentPlace(trip.from);
+    recordRecentPlace(trip.to);
+    close();
+    host.persist();
+    const fold = onPhone();
+    if (fold) input.blur();
+    query(fold);
+  }
+
+  function useCurrentLocation(statusEl: HTMLElement) {
+    if (!navigator.geolocation) {
+      statusEl.textContent = s.locateError;
+      statusEl.hidden = false;
+      return;
+    }
     ac?.abort();
-    ac = new AbortController();
-    const signal = ac.signal;
-    offered = [];
+    const controller = new AbortController();
+    ac = controller;
+    statusEl.textContent = s.planLocating;
+    statusEl.hidden = false;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (controller.signal.aborted || !input.isConnected) return;
+        const { longitude: lon, latitude: lat } = pos.coords;
+        reverseGeocode(lon, lat, controller.signal)
+          .then((place) => {
+            if (controller.signal.aborted || !input.isConnected) return;
+            ac = null;
+            choose(place ?? placeFromLonLat(lon, lat, s.planCurrentLocation));
+          })
+          .catch(() => {
+            if (controller.signal.aborted || !input.isConnected) return;
+            ac = null;
+            choose(placeFromLonLat(lon, lat, s.planCurrentLocation));
+          });
+      },
+      (err) => {
+        if (controller.signal.aborted || !input.isConnected) return;
+        ac = null;
+        statusEl.textContent = err.code === 1 ? s.locateDenied : s.locateError;
+        statusEl.hidden = false;
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+    );
+  }
+
+  function showQuickOptions(): void {
+    if (!input.isConnected) return;
+    closeOther();
+    ac?.abort();
+    ac = null;
+    window.clearTimeout(timer);
+    options = [];
     active = -1;
     input.removeAttribute('aria-activedescendant');
     input.setAttribute('aria-expanded', 'true');
+    list.classList.add('open', 'is-quick');
+    list.innerHTML = '';
+
+    const keepFocus = (e: MouseEvent) => e.preventDefault();
+    const locStatus = el('p', 'muted plan-quick-status');
+    locStatus.setAttribute('role', 'status');
+    locStatus.hidden = true;
+
+    const addQuickAction = (
+      idSuffix: string,
+      iconName: 'current-location' | 'map-pin',
+      label: string,
+      run: () => void,
+    ) => {
+      const btn = el('button', 'plan-suggestion plan-quick-action');
+      btn.type = 'button';
+      btn.id = `plan-${which}-quick-${idSuffix}`;
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', 'false');
+      btn.tabIndex = -1;
+      btn.onmousedown = keepFocus;
+      btn.append(icon(iconName, 18), el('span', 'plan-quick-label', label));
+      btn.onclick = run;
+      list.appendChild(btn);
+      options.push({ row: btn, run });
+    };
+
+    addQuickAction('location', 'current-location', s.planCurrentLocation, () =>
+      useCurrentLocation(locStatus),
+    );
+    if (host.onPickOnMap) {
+      addQuickAction('map', 'map-pin', s.planUseMap, () => {
+        close();
+        host.onPickOnMap?.(which);
+      });
+    }
+    list.appendChild(locStatus);
+
+    const trips = loadRecentTrips();
+    const places = loadRecentPlaces();
+    let clearAdded = false;
+    const makeHeader = (headingText: string) => {
+      const head = el('div', 'plan-quick-head');
+      head.appendChild(el('span', 'plan-quick-heading', headingText));
+      if (!clearAdded && (trips.length || places.length)) {
+        clearAdded = true;
+        const clearBtn = el('button', 'plan-quick-clear', s.planClearRecents);
+        clearBtn.type = 'button';
+        clearBtn.setAttribute('aria-label', s.planClearRecentsLabel);
+        clearBtn.onmousedown = keepFocus;
+        clearBtn.onclick = () => {
+          clearRecents();
+          showQuickOptions();
+        };
+        head.appendChild(clearBtn);
+      }
+      return head;
+    };
+
+    if (trips.length) {
+      list.appendChild(makeHeader(s.planRecentTrips));
+      for (const [index, trip] of trips.entries()) {
+        const row = el('div', 'plan-recent-trip');
+        const btn = el('button', 'plan-suggestion plan-recent-trip-main');
+        btn.type = 'button';
+        btn.id = `plan-${which}-trip-${index}`;
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', 'false');
+        btn.tabIndex = -1;
+        btn.onmousedown = keepFocus;
+        btn.appendChild(el('span', 'plan-suggestion-name', `${trip.from.name} → ${trip.to.name}`));
+        const day = formatRecentDay(trip.at, { today: s.planToday, yesterday: s.planYesterday });
+        const meta = trip.bikeMinutes > 0 ? `${day}, ${s.planBikeSummary(trip.bikeMinutes)}` : day;
+        btn.appendChild(el('span', 'plan-suggestion-area', meta));
+        const run = () => repeatTrip(trip);
+        btn.onclick = run;
+
+        const repeat = el('button', 'plan-repeat-btn', s.planRepeat);
+        repeat.type = 'button';
+        repeat.tabIndex = -1;
+        repeat.setAttribute('aria-label', `${s.planRepeat} ${trip.from.name} → ${trip.to.name}`);
+        repeat.onmousedown = keepFocus;
+        repeat.onclick = run;
+
+        row.append(btn, repeat);
+        list.appendChild(row);
+        options.push({ row: btn, run });
+      }
+    }
+
+    if (places.length) {
+      list.appendChild(makeHeader(s.planRecentPlaces));
+      for (const [index, entry] of places.entries()) {
+        const p = entry.place;
+        const btn = el('button', 'plan-suggestion');
+        btn.type = 'button';
+        btn.id = `plan-${which}-recent-${index}`;
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', 'false');
+        btn.tabIndex = -1;
+        btn.onmousedown = keepFocus;
+        btn.append(el('span', 'plan-suggestion-name', p.name));
+        if (p.area) btn.append(el('span', 'plan-suggestion-area', p.area));
+        if (p.kind === 'STOP') btn.classList.add('is-stop');
+        const run = () => choose(p);
+        btn.onclick = run;
+        list.appendChild(btn);
+        options.push({ row: btn, run });
+      }
+    }
+  }
+
+  function search(text: string): void {
+    if (!input.isConnected) return;
+    closeOther();
+    ac?.abort();
+    ac = new AbortController();
+    const signal = ac.signal;
+    options = [];
+    active = -1;
+    input.removeAttribute('aria-activedescendant');
+    input.setAttribute('aria-expanded', 'true');
+    list.classList.remove('is-quick');
     list.classList.add('open');
     list.innerHTML = '';
     list.appendChild(el('p', 'muted', s.planSearching));
@@ -531,7 +739,7 @@ function placeField(which: 'from' | 'to'): HTMLElement {
           list.appendChild(el('p', 'muted', s.planNoPlaces));
           return;
         }
-        offered = places;
+        options = [];
         for (const [index, p] of places.entries()) {
           const row = el('button', 'plan-suggestion');
           row.type = 'button';
@@ -542,8 +750,10 @@ function placeField(which: 'from' | 'to'): HTMLElement {
           row.append(el('span', 'plan-suggestion-name', p.name));
           if (p.area) row.append(el('span', 'plan-suggestion-area', p.area));
           if (p.kind === 'STOP') row.classList.add('is-stop');
-          row.onclick = () => choose(p);
+          const run = () => choose(p);
+          row.onclick = run;
           list.appendChild(row);
+          options.push({ row, run });
         }
         activate(0);
         if (takeFirst) {
@@ -560,10 +770,22 @@ function placeField(which: 'from' | 'to'): HTMLElement {
       });
   }
 
+  input.onfocus = () => {
+    if (!input.value.trim()) showQuickOptions();
+  };
+
+  input.onclick = () => {
+    if (!input.value.trim() && !list.classList.contains('open')) showQuickOptions();
+  };
+
   input.oninput = () => {
     close();
     const text = input.value;
     fieldText[which] = text;
+    if (!text.trim()) {
+      showQuickOptions();
+      return;
+    }
     if (text.trim().length < 2) return;
     timer = window.setTimeout(() => search(text), 350);
   };
@@ -581,15 +803,32 @@ function placeField(which: 'from' | 'to'): HTMLElement {
       close();
       return;
     }
-    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && offered.length) {
+    if (
+      e.key === 'ArrowDown' &&
+      !options.length &&
+      !input.value.trim() &&
+      !list.classList.contains('open')
+    ) {
       e.preventDefault();
-      activate((active + (e.key === 'ArrowDown' ? 1 : -1) + offered.length) % offered.length);
+      showQuickOptions();
+      if (options.length) activate(0);
+      return;
+    }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && options.length) {
+      e.preventDefault();
+      const next =
+        active < 0
+          ? e.key === 'ArrowDown'
+            ? 0
+            : options.length - 1
+          : (active + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+      activate(next);
       return;
     }
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    if (offered.length) {
-      choose(offered[active]);
+    if (options.length && active >= 0) {
+      options[active].run();
       return;
     }
     if (input.value.trim().length < 2) return;
@@ -603,7 +842,7 @@ function placeField(which: 'from' | 'to'): HTMLElement {
     window.setTimeout(() => {
       if (document.activeElement !== input) close();
     }, 150);
-  return box;
+  return { box, close };
 }
 
 // ---------------------------------------------------------------------------
@@ -617,7 +856,14 @@ function buildForm(): HTMLElement {
 
   // --- where ---------------------------------------------------------------
   const places = el('div', 'plan-places');
-  places.append(placeField('from'), placeField('to'));
+  const suggestionsHost = el('div', 'plan-suggestions-host');
+  let closeFrom = () => {};
+  let closeTo = () => {};
+  const fromField = placeField('from', suggestionsHost, () => closeTo());
+  const toField = placeField('to', suggestionsHost, () => closeFrom());
+  closeFrom = fromField.close;
+  closeTo = toField.close;
+  places.append(fromField.box, toField.box);
 
   const swap = el('button', 'plan-swap');
   swap.type = 'button';
@@ -632,7 +878,7 @@ function buildForm(): HTMLElement {
     else redraw();
   };
   places.appendChild(swap);
-  box.appendChild(places);
+  box.append(places, suggestionsHost);
 
   // --- when ----------------------------------------------------------------
   const when = el('div', 'plan-when');
@@ -1864,6 +2110,7 @@ export function setPlannerPlace(which: 'from' | 'to', place: Place): void {
   if (which === 'from') host.state.from = place;
   else host.state.to = place;
   fieldText[which] = place.name;
+  recordRecentPlace(place);
   host.persist();
   if (host.state.from && host.state.to) query(onPhone());
   else redraw();
