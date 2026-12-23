@@ -2645,7 +2645,9 @@ async function main() {
   let mapPickBanner: HTMLElement | null = null;
   let pickTarget: 'from' | 'to' | null = null;
   let pickPreviousChrome: ChromeMode | null = null;
+  let pickAbort: AbortController | null = null;
   let suppressClickUntil = 0;
+  let suppressContextMenuUntil = 0;
 
   function formatCoordLabel(lon: number, lat: number): string {
     return `${lat.toFixed(4)}°, ${lon.toFixed(4)}°`;
@@ -2661,8 +2663,10 @@ async function main() {
   }
 
   function cancelPickOnMap(restoreSheetMode = true) {
-    if (!pickTarget) return;
+    if (!pickTarget && !pickAbort) return;
     pickTarget = null;
+    pickAbort?.abort();
+    pickAbort = null;
     map.getContainer().classList.remove('is-picking');
     mapPickBanner?.remove();
     mapPickBanner = null;
@@ -2798,6 +2802,7 @@ async function main() {
 
   map.on('contextmenu', (e) => {
     e.preventDefault();
+    if (Date.now() < suppressContextMenuUntil) return;
     openMapPoint(e.lngLat.lng, e.lngLat.lat);
   });
 
@@ -2806,6 +2811,7 @@ async function main() {
   const canvasWrap = map.getCanvasContainer();
   let longPressTimer: number | undefined;
   let longPressStart: { x: number; y: number } | null = null;
+  let longPressFired = false;
   const cancelLongPress = () => {
     window.clearTimeout(longPressTimer);
     longPressTimer = undefined;
@@ -2814,10 +2820,12 @@ async function main() {
   canvasWrap.addEventListener(
     'touchstart',
     (e: TouchEvent) => {
+      if (e.target !== map.getCanvas()) return;
       if (e.touches.length !== 1) {
         cancelLongPress();
         return;
       }
+      longPressFired = false;
       const touch = e.touches[0];
       longPressStart = { x: touch.clientX, y: touch.clientY };
       longPressTimer = window.setTimeout(() => {
@@ -2825,7 +2833,8 @@ async function main() {
         const rect = canvasWrap.getBoundingClientRect();
         const lngLat = map.unproject([longPressStart.x - rect.left, longPressStart.y - rect.top]);
         cancelLongPress();
-        suppressClickUntil = Date.now() + 450;
+        longPressFired = true;
+        suppressContextMenuUntil = Date.now() + 800;
         openMapPoint(lngLat.lng, lngLat.lat);
       }, 500);
     },
@@ -2846,13 +2855,25 @@ async function main() {
     },
     { passive: true },
   );
-  canvasWrap.addEventListener('touchend', cancelLongPress, { passive: true });
-  canvasWrap.addEventListener('touchcancel', cancelLongPress, { passive: true });
+  const finishLongPress = () => {
+    cancelLongPress();
+    if (longPressFired) {
+      suppressClickUntil = Date.now() + 450;
+      longPressFired = false;
+    }
+  };
+  canvasWrap.addEventListener('touchend', finishLongPress, { passive: true });
+  canvasWrap.addEventListener('touchcancel', finishLongPress, { passive: true });
 
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
-      if (pickTarget) cancelPickOnMap(true);
-      else if (mapPinCard) closeMapPoint();
+      if (pickTarget || pickAbort) {
+        e.preventDefault();
+        cancelPickOnMap(true);
+      } else if (mapPinCard) {
+        e.preventDefault();
+        closeMapPoint();
+      }
     }
   });
 
@@ -2861,13 +2882,21 @@ async function main() {
     if (Date.now() < suppressClickUntil) return;
     if (pickTarget) {
       const target = pickTarget;
-      cancelPickOnMap(false);
+      pickTarget = null;
+      map.getContainer().classList.remove('is-picking');
+      const bannerPrompt = mapPickBanner?.querySelector('span');
+      if (bannerPrompt) bannerPrompt.textContent = t().loading;
       const { lng, lat } = e.lngLat;
+      pickAbort?.abort();
       const ac = new AbortController();
+      pickAbort = ac;
       const timer = window.setTimeout(() => ac.abort(), 4000);
       reverseGeocode(lng, lat, ac.signal)
         .then((place) => {
           window.clearTimeout(timer);
+          if (ac.signal.aborted) return;
+          pickAbort = null;
+          cancelPickOnMap(false);
           const chosen = place
             ? { ...place, lat, lon: lng }
             : placeFromLonLat(lng, lat, formatCoordLabel(lng, lat));
@@ -2875,6 +2904,9 @@ async function main() {
         })
         .catch(() => {
           window.clearTimeout(timer);
+          if (pickAbort !== ac) return;
+          pickAbort = null;
+          cancelPickOnMap(false);
           planFromPlace(placeFromLonLat(lng, lat, formatCoordLabel(lng, lat)), target);
         });
       return;

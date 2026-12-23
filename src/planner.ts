@@ -651,13 +651,19 @@ function placeField(
         clearAdded = true;
         const clearBtn = el('button', 'plan-quick-clear', s.planClearRecents);
         clearBtn.type = 'button';
+        clearBtn.id = `plan-${which}-quick-clear`;
+        clearBtn.setAttribute('role', 'option');
+        clearBtn.setAttribute('aria-selected', 'false');
+        clearBtn.tabIndex = -1;
         clearBtn.setAttribute('aria-label', s.planClearRecentsLabel);
         clearBtn.onmousedown = keepFocus;
-        clearBtn.onclick = () => {
+        const runClear = () => {
           clearRecents();
           showQuickOptions();
         };
+        clearBtn.onclick = runClear;
         head.appendChild(clearBtn);
+        options.push({ row: clearBtn, run: runClear });
       }
       return head;
     };

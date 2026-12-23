@@ -2776,13 +2776,11 @@ body.chrome-hidden .map-tools {
 /* Suggestions sit in flow below both place fields so From's options never
    cover or obscure the To field. */
 .plan-suggestions-host {
-  margin-top: 6px;
-}
-.plan-suggestions-host:empty {
   margin-top: 0;
 }
 .plan-suggestions {
   display: none;
+  margin-top: 6px;
   max-height: 280px;
   overflow-y: auto;
   background: var(--panel);
@@ -2839,6 +2837,11 @@ body.chrome-hidden .map-tools {
 }
 .plan-quick-clear:hover {
   text-decoration: underline;
+}
+.plan-quick-clear.is-active {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
 }
 .plan-recent-trip {
   display: flex;

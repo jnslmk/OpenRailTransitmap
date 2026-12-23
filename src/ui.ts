@@ -214,7 +214,7 @@ export function renderChrome(o: ChromeOptions) {
       !document.querySelector('#detail.open') ||
       [
         ...document.querySelectorAll(
-          '.bundle-picker:not([hidden]), dialog[open], [role="dialog"]:not([hidden]), .map-credits-more[open]',
+          '.bundle-picker:not([hidden]), .map-pin-card, .map-pick-banner, dialog[open], [role="dialog"]:not([hidden]), .map-credits-more[open]',
         ),
       ].some((element) => element.getClientRects().length > 0)
     )
@@ -1491,11 +1491,12 @@ function sameSearchSpot(
   return norm(a.name) === norm(b.name);
 }
 
-function searchResultRow(main: HTMLButtonElement, place: Place): HTMLElement {
+function searchResultRow(main: HTMLButtonElement, place: Place, stopKey?: string): HTMLElement {
   const s = t();
   const wrap = el('div', 'search-result-row');
   const go = el('button', 'search-go', s.searchGo);
   go.type = 'button';
+  if (stopKey) go.dataset.stopGo = stopKey;
   go.setAttribute('aria-label', s.searchGoTo(place.name));
   go.onclick = () => opts.onDirectionsTo(place);
   wrap.append(main, go);
@@ -1586,11 +1587,13 @@ function runSearch(query: string, container: HTMLElement) {
     );
     const previous = document.activeElement;
     const stopButtons: HTMLButtonElement[] = [];
+    const goButtons: HTMLButtonElement[] = [];
     const rows = (stations ?? []).map((st) => {
       const row = el('button', 'line-row');
       row.type = 'button';
       // Not the id: rows drawn before the ids arrive must be found again after.
-      row.dataset.stop = `${st.name}@${st.at.join()}`;
+      const stopKey = `${st.name}@${st.at.join()}`;
+      row.dataset.stop = stopKey;
       row.onclick = () => opts.onOpenStation(st);
       const name = el('span', 'line-name', st.name);
       const refs = [...new Set(st.lines.map((line) => line.ref).filter(Boolean))].slice(0, 4);
@@ -1613,15 +1616,23 @@ function runSearch(query: string, container: HTMLElement) {
         if (services && sameRefs) row.title = `${services}, ${location}`;
       } else if (services) row.append(el('span', 'station-match-context muted', services));
       stopButtons.push(row);
-      return searchResultRow(row, stationToPlace(st));
+      const wrapped = searchResultRow(row, stationToPlace(st), stopKey);
+      const goBtn = wrapped.querySelector<HTMLButtonElement>('.search-go');
+      if (goBtn) goButtons.push(goBtn);
+      return wrapped;
     });
     for (const extra of extraStops.slice(0, 4)) {
       rows.push(renderPlaceRow(extra));
     }
+    const searchInput = () => document.querySelector<HTMLInputElement>('.map-search input.search');
     const restore = (old: HTMLElement) =>
-      stopButtons.find((row) => row.dataset.stop === old.dataset.stop) ??
-      container.parentElement!.querySelector('input')!;
-    if (returnFocus && stops.contains(returnFocus)) returnFocus = restore(returnFocus);
+      (old.dataset.stopGo
+        ? goButtons.find((btn) => btn.dataset.stopGo === old.dataset.stopGo)
+        : stopButtons.find((row) => row.dataset.stop === old.dataset.stop)) ?? searchInput();
+    if (returnFocus && stops.contains(returnFocus)) {
+      const nextReturn = restore(returnFocus);
+      if (nextReturn) returnFocus = nextReturn;
+    }
     const focused =
       previous instanceof HTMLElement && stops.contains(previous) ? restore(previous) : null;
     stops.replaceChildren(heading, ...rows);
@@ -1630,8 +1641,11 @@ function runSearch(query: string, container: HTMLElement) {
         stations === null ? s.loadingStations : nationwide ? s.noStations : s.stationSearchHint;
       stops.appendChild(el('p', 'muted', hint));
     }
-    if (lineFirst) container.replaceChildren(lineBox, stops, placesBox);
-    else container.replaceChildren(stops, placesBox, lineBox);
+    const desired = lineFirst ? [lineBox, stops, placesBox] : [stops, placesBox, lineBox];
+    const alreadyOrdered =
+      container.childElementCount === desired.length &&
+      desired.every((node, i) => container.children[i] === node);
+    if (!alreadyOrdered) container.replaceChildren(...desired);
     focused?.focus({ preventScroll: true });
   };
   refreshSearch = refresh;
