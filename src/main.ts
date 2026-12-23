@@ -41,7 +41,7 @@ import {
   type ChromeMode,
   type Tab,
 } from './state.ts';
-import { t } from './strings.ts';
+import { noteTexts, t } from './strings.ts';
 import { stationSearchKey } from './station-search.ts';
 import {
   renderChrome,
@@ -58,6 +58,7 @@ import {
   syncSheetHandle,
   setVisibleModes,
   unpinModes,
+  setDbLiveAttributionUsed,
   setLiveAttributionUsed,
   setVisibleLines,
   setCoverage,
@@ -87,7 +88,8 @@ import {
   type PlannerHost,
   type AlternativeItinerary,
 } from './planner.ts';
-import { fillDeparturePlatforms, numbersNear, setStationNumbers } from './platforms.ts';
+import { liveBoard } from './db-live.ts';
+import { nameIsShared, setNearbyStations, stationsNear } from './iris.ts';
 import {
   BIKE_MODES,
   placeFromLonLat,
@@ -235,10 +237,17 @@ async function main() {
     },
   });
   if (!drawsEveryOperator(state.operators)) await loadStationIndex();
-  setStationNumbers(async (lon, lat) => {
-    await loadStationIndex();
-    return numbersNear(stationData, lon, lat);
-  });
+  setNearbyStations(
+    async (lon, lat) => {
+      await loadStationIndex();
+      return stationsNear(stationData, lon, lat);
+    },
+    async (station) => {
+      await loadStationIndex();
+      // Without the index nobody can tell.
+      return !stationData.length || nameIsShared(stationData, station);
+    },
+  );
 
   const map = new MLMap({
     container: 'map',
@@ -432,15 +441,15 @@ async function main() {
   const sources = attribution.querySelector('.map-credits-sources')!;
 
   // Credits are earned once data is shown; adding one leaves the disclosure alone.
-  const earned = new Set<'live' | 'platforms' | 'punctuality' | 'closures' | 'coach'>();
+  const earned = new Set<'live' | 'dbLive' | 'punctuality' | 'closures' | 'coach'>();
 
-  function credit(source: 'live' | 'platforms' | 'punctuality' | 'closures' | 'coach') {
+  function credit(source: 'live' | 'dbLive' | 'punctuality' | 'closures' | 'coach') {
     if (earned.has(source)) return;
     earned.add(source);
     const s = t();
     const credits = {
       live: s.liveAttribution,
-      platforms: s.platformsAttribution,
+      dbLive: s.dbLiveAttribution,
       punctuality: s.punctualityAttribution,
       closures: s.closureAttribution,
       coach: s.coachAttribution,
@@ -453,6 +462,11 @@ async function main() {
   function markLiveDataUsed() {
     credit('live');
     setLiveAttributionUsed();
+  }
+
+  function markDbLiveUsed() {
+    credit('dbLive');
+    setDbLiveAttributionUsed();
   }
   labelControls();
   // MapLibre rewrites the fullscreen button's own title when it flips state.
@@ -3607,6 +3621,13 @@ async function main() {
     const stationColours = new Map(station.lines.map((l) => [lineKey(l.ref), l.colour]));
     const colourOf = (d: Departure) => stationColours.get(lineKey(d.line)) ?? d.colour;
 
+    const hasTrains = station.lines.some((l) => !['tram', 'subway', 'coach'].includes(l.mode));
+    const at = { name: station.name, lon: station.at[0], lat: station.at[1] };
+    const board = (rows: Departure[]) =>
+      rows.length
+        ? rows.map((d) => departureRow(d, colourOf(d), station.name, scoreOf(d))).join('')
+        : `<p class="muted">${t().noDepartures}</p>`;
+
     container.innerHTML = `<p class="muted">${t().loadingDepartures}</p>`;
 
     fetchDepartures(station.stopId, controller.signal)
@@ -3616,21 +3637,17 @@ async function main() {
         // Built before marking anything "used": if a malformed entry makes
         // departureRow throw, this rejects and falls to .catch below instead
         // of crediting Transitous for a board that never actually rendered.
-        const board = () =>
-          departures.length
-            ? departures.map((d) => departureRow(d, colourOf(d), station.name, scoreOf(d))).join('')
-            : `<p class="muted">${t().noDepartures}</p>`;
-        const body = board();
+        const body = board(departures);
         markLiveDataUsed();
         container.innerHTML = body;
         updateDepartureScores();
         // Afterwards, so that a slow second source never holds up the board.
-        if (!station.stopId.startsWith('de-')) return;
-        const at = { name: station.name, lon: station.at[0], lat: station.at[1] };
-        void fillDeparturePlatforms(departures, at).then((found) => {
-          if (!found || token !== liveToken) return;
-          credit('platforms');
-          container.innerHTML = board();
+        if (!departures.length && !hasTrains) return;
+        void liveBoard(departures, at).then((rows) => {
+          if (!rows || token !== liveToken) return;
+          const live = board(rows);
+          markDbLiveUsed();
+          container.innerHTML = live;
           updateDepartureScores();
         });
       })
@@ -3654,6 +3671,19 @@ async function main() {
         retry.textContent = t().retry;
         retry.onclick = () => loadDepartures(container, station);
         container.appendChild(retry);
+        // DB's trains are better than none. The way to ask again stays, for the
+        // trams and the rest that only Transitous has.
+        if (!expected || !hasTrains) return;
+        void liveBoard([], at).then((rows) => {
+          if (!rows?.length || token !== liveToken) return;
+          const live = board(rows);
+          markDbLiveUsed();
+          const hadFocus = document.activeElement === retry;
+          container.innerHTML = live;
+          container.appendChild(retry);
+          if (hadFocus) retry.focus({ preventScroll: true });
+          updateDepartureScores();
+        });
       });
   }
 
@@ -3681,7 +3711,16 @@ async function main() {
       refreshCoverage();
       void scoreJourneys(itineraries);
     },
-    onPlatformsUsed: () => credit('platforms'),
+    onDbLiveUsed: () => markDbLiveUsed(),
+    onRetimed: () => {
+      // The labels are made anew; keep the keyboard on the same journey's.
+      const focused = (document.activeElement as HTMLElement | null)?.dataset.alt;
+      drawAltLabels();
+      if (focused === undefined) return;
+      document
+        .querySelector<HTMLElement>(`.map-alt-label[data-alt="${focused}"]`)
+        ?.focus({ preventScroll: true });
+    },
     onPickOnMap: startPickOnMap,
   };
 
@@ -4010,9 +4049,14 @@ function departureRow(
   const score = scoreLine
     ? `<span class="dep-score" data-score-line="${esc(scoreLine)}" data-station="${esc(station)}" hidden></span>`
     : '';
-  const track = d.track
-    ? `<span class="dep-track">${esc(d.trackUsual ? s.platformUsual(d.track) : s.platform(d.track))}</span>`
+  const platform = d.track && (d.trackUsual ? s.platformUsual(d.track) : s.platform(d.track));
+  const track = platform
+    ? d.trackWas
+      ? `<span class="dep-track is-moved">${esc(`${platform} (${s.platformWas(d.trackWas)})`)}</span>`
+      : `<span class="dep-track">${esc(platform)}</span>`
     : '';
+  const notes = noteTexts(d.notes);
+  const note = notes.length ? `<span class="dep-note">${esc(notes.join(' · '))}</span>` : '';
   // No colour anywhere for this service (a feed that doesn't set one, for a
   // line off this map) leaves the badge on its neutral CSS default.
   const lineStyle = colour ? ` style="background:${colour};color:${textOn(colour)}"` : '';
@@ -4023,7 +4067,7 @@ function departureRow(
       <div class="dep-row cancelled">
         <span class="dep-time">${time}</span>
         <span class="dep-line"${lineStyle}>${esc(d.line)}</span>
-        <span class="dep-dest">${esc(d.headsign)}${score}</span>
+        <span class="dep-dest"><span class="dep-to">${esc(d.headsign)}</span>${note}${score}</span>
         ${track}
         <span class="dep-status">${s.cancelled}</span>
       </div>`;
@@ -4046,7 +4090,7 @@ function departureRow(
     <div class="dep-row${delayed ? ' delayed' : ''}">
       <span class="dep-time">${timeHtml}</span>
       <span class="dep-line"${lineStyle}>${esc(d.line)}</span>
-      <span class="dep-dest">${esc(d.headsign)}${score}</span>
+      <span class="dep-dest"><span class="dep-to">${esc(d.headsign)}</span>${note}${score}</span>
       ${track}
     </div>`;
 }

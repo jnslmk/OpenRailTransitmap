@@ -231,7 +231,9 @@ pipeline/
 shared/lnvg.ts             design tokens read out of the reference PDF
 src/stopmarks.ts           the stop bars, encoded as distance fields for MapLibre
 src/                       MapLibre app (style, state, UI, controls, strings)
-  live.ts / routing.ts     the only two modules that talk to Transitous
+  live.ts                  every live request, to Transitous and to Deutsche Bahn
+  routing.ts               journeys from Transitous
+  iris.ts / db-live.ts     DB's station timetables, and laying them over the rest
   planner.ts               the Plan tab
 ```
 
@@ -581,14 +583,18 @@ keyboard-accessible **Credits** disclosure lists other map sources without
 covering the map on load, including in map-only and fullscreen views. Journey
 routing is credited to Transitous in the sidebar rather than repeated on the map.
 
-Transitous has no platforms for German regional trains. The planner looks the
-missing ones up in **Deutsche Bahn**'s public station timetables
-([IRIS](https://iris.noncd.db.de)), asking only for a station and an hour. A
-platform is shown only when line, planned time and a stop on the way agree.
-Stations are matched by the DB number in the map's station data, else by name.
-DB publishes less than a day ahead, so a later train is marked "Usually pl."
-with the platform it has at that time on the published day. `npm run test:db`
-checks the endpoint itself; it needs the network and is not part of `npm test`.
+Live data for trains in Germany comes first from **Deutsche Bahn**'s public
+station timetables ([IRIS](https://iris.noncd.db.de)): platforms and platform
+changes, expected times, cancellations and the reason for them. Journeys and the
+station departures appear with Transitous's data at once, and DB's is laid over
+it when it arrives. A train is matched by its number and planned minute, plus
+its line or a stop on the way; without a number, line, minute and direction must
+fit one train only. Anything unmatched, and everything if DB does not answer,
+stays as Transitous has it. So do trams, U-Bahn, buses, coaches and trains
+abroad. DB publishes less than a day ahead, so a later train is marked "Usually
+pl." with the platform it has at that time on the published day. `npm run test:db`
+checks the endpoint itself; it needs the network and is not part of
+`npm test`. See [`docs/live-data.md`](docs/live-data.md).
 
 Construction closures come from **DB InfraGO**'s
 [strecken.info](https://strecken-info.de), the infrastructure manager's own

@@ -1,6 +1,12 @@
 # Live data: departures, moving trains, disruptions
 
-Feasibility probes against the public Transitous MOTIS instance
+Two sources. **Transitous** finds journeys, lists departures and moves the trains
+on the map. For trains in Germany, **Deutsche Bahn's IRIS** then has the last word
+on platform, time and cancellation in the planner and on the departure board; see
+[section 7](#7-german-trains-deutsche-bahns-iris). Trains moving on the map and
+the delays in a line's timetable tab still come from Transitous alone.
+
+Sections 1 to 6 are feasibility probes against the public Transitous MOTIS instance
 (`https://api.transitous.org/api/`, server reports MOTIS v2.11.1). All three
 requested features are supported; the constraint is request volume, not
 capability.
@@ -342,8 +348,8 @@ The one piece that is *not* runtime, and should be done on the server side
 regardless, is the station → stop id mapping: it belongs in the nightly pipeline,
 where a server already exists in the form of CI.
 
-**Followed through.** The seam exists and is two modules: `src/live.ts` owns the
-one `request()` that talks to Transitous, and `src/routing.ts` — the journey
+**Followed through.** For Transitous the seam exists and is two modules:
+`src/live.ts` owns the one `request()` that talks to Transitous, and `src/routing.ts` — the journey
 planner, which is far larger than a departure board and models a different set
 of shapes — calls that function rather than `fetch()` of its own. So the day a
 proxy is needed is still a one-line change to `BASE_URL`, with the planner
@@ -357,3 +363,67 @@ the window asked for, at several megabytes a night against the endpoint
 Transitous names as resource-intensive — for data that changes weekly. The
 operator's own GTFS is complete, cheaper, better described and costs Transitous
 nothing. See [`buses-and-routing.md`](buses-and-routing.md) §10.
+
+## 7. German trains: Deutsche Bahn's IRIS
+
+`https://iris.noncd.db.de/iris-tts/timetable` serves the station boards. No key,
+XML, open to any origin. Checked 2026-12-23.
+
+| Path | What it is |
+|---|---|
+| `/station/{name or number}` | a station's DB number (`eva`) and name |
+| `/plan/{eva}/{YYMMDD}/{HH}` | the trains planned in one hour, German clock |
+| `/fchg/{eva}` | every change now known at the station |
+
+**Why it comes first.** On 2026-12-23 the departures of 11 large stations were
+compared with IRIS, 110 trains in all:
+
+| | Transitous, gaps filled from IRIS | IRIS first |
+|---|---:|---:|
+| right platform, of 98 running | 65 | 98 |
+| another platform | 9 | 0 |
+| right expected time, of 98 | 67 | 98 |
+| shown as cancelled, of 12 | 9 | 12 |
+
+The second column measures how many trains are found and matched, not how
+often DB itself is right. A repeat run also checked the trains added to those
+boards: 11, all of them departing according to IRIS.
+
+**Who does what.** `src/live.ts` makes the requests, `src/iris.ts` reads the feed
+and matches trains, `src/db-live.ts` lays the result over journeys and boards.
+
+**Matching.** The number (`tripShortName` in Transitous, `tl@n` in IRIS) and the
+planned minute must agree, and the line or a stop on the way too. If there is a
+number that IRIS does not have, the train stays unmatched: the line alone once
+picked the wrong train. Without a number, line, minute and
+direction must fit exactly one train.
+
+**Stations.** The map's `uic_ref` is often not DB's number. Frankfurt Hbf carries
+that of Bad Brambach. So a number counts only if DB's own name for it fits the
+map's. Large stations have several numbers, listed in `PARTS`. A Transitous stop
+id does not say which country a station is in: Berlin Hbf also comes under an
+Austrian feed's id. Position and DB's `80…` numbers decide.
+
+**Journeys** are looked up in full first and changed in one step, so the times,
+walks, changes, duration and missed connections always belong together. An answer
+that takes over 10 seconds is dropped. **Boards** also gain the trains Transitous
+leaves out. If Transitous has no board at all, DB's trains are shown with a
+button to try again.
+
+**Reading the feed**
+
+- A change belongs to the plan's stop with the same id. A train in `fchg` only,
+  marked `ps="a"`, was added.
+- `cs="c"` is cancelled, `cs="p"` is running again after all.
+- Delay reasons are code numbers. The texts in `src/strings.ts` follow
+  [Travel::Status::DE::IRIS](https://github.com/derf/Travel-Status-DE-IRIS/blob/main/lib/Travel/Status/DE/IRIS/Result.pm).
+  A code not in that list is left out.
+- Disruption messages carry a category, such as `BAUARBEITEN`, and no text.
+- The plan ends less than a day ahead. An hour not out yet is a 404.
+
+**Load.** Requests are made only for a journey found or a station opened, six at a
+time. A plan is kept for the session and changes for a minute. A failure is not
+asked about again for a minute. Nothing is polled.
+
+**Risk.** IRIS is undocumented and comes without terms or guarantees. If it goes
+away the app falls back to Transitous; `npm run test:db` tells.

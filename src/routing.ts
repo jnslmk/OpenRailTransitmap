@@ -35,7 +35,7 @@
  * Debouncing the geocoder is the UI's job, because only the UI knows what a keystroke is.
  */
 
-import { request, LiveDataError } from './live.ts';
+import { request, trainNumber, LiveDataError } from './live.ts';
 import { normaliseColour } from '../shared/lnvg.ts';
 
 export { LiveDataError };
@@ -433,6 +433,8 @@ export interface Leg {
   tripId?: string;
   /** The badge - `RE8`, `765`, `FlixBus 170` - or '' on a street leg. */
   line: string;
+  /** The number of this very train, or null; see `trainNumber` in `live.ts`. */
+  trainNumber?: string | null;
   headsign: string;
   operator: string;
   /** Feed-provided colour metadata, or null; independent of the UI's journey-leg colours. */
@@ -443,6 +445,8 @@ export interface Leg {
   metres: number | null;
   realTime: boolean;
   cancelled: boolean;
+  /** Why it is late or cancelled, and what it lacks: keys of `trainNotes` in `strings.ts`. */
+  notes?: string[];
   /**
    * `true` when the feed says bikes are carried, `null` when it says nothing.
    * Never `false` - see the module note: MOTIS cannot tell those two apart, so
@@ -570,6 +574,7 @@ interface RawLeg {
   scheduledStartTime?: string;
   scheduledEndTime?: string;
   routeShortName?: string;
+  tripShortName?: string;
   displayName?: string;
   headsign?: string;
   agencyName?: string;
@@ -660,6 +665,7 @@ function toLeg(raw: RawLeg): Leg {
     transit: TRANSIT_RESPONSE_MODES.has(mode),
     tripId: raw.tripId,
     line: badgeOf(raw.routeShortName ?? raw.displayName ?? ''),
+    trainNumber: trainNumber(raw),
     headsign: raw.headsign ?? '',
     operator: raw.agencyName ?? '',
     colour: normaliseColour(raw.routeColor ? `#${raw.routeColor.replace(/^#/, '')}` : undefined),
@@ -890,6 +896,15 @@ function cacheKey(q: PlanQuery): string {
   ]);
 }
 
+/** A copy whose times and platforms can be overruled without touching the cached answer. */
+function copyOf(result: PlanResult): PlanResult {
+  const itineraries = result.itineraries.map((itinerary) => ({
+    ...itinerary,
+    legs: itinerary.legs.map((leg) => ({ ...leg, from: { ...leg.from }, to: { ...leg.to } })),
+  }));
+  return { ...result, itineraries };
+}
+
 /** `refresh` bypasses even a fresh entry; ordinary callers keep cache reuse. */
 export async function plan(
   q: PlanQuery,
@@ -899,7 +914,7 @@ export async function plan(
   signal.throwIfAborted();
   const key = cacheKey(q);
   const hit = planCache.get(key);
-  if (!refresh && hit && Date.now() - hit.completedAt < PLAN_CACHE_TTL) return hit.result;
+  if (!refresh && hit && Date.now() - hit.completedAt < PLAN_CACHE_TTL) return copyOf(hit.result);
   planCache.delete(key);
 
   const data = await request<RawPlanResponse>('/plan', planParams(q), signal);
@@ -930,5 +945,5 @@ export async function plan(
   if (planCache.size > PLAN_CACHE_MAX) {
     planCache.delete(planCache.keys().next().value!);
   }
-  return result;
+  return copyOf(result);
 }

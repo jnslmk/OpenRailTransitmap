@@ -19,6 +19,9 @@
  * different set of shapes, but it calls `request()` from here rather than
  * `fetch()` of its own, so there is still exactly one place where this app
  * talks to Transitous.
+ *
+ * Deutsche Bahn's station timetables are asked for here too, and read in
+ * `iris.ts`. For German trains they overrule Transitous; see `db-live.ts`.
  */
 
 import { normaliseColour, type Mode } from '../shared/lnvg.ts';
@@ -101,13 +104,23 @@ export async function request<T>(
 }
 
 // --- Deutsche Bahn station timetables ---------------------------------------
-// The one other source: Transitous has no platforms for German regional trains.
+// The first word on German trains: platforms, delays, cancellations and why.
+// `iris.ts` reads the answers. It is no documented API, so any failure is quiet
+// and leaves what Transitous said.
 
 const DB_TIMETABLE_URL = 'https://iris.noncd.db.de/iris-tts/timetable';
+const DB_TIMEOUT_MS = 8000;
+/** A list of journeys wants many stations at once; ask for a few at a time. */
+const DB_AT_ONCE = 6;
+let dbRunning = 0;
+const dbWaiting: (() => void)[] = [];
 
-/** A station timetable as XML, for `platforms.ts`. */
-export async function requestDbTimetable(path: string, signal: AbortSignal): Promise<string> {
+/** One document of the station timetables, as XML. */
+export async function requestDbTimetable(path: string): Promise<string> {
+  if (dbRunning < DB_AT_ONCE) dbRunning++;
+  else await new Promise<void>((resolve) => dbWaiting.push(resolve));
   try {
+    const signal = AbortSignal.timeout(DB_TIMEOUT_MS);
     const res = await fetch(`${DB_TIMETABLE_URL}${path}`, { signal });
     if (!res.ok) throw new LiveDataError(`${path} responded ${res.status}`);
     return await res.text();
@@ -116,6 +129,10 @@ export async function requestDbTimetable(path: string, signal: AbortSignal): Pro
     throw new LiveDataError(
       `${path} request failed: ${err instanceof Error ? err.message : String(err)}`,
     );
+  } finally {
+    const next = dbWaiting.shift();
+    if (next) next();
+    else dbRunning--;
   }
 }
 
@@ -134,6 +151,7 @@ interface RawPlace {
 
 interface RawStopTime {
   routeShortName?: string;
+  tripShortName?: string;
   routeColor?: string;
   headsign?: string;
   mode?: string;
@@ -149,6 +167,8 @@ interface RawStopTimesResponse {
 
 export interface Departure {
   line: string;
+  /** The number of this very train, or null; see `trainNumber`. */
+  trainNumber?: string | null;
   /**
    * The feed's own `route_color` as `#rrggbb`, or null - most German feeds
    * only set it for city networks, and regional/long-distance entries come
@@ -166,8 +186,12 @@ export interface Departure {
   /** `actual - scheduled` in whole minutes, or null when either side is missing. */
   delayMinutes: number | null;
   track: string | null;
+  /** Where it was planned to leave from, if `track` is somewhere else. */
+  trackWas?: string | null;
   /** `track` is what another day's timetable shows. */
   trackUsual?: boolean;
+  /** Why it is late or cancelled, as keys of `trainNotes` in `strings.ts`. */
+  notes?: string[];
   /** IANA zone for rendering `scheduled`/`actual` in the station's own local time. */
   tz: string | null;
   /**
@@ -183,6 +207,19 @@ function toDate(iso: string | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+/**
+ * The number a train runs under, `586` for `ICE 586` and `82831` for `082831`.
+ * Older entries only have it behind the line, `RE2 (82831)`.
+ */
+export function trainNumber(raw: {
+  tripShortName?: string;
+  routeShortName?: string;
+}): string | null {
+  const digits =
+    /(\d+)\s*$/.exec(raw.tripShortName ?? '') ?? /\((\d+)\)\s*$/.exec(raw.routeShortName ?? '');
+  return digits?.[1].replace(/^0+/, '') || null;
+}
+
 function toDeparture(raw: RawStopTime): Departure {
   const place = raw.place ?? {};
   const scheduled = toDate(place.scheduledDeparture);
@@ -192,6 +229,7 @@ function toDeparture(raw: RawStopTime): Departure {
 
   return {
     line: raw.routeShortName ?? '',
+    trainNumber: trainNumber(raw),
     // GTFS carries `route_color` as a bare `rrggbb`; everything downstream
     // works in CSS hex, and normalising here also rejects the empty strings
     // and junk values feeds put in the column.

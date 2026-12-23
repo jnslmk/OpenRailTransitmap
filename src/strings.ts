@@ -117,7 +117,9 @@ export interface Strings {
   scheduledOnly: string;
   platform: (n: string) => string;
   liveAttribution: string;
-  platformsAttribution: string;
+  platformWas: (n: string) => string;
+  trainNotes: Readonly<Record<string, string>>;
+  dbLiveAttribution: string;
   punctuality: string;
   onTimeShare: string;
   onTimeOfRan: string;
@@ -316,6 +318,7 @@ export interface Strings {
   planBikesUnknown: string;
   planReservation: string;
   planCancelled: string;
+  planTrainCancelled: string;
   planDelayed: (mins: number) => string;
   planWalk: string;
   planBikeLeg: string;
@@ -395,6 +398,112 @@ export interface Strings {
   planSavedNote: string;
   planAttribution: string;
 }
+
+/**
+ * What Deutsche Bahn's numbered messages say. The feed only has the numbers;
+ * their German texts are from the table in Travel::Status::DE::IRIS, which its
+ * author checks against DB's own list:
+ * https://github.com/derf/Travel-Status-DE-IRIS/blob/main/lib/Travel/Status/DE/IRIS/Result.pm
+ * A number that is not here is not shown. Left out on purpose are the order of
+ * the coaches (73-76, 80, 84) and how full the train is (97).
+ *
+ * The words at the end are the categories disruptions come with, as seen in the
+ * feed. `URSACHE_UNSPEZIFIZIERT` is one too, and says nothing worth showing.
+ */
+const TRAIN_NOTES: Readonly<Record<string, string>> = {
+  1: 'More information shortly',
+  2: 'Police operation',
+  3: 'Fire brigade on the line',
+  4: 'Short-notice staff absence',
+  5: 'Passenger receiving medical care',
+  6: 'Emergency brake pulled',
+  7: 'People on the track',
+  8: 'Emergency doctor on the line',
+  9: 'Effects of a strike',
+  10: 'Animals on the line',
+  11: 'Severe weather',
+  12: 'Waiting for a delayed ferry',
+  13: 'Passport and customs checks',
+  14: 'Fault at the station',
+  15: 'Vandalism',
+  16: 'Wartime bomb being defused',
+  17: 'Damaged bridge',
+  18: 'Fallen tree on the line',
+  19: 'Accident at a level crossing',
+  20: 'Animals on the track',
+  21: 'Waiting for connecting passengers',
+  22: 'Disruption due to the weather',
+  24: 'Delay abroad',
+  25: 'Extra coaches being added',
+  26: 'Coaches being detached',
+  27: 'Fault on the bus',
+  28: 'Objects on the line',
+  29: 'Replacement buses running',
+  30: 'Staff absence in the signal box',
+  31: 'Engineering works',
+  32: 'Longer stop at a station',
+  33: 'Overhead line fault',
+  34: 'Signal fault',
+  35: 'Line closed',
+  36: 'Technical fault on the train',
+  37: 'Train unavailable at short notice',
+  38: 'Track fault',
+  39: 'Heavy traffic',
+  40: 'Signal box fault',
+  41: 'Level crossing fault',
+  42: 'Temporary speed restriction',
+  43: 'Delayed train ahead',
+  44: 'Waiting for an oncoming train',
+  45: 'Giving way to another train',
+  46: 'Giving way to another train',
+  47: 'Train made ready late',
+  48: 'Delay from its previous run',
+  49: 'Short-notice staff absence',
+  50: 'Staff illness',
+  51: 'Staff delayed on their previous train',
+  52: 'Strike',
+  53: 'Effects of severe weather',
+  54: 'Fewer tracks available',
+  55: 'Fault on another train',
+  56: 'Battery being charged',
+  57: 'Extra stop',
+  58: 'Diversion',
+  59: 'Snow and ice',
+  60: 'Slower running due to the weather',
+  61: 'Door fault',
+  62: 'Fault on the train, now repaired',
+  63: 'Technical inspection of the train',
+  64: 'Points fault',
+  65: 'Landslide',
+  66: 'Flooding',
+  67: 'Action by the authorities',
+  68: 'Many passengers boarding',
+  69: 'Train running at reduced speed',
+  70: 'No Wi-Fi',
+  71: 'Limited Wi-Fi',
+  72: 'No on-board entertainment',
+  77: 'No first class',
+  78: 'Replacement buses running',
+  79: 'No multi-purpose area',
+  82: 'Several coaches missing',
+  83: 'No boarding aid on the train',
+  85: 'One coach missing',
+  86: 'No seat reservations on this train',
+  87: 'Some coaches without seat reservations',
+  90: 'No food or drink on board',
+  91: 'No bicycles carried',
+  92: 'Bicycles may not be carried',
+  93: 'No accessible facilities',
+  94: 'Limited food and drink',
+  95: 'No accessible toilet',
+  96: 'Boarding not guaranteed',
+  98: 'Other problems on the train',
+  99: 'Operational delay',
+  BAUARBEITEN: 'Engineering works',
+  POLIZEIEINSATZ: 'Police operation',
+  TECHNISCHES_PROBLEM_FAHRZEUG: 'Technical fault on a train',
+  TECHNISCHES_PROBLEM_STRECKE: 'Technical fault on the line',
+};
 
 const STRINGS: Strings = {
   search: 'Station, line or address…',
@@ -516,7 +625,9 @@ const STRINGS: Strings = {
   cancelled: 'Cancelled',
   scheduledOnly: 'Scheduled time (no live data)',
   platform: (n: string) => `Pl. ${n}`,
-  platformsAttribution: 'Missing platforms: <a href="https://www.bahn.de">Deutsche Bahn</a>',
+  platformWas: (n) => `was ${n}`,
+  trainNotes: TRAIN_NOTES,
+  dbLiveAttribution: 'Live train data: <a href="https://www.bahn.de">Deutsche Bahn</a>',
   liveAttribution: 'Departures via <a href="https://transitous.org">Transitous</a>',
   punctuality: 'Punctuality',
   onTimeShare: 'On time',
@@ -776,6 +887,7 @@ const STRINGS: Strings = {
   planBikesUnknown: 'Bike carriage not published',
   planReservation: 'Booking required',
   planCancelled: 'Cancelled',
+  planTrainCancelled: 'Train cancelled',
   planDelayed: (mins) => `${mins} min late`,
   planWalk: 'Walk',
   planBikeLeg: 'Cycle',
@@ -889,3 +1001,8 @@ const STRINGS: Strings = {
 };
 
 export const t = (): Strings => STRINGS;
+
+/** Notes in words, without those that say nothing or the same as another. */
+export function noteTexts(notes: readonly string[] = []): string[] {
+  return [...new Set(notes.flatMap((note) => t().trainNotes[note] ?? []))];
+}
