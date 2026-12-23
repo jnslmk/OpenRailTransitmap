@@ -52,6 +52,60 @@ export interface Interchange {
   path: [number, number][];
 }
 
+export interface TransferPlatforms {
+  arrivalTrack: string | null;
+  arrivalScheduledTrack: string | null;
+  arrivalChanged: boolean;
+  departureTrack: string | null;
+  departureScheduledTrack: string | null;
+  departureChanged: boolean;
+  sameStation: boolean;
+  samePlatform: boolean;
+}
+
+function normalizedTrack(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : null;
+}
+
+/**
+ * Platform metadata for a single transfer card. Never fabricates missing
+ * platforms, and only flags same-platform transfers when both sides are at the
+ * same station and publish matching non-empty tracks.
+ */
+export function transferPlatforms(change: Interchange): TransferPlatforms {
+  const sameStation =
+    stationKey(change.arrival.name) === stationKey(change.departure.name) ||
+    (!!change.arrival.stopId && change.arrival.stopId === change.departure.stopId);
+  const arrivalTrack = normalizedTrack(change.arrival.track);
+  const arrivalScheduledTrack = normalizedTrack(change.arrival.scheduledTrack);
+  const departureTrack = normalizedTrack(change.departure.track);
+  const departureScheduledTrack = normalizedTrack(change.departure.scheduledTrack);
+  const arrivalChanged =
+    !!arrivalTrack &&
+    !!arrivalScheduledTrack &&
+    arrivalTrack.toLocaleLowerCase() !== arrivalScheduledTrack.toLocaleLowerCase();
+  const departureChanged =
+    !!departureTrack &&
+    !!departureScheduledTrack &&
+    departureTrack.toLocaleLowerCase() !== departureScheduledTrack.toLocaleLowerCase();
+  const samePlatform =
+    sameStation &&
+    !!arrivalTrack &&
+    !!departureTrack &&
+    arrivalTrack.toLocaleLowerCase() === departureTrack.toLocaleLowerCase();
+  return {
+    arrivalTrack,
+    arrivalScheduledTrack,
+    arrivalChanged,
+    departureTrack,
+    departureScheduledTrack,
+    departureChanged,
+    sameStation,
+    samePlatform,
+  };
+}
+
 export function journeyView(itinerary: Itinerary): {
   legs: JourneyLeg[];
   interchanges: Interchange[];

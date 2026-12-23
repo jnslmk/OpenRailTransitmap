@@ -319,7 +319,11 @@ export interface Strings {
   planWalk: string;
   planBikeLeg: string;
   planPlatform: (n: string) => string;
+  planSamePlatform: string;
+  planPlatformChanged: (was: string) => string;
   planChange: (n: number, station: string) => string;
+  planChangeGap: (mins: number) => string;
+  planChangeGoneShort: string;
   planShowLeg: (n: number | null, service: string) => string;
   planArrival: string;
   planDeparture: string;
@@ -351,7 +355,6 @@ export interface Strings {
   planReliabilityOnTime: (threshold: number) => string;
   planAllTransfersCatch: (pct: number) => string;
   planCatchIt: (pct: number) => string;
-  fullScreen: string;
   planCatchUnknown: string;
   planCatchRetimed: string;
   planRowCatch: (pcts: number[]) => string;
@@ -380,6 +383,14 @@ export interface Strings {
   planDayOfWeek: readonly string[];
   planDirectionsFrom: string;
   planDirectionsTo: string;
+  planSaveJourney: string;
+  planSavedJourney: string;
+  planSavedJourneys: string;
+  planSavedCount: (n: number) => string;
+  planSavedCheckLive: string;
+  planSavedRemove: (label: string) => string;
+  planSavedClearAll: string;
+  planSavedNote: string;
   planAttribution: string;
 }
 
@@ -766,7 +777,11 @@ const STRINGS: Strings = {
   planWalk: 'Walk',
   planBikeLeg: 'Cycle',
   planPlatform: (n) => `Pl. ${n}`,
+  planSamePlatform: 'Same platform',
+  planPlatformChanged: (was) => `Was Pl. ${was}`,
   planChange: (n, station) => `Change ${n}, ${station}`,
+  planChangeGap: (mins) => `${mins} min`,
+  planChangeGoneShort: 'Missed',
   planShowLeg: (n, service) => `Show ${n === null ? service : `leg ${n}, ${service}`} on map`,
   planArrival: 'Arrive',
   planDeparture: 'Depart',
@@ -807,7 +822,6 @@ const STRINGS: Strings = {
   planReliability: 'Connection reliability',
   planReliabilityOnTime: (threshold) => `chance of arriving on time (<${threshold} min)`,
   planAllTransfersCatch: (pct) => `Catching all connections: ${pct}%`,
-  fullScreen: 'Full screen',
   planCatchIt: (pct) => `${pct}% chance to catch it`,
   planCatchUnknown: 'No estimate for catching it',
   planCatchRetimed: 'Times have changed; no catch estimate',
@@ -859,6 +873,14 @@ const STRINGS: Strings = {
   planMapPointHint: 'Hold or right-click the map anywhere. Drag the pin to adjust.',
   planToday: 'Today',
   planYesterday: 'Yesterday',
+  planSaveJourney: 'Save journey',
+  planSavedJourney: 'Saved',
+  planSavedJourneys: 'Saved journeys',
+  planSavedCount: (n) => `Saved journeys (${n})`,
+  planSavedCheckLive: 'Check live',
+  planSavedRemove: (label) => `Remove saved journey ${label}`,
+  planSavedClearAll: 'Clear all',
+  planSavedNote: 'Stored in this browser only.',
   planAttribution: 'Routing: <a href="https://transitous.org">Transitous</a>',
 };
 
