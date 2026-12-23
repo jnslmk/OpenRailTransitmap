@@ -448,7 +448,7 @@ export interface Leg {
   realTime: boolean;
   cancelled: boolean;
   /** Deutsche Bahn's timetables had this train, and so the last word on it. */
-  dbLive?: boolean;
+  dbLive?: { from: boolean; to: boolean };
   /** Why it is late or cancelled, and what it lacks: keys of `trainNotes` in `strings.ts`. */
   notes?: string[];
   /**

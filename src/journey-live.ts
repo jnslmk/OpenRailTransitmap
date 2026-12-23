@@ -149,7 +149,7 @@ export function overlayTrip(leg: Leg, trip: RawJourneyTrip): Leg | null {
   return {
     ...leg,
     // Said of the times before.
-    dbLive: false,
+    dbLive: undefined,
     notes: undefined,
     from,
     to,
@@ -224,7 +224,10 @@ export async function refreshJourney(
   const next = copyJourney(withLegs(itinerary, updated));
   await applyLive([next]);
   signal.throwIfAborted();
-  if ([...updated.keys()].some((i) => itinerary.legs[i].dbLive && !next.legs[i].dbLive))
+  // Each end is another station's answer, and only one may know of a cancellation.
+  const lost = (i: number, end: 'from' | 'to') =>
+    itinerary.legs[i].dbLive?.[end] && !next.legs[i].dbLive?.[end];
+  if ([...updated.keys()].some((i) => lost(i, 'from') || lost(i, 'to')))
     throw new LiveDataError('Deutsche Bahn no longer answers for a train it had');
   return next;
 }

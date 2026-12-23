@@ -203,3 +203,40 @@ test('a train Deutsche Bahn cancelled is not back because it stops answering', a
   context.mock.timers.tick(2 * 60_000);
   await assert.rejects(ask(next));
 });
+
+test('one station falling silent does not undo what only it knew', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: at('18:00') });
+  let silent = false;
+  context.mock.method(globalThis, 'fetch', (url: string) => {
+    if (!url.includes('iris')) return Promise.resolve(Response.json(run()));
+    const ends = url.includes('Zielheim') || url.includes('8099002');
+    if (url.includes('/station/')) {
+      const [name, eva] = ends ? ['Zielheim', '8099002'] : ['Startheim', '8099001'];
+      return Promise.resolve(
+        new Response(`<stations><station name="${name}" eva="${eva}"/></stations>`),
+      );
+    }
+    if (ends && silent) return Promise.resolve(new Response('', { status: 503 }));
+    const call = ends
+      ? '<s id="y-1-2"><tl c="RE" n="7"/><ar pt="2611181900" pp="3" l="RE1" ppth="Startheim"/></s>'
+      : '<s id="y-1-1"><tl c="RE" n="7"/><dp pt="2611181820" pp="5" l="RE1" ppth="Zielheim"/></s>';
+    const change = ends ? '<s id="y-1-2"><ar cs="c"/></s>' : '';
+    return Promise.resolve(
+      new Response(`<timetable>${url.includes('/plan/') ? call : change}</timetable>`),
+    );
+  });
+  const it = evening([
+    {
+      ...train,
+      from: { ...train.from, name: 'Startheim' },
+      to: { ...train.to, name: 'Zielheim' },
+    },
+  ]);
+  const ask = (of: typeof it) => refreshJourney(of, new Date(), new AbortController().signal);
+  const next = await ask(it);
+  assert.deepEqual(next.legs[0].dbLive, { from: true, to: true });
+  assert.equal(next.legs[0].cancelled, true);
+  silent = true;
+  context.mock.timers.tick(2 * 60_000);
+  await assert.rejects(ask(next), /no longer answers/);
+});

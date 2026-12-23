@@ -148,7 +148,7 @@ function applyLeg(leg: Leg, ends: Ends): boolean {
 
   const live = [ends.dp, ends.ar].flatMap((s) => (s?.kind === 'live' ? [s] : []));
   const [dp, ar] = [ends.dp, ends.ar].map((s) => (s?.kind === 'live' ? s.event : null));
-  if (live.length) leg.dbLive = true;
+  if (live.length) leg.dbLive = { from: !!dp, to: !!ar };
   if (live.some((s) => s.event.cancelled)) {
     leg.cancelled = changed = true;
   } else {
