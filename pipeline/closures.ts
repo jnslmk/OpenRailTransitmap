@@ -22,12 +22,8 @@
  * client-side option here, and the data belongs in the nightly build the same
  * way the network itself does.
  *
- * ## The revision handshake
- *
- * Every read endpoint wants a `revision` - the planning database's version
- * counter - and rejects one that is stale or from the future. It is not served
- * over HTTP; the app subscribes to `/api/websocket` and is pushed the current
- * number. So does this: one socket, one message, then closed.
+ * The API client, including the `revision` handshake every read needs, is
+ * shared/strecken.ts.
  *
  * ## Two windows, two jobs
  *
@@ -47,6 +43,7 @@ import {
 } from 'node:fs';
 import { toWgs84 } from './lib/mercator.ts';
 import type { ClosureDirection, ClosureEffect, EndMove } from '../shared/closures.ts';
+import { FeedError, REGIONS, readFeed } from '../shared/strecken.ts';
 
 export { EFFECT_RANK } from '../shared/closures.ts';
 export type { EndMove } from '../shared/closures.ts';
@@ -55,9 +52,6 @@ export type { ClosureDirection, ClosureEffect } from '../shared/closures.ts';
 const WORK = process.env.WORK_DIR ?? '.work';
 const OUT = `${WORK}/build`;
 const DATA = 'data';
-
-const BASE_URL = 'https://strecken-info.de/api';
-const WS_URL = 'wss://strecken-info.de/api/websocket';
 
 /**
  * Where the history lives: append-only, one JSON event per line, in one file per
@@ -70,9 +64,6 @@ export const SNAPSHOT_PATH = `${OUT}/closures.json`;
 
 /** How far ahead the log looks, in days. See the module note above. */
 const LOG_HORIZON_DAYS = 14;
-
-/** DB InfraGO's seven regional divisions - all of them, i.e. all of Germany. */
-const REGIONS = ['MITTE', 'NORD', 'OST', 'SUED', 'SUEDOST', 'SUEDWEST', 'WEST'];
 
 const WEEKDAYS = [
   'MONTAG',
@@ -254,125 +245,27 @@ export interface RawRestriction {
   }[];
 }
 
-/**
- * A failed read of the closure feed. Every caller treats one the same way the
- * map treats a missing punctuality file: the feature is absent, the build is
- * not. An upstream that is down, throttling, or has moved its schema on must
- * not take the nightly deploy with it.
- */
-export class ClosureFeedError extends Error {}
+export { FeedError as ClosureFeedError };
 
-/**
- * The planning database's current version counter, pushed over a websocket
- * because there is no endpoint that serves it. One message is all we need, so
- * the socket is closed as soon as it lands.
- */
-async function fetchRevision(timeoutMs = 20_000): Promise<number> {
-  return new Promise<number>((resolve, reject) => {
-    const ws = new WebSocket(WS_URL);
-    let settled = false;
-
-    // Every path out of here has to go through `done`. The one that is easy to
-    // miss is the socket closing before anything arrives - upstream hanging up,
-    // a proxy in the way - which without this leaves the promise pending until
-    // the job is killed rather than failing in a way the caller can retry.
-    const done = (err: Error | null, value?: number) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      ws.close();
-      if (err) reject(err);
-      else resolve(value!);
-    };
-
-    const timer = setTimeout(
-      () => done(new ClosureFeedError('no revision pushed within the timeout')),
-      timeoutMs,
-    );
-
-    ws.onerror = () => done(new ClosureFeedError('websocket handshake failed'));
-    ws.onclose = () => done(new ClosureFeedError('websocket closed before sending a revision'));
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(String(event.data)) as { revision?: { nummer?: number } };
-        const nummer = msg.revision?.nummer;
-        // Other message types exist on this socket; wait for one that carries
-        // a revision rather than failing on the first thing that arrives.
-        if (typeof nummer === 'number') done(null, nummer);
-      } catch {
-        done(new ClosureFeedError('websocket sent a body that did not parse as JSON'));
-      }
-    };
-  });
-}
-
-/** `POST /api/baustellen` for one date range, both ends inclusive. */
-async function fetchRange(revision: number, from: string, to: string): Promise<RawRestriction[]> {
-  const body = {
-    revision,
-    filter: {
-      baustellenAktiv: true,
-      baustellenNurTotalsperrung: false,
-      streckenruhenAktiv: false,
-      stoerungenAktiv: false,
-      wirkungsdauer: 0,
-      zeitraum: {
-        type: 'FIX',
-        beginn: `${from}T00:00:00`,
-        ende: `${to}T23:59:59`,
-        wochentage: [...WEEKDAYS],
-      },
-      regionalbereiche: REGIONS,
-      streckennummern: [],
-      betriebsstellen: [],
-    },
-  };
-
-  let res: Response;
-  try {
-    res = await fetch(`${BASE_URL}/baustellen`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-  } catch (err) {
-    throw new ClosureFeedError(
-      `request failed: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-  if (!res.ok) {
-    throw new ClosureFeedError(`responded ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  }
-
-  let data: unknown;
-  try {
-    data = await res.json();
-  } catch {
-    throw new ClosureFeedError('returned a body that did not parse as JSON');
-  }
-  if (!Array.isArray(data)) throw new ClosureFeedError('body was not an array of restrictions');
-  return data as RawRestriction[];
-}
-
-/**
- * Restrictions in effect between `from` and `to`, both `YYYY-MM-DD`.
- *
- * The revision is fetched fresh for each call and retried once: it advances
- * every few seconds as trains report in, and a request carrying one that has
- * just rolled over is rejected rather than served stale.
- */
+/** Restrictions in effect between `from` and `to`, both `YYYY-MM-DD`. */
 export async function fetchClosures(from: string, to: string): Promise<Closure[]> {
-  let lastErr: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const revision = await fetchRevision();
-      const raw = await fetchRange(revision, from, to);
-      return raw.map(normalise).sort((a, b) => a.id.localeCompare(b.id));
-    } catch (err) {
-      lastErr = err;
-    }
-  }
-  throw lastErr instanceof Error ? lastErr : new ClosureFeedError(String(lastErr));
+  const raw = await readFeed<RawRestriction>('baustellen', {
+    baustellenAktiv: true,
+    baustellenNurTotalsperrung: false,
+    streckenruhenAktiv: false,
+    stoerungenAktiv: false,
+    wirkungsdauer: 0,
+    zeitraum: {
+      type: 'FIX',
+      beginn: `${from}T00:00:00`,
+      ende: `${to}T23:59:59`,
+      wochentage: [...WEEKDAYS],
+    },
+    regionalbereiche: REGIONS,
+    streckennummern: [],
+    betriebsstellen: [],
+  });
+  return raw.map(normalise).sort((a, b) => a.id.localeCompare(b.id));
 }
 
 // ---------------------------------------------------------------------------

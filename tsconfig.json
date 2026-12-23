@@ -12,5 +12,5 @@
     "resolveJsonModule": true,
     "types": ["vite/client", "geojson", "node"]
   },
-  "include": ["src", "shared", "pipeline", "types", "vite.config.ts"]
+  "include": ["src", "shared", "pipeline", "proxy", "types", "vite.config.ts"]
 }

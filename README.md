@@ -90,6 +90,9 @@ GitHub Pages and rebuilt nightly.
   weekend noise at national zoom, and the panel says how much of one is left:
   "4 months · 3 months left", over a bar measured against the day the tiles
   describe.
+- **Current disruptions**, from the same source, read live through a small proxy
+  and drawn on the affected track with their cause and expected end. See
+  [`docs/disruptions.md`](docs/disruptions.md).
 - **A closure history, because nobody else keeps one.** strecken.info serves the
   plan as it stands and nothing before it, so the archive is ours:
   `data/closure-log/` is appended to daily and records a possession
