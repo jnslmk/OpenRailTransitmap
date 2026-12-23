@@ -395,6 +395,37 @@ details.filter-disclosure[open] {
     max-height: min(60dvh, var(--app-height, 100dvh) - 145px);
   }
 }
+/* On a phone Layers & legend is an icon at the head of the right-hand column,
+   above the train positions and location buttons. */
+@media (max-width: 820px) {
+  details.filter-disclosure:not([open]) {
+    top: 10px;
+    right: 10px;
+    bottom: auto;
+    left: auto;
+  }
+  details.filter-disclosure:not([open]) > summary {
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+  details.filter-disclosure:not([open]) > summary > :not(.legend-key) {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  /* With the words gone, the border says that something is filtered out. */
+  details.filter-disclosure:not([open]):has(.filter-summary:not(.sr-only)) {
+    border-color: var(--accent);
+    background: #edf4fc;
+  }
+  .maplibregl-ctrl-top-right {
+    padding-top: 54px;
+  }
+}
 /* A reading sheet leaves room for just one row above map navigation. */
 @container (max-height: 190px) {
   .map-tools .map-search {
@@ -416,6 +447,9 @@ details.filter-disclosure[open] {
   details.filter-disclosure:not([open]):has(.filter-summary:not(.sr-only)) {
     border-color: var(--accent);
     background: #edf4fc;
+  }
+  .maplibregl-ctrl-top-right {
+    padding-top: 0;
   }
 }
 /* Explanatory legends are native disclosures too. */
@@ -4858,17 +4892,37 @@ details.filter-disclosure > summary:focus-visible,
   overflow-wrap: anywhere;
 }
 
-/* On a phone pinching zooms, so the map keeps only what a finger cannot do: the
-   location button, and the compass while the map is turned. Zoom and full screen
-   stay reachable as buttons under Layers & legend. */
+/* The map corner keeps only what is used on the move: zoom on a desktop, the
+   location button everywhere, and the compass while the map is turned. Full
+   screen, and on a phone zoom (pinching does it), sit under Layers & legend.
+   Map-only view folds the legend away too, so there the buttons stay. */
+body:not(.chrome-hidden)
+  :is(
+    .maplibregl-ctrl-group:has(.maplibregl-ctrl-fullscreen, .maplibregl-ctrl-shrink),
+    #map:not(.map-turned) .maplibregl-ctrl-compass
+  ) {
+  display: none;
+}
 .map-actions {
   display: none;
 }
+/* A browser without full screen leaves nothing but the phone's zoom buttons. */
+.map-actions:has(> :not(.map-zoom)) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.map-actions button {
+  flex: 1;
+  min-height: 32px;
+}
+.map-actions .map-zoom {
+  display: none;
+}
 @media (max-width: 820px) and (pointer: coarse) {
-  /* Map-only view folds the legend away too, so there the buttons stay. */
   body:not(.chrome-hidden)
     :is(
-      .maplibregl-ctrl-group:has(.maplibregl-ctrl-fullscreen, .maplibregl-ctrl-shrink),
       .maplibregl-ctrl-group:has(.maplibregl-ctrl-compass),
       .maplibregl-ctrl-group .maplibregl-ctrl-zoom-in,
       .maplibregl-ctrl-group .maplibregl-ctrl-zoom-out
@@ -4885,8 +4939,10 @@ details.filter-disclosure > summary:focus-visible,
     margin-bottom: 8px;
   }
   .map-actions button {
-    flex: 1;
     min-height: 44px;
+  }
+  .map-actions .map-zoom {
+    display: block;
   }
 }
 

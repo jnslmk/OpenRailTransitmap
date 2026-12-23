@@ -374,6 +374,8 @@ async function main() {
   };
   map.on('rotate', markTurned);
   map.on('pitch', markTurned);
+  // A shared link can open the map already turned.
+  markTurned();
   // Debugging only: the zoom thresholds this map is built out of - stop tiers,
   // the bar changeover, closure tiers - can only be adjusted by someone who can
   // see the zoom while adjusting them.
@@ -386,6 +388,7 @@ async function main() {
     <details>
       <summary>Credits</summary>
       <div class="map-credits-sources">
+        <p>Map data: © OpenStreetMap contributors, <a href="https://opendatacommons.org/licenses/odbl/">ODbL</a></p>
         <p>Basemap: <a href="https://openfreemap.org/">OpenFreeMap</a>, <a href="https://openmaptiles.org/">OpenMapTiles</a></p>
         <p>Map rendering: <a href="https://maplibre.org/">MapLibre</a></p>
         <p>Contact: <a href="https://github.com/jnslmk/OpenRailTransitmap/issues">Project issue tracker</a></p>
