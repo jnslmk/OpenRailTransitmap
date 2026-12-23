@@ -2428,6 +2428,15 @@ body.chrome-hidden .rail-resizer {
   color: var(--muted);
   font-size: 11px;
 }
+.dep-track.is-moved {
+  color: #a52a12;
+  font-weight: 600;
+}
+.dep-note {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
 .dep-time {
   flex: 0 0 auto;
   font-weight: 600;
@@ -2450,7 +2459,7 @@ body.chrome-hidden .rail-resizer {
   color: var(--muted);
 }
 .dep-row.cancelled .dep-line,
-.dep-row.cancelled .dep-dest,
+.dep-row.cancelled .dep-to,
 .dep-row.cancelled .dep-track,
 .dep-row.cancelled .dep-time {
   text-decoration: line-through;
@@ -3577,6 +3586,15 @@ body.chrome-hidden .map-tools {
   color: var(--muted);
   font-size: 13px;
   margin-top: 1px;
+}
+.leg-moved {
+  color: #a52a12;
+  font-weight: 600;
+}
+.leg-note {
+  color: var(--ink);
+  font-size: 13px;
+  margin-top: 2px;
 }
 .leg-flags {
   display: flex;
