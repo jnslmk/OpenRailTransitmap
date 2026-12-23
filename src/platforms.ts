@@ -25,7 +25,7 @@ function nameKey(name: string): string {
     .toLowerCase()
     .replace(/hauptbahnhof/g, 'hbf')
     .replace(/\([^)]*\)/g, ' ')
-    .replace(/(?<![\p{L}])(?:bahnhof|bf|zob)(?![\p{L}])/gu, ' ')
+    .replace(/(^|[^\p{L}])(?:bahnhof|bf|zob)(?![\p{L}])/gu, '$1 ')
     .replace(/[^\p{L}\p{N}]/gu, '');
 }
 
@@ -52,7 +52,7 @@ function sameStop(stop: string, name: string): boolean {
   if (nameKey(stop) === nameKey(name)) return true;
   // Only for a name that says it is a station somewhere in that town, as
   // `Vechelde Marktplatz/Bahnhof` does and `Frankfurt Flughafen` does not.
-  const local = /(?<![\p{L}])(?:bahnhof|bf|zob)(?![\p{L}])/iu.test(name);
+  const local = /(?:^|[^\p{L}])(?:bahnhof|bf|zob)(?![\p{L}])/iu.test(name);
   return local && words(name).startsWith(`${words(stop)} `);
 }
 
