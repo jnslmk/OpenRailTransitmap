@@ -2172,7 +2172,9 @@ function buildSavedJourneys(): HTMLElement | null {
     const day = dayLabel(start, now, entry.summary.startTz);
     const over = daysAfter(start, end, entry.summary.endTz);
     const span = `${clockAt(start, entry.summary.startTz)} → ${clockAt(end, entry.summary.endTz)}${over ? ` +${over}` : ''}`;
-    whenRow.textContent = [day, span, formatDuration(entry.summary.seconds)].filter(Boolean).join(' · ');
+    whenRow.textContent = [day, span, formatDuration(entry.summary.seconds)]
+      .filter(Boolean)
+      .join(' · ');
     openBtn.appendChild(whenRow);
 
     const detailParts: string[] = [];
