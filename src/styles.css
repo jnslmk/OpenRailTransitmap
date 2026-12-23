@@ -3373,6 +3373,7 @@ body.chrome-hidden .map-tools {
 }
 .itin-reliability .punct-pct {
   font-size: 22px;
+  flex-shrink: 0;
 }
 .itin-reliability .punct-legend {
   margin-bottom: 6px;

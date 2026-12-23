@@ -32,6 +32,8 @@ export type { TimeOfDayBand };
 
 export type TemporalSource = 'measured' | 'adjusted';
 
+export type MatchSource = 'line' | 'corridor';
+
 export type TransferRisk = 'comfortable' | 'tight' | 'risky' | 'unknown';
 
 export interface LegReliability {
@@ -70,6 +72,8 @@ export interface LegReliability {
   dayOfWeek: number;
   /** Whether temporal adjustment used measured data or empirical DB multipliers. */
   temporalSource: TemporalSource | null;
+  /** Whether the leg matched a line directly or fell back to long-distance lines serving both stations. */
+  matchSource: MatchSource | null;
 }
 
 export interface TransferReliability {
@@ -289,6 +293,7 @@ interface MatchedLine {
   score: LineScore;
   fromStation: string | null;
   toStation: string | null;
+  matchSource: MatchSource;
 }
 
 function scoredLines(punctuality: PunctualityFile): ScoredLine[] {
@@ -399,6 +404,7 @@ function buildCompositeLongDistance(
     score: composite,
     fromStation: fromScores.length ? fromName : null,
     toStation: toScores.length ? toName : null,
+    matchSource: 'corridor',
   };
 }
 
@@ -427,13 +433,25 @@ function matchByRefAndStations(
 
   if (both.length === 1) {
     const { entry, fromKey, toKey } = both[0];
-    return { lineIds: [entry.id], score: entry.score, fromStation: fromKey, toStation: toKey };
+    return {
+      lineIds: [entry.id],
+      score: entry.score,
+      fromStation: fromKey,
+      toStation: toKey,
+      matchSource: 'line',
+    };
   }
   if (both.length > 1) return null;
 
   if (either.length === 1) {
     const { entry, fromKey, toKey } = either[0];
-    return { lineIds: [entry.id], score: entry.score, fromStation: fromKey, toStation: toKey };
+    return {
+      lineIds: [entry.id],
+      score: entry.score,
+      fromStation: fromKey,
+      toStation: toKey,
+      matchSource: 'line',
+    };
   }
   return null;
 }
@@ -469,7 +487,13 @@ function matchLeg(
     if (!pairMatches.length) return null;
     if (pairMatches.length === 1) {
       const { entry, fromKey, toKey } = pairMatches[0];
-      return { lineIds: [entry.id], score: entry.score, fromStation: fromKey, toStation: toKey };
+      return {
+        lineIds: [entry.id],
+        score: entry.score,
+        fromStation: fromKey,
+        toStation: toKey,
+        matchSource: 'corridor',
+      };
     }
     return buildCompositeLongDistance(pairMatches, fromName, toName, edges, threshold);
   }
@@ -776,6 +800,7 @@ export function assessItineraryReliability(
         timeOfDay: tod,
         dayOfWeek: dow,
         temporalSource: null,
+        matchSource: null,
       });
       continue;
     }
@@ -824,6 +849,7 @@ export function assessItineraryReliability(
       timeOfDay: tod,
       dayOfWeek: dow,
       temporalSource: temporal.source,
+      matchSource: matched.matchSource,
     };
 
     legReliabilities.push(reliability);

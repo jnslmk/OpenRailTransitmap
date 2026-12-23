@@ -1434,18 +1434,33 @@ function reliabilityPanel(
     box.appendChild(facts);
   }
 
-  const notes: string[] = [];
-  if (reliability.scoredLegs < reliability.totalTransitLegs) {
-    notes.push(s.planReliabilityPartial(reliability.scoredLegs, reliability.totalTransitLegs));
-  }
-  if (reliability.legs.some((l) => l.scored && l.temporalSource === 'adjusted')) {
-    notes.push(s.planReliabilityAdjustedNote);
-  }
-  if (notes.length) {
-    box.appendChild(el('p', 'itin-rel-note muted', notes.join(', ')));
+  for (const note of reliabilityNotes(reliability)) {
+    box.appendChild(el('p', 'itin-rel-note muted', note));
   }
 
   return box;
+}
+
+/** Footnotes for the expanded journey reliability panel. */
+export function reliabilityNotes(reliability: JourneyReliability): string[] {
+  const s = t();
+  const out: string[] = [];
+  const metaNotes: string[] = [];
+  if (reliability.scoredLegs < reliability.totalTransitLegs) {
+    metaNotes.push(s.planReliabilityPartial(reliability.scoredLegs, reliability.totalTransitLegs));
+  }
+  if (reliability.legs.some((l) => l.scored && l.temporalSource === 'adjusted')) {
+    metaNotes.push(s.planReliabilityAdjustedNote);
+  }
+  if (metaNotes.length) {
+    out.push(metaNotes.join(', '));
+  }
+  const corridorLegs = reliability.legs.filter((l) => l.scored && l.matchSource === 'corridor');
+  if (corridorLegs.length) {
+    const combined = corridorLegs.some((l) => l.matchedLineIds.length > 1);
+    out.push(s.planReliabilityCorridorNote(combined));
+  }
+  return out;
 }
 
 function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTMLElement {

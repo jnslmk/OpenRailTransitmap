@@ -9,6 +9,8 @@ import {
   berlinDayOfWeek,
   longDistanceStationAt,
 } from './journey-reliability.ts';
+import { reliabilityNotes } from './planner.ts';
+import { t } from './strings.ts';
 import type { Itinerary, Leg, LegPlace } from './routing.ts';
 import type { LineScore, PunctualityFile } from './punctuality.ts';
 import punctualityData from '../data/punctuality.json' with { type: 'json' };
@@ -695,4 +697,75 @@ test('scores a long-distance leg by stop position, never by a look-alike name', 
   // Same words, another town: no station there, and the name alone is not enough.
   const elsewhere = at('Freiburg Hauptbahnhof', 53.82, 9.29);
   assert.equal(assessItineraryReliability(ice(mannheim, elsewhere), punctuality).scoredLegs, 0);
+});
+
+test('planReliabilityOnTime wording is unambiguous at low percentages', () => {
+  assert.equal(t().planReliabilityOnTime(6), 'chance of arriving on time (<6 min)');
+});
+
+test('matchSource and reliabilityNotes distinguish corridor estimates from direct line matches', () => {
+  const sample = { onTime: 0.55, median: 5, p90: 22, n: 500 };
+  const score = (stations: string[]): LineScore => ({
+    aggregate: { ...sample, cancelRate: 0.02 },
+    hist: makeHist([
+      [0, 55],
+      [10, 45],
+    ]),
+    stations: Object.fromEntries(stations.map((s) => [s, sample])),
+  });
+  const at = new Date('2026-01-14T10:00:00Z');
+  const leg = (mode: string, line: string, from: string, to: string) =>
+    makeItinerary([makeLeg({ mode, line, from, to, start: at, end: at })]);
+
+  // Regional direct line match: no corridor note.
+  const regPunct = makePunctuality({
+    'regional|db|re 1': score(['Hannover Hbf', 'Bremen Hbf']),
+  });
+  const regRel = assessItineraryReliability(
+    leg('REGIONAL_RAIL', 'RE 1', 'Hannover Hbf', 'Bremen Hbf'),
+    regPunct,
+  );
+  assert.equal(regRel.legs[0].matchSource, 'line');
+  assert.ok(!reliabilityNotes(regRel).some((n) => n.includes('Long-distance')));
+
+  // Direct long-distance ref match (line ref, not train number): no corridor note.
+  const directLdPunct = makePunctuality({
+    'longdistance||ice 12': score(['Hannover Hbf', 'Berlin Hbf']),
+  });
+  const directLdRel = assessItineraryReliability(
+    leg('HIGHSPEED_RAIL', 'ICE 12', 'Hannover Hbf', 'Berlin Hbf'),
+    directLdPunct,
+  );
+  assert.equal(directLdRel.legs[0].matchSource, 'line');
+  assert.ok(!reliabilityNotes(directLdRel).some((n) => n.includes('Long-distance')));
+
+  // Long-distance train number matching a single line serving both stations.
+  const singleCorridorRel = assessItineraryReliability(
+    leg('HIGHSPEED_RAIL', 'ICE 642', 'Hannover Hbf', 'Berlin Hbf'),
+    directLdPunct,
+  );
+  assert.equal(singleCorridorRel.legs[0].matchSource, 'corridor');
+  assert.equal(singleCorridorRel.legs[0].matchedLineIds.length, 1);
+  assert.ok(reliabilityNotes(singleCorridorRel).includes(t().planReliabilityCorridorNote(false)));
+
+  // Long-distance train number combining multiple lines serving both stations.
+  const multiLdPunct = makePunctuality({
+    'longdistance||ice 10': score(['Hannover Hbf', 'Berlin Hbf']),
+    'longdistance||ice 12': score(['Hannover Hbf', 'Berlin Hbf']),
+  });
+  const multiCorridorRel = assessItineraryReliability(
+    leg('HIGHSPEED_RAIL', 'ICE 642', 'Hannover Hbf', 'Berlin Hbf'),
+    multiLdPunct,
+  );
+  assert.equal(multiCorridorRel.legs[0].matchSource, 'corridor');
+  assert.equal(multiCorridorRel.legs[0].matchedLineIds.length, 2);
+  assert.ok(reliabilityNotes(multiCorridorRel).includes(t().planReliabilityCorridorNote(true)));
+
+  // Unscored leg: matchSource is null and no corridor note.
+  const unscoredRel = assessItineraryReliability(
+    leg('HIGHSPEED_RAIL', 'ICE 999', 'Nowhere', 'Elsewhere'),
+    multiLdPunct,
+  );
+  assert.equal(unscoredRel.legs[0].matchSource, null);
+  assert.ok(!reliabilityNotes(unscoredRel).some((n) => n.includes('Long-distance')));
 });
