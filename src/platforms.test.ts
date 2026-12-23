@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { afterEach, describe, it } from 'node:test';
 
 import {
   dbStationNames,
@@ -11,7 +11,7 @@ import {
   lookUpPlatform,
   numbersNear,
   setStationNumbers,
-  usualTime,
+  usualTimes,
 } from './platforms.ts';
 import type { Departure } from './live.ts';
 import type { Itinerary } from './routing.ts';
@@ -24,6 +24,8 @@ const CHANGES = `<timetable><s id="a-1" eva="8000049"><dp cp="7"><m id="x"/></dp
 const train = { line: 'RE60', time: '2612231817', towards: ['Rheine Bahnhof'] };
 
 describe('DB platforms', () => {
+  afterEach(() => setStationNumbers(() => Promise.resolve([])));
+
   it('spells a station the way DB does', () => {
     assert.deepEqual(dbStationNames('Braunschweig, Hauptbahnhof'), ['Braunschweig Hbf']);
     assert.deepEqual(dbStationNames('Vechelde, Bahnhof'), ['Vechelde']);
@@ -100,10 +102,32 @@ describe('DB platforms', () => {
     assert.equal(found('Lebenstedt Süd'), null);
   });
 
-  it('reads the usual platform from the next published day', () => {
+  it('reads the usual platform from either day around now', () => {
     const now = new Date('2026-12-23T17:00:00Z');
-    assert.equal(usualTime('2612301917', now), '2612231917');
-    assert.equal(usualTime('2612301617', now), '2612241617');
+    assert.deepEqual(usualTimes('2612301917', now), ['2612231917', '2612221917']);
+    assert.deepEqual(usualTimes('2612301617', now), ['2612241617', '2612231617']);
+  });
+
+  it('does not take one town or airport for another', () => {
+    const xml = `<s id="d-1"><tl c="RE" n="1"/><dp pt="2612231919" pp="1" l="RE1" ppth="Frankfurt(Oder)|Hamburg|Hannover Flughafen"/></s>`;
+    const found = (name: string) =>
+      findPlatform(xml, 'dp', { line: 'RE1', time: '2612231919', towards: [name] });
+    assert.equal(found('Frankfurt (Main) Hauptbahnhof'), null);
+    assert.equal(found('Hamburg-Harburg'), null);
+    assert.equal(found('Frankfurt Flughafen'), null);
+  });
+
+  it('shows nothing when the change list cannot be read', async (context) => {
+    setStationNumbers(() => Promise.resolve(['8000003']));
+    context.mock.method(globalThis, 'fetch', (url: string) =>
+      Promise.resolve(
+        url.includes('/plan/8000003/') ? new Response(PLAN) : new Response('', { status: 500 }),
+      ),
+    );
+    const at = new Date('2026-12-23T17:17:00Z');
+    const station = { name: 'Braunschweig Hbf', lon: 10.54, lat: 52.25 };
+    const looked = lookUpPlatform(station, 'dp', { line: 'RE60', at, towards: ['Rheine'] });
+    await assert.rejects(looked);
   });
 
   it('marks a train beyond the published timetable as usual', async (context) => {
@@ -122,7 +146,6 @@ describe('DB platforms', () => {
       await lookUpPlatform(station, 'dp', { line: 'RE60', at, towards: ['Rheine'] }),
       { track: '5', scheduledTrack: null, usual: true },
     );
-    setStationNumbers(() => Promise.resolve([]));
   });
 
   it('fills a departure board, whose lines carry a trip number', async (context) => {
@@ -130,7 +153,7 @@ describe('DB platforms', () => {
       Promise.resolve(
         url.includes('/plan/8000002/261223/18')
           ? new Response(PLAN)
-          : new Response('', { status: 404 }),
+          : new Response('<timetable/>', { status: url.includes('/fchg/') ? 200 : 404 }),
       ),
     );
     setStationNumbers(() => Promise.resolve(['8000002']));
@@ -147,6 +170,5 @@ describe('DB platforms', () => {
 
     assert.equal(await fillDeparturePlatforms(departures, station), true);
     assert.equal(departures[0].track, '5');
-    setStationNumbers(() => Promise.resolve([]));
   });
 });

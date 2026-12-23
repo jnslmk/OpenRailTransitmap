@@ -410,7 +410,7 @@ function runPlan(
       void fillPlatforms(r.itineraries).then((found) => {
         if (!found || result !== r) return;
         host.onPlatformsUsed();
-        redraw();
+        redrawInPlace();
       });
     })
     .catch((err) => {
@@ -2368,6 +2368,23 @@ function redraw(): void {
     input?.focus({ preventScroll: true });
     if (input) input.setSelectionRange(focused.selectionStart, focused.selectionEnd);
   }
+}
+
+/**
+ * For news that arrives on its own, seconds after the list: a redraw that
+ * leaves focus and open sections where the reader has them. It only adds text,
+ * so both are found again by position.
+ */
+function redrawInPlace(): void {
+  const controls = () => [
+    ...(mount?.querySelectorAll<HTMLElement>('button, input, select, summary, a[href]') ?? []),
+  ];
+  const sections = () => [...(mount?.querySelectorAll('details') ?? [])];
+  const focused = controls().indexOf(document.activeElement as HTMLElement);
+  const open = sections().map((d) => d.open);
+  redraw();
+  sections().forEach((d, i) => (d.open = open[i] ?? d.open));
+  if (focused >= 0) controls()[focused]?.focus({ preventScroll: true });
 }
 
 export function renderPlanner(container: HTMLElement, h: PlannerHost): void {

@@ -34,27 +34,47 @@ function words(name: string): string {
   return name
     .toLowerCase()
     .replace(/\([^)]*\)/g, ' ')
-    .split(/[^\p{L}\p{N}]+/u)
+    .split(/[\s,/]+/)
     .filter(Boolean)
     .join(' ');
 }
 
+/** `Frankfurt(Oder)` is not `Frankfurt (Main)`; a name without either may be both. */
+function qualifiersAgree(a: string, b: string): boolean {
+  const qualifier = (s: string) => /\(([^)]*)\)/.exec(s.toLowerCase())?.[1];
+  const [x, y] = [qualifier(a), qualifier(b)];
+  return !x || !y || x === y;
+}
+
 /** Whether a stop on DB's path is the stop a feed calls `name`. */
 function sameStop(stop: string, name: string): boolean {
-  return nameKey(stop) === nameKey(name) || words(name).startsWith(`${words(stop)} `);
+  if (!qualifiersAgree(stop, name)) return false;
+  if (nameKey(stop) === nameKey(name)) return true;
+  // Only for a name that says it is a station somewhere in that town, as
+  // `Vechelde Marktplatz/Bahnhof` does and `Frankfurt Flughafen` does not.
+  const local = /(?<![\p{L}])(?:bahnhof|bf|zob)(?![\p{L}])/iu.test(name);
+  return local && words(name).startsWith(`${words(stop)} `);
+}
+
+/** `sz` for `salzgitter`: the same first letter, the rest in order. */
+function abbreviates(short: string, long: string): boolean {
+  let at = 0;
+  return short[0] === long[0] && [...short].every((c) => (at = long.indexOf(c, at) + 1) > 0);
 }
 
 /**
  * A terminus DB spells out and the feed abbreviates, `SZ-Lebenstedt` for
- * `Salzgitter-Lebenstedt`: the last word has to be the same, and telling.
+ * `Salzgitter-Lebenstedt`: the same last word, after a first one that fits.
  */
 function sameTerminus(stop: string, name: string): boolean {
-  const last = (s: string) =>
-    words(s)
-      .split(' ')
-      .filter((w) => !/^(?:bahnhof|bf|zob|hbf)$/.test(w))
-      .at(-1) ?? '';
-  return last(stop).length >= 6 && last(stop) === last(name);
+  const parts = (s: string) =>
+    s
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w && !/^(?:bahnhof|bf|zob|hbf)$/.test(w));
+  const [a, b] = [parts(stop), parts(name)];
+  if (a.length < 2 || b.length < 2 || a.at(-1) !== b.at(-1)) return false;
+  return abbreviates(a[0], b[0]) || abbreviates(b[0], a[0]);
 }
 
 /** The ways DB may spell the station a feed calls `name`. */
@@ -136,15 +156,19 @@ const CHANGES_MS = 60_000;
 /** DB publishes less than a day of timetable. Beyond this, a miss is expected. */
 const PUBLISHED_MS = 12 * 3600_000;
 const DAY_MS = 24 * 3600_000;
-const cache = new Map<string, { at: number; body: Promise<string> }>();
+const cache = new Map<string, { at: number; failed: boolean; body: Promise<string> }>();
 
+/** A failure is remembered as long, so an unpublished hour is not asked for on repeat. */
 function load(path: string, maxAge = Infinity): Promise<string> {
   const held = cache.get(path);
-  if (held && Date.now() - held.at < maxAge) return held.body;
+  if (held && Date.now() - held.at < (held.failed ? CHANGES_MS : maxAge)) return held.body;
   // Its own deadline, not a search's: the next search may want the same answer.
   const body = requestDbTimetable(path, AbortSignal.timeout(8000));
-  cache.set(path, { at: Date.now(), body });
-  body.catch(() => cache.delete(path));
+  const entry = { at: Date.now(), failed: false, body };
+  cache.set(path, entry);
+  body.catch(() => {
+    entry.failed = true;
+  });
   return body;
 }
 
@@ -205,12 +229,14 @@ async function* numbers(station: Station): AsyncGenerator<string> {
 }
 
 /**
- * The same clock time on the next day DB has published: where to read a train's
- * usual platform when its own day is not out yet.
+ * The same clock time on the days around now, where to read a train's usual
+ * platform when its own day is not out yet: the next occurrence, then the one
+ * before, since DB keeps some hours of the past but less than a day ahead.
  */
-export function usualTime(time: string, now: Date): string {
-  const today = dbTime(now).slice(0, 6) + time.slice(6);
-  return today >= dbTime(now) ? today : dbTime(new Date(+now + DAY_MS)).slice(0, 6) + time.slice(6);
+export function usualTimes(time: string, now: Date): [string, string] {
+  const on = (offset: number) =>
+    dbTime(new Date(+now + offset * DAY_MS)).slice(0, 6) + time.slice(6);
+  return on(0) >= dbTime(now) ? [on(0), on(-1)] : [on(1), on(0)];
 }
 
 export interface Platform {
@@ -243,14 +269,16 @@ export async function lookUpPlatform(
       found = await platformAt(eva, side, wanted);
     } catch {
       if (+train.at - Date.now() < PUBLISHED_MS) continue;
-      const earlier = { ...train, time: usualTime(time, new Date()) };
-      const usual = await platformAt(eva, side, earlier).catch(() => null);
-      if (usual) return { track: usual.platform, scheduledTrack: null, usual: true };
+      for (const other of usualTimes(time, new Date())) {
+        const usual = await platformAt(eva, side, { ...train, time: other }).catch(() => null);
+        if (usual) return { track: usual.platform, scheduledTrack: null, usual: true };
+      }
       continue;
     }
     if (!found) continue;
-    // Without the change list the planned platform is still worth showing.
-    const changes = await load(`/fchg/${eva}`, CHANGES_MS).catch(() => '');
+    // Without the change list the train may have been moved, and a platform
+    // that might be wrong is worse than none.
+    const changes = await load(`/fchg/${eva}`, CHANGES_MS);
     return {
       track: findChange(changes, side, found.id) ?? found.platform,
       scheduledTrack: found.platform,
