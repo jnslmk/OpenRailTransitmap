@@ -11,9 +11,16 @@ export default tseslint.config(
   js.configs.recommended,
   {
     // Type-aware rules only for the files covered by the root tsconfig.json
-    // project (src, shared, pipeline, types, vite.config.ts). e2e/ is a
+    // project (src, shared, pipeline, proxy, types, vite.config.ts). e2e/ is a
     // separate npm project with no tsconfig of its own, so it stays JS-only.
-    files: ['src/**/*.ts', 'shared/**/*.ts', 'pipeline/**/*.ts', 'types/**/*.ts', 'vite.config.ts'],
+    files: [
+      'src/**/*.ts',
+      'shared/**/*.ts',
+      'pipeline/**/*.ts',
+      'proxy/**/*.ts',
+      'types/**/*.ts',
+      'vite.config.ts',
+    ],
     extends: [...tseslint.configs.recommendedTypeChecked],
     languageOptions: {
       parserOptions: {

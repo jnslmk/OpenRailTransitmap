@@ -716,6 +716,31 @@ select.select:hover {
   height: 5px;
 }
 
+/* Live disruptions, as src/disruptions.ts draws them. */
+.disruption-swatch {
+  width: 22px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 3px;
+  background:
+    repeating-linear-gradient(90deg, #fff 0 4px, transparent 4px 9px) center / 100% 2px no-repeat,
+    #c4122f;
+}
+.disruption-badge {
+  background: #c4122f;
+  color: #fff;
+}
+.disruption-effects {
+  padding-left: 18px;
+}
+.disruption-effects span {
+  display: block;
+}
+.disruption-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 /* --- operators ------------------------------------------------------------ */
 
 /* The master switch is not one of the rows, it is what all of them do at once,

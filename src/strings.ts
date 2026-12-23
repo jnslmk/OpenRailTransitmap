@@ -1,6 +1,7 @@
 /** UI strings. The interface is English; station and line names stay German. */
 
 import type { ClosureDirection, ClosureEffect } from '../shared/closures.ts';
+import type { DisruptionEffect, DisruptionMode } from '../shared/disruptions.ts';
 
 export interface Strings {
   search: string;
@@ -188,6 +189,25 @@ export interface Strings {
   timetableLate: (mins: number) => string;
   timetableOnTime: string;
   timetableExpected: string;
+  disruptions: {
+    show: string;
+    count: (n: number) => string;
+    none: string;
+    loading: string;
+    unavailable: string;
+    updated: (time: string) => string;
+    stale: (time: string) => string;
+    unmapped: (n: number) => string;
+    title: string;
+    cause: Record<string, string>;
+    effect: Record<DisruptionEffect, string>;
+    mode: Record<DisruptionMode, string>;
+    since: string;
+    until: string;
+    line: string;
+    message: string;
+    attribution: string;
+  };
   closures: string;
   showClosures: string;
   closureCount: (n: number) => string;
@@ -769,7 +789,44 @@ const STRINGS: Strings = {
   timetableLate: (mins) => `${mins} min late`,
   timetableOnTime: 'On time',
   timetableExpected: 'expected',
-  closures: 'Construction',
+  disruptions: {
+    show: 'Current disruptions',
+    count: (n) => `${n} disruption${n === 1 ? '' : 's'} in view`,
+    none: 'No disruptions in this view',
+    loading: 'Reading disruptions\u2026',
+    unavailable: 'Disruptions unavailable right now',
+    updated: (time) => `Disruptions read at ${time}`,
+    stale: (time) => `Disruptions may be out of date: last read at ${time}`,
+    unmapped: (n) => `${n} more without a location on the map`,
+    title: 'Disruption',
+    // DB's categories. Anything it adds later is shown as it arrives.
+    cause: {
+      'Störung am Fahrweg': 'Track fault',
+      'Störung an Signalanlagen': 'Signal fault',
+      'Gefährliches Ereignis': 'Dangerous incident',
+      'Behördliche Maßnahme': 'Police or official action',
+      'Unregelmäßigkeiten Bau': 'Construction overrun or irregularity',
+      Fahrzeugstörung: 'Train fault',
+      'Sonstige Unregelmäßigkeit': 'Other irregularity',
+    },
+    effect: {
+      cancelled: 'Trains cancelled',
+      'partly-cancelled': 'Some trains cancelled',
+      diverted: 'Trains diverted',
+      delayed: 'Longer journey times',
+      held: 'Trains held back',
+      'single-track': 'One track only',
+      changed: 'Timetable changes',
+      other: 'Restriction',
+    },
+    mode: { 'long-distance': 'long-distance', regional: 'regional', freight: 'freight' },
+    since: 'Since',
+    until: 'Expected until',
+    line: 'Line',
+    message: 'DB message (German)',
+    attribution: 'Disruptions: <a href="https://strecken-info.de">DB InfraGO strecken.info</a>',
+  },
+  closures: 'Works and disruptions',
   showClosures: 'Closures and works',
   closureCount: (n) => `${n} in view`,
   noClosuresInView: 'None in this view',

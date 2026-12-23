@@ -7,6 +7,7 @@
  *   ?op=DB Regio~erixx      only these operators (empty: none of them)
  *   ?opoff=DB Regio         every operator except these
  *   ?closures=0             construction overlay off
+ *   ?disruptions=0          live disruptions off
  *   ?show=timetable         the selected line's timetable rather than its punctuality
  *   ?day=2026-12-19         which day of it; absent meaning today
  *   ?ui=map|peek|expanded   sidebar hidden / folded / reading size
@@ -76,6 +77,7 @@ export interface ViewState {
   modes: Set<Mode>;
   operators: OperatorFilter;
   closures: boolean;
+  disruptions: boolean;
   chrome: ChromeMode;
   tab: Tab;
   plan: PlannerState;
@@ -199,6 +201,7 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
     modes: modes.size ? modes : new Set<Mode>(MODES),
     operators: readOperators(q),
     closures: q.get('closures') !== '0',
+    disruptions: q.get('disruptions') !== '0',
     chrome:
       q.get('ui') === 'map'
         ? 'hidden'
@@ -225,6 +228,7 @@ export function writeState(s: ViewState) {
   if (s.modes.size !== MODES.length) q.set('modes', [...s.modes].join(','));
   writeOperators(q, s.operators);
   if (!s.closures) q.set('closures', '0');
+  if (!s.disruptions) q.set('disruptions', '0');
   if (s.chrome === 'hidden') q.set('ui', 'map');
   if (s.chrome === 'peek') q.set('ui', 'peek');
   if (s.chrome === 'expanded') q.set('ui', 'expanded');

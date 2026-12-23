@@ -65,6 +65,7 @@ jobs:
         public/line-bounds.json
         public/diversions.json
         public/places.geojson
+        public/disruption-network.json.gz
         data/lines.json
         .work/data-built
     steps:
@@ -208,6 +209,14 @@ jobs:
           STOP_ID_BUDGET: '0'
         run: |
           npx tsx pipeline/build.ts
+
+      # The track and operating points the disruption proxy routes on
+      # (docs/disruptions.md), served beside the tiles.
+      - name: Build the disruption network
+        if: steps.plan.outputs.build == 'true'
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: npx tsx pipeline/disruption-network.ts
 
       - name: Generate glyphs
         if: steps.plan.outputs.build == 'true'
