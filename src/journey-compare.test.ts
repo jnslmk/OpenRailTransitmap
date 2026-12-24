@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  axisFor,
+  legBar,
   changeMinutes,
   dayLabel,
   daysAfter,
   earliestAfterMissed,
   retimed,
   nextAfterMissed,
-  position,
   rowVerdict,
   shorterThanWalk,
 } from './journey-compare.ts';
@@ -18,14 +17,6 @@ import type { Itinerary, Leg } from './routing.ts';
 
 const at = (clock: string, day = '12') => new Date(`2027-01-${day}T${clock}:00+01:00`);
 const tz = 'Europe/Berlin';
-const clock = (date: Date) =>
-  new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZone: tz,
-  }).format(date);
-
 const leg = (from: string, to: string, extra: Partial<Leg> = {}) =>
   ({
     transit: true,
@@ -44,26 +35,22 @@ const journey = (from: string, to: string, extra: Partial<Itinerary> = {}) =>
     ...extra,
   }) as Itinerary;
 
-test('one axis spans the timed journeys, with at most a handful of hour ticks', () => {
-  const axis = axisFor(
-    [
-      journey('09:27', '14:03'),
-      journey('12:27', '16:30'),
-      journey('08:00', '23:00', { direct: true }),
-    ],
-    clock,
-  );
-  assert.equal(axis.start, at('09:27').getTime());
-  assert.equal(axis.end, at('16:30').getTime());
-  assert.deepEqual(
-    axis.ticks.map((t) => t.label),
-    ['10', '12', '14', '16'],
-  );
-  const half = position(axis, at('09:27'), new Date((axis.start + axis.end) / 2));
-  assert.equal(half.left, 0);
-  assert.equal(half.width, 50);
-  // What starts before the axis is kept inside it.
-  assert.equal(position(axis, at('08:00'), at('09:27')).width, 0);
+test('a bar is sized by minutes, with waits as gaps and change walks left out', () => {
+  const at_ = (from: string, to: string, extra: Partial<Leg> = {}) =>
+    leg(from, to, { seconds: (at(to).getTime() - at(from).getTime()) / 1000, ...extra });
+  const walk = { transit: false, mode: 'WALK' } as Partial<Leg>;
+  const legs = [
+    at_('09:55', '10:00', walk),
+    at_('10:00', '11:00'),
+    at_('11:00', '11:04', walk),
+    at_('11:14', '11:44'),
+  ];
+  assert.deepEqual(legBar(legs, new Set([2])), [
+    { index: 0, minutes: 5 },
+    { index: 1, minutes: 60 },
+    { index: null, minutes: 14 },
+    { index: 3, minutes: 30 },
+  ]);
 });
 
 test('the time to change is between the trains, not the walk', () => {

@@ -249,15 +249,30 @@ struck through and says so. The run's heading says how late it is at the next
 stop it has not left. Only trains running now or within three hours are asked
 about; anything else reads as planned.
 
+### Planner form
+From and To share one soft-tinted block (`#f4f5f6`, 6px corners): a ring, a
+dotted line and a pin mark the direction, the fields lose their own borders and
+keep the blue focus outline, and a round swap button sits at the right.
+**Depart / Arrive** is a segmented control with a compact **Find routes** beside
+it: picking a place or changing an option already searches, so the button only
+serves typed text. Below are the date and time, reading **Today** and **Now**
+until one is chosen, with **Now** to clear a chosen time. Options in force are a
+row of chips (ticket, BahnCard, bike); a chip opens its controls across the row.
+
 ### Comparing journeys
-A search answers with a list, every row closed; the first is drawn on the map and
-marked in the list by a light accent tint. A row is read top down: the day when
-it is not the searched one, clock times and duration, a bar on the clock axis
-shared by all rows, then the time there is to change (walking is part of the
-gap, not the headline) with the catch chance or on-time share at the right.
-Bars carry the journey-leg colours; a narrow bar shows the service number alone.
-A score is shown only when the data covers it, in green, amber or red with the
-words that say what it is.
+A search answers with a list under a **Connections** heading, with **Earlier**
+on its right and **Later** after the last row. Every row is closed; the first is
+drawn on the map and marked by an accent edge and light tint. A row is read top
+down: the day when it is not the searched one, clock times and duration with a
+chevron, the journey's own bar, the time there is to change (walking is part of
+the gap, not the headline), then the catch chance or on-time share at the left
+and fares at the right. The bar spans the row and gives each leg its share of
+that journey's minutes, with waits as dotted gaps. Names are never cut: a bar
+too crowded to fit wraps, and is then to scale only within each line. The service name stands above
+its segment and the departure platform, where given, below it. Rows do not share
+a clock: clock times and duration compare journeys. Bars carry the journey-leg
+colours. A score is shown only when the data covers it, in green, amber or red
+with the words that say what it is.
 
 An open row shows the route first, then connection reliability, then price and
 booking. A change with room to spare is a line or two: minutes, walk, and an

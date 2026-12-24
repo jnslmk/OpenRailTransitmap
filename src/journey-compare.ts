@@ -1,5 +1,5 @@
 /**
- * What the list of journeys needs to set them side by side: one clock for every
+ * What the list of journeys needs to set them side by side: the parts of each
  * bar, the time there is at each change, the one score worth a row, the day a
  * journey leaves on, and what to take when a change is missed. No DOM here.
  */
@@ -7,50 +7,30 @@ import type { Interchange } from './itinerary.ts';
 import type { JourneyReliability, TransferRisk } from './journey-reliability.ts';
 import type { Itinerary, Leg } from './routing.ts';
 
-export interface TimeAxis {
-  start: number;
-  end: number;
-  ticks: { label: string; left: number }[];
+/** A part of a journey's bar: a leg, or (`index: null`) the wait before one. */
+export interface BarPart {
+  index: number | null;
+  minutes: number;
 }
-
-const HOUR = 3_600_000;
-const TICK_HOURS = [1, 2, 3, 4, 6, 12, 24];
 
 /**
- * From the first departure to the last arrival of the journeys with a timetable.
- * A walk or ride the whole way has no departure to speak of, so it is left out
- * unless there is nothing else.
+ * The parts of one journey in order, sized in minutes. Street legs inside a
+ * change, and those under a minute, are left to the wait around them.
  */
-export function axisFor(
-  itineraries: readonly Itinerary[],
-  clock: (date: Date, tz: string | null) => string,
-): TimeAxis {
-  const timed = itineraries.filter((i) => !i.direct);
-  const pool = timed.length ? timed : itineraries;
-  if (!pool.length) return { start: 0, end: 1, ticks: [] };
-  const start = Math.min(...pool.map((i) => i.start.getTime()));
-  const end = Math.max(start + 60_000, ...pool.map((i) => i.end.getTime()));
-  const tz = pool[0].legs[0]?.from.tz ?? null;
-  const hours = (end - start) / HOUR;
-  const step = TICK_HOURS.find((h) => hours / h <= 5) ?? 24;
-  const ticks: TimeAxis['ticks'] = [];
-  for (let at = Math.ceil(start / HOUR) * HOUR; at <= end; at += HOUR) {
-    const hour = Number(clock(new Date(at), tz).slice(0, 2));
-    if (hour % step === 0)
-      ticks.push({
-        label: String(hour).padStart(2, '0'),
-        left: ((at - start) / (end - start)) * 100,
-      });
-  }
-  return { start, end, ticks };
-}
-
-/** Where a span of time sits on the axis, in percent, kept inside it. */
-export function position(axis: TimeAxis, from: Date, to: Date): { left: number; width: number } {
-  const percent = (date: Date) =>
-    Math.min(100, Math.max(0, ((date.getTime() - axis.start) / (axis.end - axis.start)) * 100));
-  const left = percent(from);
-  return { left, width: Math.max(0, percent(to) - left) };
+export function legBar(legs: readonly Leg[], inChange: ReadonlySet<number>): BarPart[] {
+  const parts: BarPart[] = [];
+  let reached: number | null = null;
+  legs.forEach((leg, index) => {
+    const minutes = Math.round(leg.seconds / 60);
+    if (!leg.transit && (inChange.has(index) || minutes === 0)) return;
+    const from = (leg.from.actual ?? leg.from.scheduled)?.getTime();
+    const to = (leg.to.actual ?? leg.to.scheduled)?.getTime();
+    const wait = from !== undefined && reached !== null ? Math.round((from - reached) / 60_000) : 0;
+    if (wait > 0) parts.push({ index: null, minutes: wait });
+    parts.push({ index, minutes: Math.max(1, minutes) });
+    reached = to ?? (from !== undefined ? from + leg.seconds * 1000 : null);
+  });
+  return parts;
 }
 
 /**

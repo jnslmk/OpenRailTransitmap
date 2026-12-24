@@ -617,11 +617,7 @@ async function journeyLegibility(page) {
             0,
             'a fresh search lists every journey closed, to be compared',
           );
-          eq(
-            await page.locator('.itin-strip').count(),
-            2,
-            'each journey has a bar on the shared clock',
-          );
+          eq(await page.locator('.itin-strip').count(), 2, 'each journey has its own leg bar');
           check(
             (await page.locator('.itin-transfers').first().textContent()).includes('to change'),
             'the row says how long the changes are',
@@ -1782,7 +1778,7 @@ async function run(page) {
   });
 
   await testCase("a departure has a day and a clock, in the browser's locale", async () => {
-    await page.selectOption('.plan-when select', 'depart');
+    await page.click('.plan-preset[data-when="preset-time"]');
     await page.waitForSelector('.plan-at', { timeout: 5000 });
 
     // Regression: a single `datetime-local` fitted the date and pushed the time

@@ -296,6 +296,11 @@ export interface Strings {
   planRouteInstructions: string;
   planBikeSummary: (n: number) => string;
   planLeaveNow: string;
+  planDepartShort: string;
+  planArriveShort: string;
+  planTimeNow: string;
+  planNoBahnCard: string;
+  planConnections: string;
   planDepartAt: string;
   planArriveBy: string;
   planDate: string;
@@ -969,6 +974,12 @@ const STRINGS: Strings = {
   planRouteInstructions: 'How to read the route',
   planBikeSummary: (n) => `Bike ${n} min each end`,
   planLeaveNow: 'Leave now',
+  planDepartShort: 'Depart',
+  planArriveShort: 'Arrive',
+  planToday: 'Today',
+  planTimeNow: 'Now',
+  planNoBahnCard: 'No BahnCard',
+  planConnections: 'Connections',
   planDepartAt: 'Depart at',
   planArriveBy: 'Arrive by',
   planDate: 'Date',
@@ -1218,7 +1229,6 @@ const STRINGS: Strings = {
   planCancel: 'Cancel',
   planMapPoint: 'Map point',
   planMapPointHint: 'Hold or right-click the map anywhere. Drag the pin to adjust.',
-  planToday: 'Today',
   planYesterday: 'Yesterday',
   planSaveJourney: 'Save journey',
   planSavedJourney: 'Saved',

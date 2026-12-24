@@ -181,7 +181,7 @@ buttons.
 | MOTIS parameter | Bound to |
 |---|---|
 | `fromPlace` / `toPlace` | the two search fields, `lat,lon` or a stop id |
-| `time` + `arriveBy` | the *Leave now / Depart at / Arrive by* control |
+| `time` + `arriveBy` | the *Depart / Arrive* toggle and its date and time |
 | `transitModes` | the mode chips, seeded from the map's current `modes` filter |
 | `preTransitModes` / `postTransitModes` | `WALK`, `BIKE`, or `RENTAL` |
 | `maxPreTransitTime` / `maxPostTransitTime` | **the bike/train split slider** |
