@@ -44,6 +44,8 @@ export function stopTiming(place: LegPlace, live: boolean): StopTiming {
 export interface JourneyTiming {
   from: StopTiming;
   to: StopTiming;
+  /** Cancelled or missed on the way: it cannot be made as planned. */
+  broken: boolean;
 }
 
 /**
@@ -70,6 +72,7 @@ export function journeyTiming(itinerary: Itinerary): JourneyTiming | null {
   const first = services[0];
   const last = services[services.length - 1];
   return {
+    broken,
     from: end(first, first.from, itinerary.start, true),
     // A broken journey has no expected arrival, only the timetable's.
     to: end(last, last.to, itinerary.end, !broken),

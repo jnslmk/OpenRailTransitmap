@@ -21,13 +21,17 @@ import {
 const MINUTE = 60_000;
 
 /** Live times older than this are asked for again when the rider looks back. */
-export const STALE_AFTER = 2 * MINUTE;
+const STALE_AFTER = 2 * MINUTE;
 /** The least time between two attempts nobody asked for, after a failed one. */
 export const RETRY_AFTER = MINUTE;
 /** Feeds rarely predict further ahead; the timetable's live view uses the same. */
 export const LIVE_AHEAD = 180 * MINUTE;
 /** A late train can still be running when its last known arrival has passed. */
 export const LIVE_BEHIND = 30 * MINUTE;
+
+/** How old times may get before they are asked for again: older while little can change yet. */
+export const staleAfter = (itinerary: Itinerary, now: Date): number =>
+  itinerary.start.getTime() - now.getTime() > 60 * MINUTE ? 10 * MINUTE : STALE_AFTER;
 
 /** Close enough to now for its live times, and where the rider is, to mean something. */
 export function isCurrent(itinerary: Itinerary, now: Date): boolean {
