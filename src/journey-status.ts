@@ -6,7 +6,7 @@
  * proves anything live. Every claim below that needs live evidence asks for the
  * leg's `realTime` as well.
  */
-import type { Interchange } from './itinerary.ts';
+import { journeyView, type Interchange } from './itinerary.ts';
 import { changeMinutes, shorterThanWalk } from './journey-compare.ts';
 import type { Itinerary, Leg, LegPlace } from './routing.ts';
 
@@ -39,6 +39,54 @@ export function stopTiming(place: LegPlace, live: boolean): StopTiming {
     state: late > 0 ? 'late' : late < 0 ? 'early' : 'onTime',
     minutes: Math.abs(late),
   };
+}
+
+export interface JourneyTiming {
+  from: StopTiming;
+  to: StopTiming;
+}
+
+/**
+ * How late the journey leaves and arrives, by its first and last services. The
+ * ways to and from them move along, so both ends are the journey's own. Null
+ * where nothing runs, and so nothing runs late.
+ */
+export function journeyTiming(itinerary: Itinerary): JourneyTiming | null {
+  const services = itinerary.legs.filter((leg) => leg.transit);
+  if (!services.length) return null;
+  const broken =
+    services.some((leg) => leg.cancelled) ||
+    changesState(journeyView(itinerary).interchanges).kind === 'gone';
+  /** The journey's end at `at`, late by what the service's stop there is. */
+  const end = (leg: Leg, place: LegPlace, at: Date, reached: boolean): StopTiming => {
+    const { scheduled, actual } = place;
+    const moved = scheduled && actual ? actual.getTime() - scheduled.getTime() : 0;
+    const planned = new Date(at.getTime() - moved);
+    return stopTiming(
+      { ...place, scheduled: planned, actual: reached ? at : planned },
+      reached && leg.realTime && !leg.cancelled,
+    );
+  };
+  const first = services[0];
+  const last = services[services.length - 1];
+  return {
+    from: end(first, first.from, itinerary.start, true),
+    // A broken journey has no expected arrival, only the timetable's.
+    to: end(last, last.to, itinerary.end, !broken),
+  };
+}
+
+/**
+ * Whether live data has this service late enough (`minutes`) that it would no
+ * longer count as on time. Past punctuality then says nothing about today. A
+ * cancelled journey is given no figures at all.
+ */
+export function offToday(leg: Leg, minutes: number): boolean {
+  if (!leg.transit) return false;
+  return [leg.from, leg.to].some((place) => {
+    const timing = stopTiming(place, leg.realTime);
+    return timing.state === 'late' && timing.minutes >= minutes;
+  });
 }
 
 export const walkMinutes = (change: Interchange): number => Math.round(change.walkingSeconds / 60);
