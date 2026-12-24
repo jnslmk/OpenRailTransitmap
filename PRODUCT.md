@@ -8,7 +8,7 @@ web
 
 ## Users
 
-OpenRailTransitmap serves everyday travellers, bike-and-rail travellers, rail
+Taktlos serves everyday travellers, bike-and-rail travellers, rail
 enthusiasts and explorers, and transport analysts. All four audiences are in
 scope; no single audience has been given precedence.
 
@@ -73,7 +73,10 @@ Repository-documented data limitations remain factual constraints:
 
 ## Brand Commitments
 
-The product name is OpenRailTransitmap. The repository references the LNVG
+The product name is Taktlos, with the tagline "Anschluss nicht ausgeschlossen."
+The symbol is Twin bends, the wordmark Loop and the typeface IBM Plex Sans.
+The humour belongs to the brand; interface copy stays factual. The repository
+and site address keep the former name, OpenRailTransitmap. The repository references the LNVG
 Niedersachsen Streckenfahrplan as the incumbent map's inspiration, while retaining
 geographic rather than schematic alignment. This is existing context, not a new
 user-approved visual specification.

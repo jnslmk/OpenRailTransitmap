@@ -1,5 +1,5 @@
 ---
-name: OpenRailTransitmap
+name: Taktlos
 description: A compact, geographic railway workbench for browsing the network and inspecting service evidence.
 colors:
   ground: "#f2f2f2"
@@ -17,7 +17,7 @@ colors:
   cancelled-light: "#949494"
 typography:
   body:
-    fontFamily: "'Fira Sans', system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontFamily: "'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif"
     fontSize: "14px"
   control:
     fontSize: "13px"
@@ -73,14 +73,15 @@ components:
     padding: "8px 12px"
 ---
 
-# Design System: OpenRailTransitmap
+# Design System: Taktlos
 
 ## Overview
 
 Open the [interactive guide](docs/design/index.html) locally to try the controls
 and compare the proposed identities. The guide reads the same
 [CSS tokens and components](src/design-system.css) as the map. The names and
-symbols in the guide are sketches. The app still uses OpenRailTransitmap.
+other symbols in the guide are earlier sketches. The app uses `public/logo.svg`,
+`public/favicon.svg` and the `pwa-*.png` icons.
 
 The app loads the system through [styles.css](src/styles.css). Keep reusable
 controls and their touch and focus states in the shared file. Keep map layout,
@@ -89,7 +90,7 @@ Update the frontmatter here alongside changes to the shared values.
 
 **Creative North Star: "The Railway Workbench"**
 
-OpenRailTransitmap is an information-dense, light railway workbench: a geographic map remains the working surface while compact controls and evidence panels make the network legible. Its incumbent LNVG-inspired character is practical rather than ornamental—light-grey ground, white working surfaces, a restrained blue interface accent, and workhorse sans typography sit beside the many route colours required by the map itself. The product preserves geographic route geometry and railway marks rather than turning the network into a schematic.
+Taktlos is an information-dense, light railway workbench: a geographic map remains the working surface while compact controls and evidence panels make the network legible. Its incumbent LNVG-inspired character is practical rather than ornamental—light-grey ground, white working surfaces, a restrained blue interface accent, and workhorse sans typography sit beside the many route colours required by the map itself. The product preserves geographic route geometry and railway marks rather than turning the network into a schematic.
 
 Wide desktop (1200px and above) gives browsing and planning a persistent left rail, the map the largest area, and selected evidence a right-hand inspector. Compact desktop (821–1199px) uses one collapsible left drawer: browse/plan and selected evidence take turns while the map remains interactive. On phones (up to 820px), the map stays above a single contextual sheet that changes between browse/plan and selected evidence; the sheet can peek, work, or expand for reading. This is an ordinary extension of the existing map identity, not a replacement visual world.
 
@@ -128,7 +129,7 @@ hatch visible at small sizes so a cancellation has a distinct texture.
 ## Typography
 
 **Display Font:** None; the interface has no display-headline role.
-**Body Font:** Fira Sans, with system, Apple, Segoe UI, and sans-serif fallbacks.
+**Body Font:** IBM Plex Sans, with system, Apple, Segoe UI, and sans-serif fallbacks.
 **Label/Mono Font:** No distinct label or mono family is established.
 
 **Character:** One compact sans family supports a workmanlike, scan-friendly interface. Body text is 14px; smaller supporting labels and uppercase section labels create hierarchy without introducing a separate display voice.
@@ -156,7 +157,7 @@ The lines-in-view panel keeps its heading pinned and scrolls the line list insid
 Map attribution is a small, muted text strip at the map's bottom-right edge on a translucent white backing, with no border or shadow. The linked OpenStreetMap credit is always visible; a native **Credits** disclosure opens other map-source links above the strip. It remains accessible in map-only and fullscreen views, stays above the phone sheet, and gives touch links and the disclosure at least 44px-high targets. Routing attribution belongs in the sidebar, not the map strip.
 
 At regional zooms, larger cities are geographic anchors above the railway bands:
-Fira Sans Bold, dark ink and a white text halo, with collision placement favouring
+IBM Plex Sans Bold, dark ink and a white text halo, with collision placement favouring
 larger populations. Use OSM city centres, not station coordinates or names.
 Station marks remain visible; city labels fade between z11 and z12 as station
 names and the detailed basemap take over.

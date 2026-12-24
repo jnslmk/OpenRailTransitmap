@@ -981,7 +981,14 @@ function buildSidebar() {
   const root = document.getElementById('sidebar')!;
   root.innerHTML = '';
 
-  root.appendChild(el('h1', 'sr-only', 'OpenRailTransitmap'));
+  const brand = el('h1', 'brand');
+  const logo = el('img');
+  logo.src = 'logo.svg';
+  logo.alt = 'Taktlos';
+  logo.width = 138;
+  logo.height = 32;
+  brand.appendChild(logo);
+  root.appendChild(brand);
 
   // --- search ---------------------------------------------------------------
   const searchBox = document.querySelector<HTMLElement>('.map-search')!;

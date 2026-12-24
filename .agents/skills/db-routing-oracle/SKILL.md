@@ -1,9 +1,9 @@
 ---
 name: db-routing-oracle
-description: Benchmark OpenRailTransitmap journey search against Deutsche Bahn via `pipeline/oracle-db.ts`, improve both the oracle and `src/routing.ts`, and verify deltas across rounds. Use when comparing routing quality against bahn.de, diagnosing bad geocoding or missing connections, or running another oracle iteration.
+description: Benchmark Taktlos journey search against Deutsche Bahn via `pipeline/oracle-db.ts`, improve both the oracle and `src/routing.ts`, and verify deltas across rounds. Use when comparing routing quality against bahn.de, diagnosing bad geocoding or missing connections, or running another oracle iteration.
 ---
 
-Iterative loop for measuring and improving OpenRailTransitmap's journey search (`src/routing.ts`) against Deutsche Bahn's live Vendo routing API (`pipeline/oracle-db.ts`).
+Iterative loop for measuring and improving Taktlos's journey search (`src/routing.ts`) against Deutsche Bahn's live Vendo routing API (`pipeline/oracle-db.ts`).
 
 ## Loop
 

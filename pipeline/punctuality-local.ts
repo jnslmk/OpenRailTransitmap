@@ -316,7 +316,7 @@ async function download(url: string, path: string): Promise<void> {
   if (existsSync(path)) return;
   for (let attempt = 1; ; attempt++) {
     try {
-      const res = await fetch(url, { headers: { 'user-agent': 'openrailtransitmap-pipeline' } });
+      const res = await fetch(url, { headers: { 'user-agent': 'taktlos-pipeline' } });
       if (!res.ok || !res.body) throw new Error(`${res.status} ${url}`);
       await pipeline(
         Readable.fromWeb(res.body as ReadableStream),

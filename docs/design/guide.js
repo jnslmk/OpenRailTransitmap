@@ -112,7 +112,7 @@ for (const name of ['accent', 'ink', 'muted', 'grey', 'ground', 'panel']) {
   document.querySelector('#palette').append(sample);
 }
 for (const [label, names] of Object.entries({
-  'Fira Sans': ['text-body', 'text-control', 'text-support'],
+  'IBM Plex Sans': ['text-body', 'text-control', 'text-support'],
   'Special roles': ['text-heading', 'text-title', 'text-percentage', 'text-badge'],
   Spacing: ['space-sm', 'space-md', 'space-lg'],
   Corners: ['radius-band', 'radius-badge', 'radius-sm', 'radius-md', 'radius-pill'],

@@ -218,7 +218,7 @@ export function mountLiveTrains(
       }
     | undefined;
   const measure = document.createElement('canvas').getContext('2d')!;
-  measure.font = '500 12px "Fira Sans", sans-serif';
+  measure.font = '500 12px "IBM Plex Sans", sans-serif';
 
   function say(message: string, visible = true) {
     if (status.textContent !== message) status.textContent = message;

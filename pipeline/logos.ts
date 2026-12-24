@@ -58,7 +58,7 @@ const OVERRIDES_PATH = `${DATA}/logo-overrides.yaml`;
  * Wikimedia asks for a descriptive User-Agent that reaches a human, and
  * answers a generic one with 403.
  */
-const UA = 'OpenRailTransitmap/0.1 (https://github.com/jnslmk/openrailtransitmap)';
+const UA = 'Taktlos/0.1 (https://github.com/jnslmk/openrailtransitmap)';
 
 /** Milliseconds between API calls. See `getJson`. */
 const PACE = 150;
