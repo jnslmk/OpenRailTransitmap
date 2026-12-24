@@ -361,6 +361,16 @@ function dropSearch(): void {
   showSelected();
 }
 
+/** Clears what `dropSearch` dropped from the screen, leaving the form and its focus alone. */
+function paintNoResults(): void {
+  mount?.querySelector('.plan-jump')?.remove();
+  const old = mount?.querySelector('.plan-results');
+  if (!old) return;
+  const empty = buildResults();
+  empty.id = old.id;
+  old.replaceWith(empty);
+}
+
 function bikeGlyph(): SVGSVGElement {
   return icon('bike');
 }
@@ -607,7 +617,15 @@ function runPlan(
       retryRestore = restore;
       statusDetail = failureText(err);
       // Asking again for a day without a timetable can only fail again.
-      statusRetry = planFailure(err, navigator.onLine).kind !== 'out-of-range';
+      const noTimetable = planFailure(err, navigator.onLine).kind === 'out-of-range';
+      statusRetry = !noTimetable;
+      // A saved "leave now" journey shows no date to change: offer today instead.
+      if (noTimetable && restore && host.state.time === null) {
+        statusDetail = t().planSavedExpired;
+        statusRetry = true;
+        retryCursor = undefined;
+        retryRestore = false;
+      }
       redraw();
     });
 }
@@ -1142,20 +1160,25 @@ function buildForm(): HTMLElement {
   // What the fields cannot say: whose clock they read, and where it changes.
   const timeNote = el('p', 'plan-time-note');
   timeNote.setAttribute('role', 'status');
-  const chosenAt = state.time && berlinInstant(toDateInput(state.time), toTimeInput(state.time));
-  if (draft) {
-    timeNote.textContent = s.planTimeSkipped(draft.clock, draft.day);
-    timeNote.classList.add('is-bad');
-  } else if (state.time && chosenAt?.kind === 'repeated') {
-    timeNote.textContent = s.planTimeRepeated(
-      toTimeInput(state.time),
-      toDateInput(state.time),
-      state.time >= chosenAt.second,
-    );
-  } else if (state.time && state.time.getTimezoneOffset() !== berlinOffset(state.time)) {
-    timeNote.textContent = s.planTimeGerman;
-  }
-  timeNote.hidden = state.time === null || !timeNote.textContent;
+  const paintTimeNote = (): void => {
+    const draft = skippedTime();
+    timeNote.classList.toggle('is-bad', !!draft);
+    timeNote.textContent = '';
+    const chosenAt = state.time && berlinInstant(toDateInput(state.time), toTimeInput(state.time));
+    if (draft) {
+      timeNote.textContent = s.planTimeSkipped(draft.clock, draft.day);
+    } else if (state.time && chosenAt?.kind === 'repeated') {
+      timeNote.textContent = s.planTimeRepeated(
+        toTimeInput(state.time),
+        toDateInput(state.time),
+        state.time >= chosenAt.second,
+      );
+    } else if (state.time && state.time.getTimezoneOffset() !== berlinOffset(state.time)) {
+      timeNote.textContent = s.planTimeGerman;
+    }
+    timeNote.hidden = state.time === null || !timeNote.textContent;
+  };
+  paintTimeNote();
 
   /**
    * The two fields read as one instant: null while either is empty, or when the
@@ -1165,9 +1188,10 @@ function buildForm(): HTMLElement {
   const picked = (): Date | null => {
     skipped = null;
     if (!day.value || !clock.value) return null;
-    if (state.time && toDateInput(state.time) === day.value) {
-      if (toTimeInput(state.time) === clock.value) return state.time;
-    }
+    // A year still being typed, or one digit too many, is not a day yet.
+    if (!/^\d{4}-/.test(day.value) || day.value < '1900') return null;
+    const held = state.time ?? seed;
+    if (toDateInput(held) === day.value && toTimeInput(held) === clock.value) return held;
     const read = berlinInstant(day.value, clock.value);
     if (read.kind !== 'skipped') return read.kind === 'ok' ? read.at : read.first;
     skipped = { day: day.value, clock: clock.value, was: state.time };
@@ -1176,7 +1200,14 @@ function buildForm(): HTMLElement {
 
   const refuse = () => {
     dropSearch();
-    redraw();
+    paintNoResults();
+    paintTimeNote();
+    paintForm();
+  };
+  /** Without both ends there is no search to redraw for. */
+  const repaint = () => {
+    paintTimeNote();
+    paintForm();
   };
 
   mode.onchange = () => {
@@ -1196,7 +1227,7 @@ function buildForm(): HTMLElement {
     at.hidden = state.time === null;
     host.persist();
     if (state.from && state.to) query();
-    else redraw();
+    else repaint();
   };
 
   // Half a time is not a time. An emptied field is put back to what was already
@@ -1216,7 +1247,7 @@ function buildForm(): HTMLElement {
     state.time = instant;
     host.persist();
     if (state.from && state.to) query();
-    else redraw();
+    else repaint();
   };
   day.onchange = chosen;
   clock.onchange = chosen;
@@ -2565,7 +2596,11 @@ function buildResults(): HTMLElement {
   }
   if (status === 'error') {
     box.appendChild(el('p', 'muted', statusDetail));
-    const retry = el('button', 'plan-page plan-retry', s.planTryAgain);
+    const retry = el(
+      'button',
+      'plan-page plan-retry',
+      statusDetail === s.planSavedExpired ? s.planSearchNow : s.planTryAgain,
+    );
     retry.type = 'button';
     retry.disabled = !host.state.from || !host.state.to;
     retry.onclick = () => {

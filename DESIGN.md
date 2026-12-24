@@ -192,8 +192,8 @@ inline **If you miss it**, fetched only on request. It opens to both times and
 platforms when at most two minutes are spare after the walk, when it no longer
 works, or when a time or platform moved. A tight change does the sum in amber
 ("5 min to change, 5 min walk, no spare time"); it never states odds that are not
-in the punctuality data. A change shorter than its walk is flagged in red on its
-row, card and map label, and claims no catch chance.
+in the punctuality data. A change shorter than its walk is flagged in red on its row
+and card, names the walk on its map label, and claims no catch chance.
 
 Chosen dates and times are German time, like the results. A time the clock change
 skips is refused under the fields and nothing is searched; of a repeated time the

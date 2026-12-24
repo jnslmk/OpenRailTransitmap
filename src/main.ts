@@ -1585,11 +1585,13 @@ async function main() {
     const from = arrival.trackUsual ? null : arrival.track;
     const to = departure.trackUsual ? null : departure.track;
     const detail = [
-      minutes === null || minutes < 0
+      minutes === null
         ? ''
-        : shorterThanWalk(change)
-          ? s.planMapChangeShort(minutes, walkMinutes(change))
-          : s.planMapChangeTime(minutes),
+        : minutes < 0
+          ? s.planMapChangeGone
+          : shorterThanWalk(change)
+            ? s.planMapChangeShort(minutes, walkMinutes(change))
+            : s.planMapChangeTime(minutes),
       from && to ? s.planMapPlatforms(from, to) : '',
     ]
       .filter(Boolean)

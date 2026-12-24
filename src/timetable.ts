@@ -120,8 +120,6 @@ export type BerlinInstant =
 /** A German wall-clock `day` and `HH:MM` as an instant, whatever zone the browser is in. */
 export function berlinInstant(day: string, clock: string): BerlinInstant {
   const utc = Date.parse(`${day}T${clock}:00Z`);
-  // Years still being typed predate clock changes, and time zones: any offset will do.
-  if (utc < Date.UTC(1900, 0, 1)) return { kind: 'ok', at: new Date(utc - 3_600_000) };
   // The offsets on either side of any change near this time.
   const [first, second] = [...new Set([-1, 1].map((d) => utc - offsetAt(utc + d * 86400000)))]
     .filter((at) => at + offsetAt(at) === utc)

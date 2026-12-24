@@ -326,6 +326,9 @@ export interface Strings {
   planTimeSkipped: (clock: string, day: string) => string;
   planTimeRepeated: (clock: string, day: string, second: boolean) => string;
   planTimeGerman: string;
+  planSavedExpired: string;
+  planSearchNow: string;
+  planMapChangeGone: string;
   planSharedUnavailable: string;
   planSharedEmpty: string;
   planNothing: string;
@@ -1010,6 +1013,9 @@ const STRINGS: Strings = {
       second ? 'second (winter time)' : 'first (summer time)'
     }.`,
   planTimeGerman: 'German time',
+  planSavedExpired: 'This saved journey is too old for the current timetable.',
+  planSearchNow: 'Search from now',
+  planMapChangeGone: 'leaves before you arrive',
   planSharedUnavailable: 'Could not verify shared journey. Current results shown.',
   planSharedEmpty: 'Could not verify shared journey. Try refreshing.',
   planNothing: 'No journeys found',
