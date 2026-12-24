@@ -1252,13 +1252,14 @@ function buildForm(): HTMLElement {
     button.type = 'button';
     button.dataset.when = `preset-${field.type}`;
     button.setAttribute('aria-label', `${name}: ${text}`);
-    // Only opens the field: the time it holds is the one already searched.
+    // Opens the field on the present moment, which is then what is searched.
     button.onclick = () => {
       state.time = new Date();
       paintWhen();
       host.persist();
-      repaint();
       field.focus();
+      if (state.from && state.to) query();
+      else repaint();
     };
     return button;
   };
@@ -1273,6 +1274,8 @@ function buildForm(): HTMLElement {
     state.time = null;
     state.arriveBy = false;
     paintWhen();
+    // The button just pressed is gone; the keyboard stays with the time.
+    depart.focus();
     host.persist();
     if (state.from && state.to) query();
     else repaint();
@@ -1618,7 +1621,7 @@ function modeStrip(itinerary: Itinerary): HTMLElement {
       bar.style.background = colour;
       part.append(el('span', 'itin-long', name), bar);
       if (leg.from.track)
-        part.appendChild(el('span', 'itin-platform', s.planPlatform(leg.from.track)));
+        part.appendChild(el('span', 'itin-platform', platformText(leg.from.track, leg.from)));
       part.title = `${number}, ${leg.line || leg.mode}`;
     }
     part.style.flexGrow = String(minutes);

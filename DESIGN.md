@@ -267,7 +267,8 @@ down: the day when it is not the searched one, clock times and duration with a
 chevron, the journey's own bar, the time there is to change (walking is part of
 the gap, not the headline), then the catch chance or on-time share at the left
 and fares at the right. The bar spans the row and gives each leg its share of
-that journey's minutes, with waits as dotted gaps. The service name stands above
+that journey's minutes, with waits as dotted gaps. Names are never cut: a bar
+too crowded to fit wraps, and is then to scale only within each line. The service name stands above
 its segment and the departure platform, where given, below it. Rows do not share
 a clock: clock times and duration compare journeys. Bars carry the journey-leg
 colours. A score is shown only when the data covers it, in green, amber or red
