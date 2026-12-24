@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" role="img" aria-label="A late train is still late half an hour later" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<rect width="720" height="400" fill="#ffffff"/>
+<text x="16.0" y="26.0" fill="#191919" font-size="16" text-anchor="start" font-weight="600">A late train is still late half an hour later</text>
+<text x="16.0" y="46.0" fill="#666666" font-size="12" text-anchor="start" font-weight="400">Share of trains 5+ min late, by how late they were about 30 min earlier</text>
+<line x1="56" x2="544" y1="342.0" y2="342.0" stroke="#e6e6e6"/>
+<text x="48.0" y="346.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">0%</text>
+<line x1="56" x2="544" y1="288.8" y2="288.8" stroke="#e6e6e6"/>
+<text x="48.0" y="292.8" fill="#666666" font-size="12" text-anchor="end" font-weight="400">20%</text>
+<line x1="56" x2="544" y1="235.6" y2="235.6" stroke="#e6e6e6"/>
+<text x="48.0" y="239.6" fill="#666666" font-size="12" text-anchor="end" font-weight="400">40%</text>
+<line x1="56" x2="544" y1="182.4" y2="182.4" stroke="#e6e6e6"/>
+<text x="48.0" y="186.4" fill="#666666" font-size="12" text-anchor="end" font-weight="400">60%</text>
+<line x1="56" x2="544" y1="129.2" y2="129.2" stroke="#e6e6e6"/>
+<text x="48.0" y="133.2" fill="#666666" font-size="12" text-anchor="end" font-weight="400">80%</text>
+<line x1="56" x2="544" y1="76.0" y2="76.0" stroke="#e6e6e6"/>
+<text x="48.0" y="80.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">100%</text>
+<text x="56.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">0-1</text>
+<text x="178.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">2-4</text>
+<text x="300.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">5-9</text>
+<text x="422.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">10-19</text>
+<text x="544.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">20+</text>
+<text x="300.0" y="386.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Delay about 30 min earlier (min)</text>
+<polyline points="56.0,310.8 178.0,279.8 300.0,182.4 422.0,92.2 544.0,77.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="310.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 0-1 min late before: 12% of 22,682,790</title></circle>
+<circle cx="178.0" cy="279.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 2-4 min late before: 23% of 9,275,125</title></circle>
+<circle cx="300.0" cy="182.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 5-9 min late before: 60% of 5,151,576</title></circle>
+<circle cx="422.0" cy="92.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 10-19 min late before: 94% of 2,747,387</title></circle>
+<circle cx="544.0" cy="77.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 20+ min late before: 99% of 1,458,241</title></circle>
+<polyline points="56.0,317.4 178.0,282.9 300.0,167.8 422.0,86.7 544.0,77.8" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="317.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 0-1 min late before: 9% of 23,097,786</title></circle>
+<circle cx="178.0" cy="282.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 2-4 min late before: 22% of 8,282,943</title></circle>
+<circle cx="300.0" cy="167.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 5-9 min late before: 65% of 3,430,080</title></circle>
+<circle cx="422.0" cy="86.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 10-19 min late before: 96% of 1,318,754</title></circle>
+<circle cx="544.0" cy="77.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 20+ min late before: 99% of 397,417</title></circle>
+<polyline points="56.0,292.9 178.0,260.0 300.0,170.1 422.0,85.8 544.0,76.2" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="292.9" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 0-1 min late before: 18% of 409,959</title></circle>
+<circle cx="178.0" cy="260.0" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 2-4 min late before: 31% of 235,742</title></circle>
+<circle cx="300.0" cy="170.1" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 5-9 min late before: 65% of 194,338</title></circle>
+<circle cx="422.0" cy="85.8" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 10-19 min late before: 96% of 166,070</title></circle>
+<circle cx="544.0" cy="76.2" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 20+ min late before: 100% of 209,496</title></circle>
+<text x="556.0" y="80.2" fill="#191919" font-size="13" text-anchor="start" font-weight="500">Long-distance</text>
+<text x="556.0" y="96.2" fill="#191919" font-size="13" text-anchor="start" font-weight="500">Regional</text>
+<text x="556.0" y="112.2" fill="#191919" font-size="13" text-anchor="start" font-weight="500">S-Bahn</text>
+</svg>

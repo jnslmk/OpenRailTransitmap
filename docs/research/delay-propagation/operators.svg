@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 690" role="img" aria-label="DB expects the train to catch up. Does it?" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<rect width="720" height="690" fill="#ffffff"/>
+<text x="16.0" y="26.0" fill="#191919" font-size="16" text-anchor="start" font-weight="600">DB expects the train to catch up. Does it?</text>
+<text x="16.0" y="46.0" fill="#666666" font-size="12" text-anchor="start" font-weight="400">Trains 5+ min late that DB forecast under 5 min further on: share that stayed 5+ late. Jul-Aug 2026</text>
+<text x="240.0" y="97.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">S-Bahn Hamburg</text>
+<rect x="250" y="84" width="309.5" height="16" rx="2" fill="#257de0"><title>S-Bahn Hamburg: 77% of 2,825</title></rect>
+<text x="696.0" y="97.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">77%</text>
+<text x="240.0" y="121.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">trans regio</text>
+<rect x="250" y="108" width="273.7" height="16" rx="2" fill="#257de0"><title>trans regio: 68% of 1,210</title></rect>
+<text x="696.0" y="121.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">68%</text>
+<text x="240.0" y="145.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">vlexx (RB)</text>
+<rect x="250" y="132" width="252.2" height="16" rx="2" fill="#257de0"><title>vlexx (RB): 63% of 1,131</title></rect>
+<text x="696.0" y="145.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">63%</text>
+<text x="240.0" y="169.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">S-Bahn Rhein-Main</text>
+<rect x="250" y="156" width="237.5" height="16" rx="2" fill="#257de0"><title>S-Bahn Rhein-Main: 59% of 2,016</title></rect>
+<text x="696.0" y="169.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">59%</text>
+<text x="240.0" y="193.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">National Express (RE)</text>
+<rect x="250" y="180" width="235.7" height="16" rx="2" fill="#257de0"><title>National Express (RE): 59% of 2,374</title></rect>
+<text x="696.0" y="193.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">59%</text>
+<text x="240.0" y="217.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">S-Bahn Berlin</text>
+<rect x="250" y="204" width="227.8" height="16" rx="2" fill="#257de0"><title>S-Bahn Berlin: 57% of 2,925</title></rect>
+<text x="696.0" y="217.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">57%</text>
+<text x="240.0" y="241.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">eurobahn (RB)</text>
+<rect x="250" y="228" width="216.4" height="16" rx="2" fill="#257de0"><title>eurobahn (RB): 54% of 1,087</title></rect>
+<text x="696.0" y="241.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">54%</text>
+<text x="240.0" y="265.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Arverio Baden-Württemberg (MEX)</text>
+<rect x="250" y="252" width="211.4" height="16" rx="2" fill="#257de0"><title>Arverio Baden-Württemberg (MEX): 53% of 1,196</title></rect>
+<text x="696.0" y="265.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">53%</text>
+<text x="240.0" y="289.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">agilis</text>
+<rect x="250" y="276" width="202.7" height="16" rx="2" fill="#257de0"><title>agilis: 51% of 2,403</title></rect>
+<text x="696.0" y="289.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">51%</text>
+<text x="240.0" y="313.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">HLB (RB)</text>
+<rect x="250" y="300" width="195.9" height="16" rx="2" fill="#257de0"><title>HLB (RB): 49% of 2,965</title></rect>
+<text x="696.0" y="313.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">49%</text>
+<text x="240.0" y="337.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">NordWestBahn</text>
+<rect x="250" y="324" width="184.9" height="16" rx="2" fill="#257de0"><title>NordWestBahn: 46% of 1,904</title></rect>
+<text x="696.0" y="337.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">46%</text>
+<text x="240.0" y="361.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Arverio Bayern (RE)</text>
+<rect x="250" y="348" width="178.9" height="16" rx="2" fill="#257de0"><title>Arverio Bayern (RE): 45% of 1,639</title></rect>
+<text x="696.0" y="361.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">45%</text>
+<text x="240.0" y="385.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">ODEG (RE)</text>
+<rect x="250" y="372" width="177.8" height="16" rx="2" fill="#257de0"><title>ODEG (RE): 44% of 1,543</title></rect>
+<text x="696.0" y="385.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">44%</text>
+<text x="240.0" y="409.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Arverio Bayern (RB)</text>
+<rect x="250" y="396" width="175.8" height="16" rx="2" fill="#257de0"><title>Arverio Bayern (RB): 44% of 919</title></rect>
+<text x="696.0" y="409.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">44%</text>
+<text x="240.0" y="433.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">S2, S3, S9 (Rhein-Ruhr)</text>
+<rect x="250" y="420" width="169.8" height="16" rx="2" fill="#257de0"><title>S2, S3, S9 (Rhein-Ruhr): 42% of 921</title></rect>
+<text x="696.0" y="433.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">42%</text>
+<text x="240.0" y="457.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">S-Bahn Rhein-Neckar</text>
+<rect x="250" y="444" width="161.7" height="16" rx="2" fill="#257de0"><title>S-Bahn Rhein-Neckar: 40% of 2,217</title></rect>
+<text x="696.0" y="457.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">40%</text>
+<text x="240.0" y="481.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">DB Regio NRW (Köln)</text>
+<rect x="250" y="468" width="160.3" height="16" rx="2" fill="#257de0"><title>DB Regio NRW (Köln): 40% of 901</title></rect>
+<text x="696.0" y="481.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">40%</text>
+<text x="240.0" y="505.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">DB Regio Nordost (RE)</text>
+<rect x="250" y="492" width="154.1" height="16" rx="2" fill="#257de0"><title>DB Regio Nordost (RE): 39% of 2,209</title></rect>
+<text x="696.0" y="505.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">39%</text>
+<text x="240.0" y="529.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">DB Regio NRW (S6, S11, S12, S19)</text>
+<rect x="250" y="516" width="151.9" height="16" rx="2" fill="#257de0"><title>DB Regio NRW (S6, S11, S12, S19): 38% of 3,255</title></rect>
+<text x="696.0" y="529.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">38%</text>
+<text x="240.0" y="553.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Start Mitteldeutschland</text>
+<rect x="250" y="540" width="148.7" height="16" rx="2" fill="#257de0"><title>Start Mitteldeutschland: 37% of 901</title></rect>
+<text x="696.0" y="553.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">37%</text>
+<text x="240.0" y="577.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">DB Regio Mitte (S5 to S10)</text>
+<rect x="250" y="564" width="146.4" height="16" rx="2" fill="#257de0"><title>DB Regio Mitte (S5 to S10): 37% of 1,637</title></rect>
+<text x="696.0" y="577.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">37%</text>
+<text x="240.0" y="601.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">S-Bahn Mitteldeutschland (DB)</text>
+<rect x="250" y="588" width="137.1" height="16" rx="2" fill="#257de0"><title>S-Bahn Mitteldeutschland (DB): 34% of 992</title></rect>
+<text x="696.0" y="601.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">34%</text>
+<text x="240.0" y="625.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">S-Bahn München</text>
+<rect x="250" y="612" width="136.6" height="16" rx="2" fill="#257de0"><title>S-Bahn München: 34% of 5,791</title></rect>
+<text x="696.0" y="625.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">34%</text>
+<text x="240.0" y="649.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">S-Bahn Nürnberg</text>
+<rect x="250" y="636" width="107.5" height="16" rx="2" fill="#257de0"><title>S-Bahn Nürnberg: 27% of 1,221</title></rect>
+<text x="696.0" y="649.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">27%</text>
+<line x1="430.8" x2="430.8" y1="78" y2="660" stroke="#191919" stroke-dasharray="3 4"/>
+<text x="430.8" y="676.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">all 45%</text>
+</svg>

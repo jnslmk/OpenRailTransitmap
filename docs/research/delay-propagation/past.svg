@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" role="img" aria-label="More past helps, but less and less" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<rect width="720" height="400" fill="#ffffff"/>
+<text x="16.0" y="26.0" fill="#191919" font-size="16" text-anchor="start" font-weight="600">More past helps, but less and less</text>
+<text x="16.0" y="46.0" fill="#666666" font-size="12" text-anchor="start" font-weight="400">Loss on the month after, in percent above the best for that month (lower is better)</text>
+<line x1="56" x2="544" y1="342.0" y2="342.0" stroke="#e6e6e6"/>
+<text x="48.0" y="346.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">0%</text>
+<line x1="56" x2="544" y1="288.8" y2="288.8" stroke="#e6e6e6"/>
+<text x="48.0" y="292.8" fill="#666666" font-size="12" text-anchor="end" font-weight="400">1%</text>
+<line x1="56" x2="544" y1="235.6" y2="235.6" stroke="#e6e6e6"/>
+<text x="48.0" y="239.6" fill="#666666" font-size="12" text-anchor="end" font-weight="400">2%</text>
+<line x1="56" x2="544" y1="182.4" y2="182.4" stroke="#e6e6e6"/>
+<text x="48.0" y="186.4" fill="#666666" font-size="12" text-anchor="end" font-weight="400">3%</text>
+<line x1="56" x2="544" y1="129.2" y2="129.2" stroke="#e6e6e6"/>
+<text x="48.0" y="133.2" fill="#666666" font-size="12" text-anchor="end" font-weight="400">4%</text>
+<line x1="56" x2="544" y1="76.0" y2="76.0" stroke="#e6e6e6"/>
+<text x="48.0" y="80.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">5%</text>
+<text x="56.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">1</text>
+<text x="144.7" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">3</text>
+<text x="277.8" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">6</text>
+<text x="410.9" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">9</text>
+<text x="544.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">12</text>
+<text x="300.0" y="386.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Months of past the network was trained on</text>
+<polyline points="56.0,116.8 144.7,305.7 277.8,323.1 410.9,330.1 544.0,336.8" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="116.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>September, 1 month: 0.3427</title></circle>
+<circle cx="144.7" cy="305.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>September, 3 months: 0.3310</title></circle>
+<circle cx="277.8" cy="323.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>September, 6 months: 0.3299</title></circle>
+<circle cx="410.9" cy="330.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>September, 9 months: 0.3295</title></circle>
+<circle cx="544.0" cy="336.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>September, 12 months: 0.3291</title></circle>
+<polyline points="56.0,122.6 144.7,308.1 277.8,326.0 410.9,333.5 544.0,339.8" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="122.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>November, 1 month: 0.3115</title></circle>
+<circle cx="144.7" cy="308.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>November, 3 months: 0.3010</title></circle>
+<circle cx="277.8" cy="326.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>November, 6 months: 0.3000</title></circle>
+<circle cx="410.9" cy="333.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>November, 9 months: 0.2996</title></circle>
+<circle cx="544.0" cy="339.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>November, 12 months: 0.2993</title></circle>
+<text x="556.0" y="340.8" fill="#191919" font-size="13" text-anchor="start" font-weight="500">September</text>
+<text x="556.0" y="356.8" fill="#191919" font-size="13" text-anchor="start" font-weight="500">November</text>
+</svg>

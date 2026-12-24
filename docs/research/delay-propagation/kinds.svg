@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 234" role="img" aria-label="Which kind of model warns best?" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<rect width="720" height="234" fill="#ffffff"/>
+<text x="16.0" y="26.0" fill="#191919" font-size="16" text-anchor="start" font-weight="600">Which kind of model warns best?</text>
+<text x="16.0" y="46.0" fill="#666666" font-size="12" text-anchor="start" font-weight="400">Share of warnings that came true when each catches 3% of the late trains DB misses. Sep-Nov 2026</text>
+<text x="240.0" y="97.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Lookup table</text>
+<rect x="250" y="84" width="284.4" height="16" rx="2" fill="#257de0"><title>Lookup table: 72% in 2026-09, 72% in 2026-10, 69% in 2026-11</title></rect>
+<text x="696.0" y="97.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">71%</text>
+<text x="240.0" y="121.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Formulas</text>
+<rect x="250" y="108" width="300.1" height="16" rx="2" fill="#257de0"><title>Formulas: 74% in 2026-09, 77% in 2026-10, 74% in 2026-11</title></rect>
+<text x="696.0" y="121.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">75%</text>
+<text x="240.0" y="145.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Formulas, corrected</text>
+<rect x="250" y="132" width="319.0" height="16" rx="2" fill="#257de0"><title>Formulas, corrected: 78% in 2026-09, 81% in 2026-10, 80% in 2026-11</title></rect>
+<text x="696.0" y="145.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">80%</text>
+<text x="240.0" y="169.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Boosted trees</text>
+<rect x="250" y="156" width="330.1" height="16" rx="2" fill="#257de0"><title>Boosted trees: 80% in 2026-09, 85% in 2026-10, 82% in 2026-11</title></rect>
+<text x="696.0" y="169.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">83%</text>
+<text x="240.0" y="193.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Neural network</text>
+<rect x="250" y="180" width="336.7" height="16" rx="2" fill="#257de0"><title>Neural network: 82% in 2026-09, 86% in 2026-10, 84% in 2026-11</title></rect>
+<text x="696.0" y="193.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">84%</text>
+</svg>

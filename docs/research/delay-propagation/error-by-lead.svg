@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" role="img" aria-label="DB&#x27;s forecast misses by more the further ahead you look" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<rect width="720" height="400" fill="#ffffff"/>
+<text x="16.0" y="26.0" fill="#191919" font-size="16" text-anchor="start" font-weight="600">DB&#x27;s forecast misses by more the further ahead you look</text>
+<text x="16.0" y="46.0" fill="#666666" font-size="12" text-anchor="start" font-weight="400">Average miss in minutes, regional and S-Bahn, Sep-Nov 2026</text>
+<line x1="56" x2="544" y1="342.0" y2="342.0" stroke="#e6e6e6"/>
+<text x="48.0" y="346.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">0</text>
+<line x1="56" x2="544" y1="275.5" y2="275.5" stroke="#e6e6e6"/>
+<text x="48.0" y="279.5" fill="#666666" font-size="12" text-anchor="end" font-weight="400">1</text>
+<line x1="56" x2="544" y1="209.0" y2="209.0" stroke="#e6e6e6"/>
+<text x="48.0" y="213.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">2</text>
+<line x1="56" x2="544" y1="142.5" y2="142.5" stroke="#e6e6e6"/>
+<text x="48.0" y="146.5" fill="#666666" font-size="12" text-anchor="end" font-weight="400">3</text>
+<line x1="56" x2="544" y1="76.0" y2="76.0" stroke="#e6e6e6"/>
+<text x="48.0" y="80.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">4</text>
+<text x="56.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">5-14</text>
+<text x="218.7" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">15-29</text>
+<text x="381.3" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">30-44</text>
+<text x="544.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">45-60</text>
+<text x="300.0" y="386.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Minutes before the planned departure</text>
+<polyline points="56.0,228.1 218.7,195.3 381.3,166.1 544.0,149.3" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="228.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>DB&#x27;s forecast, 5-14 min ahead: 1.71 min</title></circle>
+<circle cx="218.7" cy="195.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>DB&#x27;s forecast, 15-29 min ahead: 2.21 min</title></circle>
+<circle cx="381.3" cy="166.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>DB&#x27;s forecast, 30-44 min ahead: 2.65 min</title></circle>
+<circle cx="544.0" cy="149.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>DB&#x27;s forecast, 45-60 min ahead: 2.90 min</title></circle>
+<polyline points="56.0,240.0 218.7,215.1 381.3,197.3 544.0,185.6" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="240.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>This model, 5-14 min ahead: 1.53 min</title></circle>
+<circle cx="218.7" cy="215.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>This model, 15-29 min ahead: 1.91 min</title></circle>
+<circle cx="381.3" cy="197.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>This model, 30-44 min ahead: 2.18 min</title></circle>
+<circle cx="544.0" cy="185.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>This model, 45-60 min ahead: 2.35 min</title></circle>
+<text x="556.0" y="153.3" fill="#191919" font-size="13" text-anchor="start" font-weight="500">DB&#x27;s forecast</text>
+<text x="556.0" y="189.6" fill="#191919" font-size="13" text-anchor="start" font-weight="500">This model</text>
+</svg>
