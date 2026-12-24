@@ -1013,7 +1013,7 @@ const STRINGS: Strings = {
       second ? 'second (winter time)' : 'first (summer time)'
     }.`,
   planTimeGerman: 'German time',
-  planSavedExpired: 'This saved journey is too old for the current timetable.',
+  planSavedExpired: 'This journey is too old for the current timetable.',
   planSearchNow: 'Search from now',
   planMapChangeGone: 'leaves before you arrive',
   planSharedUnavailable: 'Could not verify shared journey. Current results shown.',

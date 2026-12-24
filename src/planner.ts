@@ -1215,16 +1215,18 @@ function buildForm(): HTMLElement {
       skipped = null;
       state.time = null;
       state.arriveBy = false;
+      at.hidden = true;
     } else {
       state.arriveBy = mode.value === 'arrive';
       state.time = picked() ?? state.time ?? new Date();
+      // Shown even for a refused time: the fields are where it gets fixed.
+      at.hidden = false;
       if (skipped) {
         skipped.was = state.time;
         refuse();
         return;
       }
     }
-    at.hidden = state.time === null;
     host.persist();
     if (state.from && state.to) query();
     else repaint();
