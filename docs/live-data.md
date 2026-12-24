@@ -459,3 +459,44 @@ a board, a timetable or a tapped train, is asked for again, once a minute.
 
 **Risk.** IRIS is undocumented and comes without terms or guarantees. If it goes
 away the app falls back to Transitous; `npm run test:db` tells.
+
+## 8. Braunschweig trams: VBN's delays
+
+Transitous returns Braunschweig's trams as planned only
+([#62](https://github.com/jnslmk/OpenRailTransitmap/issues/62)), although VBN
+publishes delays for them. Where a `de-VBN` tram has no live time from
+Transitous, the map works one out. Once Transitous serves a trip as live, its
+times are used and VBN's are ignored.
+
+**Proxy.** VBN's feed (`http://gtfsr.vbn.de/gtfsr_connect.bin`, about 1.5 MB,
+trip updates only) is plain HTTP, which an HTTPS page may not fetch. The
+disruption proxy reads it at most every 30 seconds, on demand, and serves only
+the trips asked for: `/trip-updates?trips=<VBN trip ids>`, 100 at most.
+
+**Matching** (`src/vbn-live.ts`):
+
+- Transitous's id, `20261223_21:35_de-VBN_542965015`, holds the service date,
+  start time and VBN trip id. All three must match.
+- `stop_sequence` is the stop's place in the trip as `/v6/trip` lists it. A delay
+  holds until the next listed stop; `NO_DATA` ends it.
+- Stop ids do not join: realtime `000001200365` is `de-VBN_000120365003` in the
+  timetable, and some stations differ altogether. At least half of the listed
+  stops must share their last three digits, or the trip is left as planned.
+- The path comes from `/v6/trip` too, one request per tram, kept for the session.
+  `/map/trips` returns only legs *planned* around now, which a late tram has left.
+
+**Fallback.** The timetable estimate stays when the trip has no update, the match
+fails, VBN's snapshot is over three minutes old or the proxy does not answer. A
+trip VBN reports cancelled is not drawn.
+
+**Limit.** Trams are found through Transitous's planned legs. One that is already
+late when the map is opened, and whose planned run has ended, is not found.
+
+**Checked** 2026-12-23 at 21:00 UTC against both live services: of 13 candidate
+trams, 10 took VBN's times. The other three had no update, or one on a stop whose
+number does not match.
+
+**Terms.** VBN publishes the feed under
+[CC BY-SA 4.0](https://www.vbn.de/service/entwicklerinfos/open-data-und-open-service).
+The map names VBN, with the licence under Credits, while its delays are shown. The proxy
+passes them on unaltered for the trips asked about.

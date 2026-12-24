@@ -21,6 +21,7 @@ import {
   type TrainPosition,
   type TrainRuns,
 } from './train-positions.ts';
+import { createVbnFallback } from './vbn-live.ts';
 
 type ShownTrain = TrainPosition & { lineRef?: string };
 
@@ -182,7 +183,9 @@ export function mountLiveTrains(
   badgeFor: (train: TrainPosition) => TrainBadge | null,
   showAttribution: (visible: boolean) => void,
   onDbLiveUsed: () => void,
+  showVbnAttribution: (visible: boolean) => void,
 ) {
+  const vbn = createVbnFallback();
   const control = document.createElement('div');
   control.className = 'maplibregl-ctrl live-trains';
   control.innerHTML = `
@@ -358,6 +361,7 @@ export function mountLiveTrains(
     }
     if (!positions.length && !shown.length) return;
     positions = shown;
+    showVbnAttribution(shown.some((train) => train.source === 'vbn'));
     map.getSource<GeoJSONSource>(LIVE_TRAIN_CAPSULES)?.setData({
       type: 'FeatureCollection',
       features: markerFeatures,
@@ -386,7 +390,7 @@ export function mountLiveTrains(
         Math.min(bounds[3], cachedBounds[3]),
       ];
       const hasOverlap = overlap[0] <= overlap[2] && overlap[1] <= overlap[3];
-      paint(hasOverlap ? trainPositions(runs, now, modes, overlap) : []);
+      paint(hasOverlap ? trainPositions(vbn.apply(runs, now), now, modes, overlap) : []);
     } else {
       paint([]);
     }
@@ -453,6 +457,10 @@ export function mountLiveTrains(
       cachedPrecision = precision;
       loadedAt = now;
       failed = false;
+      // The timetable estimate shows at once; VBN's times follow.
+      void vbn.load(result).then((fresh) => {
+        if (fresh && !map.isMoving()) render();
+      });
     } catch {
       if (request === flight) failed = true;
     } finally {
@@ -579,7 +587,11 @@ export function mountLiveTrains(
     location.textContent =
       train.kind === 'dwell' ? `At ${train.to}` : `${train.from} → ${train.to}`;
     const timing = document.createElement('p');
-    const description = train.realTime ? 'Estimate from live stop times' : 'Timetable estimate';
+    const description = !train.realTime
+      ? 'Timetable estimate'
+      : train.source === 'vbn'
+        ? 'Estimate from VBN live delays'
+        : 'Estimate from live stop times';
     const word = wordOn(train);
     const timed = word && (word.cancelled || word.expected !== null);
     timing.textContent = timed
@@ -610,6 +622,7 @@ export function mountLiveTrains(
         t.lineRef,
         t.kind,
         t.realTime,
+        t.source,
         t.from,
         t.to,
         t.nextTime,

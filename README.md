@@ -95,6 +95,10 @@ GitHub Pages and rebuilt nightly.
 - **Current disruptions**, from the same source, read live through a small proxy
   and drawn on the affected track with their cause and expected end. See
   [`docs/disruptions.md`](docs/disruptions.md).
+- **Live Braunschweig trams.** Where Transitous has a tram only as planned, the
+  same proxy supplies [VBN](https://www.vbn.de)'s delays
+  ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) and the map
+  estimates the position from them.
 - **A closure history, because nobody else keeps one.** strecken.info serves the
   plan as it stands and nothing before it, so the archive is ours:
   `data/closure-log/` is appended to daily and records a possession

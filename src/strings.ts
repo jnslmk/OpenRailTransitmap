@@ -259,6 +259,7 @@ export interface Strings {
   closureProjectNote: string;
   closureRegister: string;
   coachAttribution: string;
+  vbnAttribution: string;
   logoAttribution: string;
   buildStamp: (commit: string, when: string) => string;
 
@@ -936,6 +937,8 @@ const STRINGS: Strings = {
   closureProjectNote: 'DB InfraGO projects nearby (may include unrelated works).',
   closureRegister: 'DB InfraGO strecken.info',
   coachAttribution: 'Coach: <a href="https://global.flixbus.com">FlixMobility Tech GmbH</a>',
+  vbnAttribution:
+    'Tram delays: <a href="https://www.vbn.de/service/entwicklerinfos/open-data-und-open-service">VBN</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>; positions estimated by this map',
   // The marks are trademarks of the companies they name; the map shows them to
   // say who runs a line and claims nothing else by it.
   logoAttribution:
