@@ -7,6 +7,7 @@
  */
 import type { ExpressionSpecification, LayerSpecification } from 'maplibre-gl';
 import type { Disruption, DisruptionFeed } from '../shared/disruptions.ts';
+import { t } from './strings.ts';
 
 export const DISRUPTIONS_URL =
   (import.meta.env?.VITE_DISRUPTIONS_URL as string | undefined) ??
@@ -26,6 +27,22 @@ export interface DisruptionReading {
   failed: boolean;
 }
 
+let latest: { url: string; at: number; feed: Promise<DisruptionFeed> } | null = null;
+
+/** What is disrupted now. The map and the planner share an answer for a minute. */
+export function readDisruptions(url = DISRUPTIONS_URL): Promise<DisruptionFeed> {
+  if (latest?.url === url && Date.now() - latest.at < POLL_MS) return latest.feed;
+  const read = async () => {
+    const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error(`responded ${res.status}`);
+    const body = (await res.json()) as DisruptionFeed;
+    if (!Array.isArray(body.disruptions)) throw new Error('not a disruption feed');
+    return body;
+  };
+  latest = { url, at: Date.now(), feed: read() };
+  return latest.feed;
+}
+
 /** Poll while the overlay is on and the page is visible. `sync` after a change. */
 export function watchDisruptions(
   enabled: () => boolean,
@@ -42,11 +59,7 @@ export function watchDisruptions(
     asked = Date.now();
     let failed = false;
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-      if (!res.ok) throw new Error(`responded ${res.status}`);
-      const body = (await res.json()) as DisruptionFeed;
-      if (!Array.isArray(body.disruptions)) throw new Error('not a disruption feed');
-      feed = body;
+      feed = await readDisruptions(url);
     } catch {
       failed = true;
     }
@@ -100,6 +113,24 @@ export function formatWallClock(value: string): string {
     timeZone: 'UTC',
   });
   return time ? `${day}, ${time.slice(0, 5)}` : day;
+}
+
+/** DB's category in English, or as it stands if it is a new one. */
+export const disruptionCause = (d: Disruption): string =>
+  t().disruptions.cause[d.cause] ?? (d.cause || t().disruptions.title);
+
+const clockTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Berlin',
+  });
+
+export function readingAge(feed: DisruptionFeed, failed: boolean): string {
+  const s = t().disruptions;
+  const time = clockTime(feed.fetchedAt);
+  const stale = failed || Date.now() - Date.parse(feed.fetchedAt) > STALE_MS;
+  return stale ? s.stale(time) : s.updated(time);
 }
 
 /**

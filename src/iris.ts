@@ -50,12 +50,18 @@ export interface StationTrain {
 
 /** Two sources' spellings of one station, reduced to what they share. */
 export function nameKey(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/hauptbahnhof/g, 'hbf')
-    .replace(/\([^)]*\)/g, ' ')
-    .replace(/(^|[^\p{L}])(?:bahnhof|bf|zob)(?![\p{L}])/gu, '$1 ')
-    .replace(/[^\p{L}\p{N}]/gu, '');
+  return (
+    name
+      .toLowerCase()
+      .replace(/hauptbahnhof/g, 'hbf')
+      .replace(/stra(?:ß|ss)e/g, 'str')
+      .replace(/\([^)]*\)| am main(?![\p{L}])/gu, ' ')
+      // `D-Benrath S`, `Köln Worringen S-Bahn`, `Hauptbahnhof tief`: which part of it.
+      .replace(/(?:\s+(?:s|s-bahn|tief))+\s*$/, '')
+      .replace(/(\p{L})bahnhof(?![\p{L}])/gu, '$1bf')
+      .replace(/(^|[^\p{L}])(?:bahnhof|bf|zob)(?![\p{L}])/gu, '$1 ')
+      .replace(/[^\p{L}\p{N}]/gu, '')
+  );
 }
 
 /** The words of a name, for a feed that adds a street or square to the town. */
@@ -68,17 +74,22 @@ function words(name: string): string {
     .join(' ');
 }
 
-/** `Frankfurt(Oder)` is not `Frankfurt (Main)`; a name without either may be both. */
+/**
+ * `Frankfurt(Oder)` is not `Frankfurt (Main)`, which DB also shortens to `(M)`;
+ * a name without either may be both.
+ */
 function qualifiersAgree(a: string, b: string): boolean {
-  const qualifier = (s: string) => /\(([^)]*)\)/.exec(s.toLowerCase())?.[1];
+  const qualifier = (s: string) => /\((?!tief\))([^)]*)\)/.exec(s.toLowerCase())?.[1];
   const [x, y] = [qualifier(a), qualifier(b)];
-  return !x || !y || x === y;
+  return !x || !y || x.startsWith(y) || y.startsWith(x);
 }
 
 /** Whether a stop on DB's path is the stop a feed calls `name`. */
 function sameStop(stop: string, name: string): boolean {
   if (!qualifiersAgree(stop, name)) return false;
   if (nameKey(stop) === nameKey(name)) return true;
+  // `Marienplatz` for a feed of one city, `München Marienplatz` for DB.
+  if (words(name).length > 3 && words(stop).endsWith(` ${words(name)}`)) return true;
   // Only for a name that says it is a station somewhere in that town, as
   // `Vechelde Marktplatz/Bahnhof` does and `Frankfurt Flughafen` does not.
   const local = /(?:^|[^\p{L}])(?:bahnhof|bf|zob)(?![\p{L}])/iu.test(name);
@@ -113,8 +124,9 @@ export function dbStationNames(name: string): string[] {
     .replace(/[,/]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/(?:\s+(?:Bahnhof|Bf|ZOB))+$/i, '');
-  return [...new Set([plain, plain.replace(/ \(/g, '(').replace(/\) /g, ')')])];
+    .replace(/(?:\s+(?:Bahnhof|Bf\.?|ZOB|tief))+$/i, '');
+  const close = plain.replace(/ \(/g, '(').replace(/\) /g, ')');
+  return [...new Set([plain, close, close.replace('(Main)', '(M)')])];
 }
 
 /**
@@ -375,33 +387,77 @@ function lineMatches(trains: StationTrain[], side: Side, want: WantedTrain): Sta
   });
 }
 
+/** Whether `train` runs in place of the one with this number, which DB notes on it. */
+export const standsInFor = (train: StationTrain, number: string | null | undefined): boolean =>
+  !!number && train.numbers.indexOf(number) > 0;
+
+/**
+ * The one meant by a number DB has several times over: a train taken out of
+ * service is kept, cancelled, beside the one that runs in its place. That one is
+ * what a rider can board, so the cancelled one only counts if neither runs.
+ */
+function trainMeant(found: StationTrain[], side: Side, number: string): StationTrain | null {
+  if (found.length < 2) return found[0] ?? null;
+  const running = found.filter((train) => !train[side]!.cancelled);
+  const meant = running.length ? running : found.filter((train) => !standsInFor(train, number));
+  if (meant.length !== 1) return null;
+  return running.length && !standsInFor(meant[0], number) ? null : meant[0];
+}
+
+/** Sources can plan one train some minutes apart. The most seen was five. */
+const PLANS_APART = 5;
+
+/** Minutes between two of DB's times. */
+function minutesApart(a: string, b: string): number {
+  const minute = (time: string) => {
+    const [yy, mm, dd, hh, min] = (time.match(/\d\d/g) ?? []).map(Number);
+    return Date.UTC(2000 + yy, mm - 1, dd, hh, min) / 60_000;
+  };
+  return Math.abs(minute(a) - minute(b));
+}
+
 /**
  * The one train at a station that is the one wanted, or null if there is doubt.
  *
  * A train number settles it, at the planned minute and with the line or the way
- * agreeing: two portions of a split train share all but the number. Where the
- * feed's number is not one DB has there, the train is not guessed from its line,
- * since the train found would be another one. Only a feed without numbers is
- * matched by line and way, and only if a single train fits.
+ * agreeing: two portions of a split train share all but the number. If DB plans
+ * no such train at that minute, one planned a few minutes off is taken, but only
+ * with the line and the way both agreeing and no other train of that number.
+ * Where the feed's number is not one DB has there, the train is not guessed from
+ * its line, since the train found would be another one. Only a feed without
+ * numbers is matched by line and way, and only if a single train fits.
  */
 export function matchTrain(
   trains: StationTrain[],
   side: Side,
   want: WantedTrain,
 ): StationTrain | null {
-  const found = want.number
-    ? trains.filter((train) => {
-        const event = train[side];
-        return (
-          !!event &&
-          isTrain(train) &&
-          event.planned === want.time &&
-          train.numbers.includes(want.number!) &&
-          (sameLine(train, event, want.line) || sameWay(event, side, want.towards))
-        );
-      })
-    : lineMatches(trains, side, want);
-  return found.length === 1 ? found[0] : null;
+  const { number } = want;
+  if (!number) {
+    const found = lineMatches(trains, side, want);
+    return found.length === 1 ? found[0] : null;
+  }
+  const numbered = trains.filter(
+    (train) => train[side] && isTrain(train) && train.numbers.includes(number),
+  );
+  const line = (train: StationTrain) => sameLine(train, train[side]!, want.line);
+  const way = (train: StationTrain) => sameWay(train[side]!, side, want.towards);
+  const onTime = numbered.filter((train) => train[side]!.planned === want.time);
+  if (onTime.length)
+    return trainMeant(
+      onTime.filter((train) => line(train) || way(train)),
+      side,
+      number,
+    );
+  const near = trainMeant(numbered, side, number);
+  const planned = near?.[side]?.planned;
+  return near &&
+    planned &&
+    minutesApart(planned, want.time) <= PLANS_APART &&
+    line(near) &&
+    way(near)
+    ? near
+    : null;
 }
 
 /** The platform trains of this line use at this minute, if they all use one. */
@@ -501,6 +557,13 @@ export function stationsNear(
     .slice(0, 3)
     .map(({ eva, name }) => ({ eva, name }));
 }
+
+/**
+ * What the map calls the station at a point. Some feeds write `D-Gerresheim S`
+ * for `Düsseldorf-Gerresheim`, which DB's own names cannot be compared with.
+ */
+export const nameAt = async (lon: number, lat: number): Promise<string | null> =>
+  (await nearby(lon, lat).catch((): NumberedStation[] => []))[0]?.name ?? null;
 
 /** `Vaihingen (Enz)` is another town than `Vaihingen`, and DB is asked for all of it. */
 const fullName = (name: string) => nameKey(name.replace(/[()]/g, ' '));
@@ -602,6 +665,30 @@ export async function* stationsAt(station: Station): AsyncGenerator<StationNumbe
   }
   const named = await namedStation(station.name).catch(() => null);
   if (named) yield* withParts(named, !(await ambiguous(station).catch(() => true)));
+  // The feed's name may be one only its own region knows, and the map's DB's.
+  if (seen.size || !near.length || nameKey(near[0].name) === asked) return;
+  const mapped = await namedStation(near[0].name).catch(() => null);
+  if (mapped) yield* withParts(mapped, false);
+}
+
+/** The trains of several hours at each of a place's stations. */
+export async function trainsAt(
+  station: Station,
+  hours: Iterable<string>,
+): Promise<{ own: boolean; trains: StationTrain[] }[]> {
+  const wanted = [...hours];
+  const stations: StationNumber[] = [];
+  for await (const place of stationsAt(station)) stations.push(place);
+  return Promise.all(
+    stations.map(async ({ eva, own }) => {
+      const lists = await Promise.allSettled(wanted.map((hour) => trainsIn(eva, hour)));
+      const trains = new Map<string, StationTrain>();
+      for (const list of lists)
+        if (list.status === 'fulfilled')
+          for (const train of list.value) trains.set(train.id, train);
+      return { own, trains: [...trains.values()] };
+    }),
+  );
 }
 
 /**
@@ -626,9 +713,23 @@ export async function lookUpTrain(
   wanted: Omit<WantedTrain, 'time'> & { at: Date },
 ): Promise<Sighting | null> {
   const want: WantedTrain = { ...wanted, time: dbTime(wanted.at) };
+  const hour = want.time.slice(0, 8);
+  // A plan some minutes off can be in the hour before or after.
+  const beside = [-PLANS_APART, PLANS_APART]
+    .map((by) => dbTime(new Date(+wanted.at + by * 60_000)).slice(0, 8))
+    .find((other) => other !== hour);
   for await (const { eva } of stationsAt(station)) {
     try {
-      const train = matchTrain(await trainsIn(eva, want.time.slice(0, 8)), side, want);
+      const trains = await trainsIn(eva, hour);
+      let train = matchTrain(trains, side, want);
+      if (!train && want.number && beside) {
+        const more = await trainsIn(eva, beside).catch((): StationTrain[] => []);
+        train = matchTrain(
+          [...new Map([...trains, ...more].map((t) => [t.id, t])).values()],
+          side,
+          want,
+        );
+      }
       if (train) return { kind: 'live', train, event: train[side]! };
     } catch {
       if (+wanted.at - Date.now() < PUBLISHED_MS) continue;

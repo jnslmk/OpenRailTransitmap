@@ -159,6 +159,21 @@ test('a station outranks a stop position carrying the same code', () => {
   );
 });
 
+test('a U-Bahn station does not stand for a DB code', () => {
+  const at = (lon: number, tags: Record<string, string>) => ({
+    geometry: { coordinates: [lon, 50] as [number, number] },
+    properties: { railway: 'station', ...tags },
+  });
+  assert.deepEqual(
+    operatingPoints([
+      at(11, { 'railway:ref': 'HB', station: 'subway', subway: 'yes' }),
+      at(9, { 'railway:ref': 'HB', train: 'yes' }),
+      at(13, { 'railway:ref': 'BPAF', station: 'light_rail', light_rail: 'yes', subway: 'yes' }),
+    ]),
+    { HB: [9, 50], BPAF: [13, 50] },
+  );
+});
+
 test('simplifying keeps the vertex another way ends on', () => {
   const [main] = simplify([
     {

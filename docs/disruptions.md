@@ -29,8 +29,24 @@ it every six hours and routes each section with the same router as the closures
   drawn as a straight line.
 - DB's own coordinates are used only when no code can be placed.
 - What still cannot be placed is counted in the panel.
+- U-Bahn and tram stops do not count, since city operators have codes of their
+  own: `HB` is Bremen Hbf, but also the U-Bahn at Nürnberg Hbf.
 
 Freight-only and finished records are left out.
+
+## Disruptions on a journey
+
+The planner names a disruption on a train that is due to pass it
+(`src/journey-disruptions.ts`). All of these must hold:
+
+- The train's path runs along the disrupted track (within 80 m) for 500 m or half
+  the section, or passes a disrupted station within 250 m. Crossing it is not enough.
+- The train is there while the disruption lasts, by the times now expected.
+- The disruption affects that kind of train, long-distance or regional.
+
+The register names track, not trains. So the text says "Disruption on this
+route", never that it is why the train is late, and adds that the train may not be
+affected. DB's message is shown as it is, in German.
 
 ## Terms
 

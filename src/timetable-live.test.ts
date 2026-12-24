@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isNearNow, lateBy, matchBoard, matchTrip, type RawTrip } from './timetable-live.ts';
+import { setNearbyStations } from './iris.ts';
+import {
+  fetchBoardDb,
+  isNearNow,
+  lateBy,
+  matchBoard,
+  matchTrip,
+  overlayDb,
+  type RawTrip,
+} from './timetable-live.ts';
 import type { Run } from './timetable.ts';
 
 const T0 = Date.parse('2026-12-15T07:00:00Z');
@@ -106,4 +115,65 @@ test('a trip lines up with the run by planned time, across feeds and joined legs
   );
   assert.equal(matchTrip(r, { legs: [] }), null);
   assert.equal(matchTrip(r, { legs: [{ from: stop('q', null, 500, 0) }] }), null);
+});
+
+test("DB's word on the chosen stop goes over the other feed's, and only there", async (context) => {
+  setNearbyStations(() => Promise.resolve([{ eva: '8000801', name: 'Astadt' }]));
+  const s = (n: number, time: string) =>
+    `<s id="r${n}-1"><tl c="RE" n="${n}"/><dp pt="26121508${time}" pp="5" l="RE50" ppth="Bdorf"/></s>`;
+  context.mock.method(globalThis, 'fetch', (url: string) =>
+    Promise.resolve(
+      new Response(
+        url.includes('/station/')
+          ? '<stations><station name="Astadt" eva="8000801"/></stations>'
+          : url.includes('/plan/8000801/261215/08')
+            ? `<timetable>${s(101, '00')}${s(102, '20')}${s(103, '40')}</timetable>`
+            : url.includes('/fchg/')
+              ? '<timetable><s id="r101-1" eva="1"><dp ct="2612150807" cp="6"><m id="1" t="d" c="34" ts="1"/></dp></s><s id="r102-1" eva="1"><dp cs="c"/></s></timetable>'
+              : '<timetable/>',
+      ),
+    ),
+  );
+  const numbered = (n: number, from: number) => ({
+    run: { ...run(`t${n}`, `A${from} B${from + 10}`), number: String(n) },
+    at: min(from),
+  });
+  const board = [numbered(101, 0), numbered(102, 20), numbered(103, 40), numbered(999, 45)];
+  const stops = new Map([
+    ['A', { name: 'Astadt' }],
+    ['B', { name: 'Bdorf' }],
+  ]);
+  const stop = { name: 'Astadt', at: [10, 52] as [number, number] };
+  const db = await fetchBoardDb(line, stop, board, stops, min(-5));
+  setNearbyStations(() => Promise.resolve([]));
+  assert.deepEqual(
+    [...db!],
+    [
+      [
+        't101',
+        { cancelled: false, expected: min(7), platform: '6', platformWas: '5', notes: ['34'] },
+      ],
+      ['t102', { cancelled: true, expected: null, platform: '5', platformWas: null, notes: [] }],
+      // Planned, and nothing said since: its platform is news, that it is on time is not.
+      ['t103', { cancelled: false, expected: null, platform: '5', platformWas: null, notes: [] }],
+    ],
+  );
+  const theirs = { tripId: 'delfi', realTime: true, cancelled: false, delay: 2 };
+  const both = overlayDb(
+    new Map([
+      ['t102', theirs],
+      ['t103', theirs],
+    ]),
+    db!,
+    board,
+  );
+  assert.deepEqual(
+    [...both].map(([id, d]) => [id, d.tripId, d.cancelled, d.delay]),
+    [
+      ['t102', 'delfi', true, 0],
+      ['t103', 'delfi', false, 2],
+      ['t101', 't101', false, 7],
+    ],
+  );
+  assert.equal(await fetchBoardDb({ ...line, mode: 'tram' }, stop, board, stops, min(-5)), null);
 });

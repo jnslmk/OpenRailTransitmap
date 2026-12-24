@@ -1740,6 +1740,15 @@ select.select:hover {
 .tt-stops tbody tr.cancelled .tt-name {
   text-decoration: line-through;
 }
+.tt-wait.tt-moved {
+  font-weight: 600;
+  color: #e30513;
+}
+.tt-differ {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.4;
+}
 .tt-wait.tt-cancelled {
   font-weight: 600;
   color: #e30513;
@@ -2215,6 +2224,13 @@ body.chrome-hidden .rail-resizer {
   margin-top: 6px;
   padding-top: 6px;
   border-top: 1px solid var(--grey);
+}
+.live-train-popup .live-train-late {
+  font-weight: 600;
+  color: #a52a12;
+}
+.live-train-popup .live-train-source {
+  color: var(--muted);
 }
 @media (pointer: coarse) {
   .live-trains-toggle {
@@ -3916,6 +3932,55 @@ body.chrome-hidden .map-tools {
   color: var(--ink);
   font-size: 13px;
   margin-top: 2px;
+}
+.leg-disruption {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.leg-disruption > summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 0;
+  list-style: none;
+  cursor: pointer;
+}
+.leg-disruption > summary::-webkit-details-marker {
+  display: none;
+}
+.leg-disruption > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.leg-disruption > summary > svg {
+  flex: none;
+  margin-top: 1px;
+  color: #7a5800;
+}
+.leg-disruption > summary > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.leg-disruption.is-severe > summary > svg:first-child,
+.leg-disruption.is-severe strong {
+  color: #a52a12;
+}
+.leg-disruption strong {
+  font-weight: 600;
+}
+.leg-disruption > summary > .plan-disclosure-chevron {
+  color: var(--muted);
+}
+.leg-disruption[open] > summary .plan-disclosure-chevron {
+  transform: rotate(180deg);
+}
+.leg-disruption-body {
+  padding: 0 0 6px 22px;
+}
+.leg-disruption-body p {
+  margin: 0 0 4px;
 }
 .leg-flags {
   display: flex;
