@@ -10,6 +10,8 @@
     "extract": "bash pipeline/extract.sh",
     "build:data": "tsx pipeline/build.ts",
     "resolve:stop-ids": "tsx pipeline/stop-ids.ts",
+    "audit:stop-ids": "tsx pipeline/stop-id-audit.ts",
+    "check:health": "tsx pipeline/data-health.ts",
     "build:fonts": "tsx pipeline/fonts.ts",
     "build:train-lines": "tsx pipeline/train-lines.ts",
     "build:long-distance-stations": "tsx pipeline/long-distance-stations.ts",

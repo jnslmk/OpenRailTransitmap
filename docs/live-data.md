@@ -96,6 +96,23 @@ Refreshes are deliberate local maintenance. After producing the station
 extract, run `npm run resolve:stop-ids`, review the cache diff, and commit the
 updated cache. Ordinary local and CI builds should use `STOP_ID_BUDGET=0`.
 
+Ids die when a feed renames its stops. See
+[stop-id coverage](stop-id-coverage.md#dead-ids) for how the build repairs them.
+The app copes with the rest: on an unknown id, the departure board asks for the
+stops within 200 m of the station and the planner uses its coordinates.
+
+## Data health check
+
+Dead ids, live data that Transitous drops, and expired data files fail no build.
+`npm run check:health` looks for all three, and
+[data-health.yml](../.github/workflows/data-health.yml) runs it every day and
+keeps one issue with the latest report. It samples eleven town centres and
+compares the VBN, VBB and DELFI live feeds with what Transitous marks as live.
+
+The app says so too: a departure board with no live time or cancellation reads
+"Timetable times only, no live data", and the vehicle overlay names the
+operators in view that have none.
+
 Id coverage in OSM, measured over Germany via Overpass: 8,650
 `railway=station|halt` nodes, of which 5,456 carry `uic_ref` (~63%). The
 equivalent count for `ref:IFOPT` timed out twice and is still unknown — worth
