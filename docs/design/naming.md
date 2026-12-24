@@ -23,22 +23,26 @@ Checked on 24 December 2026. This is a search of public registers, not legal
 advice.
 
 **No live trademark for "Everyline" or "Everyline Maps" was found in Germany or
-the EU.** The one to watch is a new application in the United States.
+the EU.** Two marks need a closer look: a new application for EVERYLINE in the
+United States, and an EU logo mark for EVER LINE.
 
 | Mark | Where | Status | Covers |
 | --- | --- | --- | --- |
 | EVERYLINE | [United States, 50163019](https://tsdr.uspto.gov/#caseNumber=50163019&caseType=SERIAL_NO&searchType=statusSearch) | Filed 15 October 2026 by InSeason Interactive LLC, not yet examined | Online software for booking sports facilities (class 42) |
 | EVERYLINE | [EU, 001162486](https://euipo.europa.eu/eSearch/#details/trademarks/001162486) | Expired in 2009 | Telecoms and programming (classes 38 and 42) |
-| EVERYLINE | Switzerland, 04048/1999 | Ended in 2009 | Telecoms (classes 35 and 38) |
+| EVERYLINE | [Switzerland, 04048/1999](https://branddb.wipo.int/) | Ended in 2009 | Business services and telecoms (classes 35 and 38) |
 | EVER LINE (logo) | [EU, 012623468](https://euipo.europa.eu/eSearch/#details/trademarks/012623468) | Registered until 2034, Everpro International Construction | Building supplies, but class 9 also lists devices for navigation and making maps |
-| EVERLINE | United States, 90898944 | Registered, LineStar Integrity Services | Pipeline compliance services (classes 42 and 45) |
+| EVERLINE | [United States, 90898944](https://tsdr.uspto.gov/#caseNumber=90898944&caseType=SERIAL_NO&searchType=statusSearch) | Registered, LineStar Integrity Services | Pipeline compliance services (classes 42 and 45) |
 
 - The US application is for the exact word we use as the short name, and also for
   online software. The purpose is different. Its owner can still file in the EU
   or Germany until 15 April 2027 and keep the October date.
+- EVER LINE sounds almost the same and is live in the EU. Its owner sells building
+  supplies, but the list of goods also names devices for navigation and making
+  maps. Ask about this one first.
 - The other live "Everline" marks we opened cover unrelated goods, such as
   cosmetics, motors, horse tack and tattoo services.
-- Get a trademark lawyer's view before a US launch, an app store listing or our
+- Get a trademark lawyer's view before an app store listing, a US launch or our
   own trademark application.
 
 Searched: [DPMAregister](https://register.dpma.de/DPMAregister/marke/basis) for

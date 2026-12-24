@@ -136,7 +136,7 @@ No record at the registry on 2026-12-24 for `.com`, `.app`, `.de`, `.net` and
 
 | Name | Domains | Conflicts found |
 | --- | --- | --- |
-| Everyline Maps | all five free | None in transit or maps. `everyline.com` and `everyline.app` are registered |
+| Everyline Maps | all five free | No app in transit or maps. `everyline.com` and `everyline.app` are registered |
 | Punctual Maps | all five free | Unrelated apps called Punctual |
 | Junction Maps | all five free | GeoJunxion, a map data company; many apps called Junction |
 | OpenLineMap | all five free | None. Reads like OpenRailwayMap |
