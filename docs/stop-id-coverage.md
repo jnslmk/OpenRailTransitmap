@@ -136,6 +136,20 @@ Papierfabrik” 176 m from the rail station and is rejected before the grouped
 sweep runs. The same historical analysis found `uic_ref` unsuitable (285
 matching resolved ids versus 5,851 non-matching ids).
 
+## Dead ids
+
+A resolved id is not looked up again, but feeds rename their stops.
+`npm run audit:stop-ids` checks every cached id against the `stops.txt` of the
+feeds as Transitous publishes them, read by HTTP range requests. A missing feed file counts as dead only if the API does not know the feed
+either. A feed that cannot be read, or that lacks more than a fifth of 50 or more cached ids beyond repair, is reported and
+left alone.
+
+- A dead platform id whose station still exists is replaced by the station id.
+  `-- --write` saves that, and every build does it again in memory.
+- `npm run resolve:stop-ids` repairs first, looks up the other dead ids again
+  and keeps an old id until another takes its place. It drops dead ids of
+  stations that are off the map, if the extract holds the whole map.
+
 ## Remaining experiment, not current behavior
 
 ### Classifying stations outside the feed’s scope
@@ -149,8 +163,10 @@ the three current cache states.
 
 - A `""` result is retained while the resolver version is unchanged.
   Increasing `RESOLVER_VERSION` drops both negatives and ambiguous markers so
-  the new resolver can retry them; resolved ids remain.
-- `STOP_ID_BUDGET=0` is the network-free build setting. A deliberate local
+  the new resolver can retry them; resolved ids remain until they
+  [die](#dead-ids).
+- `STOP_ID_BUDGET=0` keeps the resolver off the network. The build still reads
+  the feeds' stop lists for the [dead id](#dead-ids) audit. A deliberate local
   refresh uses `npm run resolve:stop-ids`; the implementation throttles and
   checkpoints that uncapped run.
 - Updating the cache alone does not update deployed station features. Rebuild

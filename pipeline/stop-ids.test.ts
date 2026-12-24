@@ -949,3 +949,33 @@ test('distance-filtered stop matching accepts feed abbreviations', () => {
     );
   }
 });
+
+test('a dead id is looked up again and kept until another takes its place', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'stop-ids-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cachePath = join(dir, 'cache.json');
+  writeFileSync(
+    cachePath,
+    JSON.stringify({ version: 7, stops: { n1: 'de-DELFI_old', n2: 'de-DELFI_older' } }),
+  );
+  t.mock.method(globalThis, 'fetch', (input: string | URL | Request) =>
+    Promise.resolve(
+      Response.json(
+        requestUrl(input).includes('/map/stops?min=50.9')
+          ? [mapStop('de-DELFI_new', 'Found', 51, 8)]
+          : [],
+      ),
+    ),
+  );
+  const station = (id: string, name: string, lat: number) =>
+    ({ id, name, lat, lon: 8, mode: 'rail' }) as const;
+
+  const result = await resolveStopIds([station('n1', 'Found', 51), station('n2', 'Nowhere', 40)], {
+    budget: 2,
+    cachePath,
+    dead: new Set(['n1', 'n2']),
+  });
+
+  assert.equal(result.stopIds.get('n1'), 'de-DELFI_new');
+  assert.equal(result.stopIds.get('n2'), 'de-DELFI_older');
+});

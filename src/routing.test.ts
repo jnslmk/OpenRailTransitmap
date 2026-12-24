@@ -608,3 +608,61 @@ test('plan requests minTransferTime=4 and numItineraries=10', async (t) => {
   assert.equal(params.get('minTransferTime'), '4');
   assert.equal(params.get('numItineraries'), '10');
 });
+
+test('an end whose stop id is gone is planned from its position', async (t) => {
+  const asked: [string | null, string | null][] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL) => {
+    const params = new URL(input).searchParams;
+    asked.push([params.get('fromPlace'), params.get('toPlace')]);
+    const dead = [params.get('fromPlace'), params.get('toPlace')].find((p) => p?.startsWith('x_'));
+    return Promise.resolve(
+      dead
+        ? Response.json({ error: `Could not find timetable location "${dead}"` }, { status: 404 })
+        : Response.json({ itineraries: [] }),
+    );
+  });
+  const stop = (stopId: string, lat: number) => ({
+    ...placeFromLonLat(9, lat, stopId),
+    stopId,
+  });
+  const query: PlanQuery = {
+    from: stop('x_from', 51),
+    to: stop('x_to', 52),
+    time: new Date('2026-12-24T10:00:00Z'),
+    arriveBy: false,
+    modes: new Set(['TRAM']),
+    bike: { maxRideSeconds: 0, carriage: false },
+  };
+
+  await plan(query, new AbortController().signal);
+  assert.deepEqual(asked, [
+    ['x_from', 'x_to'],
+    ['51,9', 'x_to'],
+    ['51,9', '52,9'],
+  ]);
+});
+
+test('a feed that is gone takes its stop id out of the plan', async (t) => {
+  const asked: (string | null)[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL) => {
+    const from = new URL(input).searchParams.get('fromPlace');
+    asked.push(from);
+    return Promise.resolve(
+      from?.startsWith('ch-old_')
+        ? Response.json({ error: 'unknown feed id "ch-old"' }, { status: 404 })
+        : Response.json({ itineraries: [] }),
+    );
+  });
+  await plan(
+    {
+      from: { ...placeFromLonLat(8, 47, 'A'), stopId: 'ch-old_1' },
+      to: placeFromLonLat(9, 48, 'B'),
+      time: new Date('2026-12-24T10:00:00Z'),
+      arriveBy: false,
+      modes: new Set(['TRAM']),
+      bike: { maxRideSeconds: 0, carriage: false },
+    },
+    new AbortController().signal,
+  );
+  assert.deepEqual(asked, ['ch-old_1', '47,8']);
+});

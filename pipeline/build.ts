@@ -25,6 +25,7 @@ import { pathToFileURL } from 'node:url';
 import { createReadStream } from 'node:fs';
 import { parse as parseYaml } from 'yaml';
 import { writeFeatures } from './lib/write.ts';
+import { auditStopIds } from './stop-id-audit.ts';
 import { resolveStopIds } from './stop-ids.ts';
 import {
   MODE_SPECS,
@@ -1342,6 +1343,16 @@ async function main() {
     ));
   } catch (err) {
     console.log(`==> stop id resolution failed, continuing without it: ${(err as Error).message}`);
+  }
+  // The cache outlives the ids in it. This build cannot commit, so a platform
+  // id that is gone is swapped for its station's every night.
+  try {
+    const audit = await auditStopIds(stopIds);
+    for (const [id, stopId] of audit.repaired) stopIds.set(id, stopId);
+    console.log(`==> stop ids: ${audit.repaired.size} repaired, ${audit.dead.size} dead`);
+    for (const why of audit.unchecked) console.log(`    not checked: ${why}`);
+  } catch (err) {
+    console.log(`==> stop id audit failed, continuing without it: ${(err as Error).message}`);
   }
 
   // --- coach stops ----------------------------------------------------------
