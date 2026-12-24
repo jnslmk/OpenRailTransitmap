@@ -1,6 +1,6 @@
 # Type specimens for Twin bends
 
-The [comparison](../type.html) loads these files locally. The app does not import them.
+The [comparison](../type.html) loads these files locally. The app does not import them; it ships the full IBM Plex Sans files instead.
 The three alternatives are variable WOFF2 subsets of upright fonts from Google Fonts.
 Each file keeps weights 400–700 and the copyright and licence records. The accompanying
 OFL files come from the same directories as the fonts.

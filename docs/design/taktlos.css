@@ -1,19 +1,19 @@
 /* The specimen alone loads the exact files used to generate map labels. */
 @font-face {
   font-family: 'Fira Sans';
-  src: url('../../pipeline/fonts/FiraSans-Regular.ttf') format('truetype');
+  src: url('type/FiraSans-Regular.ttf') format('truetype');
   font-weight: 400;
   font-display: swap;
 }
 @font-face {
   font-family: 'Fira Sans';
-  src: url('../../pipeline/fonts/FiraSans-Medium.ttf') format('truetype');
+  src: url('type/FiraSans-Medium.ttf') format('truetype');
   font-weight: 500;
   font-display: swap;
 }
 @font-face {
   font-family: 'Fira Sans';
-  src: url('../../pipeline/fonts/FiraSans-Bold.ttf') format('truetype');
+  src: url('type/FiraSans-Bold.ttf') format('truetype');
   font-weight: 700;
   font-display: swap;
 }

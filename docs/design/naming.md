@@ -1,9 +1,8 @@
 # Name and domain research
 
-Status on 23 December 2026: **no rename is decided**. The app is still
-OpenRailTransitmap. **Taktlos** is the favourite name. The selected symbol is
-[Twin bends](taktlos-close.svg), a refinement of Knapp vorbei.
-The selected wordmark is [Loop](taktlos-loop.svg), paired with IBM Plex Sans.
+Status on 23 December 2026: **the app is now called Taktlos**, formerly
+OpenRailTransitmap. It uses the [Twin bends](taktlos-close.svg) symbol, the
+[Loop](taktlos-loop.svg) wordmark and IBM Plex Sans. No domain has been bought.
 [Compare the wordmarks and typefaces](type.html).
 
 ## Names

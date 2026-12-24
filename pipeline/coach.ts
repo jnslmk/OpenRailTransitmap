@@ -624,7 +624,7 @@ async function fetchFeed(source: CoachSource): Promise<Buffer> {
 
   const res = await fetch(source.url, {
     headers: {
-      'user-agent': 'OpenRailTransitmap/0.1 (+https://github.com/jnslmk/OpenRailTransitmap)',
+      'user-agent': 'Taktlos/0.1 (+https://github.com/jnslmk/OpenRailTransitmap)',
     },
   });
   if (!res.ok) throw new CoachFeedError(`${source.url}: HTTP ${res.status}`);

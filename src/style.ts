@@ -44,9 +44,9 @@ import {
 import { t } from './strings.ts';
 import type { ClosureBand } from '../shared/closures.ts';
 
-export const FONT_REGULAR = ['Fira Sans Regular'];
-export const FONT_MEDIUM = ['Fira Sans Medium'];
-export const FONT_BOLD = ['Fira Sans Bold'];
+export const FONT_REGULAR = ['IBM Plex Sans Regular'];
+export const FONT_MEDIUM = ['IBM Plex Sans Medium'];
+export const FONT_BOLD = ['IBM Plex Sans Bold'];
 
 /**
  * Line width in px for a reference weight given in points.
@@ -1538,7 +1538,7 @@ function closureLayers(): LayerSpecification[] {
  * our own `city-labels` or station names. Railway tracks (main lines, sidings,
  * and urban rail) are kept and drawn beneath the coloured route bands so the
  * network stays grounded in real track geometry; muted street names appear at
- * z13.8+ in the self-hosted Fira Sans font for tram and journey-planner context.
+ * z13.8+ in the self-hosted IBM Plex Sans font for tram and journey-planner context.
  */
 const BASEMAP_TILEJSON = 'https://tiles.openfreemap.org/planet';
 
@@ -1772,7 +1772,7 @@ export interface StyleOptions {
 export function buildStyle({ base, hover = true }: StyleOptions): StyleSpecification {
   const style: StyleSpecification = {
     version: 8,
-    name: 'OpenRailTransitmap',
+    name: 'Taktlos',
     glyphs: `${base}fonts/{fontstack}/{range}.pbf`,
     sources: {
       // Features are identified by their line, so hovering can light a line

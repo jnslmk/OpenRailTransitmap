@@ -65,8 +65,7 @@
 import { readFileSync, writeFileSync, existsSync, renameSync, unlinkSync } from 'node:fs';
 
 const API = 'https://api.transitous.org/api/v1';
-const USER_AGENT =
-  'OpenRailTransitmap/0.1 (+https://github.com/jnslmk/OpenRailTransitmap; claude@lemke.dev)';
+const USER_AGENT = 'Taktlos/0.1 (+https://github.com/jnslmk/OpenRailTransitmap; claude@lemke.dev)';
 const CACHE_PATH = 'data/stop-ids.json';
 
 // OSM places a station node wherever mappers put it - a building entrance,

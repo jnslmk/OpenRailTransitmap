@@ -158,8 +158,7 @@ export const GERMANY_ROUTES: RouteSpec[] = [
 
 const DB_BASE = 'https://app.services-bahn.de/mob';
 const DB_USER_AGENT = 'DBNavigator/24.10.0';
-const TRANSITOUS_USER_AGENT =
-  'OpenRailTransitmap-Oracle/0.1 (+https://github.com/jnslmk/OpenRailTransitmap)';
+const TRANSITOUS_USER_AGENT = 'Taktlos-Oracle/0.1 (+https://github.com/jnslmk/OpenRailTransitmap)';
 
 /**
  * Transitous rejects Node's default `User-Agent: node` with HTTP 403, whereas
@@ -912,7 +911,7 @@ export function formatMarkdownReport(report: OracleReport, previous?: OracleRepo
     }
 
     lines.push('');
-    lines.push('### OpenRailTransitmap (Current)');
+    lines.push('### Taktlos (Current)');
     for (const c of r.ours.connections.slice(0, 6)) {
       lines.push(
         `- **${fmtTime(c.departure)}–${fmtTime(c.arrival)}** (${fmtDur(c.durationMin)}, ${c.transfers} chg): ${fmtLegs(c.legs, 'app')}`,

@@ -1,4 +1,6 @@
-# OpenRailTransitmap
+# <img src="public/logo.svg" alt="Taktlos" width="275" height="64" />
+
+*Anschluss nicht ausgeschlossen.* (Formerly OpenRailTransitmap.)
 
 **[Open the map →](https://jnslmk.github.io/OpenRailTransitmap/)**
 
@@ -240,12 +242,12 @@ src/                       MapLibre app (style, state, UI, controls, strings)
   planner.ts               the Plan tab
 ```
 
-The Fira Sans source fonts and OFL license in `pipeline/fonts/` are vendored
-from [`google/fonts` at commit
-`ed7143b8f0c9587f9dcfbcdf5b34ec1a7bc07fca`](https://github.com/google/fonts/tree/ed7143b8f0c9587f9dcfbcdf5b34ec1a7bc07fca/ofl/firasans).
-To refresh them, choose and review a newer `google/fonts` commit, replace the
-three named TTFs and `OFL.txt` from its `ofl/firasans/` directory, remove the
-cached glyphs with `rm -rf public/fonts`, then run `npm run build:fonts`.
+The IBM Plex Sans fonts and their OFL licence are vendored: static TTFs for the
+map glyphs in `pipeline/fonts/`, from [IBM/plex](https://github.com/IBM/plex/tree/master/packages/plex-sans),
+and WOFF2 files for the interface in `src/fonts/`, from the
+[`@ibm/plex-sans`](https://www.npmjs.com/package/@ibm/plex-sans) 2.0.0 package.
+To refresh them, replace the files and licences, remove the cached glyphs with
+`rm -rf public/fonts`, then run `npm run build:fonts`.
 
 ### Region switching
 
@@ -630,7 +632,7 @@ The estimates in `data/punctuality-local.json` are derived from gtfs.de's
 so this one data file is shared under CC BY-SA 4.0 too. It is kept separate from
 the recorded scores for that reason.
 
-Labels are set in Fira Sans (SIL Open Font License) as a free stand-in for the
+Labels are set in IBM Plex Sans (SIL Open Font License) in place of the
 reference document's proprietary DB Sans. This project is not affiliated with
 LNVG or Deutsche Bahn; the reference document is used only as a design study.
 

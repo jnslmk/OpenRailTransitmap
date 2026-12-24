@@ -554,7 +554,7 @@ test('the vector basemap shows rail tracks under routes without duplicating plac
     railDashIndex > 0 && railDashIndex < firstRouteIndex,
     'rail tracks sit below route bands',
   );
-  assert.deepEqual(layer('basemap-street-names').layout?.['text-font'], ['Fira Sans Regular']);
+  assert.deepEqual(layer('basemap-street-names').layout?.['text-font'], ['IBM Plex Sans Regular']);
 });
 
 test('station labels partition bearings and stay in the runtime filter lists', () => {

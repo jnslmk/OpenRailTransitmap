@@ -1,6 +1,6 @@
 {
-  "name": "OpenRailTransitmap",
-  "short_name": "OpenRail",
+  "name": "Taktlos",
+  "short_name": "Taktlos",
   "description": "Explore Germany’s passenger rail network.",
   "start_url": "./",
   "scope": "./",

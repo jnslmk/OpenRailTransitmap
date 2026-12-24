@@ -1,18 +1,18 @@
 @font-face {
   font-family: 'Fira Sans';
-  src: url('../../pipeline/fonts/FiraSans-Regular.ttf');
+  src: url('type/FiraSans-Regular.ttf');
   font-weight: 400;
   font-display: swap;
 }
 @font-face {
   font-family: 'Fira Sans';
-  src: url('../../pipeline/fonts/FiraSans-Medium.ttf');
+  src: url('type/FiraSans-Medium.ttf');
   font-weight: 500;
   font-display: swap;
 }
 @font-face {
   font-family: 'Fira Sans';
-  src: url('../../pipeline/fonts/FiraSans-Bold.ttf');
+  src: url('type/FiraSans-Bold.ttf');
   font-weight: 700;
   font-display: swap;
 }
