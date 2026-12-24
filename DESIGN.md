@@ -80,8 +80,9 @@ components:
 Open the [interactive guide](docs/design/index.html) locally to try the controls
 and compare the proposed identities. The guide reads the same
 [CSS tokens and components](src/design-system.css) as the map. The names and
-other symbols in the guide are earlier sketches. The app uses `public/logo.svg`,
-`public/favicon.svg` and the `pwa-*.png` icons.
+other symbols in the guide are earlier sketches. The app uses the Umstieg wordmark
+in `public/logo.svg` and the Twin bends symbol in `public/favicon.svg` and the
+`pwa-*.png` icons. The full-size source is `docs/design/taktlos-close.svg`.
 
 The app loads the system through [styles.css](src/styles.css). Keep reusable
 controls and their touch and focus states in the shared file. Keep map layout,
