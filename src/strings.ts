@@ -2,6 +2,7 @@
 
 import type { ClosureDirection, ClosureEffect } from '../shared/closures.ts';
 import type { DisruptionEffect, DisruptionMode } from '../shared/disruptions.ts';
+import type { PlanFailure } from './plan-failure.ts';
 
 export interface Strings {
   search: string;
@@ -321,7 +322,10 @@ export interface Strings {
   planSubmit: string;
   planRefresh: string;
   planLoading: string;
-  planFailed: string;
+  planFailure: (failure: PlanFailure) => string;
+  planTimeSkipped: (clock: string, day: string) => string;
+  planTimeRepeated: (clock: string, day: string, second: boolean) => string;
+  planTimeGerman: string;
   planSharedUnavailable: string;
   planSharedEmpty: string;
   planNothing: string;
@@ -432,6 +436,9 @@ export interface Strings {
   planToChange: (mins: number, station: string) => string;
   planToChangeEach: (mins: number[]) => string;
   planChangeGone: string;
+  planChangeShort: (mins: number, walk: number, station: string, others: number) => string;
+  planMapChangeShort: (mins: number, walk: number) => string;
+  planCatchShort: string;
   planIfMissed: string;
   planMissedNone: string;
   planMissedNext: (line: string, time: string, platform: string | null) => string;
@@ -569,6 +576,15 @@ const TRAIN_NOTES: Readonly<Record<string, string>> = {
   TECHNISCHES_PROBLEM_FAHRZEUG: 'Technical fault on a train',
   TECHNISCHES_PROBLEM_STRECKE: 'Technical fault on the line',
 };
+
+/** `2026-03-29` as `29 Mar 2026`. */
+const dayMonthYear = (day: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${day}T00:00:00Z`));
 
 const STRINGS: Strings = {
   search: 'Station, line or address…',
@@ -971,7 +987,29 @@ const STRINGS: Strings = {
   planSubmit: 'Find routes',
   planRefresh: 'Refresh routes',
   planLoading: 'Finding routes…',
-  planFailed: 'Could not reach the routing service',
+  planFailure: (failure) => {
+    switch (failure.kind) {
+      case 'offline':
+        return 'You are offline. Reconnect, then try again.';
+      case 'unreachable':
+        return 'Could not reach the routing service. Check your connection, then try again.';
+      case 'rate-limit':
+        return 'Too many requests to the routing service. Wait a minute, then try again.';
+      case 'out-of-range':
+        return `No timetable for that time. Choose a date from ${dayMonthYear(failure.from)} to ${dayMonthYear(failure.to)}.`;
+      case 'server':
+        return 'The routing service has a problem. Try again in a few minutes.';
+      case 'other':
+        return 'The routing service could not answer. Try again, or change the trip.';
+    }
+  },
+  planTimeSkipped: (clock, day) =>
+    `${clock} does not exist on ${dayMonthYear(day)}: German clocks skip forward. Choose another time.`,
+  planTimeRepeated: (clock, day, second) =>
+    `${clock} comes twice on ${dayMonthYear(day)}, as German clocks go back. Using the ${
+      second ? 'second (winter time)' : 'first (summer time)'
+    }.`,
+  planTimeGerman: 'German time',
   planSharedUnavailable: 'Could not verify shared journey. Current results shown.',
   planSharedEmpty: 'Could not verify shared journey. Try refreshing.',
   planNothing: 'No journeys found',
@@ -1108,6 +1146,10 @@ const STRINGS: Strings = {
   planToChangeEach: (mins) =>
     `${mins.slice(0, -1).join(', ')} and ${mins[mins.length - 1]} min to change`,
   planChangeGone: 'Onward service leaves before you arrive',
+  planChangeShort: (mins, walk, station, others) =>
+    `${mins} min to change at ${station}, but ${walk} min walk${others ? ` (+${others} more)` : ''}`,
+  planMapChangeShort: (mins, walk) => `${mins} min, ${walk} min walk`,
+  planCatchShort: 'A change is shorter than its walk; no catch estimate',
   planIfMissed: 'If you miss it',
   planMissedNone: 'No later connection found.',
   planMissedNext: (line, time, platform) => `${line} at ${time}${platform ? `, ${platform}` : ''}.`,

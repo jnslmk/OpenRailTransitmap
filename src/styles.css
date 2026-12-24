@@ -3154,6 +3154,14 @@ body.chrome-hidden .map-tools {
   display: flex;
   gap: 6px;
 }
+.plan-time-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.plan-time-note.is-bad {
+  color: #8f2020;
+}
 .plan-at .select {
   padding-inline: 8px;
   font-size: 13px;
@@ -3444,6 +3452,9 @@ body.chrome-hidden .map-tools {
 .itin-transfers {
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+.itin-transfers.is-bad {
+  color: #8f2020;
 }
 .itin-side {
   display: flex;

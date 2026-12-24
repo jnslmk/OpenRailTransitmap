@@ -63,6 +63,12 @@ export function changeMinutes(change: Interchange): number | null {
   return arrives && departs ? Math.round((departs.getTime() - arrives.getTime()) / 60000) : null;
 }
 
+/** Whether the walk takes longer than the whole change, in minutes as shown. */
+export function shorterThanWalk(change: Interchange): boolean {
+  const minutes = changeMinutes(change);
+  return minutes !== null && minutes >= 0 && minutes < Math.round(change.walkingSeconds / 60);
+}
+
 /**
  * Whether live times have moved the change. The catch estimate is worked out on
  * the planned times, so beside other times it would claim what nothing supports.
@@ -107,7 +113,7 @@ const RISK_TONE: Record<Exclude<TransferRisk, 'unknown'>, RowVerdict['tone']> = 
 
 /**
  * With changes, the chance of catching each one, and only when every one has an
- * estimate. With a single service, how often it is on time. Otherwise nothing.
+ * estimate and time for its walk. With a single service, how often it is on time. Otherwise nothing.
  */
 export function rowVerdict(
   reliability: JourneyReliability,
@@ -115,7 +121,10 @@ export function rowVerdict(
 ): RowVerdict | null {
   const { transfers, legs } = reliability;
   if (transfers.length) {
-    if (transfers.some((t) => t.catchProbability === null) || changes.some(retimed)) return null;
+    if (transfers.some((t) => t.catchProbability === null)) return null;
+    // The estimate is for planned times, and counts a change too short to walk as
+    // merely one with no slack.
+    if (changes.some((c) => retimed(c) || shorterThanWalk(c))) return null;
     const worst = transfers.reduce((a, b) => (a.catchProbability! <= b.catchProbability! ? a : b));
     return {
       kind: 'catch',

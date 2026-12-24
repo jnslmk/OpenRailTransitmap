@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { journeyView } from './itinerary.ts';
 import {
   changeRoom,
+  changesState,
   journeyProblems,
   platformExpected,
   spareMinutes,
@@ -98,4 +99,22 @@ test('only trains are missing a platform', () => {
   assert.ok(platformExpected(leg('A', '17:00', 'B', '18:00')));
   assert.ok(!platformExpected(leg('A', '17:00', 'B', '18:00', { mode: 'BUS' })));
   assert.ok(!platformExpected(leg('A', '17:00', 'B', '18:00', { mode: 'TRAM' })));
+});
+
+test('the row speaks for the worst change, a short one named with its walk', () => {
+  const ok = change('18:00', '18:17', 5);
+  const short = change('18:14', '18:17', 5);
+  const shorter = change('18:16', '18:17', 5);
+  assert.deepEqual(changesState([ok, ok]), { kind: 'ok', minutes: [17, 17] });
+  assert.deepEqual(changesState([ok, short]), {
+    kind: 'short',
+    change: short,
+    minutes: 3,
+    walk: 5,
+    others: 0,
+  });
+  const both = changesState([short, shorter]);
+  assert.equal(both.kind === 'short' && both.change, shorter);
+  assert.equal(both.kind === 'short' && both.others, 1);
+  assert.equal(changesState([short, change('18:18', '18:17', 5)]).kind, 'gone');
 });

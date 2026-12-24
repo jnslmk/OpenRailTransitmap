@@ -1,4 +1,4 @@
-import { noticeInstant } from './timetable.ts';
+import { berlinDate, berlinInstant, formatClock, noticeInstant } from './timetable.ts';
 /**
  * The Plan panel: two places, a time, some chips, a bike slider, and a list of
  * ways to get there.
@@ -108,6 +108,7 @@ import {
   daysAfter,
   earliestAfterMissed,
   retimed,
+  shorterThanWalk,
   nextAfterMissed,
   position,
   rowVerdict,
@@ -115,6 +116,7 @@ import {
 } from './journey-compare.ts';
 import {
   changeRoom,
+  changesState,
   journeyProblems,
   plannedChangeMinutes,
   platformExpected,
@@ -122,6 +124,7 @@ import {
   walkMinutes,
   type JourneyProblem,
 } from './journey-status.ts';
+import { planFailure } from './plan-failure.ts';
 import { journeyNow, type JourneyNow } from './journey-now.ts';
 import {
   canRefresh,
@@ -221,6 +224,7 @@ let retryRestore = false;
 let sharedUnavailable = false;
 let status: 'idle' | 'loading' | 'error' | 'empty' = 'idle';
 let statusDetail = '';
+let statusRetry = true;
 let inFlight: AbortController | null = null;
 let focusedPart: JourneyFocus = null;
 let bahnCard: BahnCard = 'none';
@@ -246,7 +250,7 @@ type Missed = {
 } & (
   | { status: 'loading'; ac: AbortController }
   | { status: 'done'; next: Itinerary | null }
-  | { status: 'error' }
+  | { status: 'error'; message: string }
 );
 /** What happens if a change is missed, per journey and change, once asked for. */
 const missed = new Map<string, Missed>();
@@ -319,20 +323,42 @@ export function formatDuration(seconds: number): string {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
-const pad2 = (n: number) => String(n).padStart(2, '0');
+/**
+ * `<input type="date">` and `<input type="time">` want wall-clock in the fixed
+ * shapes `2026-08-25` and `07:12`. It is German wall-clock, as results are. That
+ * is the *value* only: what the rider sees in the field is formatted by the
+ * browser, in their own locale - see the note on `plan-at` in `buildForm`.
+ */
+const toDateInput = (date: Date) => berlinDate(date.getTime());
+const toTimeInput = (date: Date) => formatClock(date.getTime());
 
 /**
- * `<input type="date">` and `<input type="time">` want wall-clock in the
- * browser's own zone, in the fixed shapes `2026-08-25` and `07:12`. That is the
- * *value* only: what the rider sees in the field is formatted by the browser,
- * in their own locale - see the note on `plan-at` in `buildForm`.
+ * A chosen time the clock change skips. It stays in the fields, with `was`, the
+ * time chosen before, so that nothing is searched until it is put right.
  */
-function toDateInput(date: Date): string {
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
-}
+let skipped: { day: string; clock: string; was: Date | null } | null = null;
+const skippedTime = () => (skipped && skipped.was === host.state.time ? skipped : null);
 
-function toTimeInput(date: Date): string {
-  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+/** Why a request failed and what to do about it. */
+const failureText = (err: unknown) => t().planFailure(planFailure(err, navigator.onLine));
+
+/** Stops whatever was asked for: its answer is for a time no longer wanted. */
+function dropSearch(): void {
+  cancelLookup();
+  inFlight?.abort();
+  refreshing?.ac.abort();
+  refreshing = null;
+  failedRefresh = null;
+  forgetMissed();
+  result = null;
+  host.state.selected = null;
+  expanded = null;
+  formCollapsed = false;
+  sharedUnavailable = false;
+  host.state.sharedJourney = null;
+  host.persist();
+  status = 'idle';
+  showSelected();
 }
 
 function bikeGlyph(): SVGSVGElement {
@@ -356,6 +382,7 @@ function query(collapse = false): void {
   if (!s.from || !s.to) {
     status = 'error';
     statusDetail = t().planNeedBoth;
+    statusRetry = true;
     redraw();
     return;
   }
@@ -395,7 +422,7 @@ function paintSubmit(form: ParentNode | null | undefined): void {
   const button = form?.querySelector<HTMLButtonElement>('.plan-submit');
   const note = form?.querySelector<HTMLElement>('.plan-submit-note');
   if (!button || !note) return;
-  button.disabled = !!lookup || !canResolve('from') || !canResolve('to');
+  button.disabled = !!lookup || !!skippedTime() || !canResolve('from') || !canResolve('to');
   // After a failed search "Try again" stands in, but it would repeat the old places.
   button.hidden = status === 'error' && !isTyped('from') && !isTyped('to');
   note.textContent = lookupNote;
@@ -424,25 +451,19 @@ async function submitForm(): Promise<void> {
   paintForm();
 
   let found: (Place | undefined)[] = [];
-  let failed = false;
+  let failure = '';
   try {
     found = await Promise.all(
       typed.map(async ({ which }) => (await geocode(fieldValue(which), ac.signal))[0]),
     );
-  } catch {
-    failed = true;
+  } catch (err) {
+    failure = failureText(err);
   }
   if (ac.signal.aborted) return;
   lookup = null;
   // The rider may have swapped the ends, or picked a place, while this was out.
   const stale = typed.some((f) => fieldText[f.which] !== f.text || host.state[f.which] !== f.place);
-  lookupNote = stale
-    ? ''
-    : failed
-      ? t().planFailed
-      : found.some((place) => !place)
-        ? t().planNoPlaces
-        : '';
+  lookupNote = stale ? '' : failure || (found.some((place) => !place) ? t().planNoPlaces : '');
   if (stale || lookupNote) {
     paintForm();
     return;
@@ -467,6 +488,11 @@ function runPlan(
 ): void {
   const s = host.state;
   if (!s.from || !s.to) return;
+  if (skippedTime()) {
+    dropSearch();
+    redraw();
+    return;
+  }
   const shared = restore ? s.sharedJourney : null;
   const saved = shared && shared !== 'legacy' ? shared : null;
   const cursor = saved?.cursor ?? pageCursor;
@@ -574,13 +600,14 @@ function runPlan(
       expanded = null;
       showSelected();
       status = 'error';
-      // Deliberately one message for every failure. A public API timing out, a
-      // bad status and an unparseable body are the same event to a rider, and
-      // `LiveDataError` exists precisely so the UI does not have to tell them
-      // apart - the same stance the departure board takes in live.ts.
+      // The planner says what went wrong and what to do next, as far as a rider
+      // would act differently; see `plan-failure.ts`. The departure board keeps
+      // its one quiet note.
       retryCursor = cursor;
       retryRestore = restore;
-      statusDetail = t().planFailed;
+      statusDetail = failureText(err);
+      // Asking again for a day without a timetable can only fail again.
+      statusRetry = planFailure(err, navigator.onLine).kind !== 'out-of-range';
       redraw();
     });
 }
@@ -950,12 +977,12 @@ function placeField(
           choose(places[0]);
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (signal.aborted || !input.isConnected) return;
         ac = null;
         takeFirst = false;
         list.innerHTML = '';
-        list.appendChild(el('p', 'muted', s.planFailed));
+        list.appendChild(el('p', 'muted', failureText(err)));
       });
   }
 
@@ -1106,39 +1133,80 @@ function buildForm(): HTMLElement {
   clock.setAttribute('aria-label', s.planTime);
 
   const seed = state.time ?? new Date();
-  day.value = toDateInput(seed);
-  clock.value = toTimeInput(seed);
+  const draft = skippedTime();
+  day.value = draft?.day ?? toDateInput(seed);
+  clock.value = draft?.clock ?? toTimeInput(seed);
   at.append(day, clock);
   at.hidden = state.time === null;
 
-  /** The two fields read as one instant, or null while either is empty. */
+  // What the fields cannot say: whose clock they read, and where it changes.
+  const timeNote = el('p', 'plan-time-note');
+  timeNote.setAttribute('role', 'status');
+  const chosenAt = state.time && berlinInstant(toDateInput(state.time), toTimeInput(state.time));
+  if (draft) {
+    timeNote.textContent = s.planTimeSkipped(draft.clock, draft.day);
+    timeNote.classList.add('is-bad');
+  } else if (state.time && chosenAt?.kind === 'repeated') {
+    timeNote.textContent = s.planTimeRepeated(
+      toTimeInput(state.time),
+      toDateInput(state.time),
+      state.time >= chosenAt.second,
+    );
+  } else if (state.time && state.time.getTimezoneOffset() !== berlinOffset(state.time)) {
+    timeNote.textContent = s.planTimeGerman;
+  }
+  timeNote.hidden = state.time === null || !timeNote.textContent;
+
+  /**
+   * The two fields read as one instant: null while either is empty, or when the
+   * clocks skip it, which is noted. Of a time shown twice, the first is taken
+   * unless the second is what is already chosen.
+   */
   const picked = (): Date | null => {
-    const [y, m, d] = day.value.split('-').map(Number);
-    const [hh, mm] = clock.value.split(':').map(Number);
-    if ([y, m, d, hh, mm].some((n) => !Number.isFinite(n))) return null;
-    const instant = new Date(y, m - 1, d, hh, mm);
-    // `new Date(25, ...)` means 1925, and the field can hold a year that small.
-    instant.setFullYear(y);
-    return instant;
+    skipped = null;
+    if (!day.value || !clock.value) return null;
+    if (state.time && toDateInput(state.time) === day.value) {
+      if (toTimeInput(state.time) === clock.value) return state.time;
+    }
+    const read = berlinInstant(day.value, clock.value);
+    if (read.kind !== 'skipped') return read.kind === 'ok' ? read.at : read.first;
+    skipped = { day: day.value, clock: clock.value, was: state.time };
+    return null;
+  };
+
+  const refuse = () => {
+    dropSearch();
+    redraw();
   };
 
   mode.onchange = () => {
     if (mode.value === 'now') {
+      skipped = null;
       state.time = null;
       state.arriveBy = false;
     } else {
-      state.time = picked() ?? new Date();
       state.arriveBy = mode.value === 'arrive';
+      state.time = picked() ?? state.time ?? new Date();
+      if (skipped) {
+        skipped.was = state.time;
+        refuse();
+        return;
+      }
     }
     at.hidden = state.time === null;
     host.persist();
     if (state.from && state.to) query();
+    else redraw();
   };
 
   // Half a time is not a time. An emptied field is put back to what was already
   // chosen rather than searched with, so the pair always says something true.
   const chosen = () => {
     const instant = picked();
+    if (skipped) {
+      refuse();
+      return;
+    }
     if (!instant) {
       const fallback = state.time ?? new Date();
       if (!day.value) day.value = toDateInput(fallback);
@@ -1148,11 +1216,12 @@ function buildForm(): HTMLElement {
     state.time = instant;
     host.persist();
     if (state.from && state.to) query();
+    else redraw();
   };
   day.onchange = chosen;
   clock.onchange = chosen;
 
-  when.append(mode, at);
+  when.append(mode, at, timeNote);
   box.appendChild(when);
 
   // --- options & bike disclosures ------------------------------------------
@@ -1422,6 +1491,12 @@ function changePlace(change: Interchange): string {
     : `${stationLabel(change.arrival.name)} → ${stationLabel(change.departure.name)}`;
 }
 
+/** German time's offset at `date`, signed as `getTimezoneOffset` signs it. */
+const berlinOffset = (date: Date) =>
+  (Math.floor(date.getTime() / 60_000) * 60_000 -
+    Date.parse(`${toDateInput(date)}T${toTimeInput(date)}:00Z`)) /
+  60_000;
+
 /** How the journey goes together, in the words of the time there is to change. */
 function changesText(itinerary: Itinerary): string {
   const s = t();
@@ -1436,12 +1511,14 @@ function changesText(itinerary: Itinerary): string {
   let text: string;
   if (!interchanges.length) text = mixed ? s.planNoTransitChanges : s.planDirect;
   else {
-    const minutes = interchanges.map(changeMinutes);
-    if (minutes.some((m) => m !== null && m < 0)) text = s.planChangeGone;
-    else if (minutes.some((m) => m === null)) text = s.planTransfers(interchanges.length);
+    const state = changesState(interchanges);
+    if (state.kind === 'gone') text = s.planChangeGone;
+    else if (state.kind === 'short')
+      text = s.planChangeShort(state.minutes, state.walk, changePlace(state.change), state.others);
+    else if (state.kind === 'unknown') text = s.planTransfers(interchanges.length);
     else if (interchanges.length === 1)
-      text = s.planToChange(minutes[0]!, changePlace(interchanges[0]));
-    else text = s.planToChangeEach(minutes as number[]);
+      text = s.planToChange(state.minutes[0], changePlace(interchanges[0]));
+    else text = s.planToChangeEach(state.minutes);
   }
   return [text, riding].filter(Boolean).join(', ');
 }
@@ -1819,7 +1896,7 @@ function interchangeDetail(
     meta.appendChild(el('span', 'interchange-same-platform', s.planSamePlatform));
   if (moved && planned !== null && !cancelled)
     meta.appendChild(el('span', 'interchange-was', s.planChangeWas(planned)));
-  if (transfer && transfer.catchProbability !== null && !cancelled) {
+  if (transfer && transfer.catchProbability !== null && !cancelled && !shorterThanWalk(change)) {
     if (moved) meta.appendChild(el('span', 'interchange-catch is-unknown', s.planCatchRetimed));
     else
       meta.appendChild(
@@ -1967,7 +2044,7 @@ function fillMissed(block: HTMLElement, itinerary: Itinerary, lookup: MissedLook
   out.innerHTML = '';
   block.querySelector('.missed-ask')?.remove();
   if (!entry || entry.status === 'error') {
-    if (entry) out.textContent = s.planFailed;
+    if (entry) out.textContent = entry.message;
     const ask = el('button', 'missed-ask', entry ? s.planTryAgain : lookup.ask);
     ask.type = 'button';
     ask.onclick = () => askMissed(itinerary, lookup);
@@ -2071,9 +2148,9 @@ function askMissed(itinerary: Itinerary, lookup: MissedLookup): void {
         if (changed) host.onDbLiveUsed();
       }
     })
-    .catch(() => {
+    .catch((err) => {
       if (ac.signal.aborted) return;
-      missed.set(key, { status: 'error', after: asked });
+      missed.set(key, { status: 'error', after: asked, message: failureText(err) });
       update();
     })
     .finally(() => asking.delete(ac));
@@ -2097,7 +2174,7 @@ function fareBadgeText(fare: FareDisplay): string {
 function reliabilityPanel(
   reliability: JourneyReliability,
   meta: PunctualityFile,
-  changesMoved: boolean,
+  changes: readonly Interchange[],
 ): HTMLElement {
   const s = t();
   const box = el('section', 'itin-reliability');
@@ -2113,9 +2190,10 @@ function reliabilityPanel(
 
   const { overall } = reliability;
   // The journey's own figures fold in the planned change times; once those have
-  // moved, only what each leg usually does still holds.
-  if (changesMoved) {
-    box.appendChild(el('p', 'muted', s.planCatchRetimed));
+  // moved, or cannot fit the walk, only what each leg usually does still holds.
+  const moved = changes.some(retimed);
+  if (moved || changes.some(shorterThanWalk)) {
+    box.appendChild(el('p', 'muted', moved ? s.planCatchRetimed : s.planCatchShort));
     return box;
   }
   if (overall.onTime === null) {
@@ -2257,7 +2335,9 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
   const pending = !cancelled && itinerary.legs.some((leg) => pendingDeparture(leg, now));
   const reliability = cancelled || pending ? null : reliabilityOf(itinerary);
   const foot = el('div', 'itin-foot');
-  foot.appendChild(el('span', 'itin-transfers', changesText(itinerary)));
+  const state = itinerary.direct ? null : changesState(journeyView(itinerary).interchanges);
+  const broken = state?.kind === 'gone' || state?.kind === 'short';
+  foot.appendChild(el('span', `itin-transfers${broken ? ' is-bad' : ''}`, changesText(itinerary)));
   const verdict = reliability ? rowVerdict(reliability, journeyView(itinerary).interchanges) : null;
   if (verdict) {
     tags.unshift(
@@ -2403,9 +2483,7 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
       wrap.appendChild(instructions);
     }
     if (reliability && punctualityData) {
-      wrap.appendChild(
-        reliabilityPanel(reliability, punctualityData, view.interchanges.some(retimed)),
-      );
+      wrap.appendChild(reliabilityPanel(reliability, punctualityData, view.interchanges));
     } else if (!itinerary.direct && !cancelled) {
       wrap.appendChild(
         el(
@@ -2486,14 +2564,14 @@ function buildResults(): HTMLElement {
     return box;
   }
   if (status === 'error') {
-    box.appendChild(el('p', 'muted', statusDetail || s.planFailed));
+    box.appendChild(el('p', 'muted', statusDetail));
     const retry = el('button', 'plan-page plan-retry', s.planTryAgain);
     retry.type = 'button';
     retry.disabled = !host.state.from || !host.state.to;
     retry.onclick = () => {
       runPlan(retryCursor, { restore: retryRestore, refresh: true, collapse: true });
     };
-    box.appendChild(retry);
+    if (statusRetry) box.appendChild(retry);
     if (!formCollapsed) {
       const edit = el('button', 'plan-page plan-edit', t().planEditTrip);
       edit.type = 'button';
@@ -2720,7 +2798,7 @@ function redraw(): void {
     const s = t();
     const summaryTime = replayTime ?? host.state.time;
     const when = summaryTime
-      ? `${host.state.arriveBy ? s.planArriveBy : s.planDepartAt} ${summaryTime.toLocaleString(navigator.language, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
+      ? `${host.state.arriveBy ? s.planArriveBy : s.planDepartAt} ${summaryTime.toLocaleString(navigator.language, { timeZone: 'Europe/Berlin', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
       : s.planLeaveNow;
     const bike = host.state.bikeMinutes
       ? s.planBikeSummary(host.state.bikeMinutes)

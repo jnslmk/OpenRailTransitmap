@@ -69,7 +69,34 @@ const LINE_MODES: Record<string, Mode[]> = {
  * construction, not one of the above - it's a real defect and callers should
  * let it be loud.
  */
-export class LiveDataError extends Error {}
+export class LiveDataError extends Error {
+  constructor(
+    message: string,
+    readonly reason: LiveDataReason = 'other',
+    /** First and last day with a timetable, for `out-of-range`. */
+    readonly window?: [string, string],
+  ) {
+    super(message);
+  }
+}
+
+/** Why a request failed, as far as a rider could act on it differently. */
+export type LiveDataReason = 'unreachable' | 'rate-limit' | 'out-of-range' | 'server' | 'other';
+
+/** MOTIS refuses a time it has no timetable for, naming the days it has. */
+const OUTSIDE_WINDOW =
+  /outside of loaded timetable window \[(\d{4}-\d{2}-\d{2}) [\d:]+, (\d{4}-\d{2}-\d{2}) [\d:]+\[/;
+
+async function responseError(path: string, res: Response): Promise<LiveDataError> {
+  const message = `${path} responded ${res.status}`;
+  if (res.status === 429) return new LiveDataError(message, 'rate-limit');
+  if (res.status >= 500) return new LiveDataError(message, 'server');
+  const window = res.status === 400 && OUTSIDE_WINDOW.exec(await res.text().catch(() => ''));
+  if (!window) return new LiveDataError(message);
+  // The window ends at midnight, before the day it names.
+  const last = new Date(Date.parse(`${window[2]}T00:00:00Z`) - 86_400_000);
+  return new LiveDataError(message, 'out-of-range', [window[1], last.toISOString().slice(0, 10)]);
+}
 
 /**
  * Exported for `routing.ts`, which is the journey planner's half of this seam
@@ -92,9 +119,10 @@ export async function request<T>(
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
     throw new LiveDataError(
       `${path} request failed: ${err instanceof Error ? err.message : String(err)}`,
+      'unreachable',
     );
   }
-  if (!res.ok) throw new LiveDataError(`${path} responded ${res.status}`);
+  if (!res.ok) throw await responseError(path, res);
 
   try {
     return (await res.json()) as T;

@@ -984,7 +984,7 @@ async function journeyLegibility(page) {
 
         responseStatus = 503;
         await refresh.click();
-        await page.getByText('Could not reach the routing service', { exact: true }).waitFor();
+        await page.getByText(/^The routing service has a problem/).waitFor();
         responseStatus = 200;
         await page.click('.plan-retry');
         await page.waitForSelector('.itin');

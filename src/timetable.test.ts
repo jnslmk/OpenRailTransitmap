@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   addDays,
   berlinDate,
+  berlinInstant,
   dayStart,
   departuresFrom,
   dropRepeats,
@@ -340,4 +341,25 @@ test('every station is asked for only to name a stop nobody else can', async (t)
   const tt = await fetchTimetable(line, stations, everywhere, '2026-12-16', signal);
   assert.equal(asked, 1);
   assert.deepEqual([...tt.stops.values()].map((s) => s.name).sort(), ['A', 'Peine Hbf']);
+});
+
+test('reads a chosen wall-clock time as German time, whatever zone this runs in', () => {
+  const read = (day: string, clock: string) => {
+    const got = berlinInstant(day, clock);
+    if (got.kind === 'skipped') return got.kind;
+    return got.kind === 'ok'
+      ? got.at.toISOString()
+      : [got.first.toISOString(), got.second.toISOString()];
+  };
+  assert.equal(read('2026-07-01', '08:15'), '2026-07-01T06:15:00.000Z');
+  assert.equal(read('2026-12-23', '00:05'), '2026-12-22T23:05:00.000Z');
+  // The clocks go forward at 02:00 and back at 03:00.
+  assert.equal(read('2027-03-28', '01:59'), '2027-03-28T00:59:00.000Z');
+  assert.equal(read('2027-03-28', '02:30'), 'skipped');
+  assert.equal(read('2027-03-28', '03:00'), '2027-03-28T01:00:00.000Z');
+  assert.deepEqual(read('2026-10-25', '02:30'), [
+    '2026-10-25T00:30:00.000Z',
+    '2026-10-25T01:30:00.000Z',
+  ]);
+  assert.equal(read('2026-10-25', '03:00'), '2026-10-25T02:00:00.000Z');
 });
