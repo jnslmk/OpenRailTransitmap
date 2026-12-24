@@ -52,7 +52,7 @@ At 12:15:43 UTC on 2026-12-18, the overlay algorithm produced these estimates fr
 | München | 78 | 0 |
 | Karlsruhe | 44 | 0 |
 
-Hannover's Stadtbahn came back as `SUBWAY`, with live timing on 188 of 250 segments in its sample. This overlay reads `TRAM` for tram positions. [Transitous sources](https://transitous.org/sources/)
+Hannover's Stadtbahn came back as `SUBWAY`, with live timing on 188 of 250 segments in its sample. The overlay reads `SUBWAY` as well as `TRAM` for tram positions, and shows a subway vehicle only where it matches a tram line the map draws, so U-Bahn trains stay off. [Transitous sources](https://transitous.org/sources/)
 
 Braunschweig's Transitous response included 92 scheduled tram segments from the VBN feed. VRB's departure board did return live stop timing for BSVG, including a line 10 departure from Schloss scheduled at 12:16 UTC and estimated at 12:18:48 UTC. The EFA response allowed cross-origin access from `https://auskunft.vrb-online.de` when queried with the map's GitHub Pages origin. See the upstream check below for timing data already available through VBN. [VRB journey planner](https://auskunft.vrb-online.de/), [Schloss departure endpoint](https://bsvg.efa.de/vrbstd_relaunch/XML_DM_REQUEST?type_dm=stop&name_dm=Schloss&place_dm=Braunschweig&mode=direct&useRealtime=1&outputFormat=rapidJSON)
 

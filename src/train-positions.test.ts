@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { STOP_TIER_BY_RANK, type Mode } from '../shared/lnvg.ts';
-import { trainBadgeLookup } from './train-line-style.ts';
+import { estimateNote, trainBadgeLookup } from './train-line-style.ts';
 import {
   readTrainRuns,
   trainPositions,
@@ -237,4 +237,33 @@ test('an intercity train can match an explicit route or a unique stop pair', () 
   assert.equal(badge(position(c)).lineId, undefined);
   assert.equal(badge(position(c, 'ICE 10')).lineId, 'ice10');
   assert.equal(badge(position(b, 'ICE 42')).lineId, undefined);
+});
+
+test('a subway vehicle is a tram that says it came as a subway', () => {
+  const trams: ReadonlySet<Mode> = new Set(['tram']);
+  const runs = readTrainRuns([segment({ mode: 'SUBWAY' })]);
+  const [train] = trainPositions(runs, base + minute, trams, view);
+  assert.equal(train.mode, 'tram');
+  assert.equal(train.subway, true);
+  const [tram] = trainPositions(
+    readTrainRuns([segment({ mode: 'TRAM' })]),
+    base + minute,
+    trams,
+    view,
+  );
+  assert.equal(tram.subway, undefined);
+});
+
+test('the estimate note names operators that have no live vehicle at all', () => {
+  const of = (operator: string, realTime: boolean, n = 3) =>
+    Array.from({ length: n }, () => ({ operator, realTime }));
+  assert.match(estimateNote(of('A', false)), /^No live data here/);
+  assert.equal(
+    estimateNote([...of('A', true), ...of('B', false, 2)]),
+    'Hollow dots use timetable estimates.',
+  );
+  assert.match(
+    estimateNote([...of('A', true), ...of('B', false), ...of('C', false), ...of('D', false)]),
+    /^No live data for B, C and others here/,
+  );
 });
