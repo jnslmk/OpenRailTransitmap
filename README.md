@@ -243,7 +243,7 @@ src/                       MapLibre app (style, state, UI, controls, strings)
 ```
 
 The IBM Plex Sans fonts and their OFL licence are vendored: static TTFs for the
-map glyphs in `pipeline/fonts/`, from [IBM/plex](https://github.com/IBM/plex/tree/master/packages/plex-sans),
+map glyphs in `pipeline/fonts/`, from [IBM/plex](https://github.com/IBM/plex/tree/bc6a7e4b37634eb79785d59781893db63ee3edcb/packages/plex-sans),
 and WOFF2 files for the interface in `src/fonts/`, from the
 [`@ibm/plex-sans`](https://www.npmjs.com/package/@ibm/plex-sans) 2.0.0 package.
 To refresh them, replace the files and licences, remove the cached glyphs with
