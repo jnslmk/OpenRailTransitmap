@@ -1,9 +1,63 @@
 # Name and domain research
 
-Status on 23 December 2026: **the app is now called Taktlos**, formerly
-OpenRailTransitmap. It uses the [Umstieg](taktlos-umstieg.svg) wordmark, its
-second t as the icon, and IBM Plex Sans. No domain has been bought.
-[Compare the wordmarks and typefaces](type.html).
+Status on 24 December 2026: **the app is now called Everyline Maps**, or
+Everyline for short. The tagline is "Where it runs, and whether it does." The
+previous name was Taktlos, and the first was OpenRailTransitmap.
+
+The name says at once that this is a map, and names what the app does best:
+draw each line as its own band. It also works outside Germany. The brand should
+not rest on Deutsche Bahn being bad, though humour is welcome. The choice
+followed a [survey of 68 apps](../research/competitors.md).
+
+It uses the [two-row wordmark](everyline-wordmark.svg), the
+[Y icon](everyline-icon.svg) and IBM Plex Sans. The repository and site
+address still say OpenRailTransitmap. No domain has been bought.
+
+On 24 December 2026, `everylinemaps.com`, `.app`, `.de`, `.net` and `.org` had no
+registration; `everyline.com` and `everyline.app` were taken. Company registers,
+social media handles and Google Play have not been checked.
+
+## Trademarks
+
+Checked on 24 December 2026. This is a search of public registers, not legal
+advice.
+
+**No live trademark for "Everyline" or "Everyline Maps" was found in Germany or
+the EU.** Two marks need a closer look: a new application for EVERYLINE in the
+United States, and an EU logo mark for EVER LINE.
+
+| Mark | Where | Status | Covers |
+| --- | --- | --- | --- |
+| EVERYLINE | [United States, 50163019](https://tsdr.uspto.gov/#caseNumber=50163019&caseType=SERIAL_NO&searchType=statusSearch) | Filed 15 October 2026 by InSeason Interactive LLC, not yet examined | Online software for booking sports facilities (class 42) |
+| EVERYLINE | [EU, 001162486](https://euipo.europa.eu/eSearch/#details/trademarks/001162486) | Expired in 2009 | Telecoms and programming (classes 38 and 42) |
+| EVERYLINE | [Switzerland, 04048/1999](https://branddb.wipo.int/) | Ended in 2009 | Business services and telecoms (classes 35 and 38) |
+| EVER LINE (logo) | [EU, 012623468](https://euipo.europa.eu/eSearch/#details/trademarks/012623468) | Registered until 2034, Everpro International Construction | Building supplies, but class 9 also lists devices for navigation and making maps |
+| EVERLINE | [United States, 90898944](https://tsdr.uspto.gov/#caseNumber=90898944&caseType=SERIAL_NO&searchType=statusSearch) | Registered, LineStar Integrity Services | Pipeline compliance services (classes 42 and 45) |
+
+- The US application is for the exact word we use as the short name, and also for
+  online software. The purpose is different. Its owner can still file in the EU
+  or Germany until 15 April 2027 and keep the October date.
+- EVER LINE sounds almost the same and is live in the EU. Its owner sells building
+  supplies, but the list of goods also names devices for navigation and making
+  maps. Ask about this one first.
+- The other live "Everline" marks we opened cover unrelated goods, such as
+  cosmetics, motors, horse tack and tattoo services.
+- Get a trademark lawyer's view before an app store listing, a US launch or our
+  own trademark application.
+
+Searched: [DPMAregister](https://register.dpma.de/DPMAregister/marke/basis) for
+German, EU and international marks,
+[EUIPO eSearch plus](https://euipo.europa.eu/eSearch/),
+[WIPO Global Brand Database](https://branddb.wipo.int/), which covers 90 sources,
+and [USPTO](https://tmsearch.uspto.gov/). The terms were "everyline", "every
+line", "everline" and, where the register supports it, "everyline maps".
+TMview did not load. The search did not cover names that only sound alike,
+translations, logos, or unregistered rights from use.
+
+## Earlier research
+
+The rest of this page is the earlier research, from 23 December 2026, when
+Taktlos was the favourite. [Compare the Taktlos wordmarks and typefaces](type.html).
 
 ## Names
 
@@ -30,7 +84,7 @@ English options in the same spirit:
 
 ## Domains
 
-"No record" means the registry had no registration on the date above. It does
+"No record" means the registry had no registration on 23 December 2026. It does
 not prove that the name can be bought at the standard price. Premium pricing,
 registry reservations and trademarks were not checked. Check again before
 buying.

@@ -8,7 +8,7 @@ web
 
 ## Users
 
-Taktlos serves everyday travellers, bike-and-rail travellers, rail
+Everyline Maps serves everyday travellers, bike-and-rail travellers, rail
 enthusiasts and explorers, and transport analysts. All four audiences are in
 scope; no single audience has been given precedence.
 
@@ -73,11 +73,20 @@ Repository-documented data limitations remain factual constraints:
 
 ## Brand Commitments
 
-The product name is Taktlos, with the tagline "Anschluss nicht ausgeschlossen."
-The wordmark is Umstieg: one red and one blue line write the name and meet at a
-stop on the second t, which is also the app icon. The typeface is IBM Plex Sans.
-The humour belongs to the brand; interface copy stays factual. The repository
-and site address keep the former name, OpenRailTransitmap. The repository references the LNVG
+The product name is Everyline Maps, or Everyline where space is short, such as
+under a phone's home screen icon. The tagline is "Where it runs, and whether it
+does." The name says that this is a map and points to its strength: each line is
+drawn as its own band. It should work outside Germany, and the brand should not
+rest on Deutsche Bahn being bad. Humour is welcome in the brand; interface copy
+stays factual.
+
+The wordmark is drawn as three lines, with straight strokes and 45° bends. A teal
+line writes EVER and an orange line writes LINE. They meet in the Y, at an
+interchange where a dark line starts and writes MAPS below. The app icon is that Y.
+The typeface is IBM Plex Sans.
+
+The previous name was Taktlos. The repository and site address keep the first
+name, OpenRailTransitmap. The repository references the LNVG
 Niedersachsen Streckenfahrplan as the incumbent map's inspiration, while retaining
 geographic rather than schematic alignment. This is existing context, not a new
 user-approved visual specification.

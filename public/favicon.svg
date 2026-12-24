@@ -1,12 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
-  <title>Taktlos</title>
+  <title>Everyline Maps</title>
   <style>
-    .blue { stroke: #014895 }
-    @media (prefers-color-scheme: dark) { .blue { stroke: #6aa9f0 } }
+    .ever { stroke: #00806a }
+    .line { stroke: #ef5b2b }
+    .stop { stroke: #17342e; fill: #fff }
+    @media (prefers-color-scheme: dark) {
+      .ever { stroke: #35bfa3 }
+      .line { stroke: #ff7d4f }
+      .stop { stroke: #fff; fill: #1b2422 }
+    }
   </style>
-  <g fill="none" stroke-width="3" stroke-linecap="round">
-    <path stroke="#e30513" d="M1.5 6H14.5"/>
-    <path class="blue" d="M7.5 1.5V10.5A4 4 0 0 0 11.5 14.5H14"/>
+  <g fill="none" stroke-width="3">
+    <path class="ever" d="M1.5 0V1.5L6.5 6.5V16"/>
+    <path class="line" d="M14.5 0V1.5L9.5 6.5V16"/>
   </g>
-  <rect x="5.5" y="3" width="4" height="6" rx="2" fill="#fff" stroke="#1a1a1a"/>
+  <rect class="stop" x="2.75" y="9" width="10.5" height="4" rx="2" stroke-width="1.5"/>
 </svg>

@@ -1,6 +1,6 @@
-# <img src="public/logo.svg" alt="Taktlos" width="260" height="67" />
+# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/design/everyline-wordmark-dark.svg"><img src="public/logo.svg" alt="Everyline Maps" width="303" height="105" /></picture>
 
-*Anschluss nicht ausgeschlossen.* (Formerly OpenRailTransitmap.)
+*Where it runs, and whether it does.* (Formerly Taktlos, and OpenRailTransitmap before that.)
 
 **[Open the map →](https://jnslmk.github.io/OpenRailTransitmap/)**
 

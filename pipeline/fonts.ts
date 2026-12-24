@@ -2,7 +2,7 @@
  * Generate self-hosted MapLibre glyph ranges.
  *
  * The reference document sets its labels in DB Sans, which is proprietary.
- * IBM Plex Sans is the Taktlos typeface; it is free (OFL) and covers German
+ * IBM Plex Sans is the Everyline Maps typeface; it is free (OFL) and covers German
  * diacritics fully.
  *
  * Everything is served from our own Pages site - no runtime font CDN.

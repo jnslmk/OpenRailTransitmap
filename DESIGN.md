@@ -1,5 +1,5 @@
 ---
-name: Taktlos
+name: Everyline Maps
 description: A compact, geographic railway workbench for browsing the network and inspecting service evidence.
 colors:
   ground: "#f2f2f2"
@@ -73,15 +73,24 @@ components:
     padding: "8px 12px"
 ---
 
-# Design System: Taktlos
+# Design System: Everyline Maps
 
 ## Overview
 
 Open the [interactive guide](docs/design/index.html) locally to try the controls
 and compare the proposed identities. The guide reads the same
-[CSS tokens and components](src/design-system.css) as the map. The names and
-other symbols in the guide are earlier sketches. The app uses `public/logo.svg`,
-`public/favicon.svg` and the `pwa-*.png` icons.
+[CSS tokens and components](src/design-system.css) as the map. The folded
+sections about Taktlos and other names are earlier sketches. The app uses the Everyline Maps
+wordmark in `public/logo.svg` and its Y as the icon. `docs/design/everyline-icon.svg`
+is the icon at full size and the source of the `pwa-*.png` files. `public/favicon.svg`
+is a simpler drawing for 16px, with lighter colours for dark browser tabs.
+
+In the wordmark and icon, a connector only joins lines of different colours. Do
+not use one inside a single line.
+
+The wordmark is 202 by 70px, which also fits the narrowest rail. The offline page
+carries its own inline copy, because it has to load without the network. On dark
+backgrounds, use `docs/design/everyline-wordmark-dark.svg`, as the README does.
 
 The app loads the system through [styles.css](src/styles.css). Keep reusable
 controls and their touch and focus states in the shared file. Keep map layout,
@@ -90,7 +99,7 @@ Update the frontmatter here alongside changes to the shared values.
 
 **Creative North Star: "The Railway Workbench"**
 
-Taktlos is an information-dense, light railway workbench: a geographic map remains the working surface while compact controls and evidence panels make the network legible. Its incumbent LNVG-inspired character is practical rather than ornamental—light-grey ground, white working surfaces, a restrained blue interface accent, and workhorse sans typography sit beside the many route colours required by the map itself. The product preserves geographic route geometry and railway marks rather than turning the network into a schematic.
+Everyline Maps is an information-dense, light railway workbench: a geographic map remains the working surface while compact controls and evidence panels make the network legible. Its incumbent LNVG-inspired character is practical rather than ornamental—light-grey ground, white working surfaces, a restrained blue interface accent, and workhorse sans typography sit beside the many route colours required by the map itself. The product preserves geographic route geometry and railway marks rather than turning the network into a schematic.
 
 Wide desktop (1200px and above) gives browsing and planning a persistent left rail, the map the largest area, and selected evidence a right-hand inspector. Compact desktop (821–1199px) uses one collapsible left drawer: browse/plan and selected evidence take turns while the map remains interactive. On phones (up to 820px), the map stays above a single contextual sheet that changes between browse/plan and selected evidence; the sheet can peek, work, or expand for reading. This is an ordinary extension of the existing map identity, not a replacement visual world.
 

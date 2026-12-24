@@ -1,4 +1,4 @@
-const CACHE = 'openrail-offline-v3';
+const CACHE = 'openrail-offline-v4';
 const offlineUrl = new URL('offline.html', self.registration.scope).href;
 
 self.addEventListener('install', (event) => {

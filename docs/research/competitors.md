@@ -136,7 +136,7 @@ No record at the registry on 2026-12-24 for `.com`, `.app`, `.de`, `.net` and
 
 | Name | Domains | Conflicts found |
 | --- | --- | --- |
-| Everyline Maps | all five free | None in transit or maps. `everyline.com` and `everyline.app` are registered |
+| Everyline Maps | all five free | No app in transit or maps. `everyline.com` and `everyline.app` are registered |
 | Punctual Maps | all five free | Unrelated apps called Punctual |
 | Junction Maps | all five free | GeoJunxion, a map data company; many apps called Junction |
 | OpenLineMap | all five free | None. Reads like OpenRailwayMap |
@@ -144,4 +144,6 @@ No record at the registry on 2026-12-24 for `.com`, `.app`, `.de`, `.net` and
 | Takt Maps | all five free | [Takt](https://apps.apple.com/de/app/id6800249598), a transit app for Dresden |
 | Connect the Stops | all five free | None, for comparison |
 
-Not checked: trademarks, company registers, social media handles, Google Play.
+Trademarks were checked only for Everyline Maps, in
+[naming.md](../design/naming.md#trademarks). Company registers, social media
+handles and Google Play were not checked for any name.

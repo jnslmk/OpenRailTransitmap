@@ -1,6 +1,6 @@
 {
-  "name": "Taktlos",
-  "short_name": "Taktlos",
+  "name": "Everyline Maps",
+  "short_name": "Everyline",
   "description": "Explore Germany’s passenger rail network.",
   "start_url": "./",
   "scope": "./",
@@ -9,6 +9,7 @@
   "theme_color": "#014895",
   "icons": [
     { "src": "pwa-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "pwa-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "pwa-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "pwa-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
