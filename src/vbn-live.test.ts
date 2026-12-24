@@ -73,16 +73,18 @@ const NOW = Date.parse(at(44));
 const updates = (over = {}, timestamp = at(44)): VbnTripUpdates => ({
   timestamp,
   trips: {
-    '542966667': {
-      startDate: '20261223',
-      startTime: '21:41:00',
-      cancelled: false,
-      stops: [
-        { sequence: 0, stopId: '000001200455', departureDelay: 0 },
-        { sequence: 1, stopId: '000001200359', arrivalDelay: 120, departureDelay: 120 },
-      ],
-      ...over,
-    },
+    '542966667': [
+      {
+        startDate: '20261223',
+        startTime: '21:41:00',
+        cancelled: false,
+        stops: [
+          { sequence: 0, stopId: '000001200455', departureDelay: 0 },
+          { sequence: 1, stopId: '000001200359', arrivalDelay: 120, departureDelay: 120 },
+        ],
+        ...over,
+      },
+    ],
   },
 });
 
@@ -133,4 +135,11 @@ test('a path that misses a stop is not used', () => {
   const [leg] = details.legs;
   const off = { ...stops[1], lat: 52.4 };
   assert.equal(readTrip({ legs: [{ ...leg, intermediateStops: [off] }] }), null);
+});
+
+test("tomorrow's listing of the same trip does not hide today's", () => {
+  const feed = updates();
+  const [today] = feed.trips['542966667'];
+  feed.trips['542966667'].push({ ...today, startDate: '20261224', cancelled: true });
+  assert.equal(show(applyVbn(planned(), feed, trips, NOW))[0].source, 'vbn');
 });

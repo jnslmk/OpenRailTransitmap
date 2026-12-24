@@ -67,10 +67,13 @@ export function vbnTripId(id: string) {
   return { startDate, startMinute: Number(hours) * 60 + Number(minutes), tripId };
 }
 
-function sameRun(id: string, update: VbnTripUpdate): boolean {
+/** The update for this very run: same service date and start time. */
+function updateFor(id: string, updates: VbnTripUpdates): VbnTripUpdate | undefined {
   const own = vbnTripId(id);
-  const [hours, minutes] = update.startTime.split(':').map(Number);
-  return own?.startDate === update.startDate && own.startMinute === hours * 60 + minutes;
+  return updates.trips[own?.tripId ?? '']?.find((update) => {
+    const [hours, minutes] = update.startTime.split(':').map(Number);
+    return own?.startDate === update.startDate && own.startMinute === hours * 60 + minutes;
+  });
 }
 
 /** Trams Transitous knows no live time for. Where it does, it is left alone. */
@@ -187,8 +190,8 @@ export function applyVbn(
   // A late tram has left the planned legs Transitous still returns.
   for (const id of trips.keys()) if (!runs.has(id)) candidates.add(id);
   for (const id of candidates) {
-    const update = updates.trips[vbnTripId(id)!.tripId];
-    if (!update || !sameRun(id, update)) continue;
+    const update = updateFor(id, updates);
+    if (!update) continue;
     if (update.cancelled) {
       out.delete(id);
       continue;
@@ -223,8 +226,8 @@ export function createVbnFallback(url = TRIP_UPDATES_URL) {
       updates = (await res.json()) as VbnTripUpdates;
       const missing = current
         .filter((id) => {
-          const update = updates!.trips[vbnTripId(id)!.tripId];
-          return !trips.has(id) && update && !update.cancelled && sameRun(id, update);
+          const update = updateFor(id, updates!);
+          return !trips.has(id) && update && !update.cancelled;
         })
         .slice(0, MAX_DETAILS_PER_ROUND);
       const next = async (): Promise<void> => {

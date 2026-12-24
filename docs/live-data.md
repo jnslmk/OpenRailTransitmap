@@ -468,7 +468,7 @@ publishes delays for them. Where a `de-VBN` tram has no live time from
 Transitous, the map works one out. Once Transitous serves a trip as live, its
 times are used and VBN's are ignored.
 
-**Proxy.** VBN's feed (`http://gtfsr.vbn.de/gtfsr_connect.bin`, about 720 KB,
+**Proxy.** VBN's feed (`http://gtfsr.vbn.de/gtfsr_connect.bin`, about 1.5 MB,
 trip updates only) is plain HTTP, which an HTTPS page may not fetch. The
 disruption proxy reads it at most every 30 seconds, on demand, and serves only
 the trips asked for: `/trip-updates?trips=<VBN trip ids>`, 100 at most.

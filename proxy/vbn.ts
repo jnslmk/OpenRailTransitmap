@@ -7,10 +7,12 @@
 import type { VbnStopUpdate, VbnTripUpdate } from '../shared/vbn.ts';
 
 export const VBN_URL = 'http://gtfsr.vbn.de/gtfsr_connect.bin';
+// The feed is around 1.5 MB, and plain HTTP.
+const MAX_FEED_BYTES = 20_000_000;
 
 export interface VbnFeed {
   timestamp: Date;
-  trips: Map<string, VbnTripUpdate>;
+  trips: Map<string, VbnTripUpdate[]>;
 }
 
 type Field = bigint | Buffer;
@@ -21,12 +23,14 @@ function fields(data: Buffer): Map<number, Field[]> {
   let at = 0;
   const varint = () => {
     let value = 0n;
-    for (let shift = 0n; ; shift += 7n) {
+    // Ten bytes hold 64 bits. Without the limit, rubbish costs quadratic time.
+    for (let shift = 0n; shift < 70n; shift += 7n) {
       if (at >= data.length) throw new Error('truncated feed');
       const byte = data[at++];
       value |= BigInt(byte & 127) << shift;
       if (byte < 128) return value;
     }
+    throw new Error('oversized number in feed');
   };
   const bytes = (length: number) => {
     if (at + length > data.length) throw new Error('truncated feed');
@@ -80,21 +84,24 @@ export function parseVbnFeed(data: Buffer): VbnFeed {
   const header = message(feed, 1);
   const seconds = int(header, 3);
   if (!seconds) throw new Error('feed without a timestamp');
-  const trips = new Map<string, VbnTripUpdate>();
+  const trips = new Map<string, VbnTripUpdate[]>();
   for (const raw of feed.get(2) ?? []) {
     const update = message(fields(raw as Buffer), 3);
     const trip = update && message(update, 1);
     if (!update || !trip) continue;
     const id = text(trip, 1);
     if (!id) continue;
-    trips.set(id, {
+    const entry: VbnTripUpdate = {
       startDate: text(trip, 3),
       startTime: text(trip, 2),
       cancelled: int(trip, 4) === CANCELED,
       stops: (update.get(2) ?? [])
         .flatMap((s) => stopUpdate(fields(s as Buffer)) ?? [])
         .sort((a, b) => a.sequence - b.sequence),
-    });
+    };
+    const listed = trips.get(id);
+    if (listed) listed.push(entry);
+    else trips.set(id, [entry]);
   }
   return { timestamp: new Date(seconds * 1000), trips };
 }
@@ -102,5 +109,12 @@ export function parseVbnFeed(data: Buffer): VbnFeed {
 export async function readVbnFeed(): Promise<VbnFeed> {
   const res = await fetch(VBN_URL, { signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new Error(`VBN responded ${res.status}`);
-  return parseVbnFeed(Buffer.from(await res.arrayBuffer()));
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  // Node streams the body; the DOM types this project compiles with do not say so.
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    if ((size += chunk.length) > MAX_FEED_BYTES) throw new Error('VBN feed too large');
+    chunks.push(chunk);
+  }
+  return parseVbnFeed(Buffer.concat(chunks));
 }

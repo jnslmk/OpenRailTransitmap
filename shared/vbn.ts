@@ -24,7 +24,8 @@ export interface VbnTripUpdate {
 export interface VbnTripUpdates {
   /** When VBN made the snapshot. */
   timestamp: string;
-  trips: Record<string, VbnTripUpdate>;
+  /** By VBN trip id. One id can be listed for more than one service date. */
+  trips: Record<string, VbnTripUpdate[]>;
 }
 
 /** The most trips one request may ask for. */

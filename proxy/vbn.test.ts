@@ -14,7 +14,7 @@ const SAMPLE = Buffer.from(
 test("VBN's protobuf is read", () => {
   const feed = parseVbnFeed(SAMPLE);
   assert.equal(feed.timestamp.toISOString(), '2026-12-23T20:46:40.000Z');
-  const trip = feed.trips.get('542966667')!;
+  const [trip] = feed.trips.get('542966667')!;
   assert.deepEqual(
     { ...trip, stops: trip.stops.length },
     { startDate: '20261223', startTime: '21:41:00', cancelled: false, stops: 4 },
@@ -54,9 +54,10 @@ function encode(relationship: number, delay: number): Buffer {
 }
 
 test('early running and cancellations survive the encoding', () => {
-  assert.equal(parseVbnFeed(encode(0, -90)).trips.get('7')!.stops[0].arrivalDelay, -90);
-  assert.equal(parseVbnFeed(encode(3, 0)).trips.get('7')!.cancelled, true);
+  assert.equal(parseVbnFeed(encode(0, -90)).trips.get('7')![0].stops[0].arrivalDelay, -90);
+  assert.equal(parseVbnFeed(encode(3, 0)).trips.get('7')![0].cancelled, true);
   assert.throws(() => parseVbnFeed(Buffer.from('<html>')));
+  assert.throws(() => parseVbnFeed(Buffer.alloc(100_000, 0xff)), /oversized/);
 });
 
 test('the endpoint serves only the trips asked for, to the map', async (t) => {
