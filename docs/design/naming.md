@@ -7,7 +7,7 @@ previous name was Taktlos, and the first was OpenRailTransitmap.
 The name says at once that this is a map, and names what the app does best:
 draw each line as its own band. It also works outside Germany. The brand should
 not rest on Deutsche Bahn being bad, though humour is welcome. The choice
-followed a survey of 68 apps.
+followed a [survey of 68 apps](../research/competitors.md).
 
 It uses the [three-line wordmark](everyline-wordmark.svg), the
 [Twin bends](taktlos-close.svg) icon and IBM Plex Sans. The repository and site
