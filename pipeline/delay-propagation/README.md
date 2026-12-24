@@ -31,11 +31,13 @@ To run it here, with [uv](https://docs.astral.sh/uv/) and about 6 GB of free dis
 cd pipeline/delay-propagation
 export UV_INDEX_STRATEGY=unsafe-best-match
 with="uv run --no-project --python 3.13 --index https://download.pytorch.org/whl/cpu --with-requirements requirements.txt python"
-$with refresh.py data                                  # over an hour the first time, then minutes
+$with refresh.py data                                  # half an hour to an hour the first time, then minutes
 $with refresh.py model --published ../../data/likely-late.json
 $with -m unittest test_steps
 (cd ../.. && npx prettier --write src/fixtures/likely-late-cases.json)
 ```
+
+On GitHub the first run took 26 minutes and the second, with the tables stored, 3 ([times by step](../../docs/research/delay-propagation.md#keeping-it-up-to-date)).
 
 Data goes to `~/.cache/delay-model`; set `DELAY_CACHE` to put it elsewhere. If the release is lost, the next run makes everything again from the archive. To redo a single month, for example after the archive has corrected it, delete that month's files from the release.
 

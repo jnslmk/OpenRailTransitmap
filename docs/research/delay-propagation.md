@@ -339,9 +339,21 @@ The workflow [`delay-model.yml`](../../.github/workflows/delay-model.yml) does t
 
 **Where things live.** The model and its log are on a branch of their own, `delay-model`, because `main` takes pull requests only. The closure log works the same way. The tables it learns from are files of a release, `delay-model-data`: about 220 MB for the year, and up to 1.3 GB of raw replies for the current month (about 42 MB a day). The Actions cache is not an option, since OSM extracts fill it already.
 
-**How long it takes.** On a desktop with 16 threads, training and testing take a minute and the current month 2. The first run has to fetch a whole year: a month took 5 minutes, so a little over an hour, probably more on GitHub's smaller machines.
+**How long it takes.** Measured on GitHub on 24 December 2026:
 
-**What was run, and what was not.** All steps of the workflow ran in order in a fresh clone, with the pinned packages and a stand-in for GitHub's releases: 3.5 minutes, and the new model was published to a test branch. The data step also ran on one full month from an empty folder and gave the same training table as the analysis. After a review, both Python steps and the script for the release were changed and ran again on their own, but not once more as one sequence. The workflow itself can only run on GitHub once it is on `main`.
+| | First run, nothing stored | Second run |
+| --- | ---: | ---: |
+| Take up the stored tables | – | 27 s |
+| Get the delays | 23 min | 65 s |
+| Store the tables | 83 s | 4 s |
+| Train and test | 41 s | 38 s |
+| **Whole workflow** | **26 min** | **3 min** |
+
+A finished month took 80 to 120 seconds. The second run came minutes after the first, so the archive had nothing new. An ordinary run also fetches three or four new days, which adds under a minute: the first run fetched 23 days in 2 minutes.
+
+**What was run, and what was not.** The workflow has run twice on GitHub, and both runs published a model. The first created the branch and the release and stored 40 files, 776 MB with the raw replies of December. The second took them all up and replaced the one that had changed. Both models were tested on 17 to 23 December, of which the archive covers 81%: 85% of their warnings came true, and their expected delay missed by 1.89 minutes against 2.17 for DB's forecast.
+
+Both comparisons with the published model were draws, as they had to be: each time the published one had learned from the same days. The first real one comes when the archive has moved on. Not yet seen on GitHub are a refused model, the issue that a failed run opens, and the change to a new month, when the finished month replaces the raw replies and the oldest one is deleted.
 
 **What can still go wrong:**
 

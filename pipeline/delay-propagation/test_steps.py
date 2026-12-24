@@ -1,6 +1,7 @@
 """Tests of the steps on tiny made-up months. See README.md for the command."""
 
 import atexit
+import contextlib
 import io
 import json
 import os
@@ -202,12 +203,14 @@ class Refresh(unittest.TestCase):
             """The steps around the training, with a model that is good or bad on demand."""
             model = {**self.model, "trained": start}
             told = {"loss": loss, "said": 0.5, "miss": 0, "warnings": 0, "right": None}
-            with mock.patch.multiple(refresh, TABLES=folder, JUDGE_ROWS=1000, COMPARE_ROWS=1000, fresh_model=lambda *_: (model, 1), measures=lambda p, e, x: {**told, "said": float((x["y"] >= 5).mean()), "rows": len(x["y"])}, **more):
+            with mock.patch.multiple(refresh, TABLES=folder, JUDGE_ROWS=1000, COMPARE_ROWS=1000, fresh_model=lambda *_: (model, 1), measures=lambda p, e, x: {**told, "said": float((x["y"] >= 5).mean()), "rows": len(x["y"])}, **more), contextlib.redirect_stdout(io.StringIO()) as self.said:
                 return refresh.model(published, out, today)
 
         # The archive has stood still for too long.
         self.assertEqual(run(date(2026, 12, 7)), 3)
         self.assertIn("2026-11-26", verdict()["refused"][0])
+        # GitHub shows such a line as an error of the run, so the tests must not print it themselves.
+        self.assertIn("::error::", self.said.getvalue())
         self.assertFalse(published.exists())
         # A crash on the way leaves nothing to publish.
         with self.assertRaises(ZeroDivisionError):
