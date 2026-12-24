@@ -81,10 +81,14 @@ Open the [interactive guide](docs/design/index.html) locally to try the controls
 and compare the proposed identities. The guide reads the same
 [CSS tokens and components](src/design-system.css) as the map. The names and
 other symbols in the guide are earlier sketches. The app uses the Everyline Maps
-wordmark in `public/logo.svg` and the Twin bends symbol in `public/favicon.svg`
-and the `pwa-*.png` icons. The full-size symbol is `docs/design/taktlos-close.svg`.
+wordmark in `public/logo.svg` and its Y as the icon. `docs/design/everyline-icon.svg`
+is the icon at full size and the source of the `pwa-*.png` files. `public/favicon.svg`
+is a simpler drawing for 16px, with lighter colours for dark browser tabs.
 
-The wordmark is 186 by 81px, which also fits the narrowest rail. The offline page
+In the wordmark and icon, a connector only joins lines of different colours. Do
+not use one inside a single line.
+
+The wordmark is 202 by 70px, which also fits the narrowest rail. The offline page
 carries its own inline copy, because it has to load without the network. On dark
 backgrounds, use `docs/design/everyline-wordmark-dark.svg`, as the README does.
 

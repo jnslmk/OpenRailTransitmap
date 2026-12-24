@@ -80,9 +80,10 @@ drawn as its own band. It should work outside Germany, and the brand should not
 rest on Deutsche Bahn being bad. Humour is welcome in the brand; interface copy
 stays factual.
 
-The wordmark has two rows and two quiet colours. A blue line writes "everyline",
-turns back at a stop and writes "maps" below in near-black. The app icon is Twin
-bends, with three coloured lines and the same stop. The typeface is IBM Plex Sans.
+The wordmark is drawn as three lines, with straight strokes and 45° bends. A teal
+line writes EVER and an orange line writes LINE. They meet in the Y, at an
+interchange where a dark line starts and writes MAPS below. The app icon is that Y.
+The typeface is IBM Plex Sans.
 
 The previous name was Taktlos. The repository and site address keep the first
 name, OpenRailTransitmap. The repository references the LNVG

@@ -10,7 +10,7 @@ not rest on Deutsche Bahn being bad, though humour is welcome. The choice
 followed a [survey of 68 apps](../research/competitors.md).
 
 It uses the [two-row wordmark](everyline-wordmark.svg), the
-[Twin bends](taktlos-close.svg) icon and IBM Plex Sans. The repository and site
+[Y icon](everyline-icon.svg) and IBM Plex Sans. The repository and site
 address still say OpenRailTransitmap. No domain has been bought.
 
 On 24 December 2026, `everylinemaps.com`, `.app`, `.de`, `.net` and `.org` had no

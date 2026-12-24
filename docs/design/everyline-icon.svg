@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Everyline Maps — app icon</title>
+  <rect width="64" height="64" fill="#fff"/>
+  <g fill="none">
+    <path stroke="#00806a" stroke-width="10.5" d="M8 -6L8 2.7A8 8 0 0 0 10.3 8.3L24.4 22.4A8 8 0 0 1 26.8 28.1L26.8 70"/>
+    <path stroke="#ef5b2b" stroke-width="10.5" d="M56 -6L56 2.7A8 8 0 0 1 53.7 8.3L39.6 22.4A8 8 0 0 0 37.2 28.1L37.2 70"/>
+    <rect x="16" y="37.8" width="32" height="14.5" rx="7.2" fill="#fff" stroke="#17342e" stroke-width="5"/>
+  </g>
+</svg>
