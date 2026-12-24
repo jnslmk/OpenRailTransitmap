@@ -1808,6 +1808,7 @@ function stopLine(name: string, place: LegPlace, live: boolean, leg: Leg | null)
 const foldKey = (itinerary: Itinerary, part: string) => `${journeyIdentity(itinerary)}#${part}`;
 
 function keepFold(details: HTMLDetailsElement, key: string): void {
+  details.dataset.fold = key;
   details.open = openFolds.has(key);
   details.ontoggle = () => {
     if (!details.isConnected) return;
@@ -2748,6 +2749,7 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
       if (ticket) {
         const a = document.createElement('a');
         a.className = 'itin-ticket-link';
+        a.dataset.keep = 'ticket';
         a.href = ticket.url;
         a.target = '_blank';
         a.rel = 'noopener noreferrer';
@@ -3461,8 +3463,8 @@ function watchClock(): void {
 
 /**
  * For news that arrives on its own, seconds after the list: a redraw that
- * leaves focus and open sections where the reader has them. Both are found again
- * by position. Answers about a missed change go back to their buttons, so what is
+ * leaves focus and open sections where the reader has them. What `redraw` cannot
+ * find again by key is found by position. Answers about a missed change go back to their buttons, so what is
  * in there does not count, and is found by its journey and change.
  */
 function redrawInPlace(): void {
@@ -3470,13 +3472,15 @@ function redrawInPlace(): void {
     [
       ...(mount?.querySelectorAll<HTMLElement>('button, input, select, summary, a[href]') ?? []),
     ].filter((control) => !control.closest('.missed'));
-  const sections = () => [...(mount?.querySelectorAll('details') ?? [])];
+  // A keyed fold is `redraw`'s to restore: news can add one and move the rest.
+  const sections = () => [...(mount?.querySelectorAll('details:not([data-fold])') ?? [])];
   const focused = controls().indexOf(document.activeElement as HTMLElement);
   const asked = document.activeElement?.closest<HTMLElement>('.missed')?.dataset.missed;
-  const open = sections().map((d) => d.open);
+  const open = sections().map((d) => (d as HTMLDetailsElement).open);
   redraw();
-  sections().forEach((d, i) => (d.open = open[i] ?? d.open));
-  if (focused >= 0) controls()[focused]?.focus({ preventScroll: true });
+  sections().forEach((d, i) => ((d as HTMLDetailsElement).open = open[i] ?? false));
+  if (focused >= 0 && !mount?.contains(document.activeElement))
+    controls()[focused]?.focus({ preventScroll: true });
   if (asked)
     mount
       ?.querySelector<HTMLElement>(`.missed[data-missed="${CSS.escape(asked)}"] button`)

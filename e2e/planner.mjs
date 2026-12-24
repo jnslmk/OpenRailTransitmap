@@ -1406,7 +1406,7 @@ async function openJourney(browser, clock, body, options = {}) {
     timezoneId: options.timezone ?? 'Europe/Berlin',
   });
   const asked = { plan: [], trip: [] };
-  const seen = { trips: body, fail: false, hold: null };
+  const seen = { trips: body, fail: false, hold: null, disruptions: [] };
   await context.route('**/api/v*/plan?**', (route) => {
     const params = new URL(route.request().url()).searchParams;
     asked.plan.push(params);
@@ -1421,6 +1421,13 @@ async function openJourney(browser, clock, body, options = {}) {
   });
   // Deutsche Bahn only answers in the case that is about it.
   const db = { changes: '<timetable/>' };
+  if (options.disruptions)
+    await context.route('https://rail-api.lemke.dev/disruptions', (route) =>
+      route.fulfill({
+        json: { fetchedAt: evening(clock), disruptions: seen.disruptions },
+        headers: { 'access-control-allow-origin': '*' },
+      }),
+    );
   await context.route('https://iris.noncd.db.de/**', (route) => {
     if (!options.db) return route.abort();
     const url = route.request().url();
@@ -1927,6 +1934,44 @@ async function liveJourney(browser) {
       await page.clock.runFor(10_000);
       await page.locator('.itin-running').waitFor();
     },
+  );
+
+  await journeyCase(
+    'live V: a disruption that turns up with an update moves nothing that is open',
+    '17:40',
+    plan(LIVE),
+    async ({ page, seen }) => {
+      const route = page.locator('.journey-instructions');
+      await route.locator('summary').click();
+      await page.locator('.itin-ticket-link').focus();
+      seen.disruptions = [
+        {
+          id: 'works',
+          cause: 'Bauarbeiten',
+          subcause: '',
+          text: '',
+          effects: [{ effect: 'delayed', modes: ['regional'] }],
+          severe: false,
+          begin: '',
+          end: '',
+          section: 'Braunschweig Hbf',
+          lines: [],
+          geometry: [{ type: 'Point', coordinates: [10.5385, 52.2525] }],
+        },
+      ];
+      seen.trips = running(behind);
+      await page.clock.fastForward(130_000);
+      await page.clock.runFor(10_000);
+      await page.locator('.leg-disruption').first().waitFor();
+      await page.locator('.itin-running').waitFor();
+      check(await route.evaluate((node) => node.open), 'what was open stays open');
+      eq(await page.locator('.leg-list details[open]').count(), 0, 'and nothing else opens');
+      check(
+        await page.evaluate(() => document.activeElement?.matches('.itin-ticket-link')),
+        'the keyboard stays on the ticket link',
+      );
+    },
+    { disruptions: true },
   );
 
   const pastFigures = running(behind);
