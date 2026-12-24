@@ -276,7 +276,7 @@ async function download(url: string, path: string): Promise<void> {
   if (existsSync(path)) return;
   for (let attempt = 1; ; attempt++) {
     try {
-      const res = await fetch(url, { headers: { 'user-agent': 'taktlos-pipeline' } });
+      const res = await fetch(url, { headers: { 'user-agent': 'everyline-maps-pipeline' } });
       if (!res.ok || !res.body) throw new Error(`${res.status} ${url}`);
       await pipeline(
         Readable.fromWeb(res.body as ReadableStream),
@@ -532,7 +532,7 @@ async function extractRtDay(
 }
 
 async function listArchiveDates(url: string, pattern: RegExp): Promise<string[]> {
-  const res = await fetch(url, { headers: { 'user-agent': 'taktlos-pipeline' } });
+  const res = await fetch(url, { headers: { 'user-agent': 'everyline-maps-pipeline' } });
   if (!res.ok) throw new Error(`${res.status} ${url}`);
   const html = await res.text();
   return [...new Set([...html.matchAll(pattern)].map((m) => m[1]))].sort();

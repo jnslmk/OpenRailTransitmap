@@ -984,9 +984,9 @@ function buildSidebar() {
   const brand = el('h1', 'brand');
   const logo = el('img');
   logo.src = 'logo.svg';
-  logo.alt = 'Taktlos';
-  logo.width = 124;
-  logo.height = 32;
+  logo.alt = 'Everyline Maps';
+  logo.width = 260;
+  logo.height = 39;
   brand.appendChild(logo);
   root.appendChild(brand);
 

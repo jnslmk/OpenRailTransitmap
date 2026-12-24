@@ -62,6 +62,12 @@ body {
   line-height: 0;
 }
 
+/* The rail drags down to 260px, narrower than the wordmark and its padding. */
+.brand img {
+  max-width: 100%;
+  height: auto;
+}
+
 /* The phone sheet has no room for the lockup; keep the heading for readers. */
 @media (max-width: 820px) {
   .brand {
@@ -70,6 +76,9 @@ body {
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+  .brand img {
+    max-width: none;
   }
 }
 

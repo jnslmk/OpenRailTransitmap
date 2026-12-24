@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 84" width="560" height="84">
+  <title>Everyline Maps — wordmark</title>
+  <g fill="none" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#00887d">
+      <path d="M364 62V26M364 40a14 14 0 0 1 28 0v22M392 40a14 14 0 0 1 28 0v11a11 11 0 0 0 11 11h19M468 26v36"/>
+      <path d="M484 26v52M502 62h44a9 9 0 0 0 0-18h-5a9 9 0 0 1 0-18h14"/>
+      <circle cx="450" cy="44" r="18"/>
+      <circle cx="502" cy="44" r="18"/>
+    </g>
+    <path stroke="#014895" d="M222 5v57M239 26v36M256 62V26M256 42a16 16 0 0 1 32 0v20M300 44h36a18 18 0 1 0-18 18h46"/>
+    <g stroke="#e30513">
+      <path d="M5 44h36a18 18 0 1 0-18 18h45M52 26l16 36 16-36M94 44h36a18 18 0 1 0-18 18h30V26M142 44a18 18 0 0 1 18-18h1"/>
+      <path d="M173 26v20a16 16 0 0 0 32 0V26v38a14 14 0 0 1-14 14h-9"/>
+    </g>
+  </g>
+  <circle cx="239" cy="11" r="5.8" fill="#014895"/>
+  <rect x="358.5" y="50.5" width="11" height="23" rx="5.5" fill="#fff" stroke="#1a1a1a" stroke-width="2.6"/>
+</svg>

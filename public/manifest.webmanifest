@@ -1,6 +1,6 @@
 {
-  "name": "Taktlos",
-  "short_name": "Taktlos",
+  "name": "Everyline Maps",
+  "short_name": "Everyline",
   "description": "Explore Germany’s passenger rail network.",
   "start_url": "./",
   "scope": "./",

@@ -1,9 +1,9 @@
 ---
 name: map-assessment
-description: Multi-persona visual and functional audit of Taktlos. Use when assessing map connections, mobile touch selection, corridor/taper geometry, multi-zoom cartography, multimodal journey planning, service-quality evidence, commuter flows, or accessibility.
+description: Multi-persona visual and functional audit of Everyline Maps. Use when assessing map connections, mobile touch selection, corridor/taper geometry, multi-zoom cartography, multimodal journey planning, service-quality evidence, commuter flows, or accessibility.
 ---
 
-Run an evidence-backed, multi-persona audit of the live Taktlos web app in headless Chromium across desktop and mobile viewports.
+Run an evidence-backed, multi-persona audit of the live Everyline Maps web app in headless Chromium across desktop and mobile viewports.
 
 ## Procedure
 

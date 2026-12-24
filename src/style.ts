@@ -1772,7 +1772,7 @@ export interface StyleOptions {
 export function buildStyle({ base, hover = true }: StyleOptions): StyleSpecification {
   const style: StyleSpecification = {
     version: 8,
-    name: 'Taktlos',
+    name: 'Everyline Maps',
     glyphs: `${base}fonts/{fontstack}/{range}.pbf`,
     sources: {
       // Features are identified by their line, so hovering can light a line

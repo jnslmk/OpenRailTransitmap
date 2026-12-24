@@ -1913,7 +1913,7 @@ if (RELAY) {
       headers: {
         // Transitous asks for a descriptive User-Agent and refuses the default
         // Node one outright, which a browser never sends anyway.
-        'user-agent': 'Taktlos-e2e/0.1 (+https://github.com/jnslmk/OpenRailTransitmap)',
+        'user-agent': 'EverylineMaps-e2e/0.1 (+https://github.com/jnslmk/OpenRailTransitmap)',
       },
     });
     await route.fulfill({

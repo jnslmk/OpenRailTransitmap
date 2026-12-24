@@ -1,9 +1,24 @@
 # Name and domain research
 
-Status on 23 December 2026: **the app is now called Taktlos**, formerly
-OpenRailTransitmap. It uses the [Umstieg](taktlos-umstieg.svg) wordmark, its
-second t as the icon, and IBM Plex Sans. No domain has been bought.
-[Compare the wordmarks and typefaces](type.html).
+Status on 24 December 2026: **the app is now called Everyline Maps**, or
+Everyline for short. The tagline is "Where it runs, and whether it does." The
+previous name was Taktlos, and the first was OpenRailTransitmap.
+
+The name says at once that this is a map, and names what the app does best:
+draw each line as its own band. It also works outside Germany. The brand should
+not rest on Deutsche Bahn being bad, though humour is welcome. The choice
+followed a survey of 68 apps.
+
+It uses the [three-line wordmark](everyline-wordmark.svg), the
+[Twin bends](taktlos-close.svg) icon and IBM Plex Sans. The repository and site
+address still say OpenRailTransitmap. No domain has been bought.
+
+On 24 December 2026, `everylinemaps.com`, `.app`, `.de`, `.net` and `.org` had no
+registration; `everyline.com` and `everyline.app` were taken. Trademarks, company
+registers, social media handles and Google Play have not been checked.
+
+The rest of this page is the earlier research, from 23 December 2026, when
+Taktlos was the favourite. [Compare the Taktlos wordmarks and typefaces](type.html).
 
 ## Names
 
@@ -30,7 +45,7 @@ English options in the same spirit:
 
 ## Domains
 
-"No record" means the registry had no registration on the date above. It does
+"No record" means the registry had no registration on 23 December 2026. It does
 not prove that the name can be bought at the standard price. Premium pricing,
 registry reservations and trademarks were not checked. Check again before
 buying.
