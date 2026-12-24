@@ -1884,6 +1884,51 @@ async function liveJourney(browser) {
     },
   );
 
+  await journeyCase(
+    'live U: a timed update waits while a field is in use',
+    '17:40',
+    plan(LIVE),
+    async ({ page, asked, seen }) => {
+      const pass = async () => {
+        await page.clock.fastForward(130_000);
+        await page.clock.runFor(10_000);
+        // A request is counted out here, a moment after the page sends it.
+        await page.waitForTimeout(500);
+      };
+      // The form stands beside the journey only on a wide screen.
+      await page.setViewportSize({ width: 1280, height: 900 });
+      if (await page.locator('.plan-edit').count()) await page.locator('.plan-edit').click();
+      const time = page.locator('[data-when="time"]');
+      await time.focus();
+      check(
+        await time.evaluate((node) => node === document.activeElement),
+        'the time field has it',
+      );
+      await pass();
+      eq(asked.trip.length, 0, 'not asked while the time is being set');
+
+      // Taken up while the answer is on its way.
+      let answer;
+      seen.hold = new Promise((resolve) => (answer = resolve));
+      seen.trips = running(behind);
+      await time.blur();
+      await page.clock.runFor(10_000);
+      await page.waitForTimeout(500);
+      check(asked.trip.length > 0, 'asked once it is let go');
+      await time.focus();
+      const before = await time.elementHandle();
+      seen.hold = null;
+      answer();
+      await page.waitForTimeout(500);
+      check(await before.evaluate((node) => node.isConnected), 'the form is not rebuilt under it');
+      eq(await page.locator('.itin-running').count(), 0, 'the answer is not shown yet');
+
+      await time.blur();
+      await page.clock.runFor(10_000);
+      await page.locator('.itin-running').waitFor();
+    },
+  );
+
   const pastFigures = running(behind);
   pastFigures.itineraries[1] = lateTrain.itineraries[1];
   await journeyCase(

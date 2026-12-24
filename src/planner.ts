@@ -677,7 +677,7 @@ function showDisruptions(): void {
       disruptions = next;
       const after = trains(result).some((leg) => onLeg(leg).length);
       if (after) host.onDisruptionsUsed();
-      if (status === 'idle' && (before || after)) keepingPlace(redraw);
+      if (status === 'idle' && (before || after)) keepingPlace(redrawInPlace);
     })
     .catch((err: unknown) => console.error('[planner] disruptions failed unexpectedly:', err));
 }
@@ -3390,6 +3390,9 @@ function refreshOpen(asked = false): void {
     .then((next) => {
       if (refreshing !== current) return;
       refreshing = null;
+      // Begun since this was asked for. The times are still stale, so it is
+      // asked again once they are done.
+      if (!asked && editing()) return syncNow();
       const before = problemTexts(itinerary);
       updatedAt.set(next, new Date());
       if (!replaceItinerary(itinerary, next)) return;
@@ -3426,6 +3429,12 @@ const problemTexts = (itinerary: Itinerary): string[] =>
     problemText(itinerary, problem),
   );
 
+/**
+ * A field or choice is in use. A redraw would close its suggestions or picker,
+ * and a half-typed time would be read as another one.
+ */
+const editing = (): boolean => !!mount?.querySelector('input:focus, select:focus');
+
 let watching = false;
 /** Often enough that a minute is never shown long after it has passed. */
 const TICK = 10_000;
@@ -3437,9 +3446,7 @@ function watchClock(): void {
     if (document.hidden || !openItinerary()) return;
     keepingPlace(() => syncNow(true));
     // Not for a list the rider has left behind for another part of the app.
-    // Nor under someone typing: the redraw would close their suggestions.
-    if (mount?.getClientRects().length && !mount.querySelector('.plan-field input:focus'))
-      refreshOpen();
+    if (mount?.getClientRects().length && !editing()) refreshOpen();
   };
   window.setInterval(tick, TICK);
   const back = () => {
