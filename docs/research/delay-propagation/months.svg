@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" role="img" aria-label="November is the latest month, spring the most punctual" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<rect width="720" height="400" fill="#ffffff"/>
+<text x="16.0" y="26.0" fill="#191919" font-size="16" text-anchor="start" font-weight="600">November is the latest month, spring the most punctual</text>
+<text x="16.0" y="46.0" fill="#666666" font-size="12" text-anchor="start" font-weight="400">Late departures against the yearly average of the same lines and hours (1 = average)</text>
+<line x1="56" x2="544" y1="342.0" y2="342.0" stroke="#e6e6e6"/>
+<text x="48.0" y="346.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">0.8</text>
+<line x1="56" x2="544" y1="288.8" y2="288.8" stroke="#e6e6e6"/>
+<text x="48.0" y="292.8" fill="#666666" font-size="12" text-anchor="end" font-weight="400">0.9</text>
+<line x1="56" x2="544" y1="235.6" y2="235.6" stroke="#e6e6e6"/>
+<text x="48.0" y="239.6" fill="#666666" font-size="12" text-anchor="end" font-weight="400">1.0</text>
+<line x1="56" x2="544" y1="182.4" y2="182.4" stroke="#e6e6e6"/>
+<text x="48.0" y="186.4" fill="#666666" font-size="12" text-anchor="end" font-weight="400">1.1</text>
+<line x1="56" x2="544" y1="129.2" y2="129.2" stroke="#e6e6e6"/>
+<text x="48.0" y="133.2" fill="#666666" font-size="12" text-anchor="end" font-weight="400">1.2</text>
+<line x1="56" x2="544" y1="76.0" y2="76.0" stroke="#e6e6e6"/>
+<text x="48.0" y="80.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">1.3</text>
+<text x="56.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Nov</text>
+<text x="96.7" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Dec</text>
+<text x="137.3" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Jan</text>
+<text x="178.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Feb</text>
+<text x="218.7" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Mar</text>
+<text x="259.3" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Apr</text>
+<text x="300.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">May</text>
+<text x="340.7" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Jun</text>
+<text x="381.3" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Jul</text>
+<text x="422.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Aug</text>
+<text x="462.7" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Sep</text>
+<text x="503.3" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Oct</text>
+<text x="544.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Nov</text>
+<text x="300.0" y="386.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">November 2025 to November 2026</text>
+<polyline points="56.0,149.9 96.7,283.5 137.3,242.5 178.0,303.7 218.7,300.5 259.3,314.3 300.0,256.9 340.7,203.1 381.3,223.4 422.0,213.8 462.7,211.7 503.3,187.7 544.0,124.9" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="149.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, Nov 2025: 1.16 times the usual share, 26% late</title></circle>
+<circle cx="96.7" cy="283.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, Dec 2025: 0.91 times the usual share, 21% late</title></circle>
+<circle cx="137.3" cy="242.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, Jan 2026: 0.99 times the usual share, 22% late</title></circle>
+<circle cx="178.0" cy="303.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, Feb 2026: 0.87 times the usual share, 19% late</title></circle>
+<circle cx="218.7" cy="300.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, Mar 2026: 0.88 times the usual share, 19% late</title></circle>
+<circle cx="259.3" cy="314.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, Apr 2026: 0.85 times the usual share, 19% late</title></circle>
+<circle cx="300.0" cy="256.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, May 2026: 0.96 times the usual share, 21% late</title></circle>
+<circle cx="340.7" cy="203.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, Jun 2026: 1.06 times the usual share, 24% late</title></circle>
+<circle cx="381.3" cy="223.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, Jul 2026: 1.02 times the usual share, 23% late</title></circle>
+<circle cx="422.0" cy="213.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, Aug 2026: 1.04 times the usual share, 23% late</title></circle>
+<circle cx="462.7" cy="211.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, Sep 2026: 1.04 times the usual share, 23% late</title></circle>
+<circle cx="503.3" cy="187.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, Oct 2026: 1.09 times the usual share, 24% late</title></circle>
+<circle cx="544.0" cy="124.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, Nov 2026: 1.21 times the usual share, 27% late</title></circle>
+<polyline points="56.0,114.8 96.7,276.6 137.3,188.8 178.0,264.3 218.7,279.8 259.3,298.9 300.0,296.8 340.7,215.9 381.3,272.3 422.0,270.7 462.7,251.6 503.3,188.3 544.0,101.5" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="114.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, Nov 2025: 1.23 times the usual share, 20% late</title></circle>
+<circle cx="96.7" cy="276.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, Dec 2025: 0.92 times the usual share, 15% late</title></circle>
+<circle cx="137.3" cy="188.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, Jan 2026: 1.09 times the usual share, 18% late</title></circle>
+<circle cx="178.0" cy="264.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, Feb 2026: 0.95 times the usual share, 15% late</title></circle>
+<circle cx="218.7" cy="279.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, Mar 2026: 0.92 times the usual share, 15% late</title></circle>
+<circle cx="259.3" cy="298.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, Apr 2026: 0.88 times the usual share, 14% late</title></circle>
+<circle cx="300.0" cy="296.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, May 2026: 0.88 times the usual share, 14% late</title></circle>
+<circle cx="340.7" cy="215.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, Jun 2026: 1.04 times the usual share, 17% late</title></circle>
+<circle cx="381.3" cy="272.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, Jul 2026: 0.93 times the usual share, 16% late</title></circle>
+<circle cx="422.0" cy="270.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, Aug 2026: 0.93 times the usual share, 15% late</title></circle>
+<circle cx="462.7" cy="251.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, Sep 2026: 0.97 times the usual share, 16% late</title></circle>
+<circle cx="503.3" cy="188.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, Oct 2026: 1.09 times the usual share, 18% late</title></circle>
+<circle cx="544.0" cy="101.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, Nov 2026: 1.25 times the usual share, 21% late</title></circle>
+<text x="556.0" y="105.5" fill="#191919" font-size="13" text-anchor="start" font-weight="500">S-Bahn</text>
+<text x="556.0" y="128.9" fill="#191919" font-size="13" text-anchor="start" font-weight="500">Regional</text>
+</svg>

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" role="img" aria-label="When the model says 70%, about 70% are late" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<rect width="720" height="400" fill="#ffffff"/>
+<text x="16.0" y="26.0" fill="#191919" font-size="16" text-anchor="start" font-weight="600">When the model says 70%, about 70% are late</text>
+<text x="16.0" y="46.0" fill="#666666" font-size="12" text-anchor="start" font-weight="400">Predicted chance against what happened, Sep-Nov 2026</text>
+<line x1="56" x2="544" y1="342.0" y2="342.0" stroke="#e6e6e6"/>
+<text x="48.0" y="346.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">0%</text>
+<line x1="56" x2="544" y1="288.8" y2="288.8" stroke="#e6e6e6"/>
+<text x="48.0" y="292.8" fill="#666666" font-size="12" text-anchor="end" font-weight="400">20%</text>
+<line x1="56" x2="544" y1="235.6" y2="235.6" stroke="#e6e6e6"/>
+<text x="48.0" y="239.6" fill="#666666" font-size="12" text-anchor="end" font-weight="400">40%</text>
+<line x1="56" x2="544" y1="182.4" y2="182.4" stroke="#e6e6e6"/>
+<text x="48.0" y="186.4" fill="#666666" font-size="12" text-anchor="end" font-weight="400">60%</text>
+<line x1="56" x2="544" y1="129.2" y2="129.2" stroke="#e6e6e6"/>
+<text x="48.0" y="133.2" fill="#666666" font-size="12" text-anchor="end" font-weight="400">80%</text>
+<line x1="56" x2="544" y1="76.0" y2="76.0" stroke="#e6e6e6"/>
+<text x="48.0" y="80.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">100%</text>
+<text x="56.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">0%</text>
+<text x="153.6" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">20%</text>
+<text x="251.2" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">40%</text>
+<text x="348.8" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">60%</text>
+<text x="446.4" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">80%</text>
+<text x="544.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">100%</text>
+<text x="300.0" y="386.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Predicted chance of being 5+ min late</text>
+<line x1="56.0" y1="342.0" x2="544.0" y2="76.0" stroke="#666666" stroke-dasharray="3 4"/>
+<polyline points="76.8,329.9 125.9,302.2 175.5,276.0 224.8,248.7 273.9,221.5 323.0,196.5 372.3,171.3 422.0,143.7 471.8,116.5 529.8,83.1" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="76.8" cy="329.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Said 4%, was 5% of 1,565,086</title></circle>
+<circle cx="125.9" cy="302.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Said 14%, was 15% of 578,566</title></circle>
+<circle cx="175.5" cy="276.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Said 24%, was 25% of 281,179</title></circle>
+<circle cx="224.8" cy="248.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Said 35%, was 35% of 161,774</title></circle>
+<circle cx="273.9" cy="221.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Said 45%, was 45% of 103,358</title></circle>
+<circle cx="323.0" cy="196.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Said 55%, was 55% of 72,049</title></circle>
+<circle cx="372.3" cy="171.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Said 65%, was 64% of 55,079</title></circle>
+<circle cx="422.0" cy="143.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Said 75%, was 75% of 48,233</title></circle>
+<circle cx="471.8" cy="116.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Said 85%, was 85% of 52,045</title></circle>
+<circle cx="529.8" cy="83.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Said 97%, was 97% of 150,216</title></circle>
+<text x="541.8" y="87.1" fill="#191919" font-size="13" text-anchor="start" font-weight="500">This model</text>
+</svg>
