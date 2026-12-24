@@ -187,6 +187,14 @@ export interface Strings {
   timetableTotalHint: string;
   timetableWait: (arrival: string, mins: number) => string;
   timetableSource: (stops: string, live: boolean) => string;
+  planDisruption: (cause: string) => string;
+  planDisruptionTag: string;
+  planDisruptionCaveat: string;
+  timetableDbSource: (stop: string) => string;
+  trainDbSource: string;
+  trainPosition: (basis: string) => string;
+  timetableDiffer: (stop: string) => string;
+  timetableCancelledAt: (stop: string) => string;
   timetableLate: (mins: number) => string;
   timetableOnTime: string;
   timetableExpected: string;
@@ -788,6 +796,15 @@ const STRINGS: Strings = {
     live
       ? `Scheduled for ${stops}, with live delays within 3 h (Transitous).`
       : `Scheduled for ${stops}, no live delays (Transitous).`,
+  planDisruption: (cause) => `Disruption on this route: ${cause}.`,
+  planDisruptionTag: 'Disruption on the way',
+  planDisruptionCaveat: 'This train may not be affected.',
+  trainDbSource: 'Live data: Deutsche Bahn',
+  trainPosition: (basis) => `Position: ${basis[0].toLowerCase()}${basis.slice(1)}`,
+  timetableDbSource: (stop) => `Live at ${stop}: Deutsche Bahn.`,
+  timetableDiffer: (stop) =>
+    `Deutsche Bahn's live data for ${stop} differs from Transitous's for this train. Times at the other stops may be out of date.`,
+  timetableCancelledAt: (stop) => `Cancelled at ${stop}`,
   timetableLate: (mins) => `${mins} min late`,
   timetableOnTime: 'On time',
   timetableExpected: 'expected',

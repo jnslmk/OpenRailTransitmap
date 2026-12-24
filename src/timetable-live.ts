@@ -6,14 +6,22 @@
  * separately and only near now, where it means something: one cheap answer
  * for the departures from the chosen stop, and the trip itself for the run
  * being read. Anything that cannot be matched is simply shown as planned.
+ *
+ * For trains in Germany, Deutsche Bahn has the last word on the departures from
+ * the chosen stop, as it does on a station's board. Not on the rest of a run: it
+ * answers by station, so a run of thirty stops would take some ninety requests.
  */
 
+import type { Mode } from '../shared/lnvg.ts';
+import { disruptionsOf, expectedAt } from './db-live.ts';
+import { dbTime, matchTrain, platformMoved, trainsAt } from './iris.ts';
 import { request } from './live.ts';
 import {
   REQUEST_MODES,
   isSameService,
   type RawEvent,
   type Run,
+  type Stop,
   type TimetableLine,
 } from './timetable.ts';
 
@@ -207,4 +215,99 @@ export async function fetchRunLive(
 ): Promise<LiveRun | null> {
   const trip = await request<RawTrip>('/trip', { tripId, detailedLegs: 'false' }, signal, 'v6');
   return matchTrip(run, trip);
+}
+
+/** What Deutsche Bahn says of one departure. */
+export interface DbDeparture {
+  cancelled: boolean;
+  /** Epoch milliseconds; null where it has not said when. */
+  expected: number | null;
+  platform: string | null;
+  /** Where it was planned to leave from, if that is somewhere else. */
+  platformWas: string | null;
+  /** Why it is late or cancelled, as keys of `trainNotes` in `strings.ts`. */
+  notes: string[];
+}
+
+const DB_MODES = new Set<Mode>(['regional', 'suburban', 'longdistance']);
+/** Further back, a train has left and its platform is no longer news. */
+const DB_BEHIND = 60 * MINUTE;
+
+/** The departures of a board that Deutsche Bahn is worth asking about. */
+export const dbBoard = <T extends { run: Run; at: number }>(
+  line: TimetableLine,
+  board: T[],
+  now: number,
+): T[] =>
+  DB_MODES.has(line.mode)
+    ? board.filter(({ at }) => at >= now - DB_BEHIND && at <= now + LIVE_AHEAD)
+    : [];
+
+/**
+ * Deutsche Bahn's word on the line's departures from one stop, by run. Null if
+ * it has none of them: the stop is abroad, not on its network, or IRIS is down.
+ */
+export async function fetchBoardDb(
+  line: TimetableLine,
+  stop: Pick<Stop, 'name' | 'at'>,
+  board: { run: Run; at: number }[],
+  stops: ReadonlyMap<string, Pick<Stop, 'name'>>,
+  now: number,
+): Promise<Map<string, DbDeparture> | null> {
+  const wanted = dbBoard(line, board, now);
+  if (!wanted.length) return null;
+  const hours = new Set(wanted.map(({ at }) => dbTime(new Date(at)).slice(0, 8)));
+  const [lon, lat] = stop.at;
+  const places = await trainsAt({ name: stop.name, lon, lat }, hours);
+  const found = new Map<string, DbDeparture>();
+  for (const { run, at } of wanted) {
+    const scheduled = new Date(at);
+    const here = run.calls.findIndex((c) => c.depart === at);
+    const want = {
+      line: run.train ?? line.ref,
+      number: run.number,
+      time: dbTime(scheduled),
+      towards: run.calls.slice(here + 1).flatMap((c) => stops.get(c.stop)?.name ?? []),
+    };
+    for (const { trains } of places) {
+      const train = matchTrain(trains, 'dp', want);
+      const event = train?.dp;
+      if (!event) continue;
+      const expected = expectedAt(event, scheduled)?.getTime() ?? null;
+      const was = event.plannedPlatform;
+      const troubled = event.cancelled || lateBy(expected, at) >= 1;
+      found.set(run.id, {
+        cancelled: event.cancelled,
+        // Running again after all, or known to be on its way: on time if not said.
+        expected: event.cancelled ? null : (expected ?? (event.live ? at : null)),
+        platform: event.platform,
+        platformWas: event.platform && was && platformMoved(event.platform, was) ? was : null,
+        notes: troubled
+          ? [...(event.reason ? [event.reason] : []), ...disruptionsOf(train, event.planned ?? '')]
+          : [],
+      });
+      break;
+    }
+  }
+  return found.size ? found : null;
+}
+
+/** Both sources' word on a board: Deutsche Bahn's, where it has given one. */
+export function overlayDb(
+  live: ReadonlyMap<string, LiveDeparture>,
+  db: ReadonlyMap<string, DbDeparture>,
+  board: { run: Run; at: number }[],
+): Map<string, LiveDeparture> {
+  const both = new Map(live);
+  for (const { run, at } of board) {
+    const said = db.get(run.id);
+    if (!said || (!said.cancelled && said.expected === null)) continue;
+    both.set(run.id, {
+      tripId: live.get(run.id)?.tripId ?? run.id,
+      realTime: true,
+      cancelled: said.cancelled,
+      delay: lateBy(said.expected, at),
+    });
+  }
+  return both;
 }

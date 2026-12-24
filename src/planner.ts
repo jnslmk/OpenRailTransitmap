@@ -53,8 +53,11 @@ import {
   type TransitMode,
   type FareFilter,
 } from './routing.ts';
+import type { Disruption, DisruptionFeed } from '../shared/disruptions.ts';
 import { applyLive } from './db-live.ts';
 import { departureUnconfirmed } from './live.ts';
+import { disruptionCause, formatWallClock, readDisruptions, readingAge } from './disruptions.ts';
+import { disruptionsOnLeg, effectsOn } from './journey-disruptions.ts';
 import { platformMoved } from './iris.ts';
 import {
   clearRecents,
@@ -206,6 +209,8 @@ export interface PlannerHost {
   onRoutingUsed: (itineraries: Itinerary[]) => void;
   /** Deutsche Bahn's live data is on show: credit the source. */
   onDbLiveUsed: () => void;
+  /** Disruptions from DB InfraGO's register are on show: credit the source. */
+  onDisruptionsUsed: () => void;
   /** The journeys on show have other times now: say them again on the map. */
   onRetimed: () => void;
   /** Let the rider tap a point on the map to fill this endpoint. */
@@ -214,6 +219,8 @@ export interface PlannerHost {
 
 let host: PlannerHost;
 let result: PlanResult | null = null;
+/** The disruptions on the network, and whether the latest try to read them failed. */
+let disruptions: { feed: DisruptionFeed; failed: boolean } | null = null;
 let resultCursor: string | undefined;
 let replayTime: Date | undefined;
 let retryCursor: string | undefined;
@@ -553,6 +560,7 @@ function runPlan(
       showSelected();
       host.persist();
       redraw();
+      showDisruptions();
       // Afterwards, so that a slow second source never holds up the journeys.
       void applyLive(r.itineraries).then((changed) => {
         // Not `result !== r`: an update of the open journey also makes a new list.
@@ -599,6 +607,65 @@ function chosenModes(): Set<TransitMode> {
   );
   if (!modes.size) ALL_TRANSIT_MODES.forEach((m) => modes.add(m));
   return modes;
+}
+
+const onLeg = (leg: Leg): Disruption[] =>
+  disruptions && leg.transit ? disruptionsOnLeg(leg, disruptions.feed.disruptions) : [];
+
+/** Ask what is disrupted on the way. Journeys without a train there ask nobody. */
+function showDisruptions(): void {
+  const trains = (of: PlanResult | null) =>
+    of?.itineraries.flatMap((it) => it.legs.filter((leg) => leg.transit)) ?? [];
+  if (!trains(result).length) return;
+  readDisruptions()
+    .then(
+      (feed) => ({ feed, failed: false }),
+      // What was read before is still the best there is, with its age.
+      () => disruptions && { ...disruptions, failed: true },
+    )
+    .then((next) => {
+      if (!next || (next.feed === disruptions?.feed && next.failed === disruptions.failed)) return;
+      const before = trains(result).some((leg) => onLeg(leg).length);
+      disruptions = next;
+      const after = trains(result).some((leg) => onLeg(leg).length);
+      if (after) host.onDisruptionsUsed();
+      if (status === 'idle' && (before || after)) keepingPlace(redraw);
+    })
+    .catch((err: unknown) => console.error('[planner] disruptions failed unexpectedly:', err));
+}
+
+/** A disruption on the way of a leg: what and where in a line, the rest unfolded. */
+function disruptionFold(leg: Leg, d: Disruption, key: string): HTMLElement {
+  const s = t();
+  const fold = el('details', `leg-disruption${d.severe ? ' is-severe' : ''}`);
+  keepFold(fold, key);
+  const summary = el('summary', '');
+  summary.dataset.keep = key;
+  const chevron = icon('chevron-down', 16);
+  chevron.classList.add('plan-disclosure-chevron');
+  const what = el('span', '');
+  what.append(el('strong', '', s.planDisruption(disruptionCause(d))), ` ${d.section}`);
+  summary.append(icon('alert-triangle', 16), what, chevron);
+  const body = el('div', 'leg-disruption-body');
+  const effects = [...new Set(effectsOn(d, leg.mode))].map((e) => s.disruptions.effect[e]);
+  body.append(el('p', '', effects.join(', ')));
+  const lasts = [
+    ...(d.begin ? [`${s.disruptions.since} ${formatWallClock(d.begin)}`] : []),
+    ...(d.end ? [`${s.disruptions.until.toLowerCase()} ${formatWallClock(d.end)}`] : []),
+  ];
+  if (lasts.length) body.append(el('p', '', lasts.join(', ')));
+  const message = [d.subcause, d.text].filter(Boolean).join('\n');
+  if (message) {
+    const text = el('p', 'disruption-text', message);
+    text.lang = 'de';
+    body.append(el('p', 'leg-sub', s.disruptions.message), text);
+  }
+  const age = disruptions
+    ? `${readingAge(disruptions.feed, disruptions.failed)} (DB InfraGO). `
+    : '';
+  body.append(el('p', 'leg-sub', age + s.planDisruptionCaveat));
+  fold.append(summary, body);
+  return fold;
 }
 
 function syncSharedJourney(): void {
@@ -1682,6 +1749,7 @@ function legDetail(
     body.appendChild(facts);
     const notes = noteTexts(leg.notes);
     if (notes.length) body.appendChild(el('div', 'leg-note', notes.join(' · ')));
+    for (const d of onLeg(leg)) body.append(disruptionFold(leg, d, `${stopsKey}:${d.id}`));
   }
 
   li.appendChild(body);
@@ -2272,6 +2340,8 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
   }
   if (cancelled) tags.unshift(el('span', 'itin-verdict is-poor', s.planTrainCancelled));
   else if (pending) tags.unshift(el('span', 'itin-verdict is-fair', s.departureUnconfirmed));
+  else if (itinerary.legs.some((leg) => onLeg(leg).some((d) => d.severe)))
+    tags.unshift(el('span', 'itin-verdict is-fair', s.planDisruptionTag));
   if (tags.length) {
     const side = el('span', 'itin-side');
     side.append(...tags);
@@ -3091,6 +3161,7 @@ function refreshOpen(asked = false): void {
       if (!replaceItinerary(itinerary, next)) return;
       if (next.legs.some((leg) => leg.dbLive)) host.onDbLiveUsed();
       host.onRetimed();
+      showDisruptions();
       const broke = problemTexts(next).filter((text) => !before.includes(text));
       if (broke.length) say(broke.join(' '));
       else if (asked) say(t().planUpdateDone);

@@ -8,13 +8,17 @@
  */
 
 import { LiveDataError } from './live.ts';
-import { t } from './strings.ts';
+import { noteTexts, t } from './strings.ts';
 import { icon } from './icons.ts';
 import {
+  dbBoard,
+  fetchBoardDb,
   fetchBoardLive,
   fetchRunLive,
   isNearNow,
   lateBy,
+  overlayDb,
+  type DbDeparture,
   type LiveDeparture,
   type LiveRun,
 } from './timetable-live.ts';
@@ -48,6 +52,8 @@ export interface TimetableHost {
   onDay: (day: string | null) => void;
   /** A timetable was shown: credit its source. */
   onUsed: () => void;
+  /** The same for Deutsche Bahn's live data. */
+  onDbLiveUsed: () => void;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(
@@ -75,6 +81,8 @@ const MINUTE = 60000;
 
 /** How old live data may get before it is asked for again. */
 const REFRESH = 60000;
+/** How long Deutsche Bahn's last word stands while it cannot be asked again. */
+const DB_STANDS = 5 * MINUTE;
 
 let current: AbortController | null = null;
 let live: AbortController | null = null;
@@ -138,6 +146,9 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
   // Today's delays, kept apart from the plan and asked for again once stale.
   let boardLive: { key: string; at: number; runs: Map<string, LiveDeparture> } | null = null;
   const runLive = new Map<string, { at: number; live: LiveRun | null }>();
+  // Asked for beside the rest, so that neither source holds up the other.
+  let boardDb: { key: string; read: number; runs: Map<string, DbDeparture> } | null = null;
+  let dbAsked: { key: string; at: number } | null = null;
   let pending: string | null = null;
   let shown: { origin: string; board: { run: Run; at: number }[]; chosen: number } | null = null;
 
@@ -241,6 +252,8 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
   function load() {
     stopTimetable();
     boardLive = null;
+    boardDb = null;
+    dbAsked = null;
     runLive.clear();
     pending = null;
     shown = null;
@@ -343,7 +356,9 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     parts.push(originRow(direction, origin));
     parts.push(dayList(board, chosen, direction, origin));
     parts.push(...runTable(board, chosen, direction, origin));
-    parts.push(el('p', 'tt-source muted', s.timetableSource(data!.anchors.join(', '), liveDay())));
+    const sources = [s.timetableSource(data!.anchors.join(', '), liveDay())];
+    if (dbHere(origin)) sources.push(s.timetableDbSource(nameOf(origin)));
+    parts.push(el('p', 'tt-source muted', sources.join(' ')));
     body.replaceChildren(...parts);
     if (refocus) document.getElementById(focusedId)?.focus({ preventScroll: true });
     shown = { origin, board, chosen };
@@ -359,6 +374,7 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
    * the trip to ask about, then the run on screen. One request at a time.
    */
   function ensureLive() {
+    ensureDb();
     if (!data || !shown || !liveDay() || pending) return;
     const { origin, board, chosen } = shown;
     const now = Date.now();
@@ -398,6 +414,34 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       () => runLive.set(run.id, { at: now, live: null }),
     );
   }
+
+  /** Deutsche Bahn's word on the board. It answers by station, so only on this stop. */
+  function ensureDb() {
+    if (!data || !shown || !liveDay()) return;
+    const { origin, board } = shown;
+    const key = boardKey(origin);
+    const now = Date.now();
+    if (dbAsked?.key === key && now - dbAsked.at < REFRESH) return;
+    if (!dbBoard(host.line, board, now).length) return;
+    const asked = { key, at: now };
+    dbAsked = asked;
+    fetchBoardDb(host.line, data.stops.get(origin)!, board, data.stops, now).then(
+      (runs) => {
+        if (dbAsked !== asked || !root.isConnected) return;
+        const before = dbHere(origin);
+        // Nothing found is mostly an answer that failed, so what is known stands.
+        if (runs) boardDb = { key, read: now, runs };
+        const after = dbHere(origin);
+        if (JSON.stringify([...(before ?? [])]) !== JSON.stringify([...(after ?? [])])) refresh();
+      },
+      (err: unknown) => console.error('[timetable] Deutsche Bahn failed unexpectedly:', err),
+    );
+  }
+
+  const dbHere = (origin: string) =>
+    boardDb?.key === boardKey(origin) && Date.now() - boardDb.read < DB_STANDS
+      ? boardDb.runs
+      : null;
 
   /** Live data is a bonus: on failure the plan stands, and it is tried again later. */
   function ask<T>(
@@ -565,7 +609,13 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     grid.setAttribute('role', 'group');
     grid.setAttribute('aria-label', s.timetableDayList(board.length));
     const past = liveDay() ? Date.now() : 0;
-    const liveHere = boardLive?.key === boardKey(origin) ? boardLive.runs : null;
+    const fromDb = dbHere(origin);
+    if (fromDb) host.onDbLiveUsed();
+    const liveHere = overlayDb(
+      boardLive?.key === boardKey(origin) ? boardLive.runs : new Map(),
+      fromDb ?? new Map(),
+      board,
+    );
     let hour = '';
     let row: HTMLElement = grid;
     board.forEach(({ run, at }, i) => {
@@ -585,7 +635,7 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       if (at < past) b.classList.add('past');
       const mark = letter(run);
       if (mark) b.append(el('sup', '', mark));
-      const state = liveHere?.get(run.id);
+      const state = liveHere.get(run.id);
       if (state?.cancelled) {
         b.classList.add('cancelled');
         label.push(s.cancelled);
@@ -636,7 +686,7 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     direction: Direction,
     origin: string,
   ): HTMLElement[] {
-    const { run } = board[chosen];
+    const { run, at } = board[chosen];
     const { calls } = run;
     const start = calls[0].depart ?? 0;
     const end = calls[calls.length - 1].arrive ?? start;
@@ -659,17 +709,20 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     if (run.train) facts.unshift(run.train);
     const sub = el('span', '', facts.join(', '));
     const running = liveOf(run);
-    if (running) {
-      const late = running.cancelled ? 0 : runningLate(run, running);
-      const status = running.cancelled
-        ? s.cancelled
+    const said = dbHere(origin)?.get(run.id);
+    // Until the train has left here, how it runs here is what matters.
+    const ahead = said && (said.cancelled || (said.expected ?? 0) >= Date.now()) ? said : null;
+    if (running || ahead) {
+      const off = ahead ? ahead.cancelled : running!.cancelled;
+      const late = off ? 0 : ahead ? lateBy(ahead.expected, at) : runningLate(run, running!);
+      const status = off
+        ? ahead && !running?.cancelled
+          ? s.timetableCancelledAt(nameOf(origin))
+          : s.cancelled
         : late >= 1
           ? s.timetableLate(late)
           : s.timetableOnTime;
-      sub.append(
-        ', ',
-        el('b', `tt-status${running.cancelled || late >= 1 ? ' late' : ''}`, status),
-      );
+      sub.append(', ', el('b', `tt-status${off || late >= 1 ? ' late' : ''}`, status));
     }
     title.append(sub);
     head.append(
@@ -700,14 +753,17 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
     // The column of times shows departures, so the minutes are counted between
     // those and a reader can check them. Only a wait worth telling is set apart.
     let left = start;
+    const here = calls.findIndex((call) => call.stop === origin);
     calls.forEach((call, i) => {
       const row = rows.insertRow();
       if (call.stop === origin) row.className = 'origin';
       const depart = call.depart ?? call.arrive ?? start;
       const seen = running?.calls[i];
-      const gone = !!running && (running.cancelled || !!seen?.cancelled);
-      const expected = seen ? (call.depart !== null ? seen.depart : seen.arrive) : null;
-      const late = running?.realTime && !gone ? lateBy(expected, depart) : 0;
+      const db = i === here && (said?.cancelled || said?.expected != null) ? said : null;
+      const gone = db ? db.cancelled : !!running && (running.cancelled || !!seen?.cancelled);
+      const expected =
+        db?.expected ?? (seen ? (call.depart !== null ? seen.depart : seen.arrive) : null);
+      const late = (db || running?.realTime) && !gone ? lateBy(expected, depart) : 0;
       if (gone) row.classList.add('cancelled');
       const wait = i ? minutes(depart - (call.arrive ?? depart)) : 0;
       const arrive = wait >= 3 ? call.arrive! : depart;
@@ -722,6 +778,17 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
       if (gone) name.append(el('span', 'tt-wait tt-cancelled', s.cancelled));
       if (wait >= 3) {
         name.append(el('span', 'tt-wait', s.timetableWait(formatClock(arrive), wait)));
+      }
+      if (i === here && said) {
+        const { platform, platformWas } = said;
+        if (platform && !gone) {
+          const moved = platformWas ? ` (${s.platformWas(platformWas)})` : '';
+          name.append(
+            el('span', `tt-wait${moved ? ' tt-moved' : ''}`, s.platform(platform) + moved),
+          );
+        }
+        const notes = noteTexts(said.notes);
+        if (notes.length) name.append(el('span', 'tt-wait', notes.join(' · ')));
       }
       const time = el('td', 'tt-clock', formatClock(depart));
       if (late >= 1 && expected !== null) {
@@ -738,6 +805,15 @@ export function renderTimetable(root: HTMLElement, host: TimetableHost) {
         el('td', '', i ? s.timetableElapsed(minutes(arrive - start)) : ''),
       );
     });
+    const theirs = running?.calls[here];
+    const differ =
+      said &&
+      running &&
+      (said.cancelled !== (running.cancelled || !!theirs?.cancelled) ||
+        (said.expected !== null &&
+          theirs?.depart != null &&
+          Math.abs(said.expected - theirs.depart) >= 2 * MINUTE));
+    if (differ) return [head, el('p', 'tt-differ', s.timetableDiffer(nameOf(origin))), table];
     return [head, table];
   }
 

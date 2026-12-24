@@ -79,6 +79,10 @@ interface PositionDetails {
   from: string;
   to: string;
   nextTime: number;
+  /** `nextTime` by the timetable, which is how another source knows the train. */
+  nextPlanned: number;
+  /** The stop on the other side of `to`: behind a moving train, ahead of a waiting one. */
+  beyond: string;
   timezone?: string;
 }
 
@@ -244,6 +248,8 @@ export function trainPositions(
         from: active.from.name,
         to: active.to.name,
         nextTime: active.arrival,
+        nextPlanned: active.scheduledArrival,
+        beyond: active.from.name,
         timezone: active.to.tz,
       };
       const at = pointAlong(active, (now - active.departure) / duration);
@@ -280,6 +286,8 @@ export function trainPositions(
           from: previous.from.name,
           to: next.from.name,
           nextTime: next.departure,
+          nextPlanned: next.scheduledDeparture,
+          beyond: next.to.name,
           timezone: next.from.tz,
         },
         next,

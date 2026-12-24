@@ -12,7 +12,7 @@
  * docs/live-data.md for what was measured and what this cannot see.
  */
 
-import { LiveDataError, request } from './live.ts';
+import { LiveDataError, request, trainNumber } from './live.ts';
 import { refKey } from './search.ts';
 import type { Mode } from '../shared/lnvg.ts';
 
@@ -64,6 +64,8 @@ export interface Run {
   id: string;
   /** The train's own number, where riders know it by one: `ICE 791`. */
   train: string | null;
+  /** The number it runs under whether riders know it or not, without leading zeros. */
+  number?: string | null;
   calls: Call[];
 }
 
@@ -636,6 +638,7 @@ export async function fetchTimetable(
         id,
         // Regional feeds fill the column too, with zero-padded internal numbers.
         train: /^[A-Z]+ ?\d+$/.test(event.tripShortName ?? '') ? event.tripShortName! : null,
+        number: trainNumber(event),
         calls: calls.map((c) => ({
           stop: index.key(c),
           arrive: when(c.scheduledArrival),

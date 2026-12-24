@@ -39,8 +39,13 @@ import { addDays, berlinDate, isDay } from './timetable.ts';
 import { servicePlan, type ServicePlan } from './service-plans.ts';
 import { impactText, impactDetail, type Departure } from './construction.ts';
 import { MAX_MOVES, spanDays } from '../shared/closures.ts';
-import type { Disruption, DisruptionFeed } from '../shared/disruptions.ts';
-import { formatWallClock, STALE_MS, type DisruptionReading } from './disruptions.ts';
+import type { Disruption } from '../shared/disruptions.ts';
+import {
+  disruptionCause,
+  formatWallClock,
+  readingAge,
+  type DisruptionReading,
+} from './disruptions.ts';
 import {
   allOperators,
   drawsEveryOperator,
@@ -605,23 +610,6 @@ export function setDisruptions(view: DisruptionView) {
   disruptionView = view;
   syncDisruptions();
 }
-
-const clockTime = (iso: string) =>
-  new Date(iso).toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Europe/Berlin',
-  });
-
-function readingAge(feed: DisruptionFeed, failed: boolean): string {
-  const s = t().disruptions;
-  const time = clockTime(feed.fetchedAt);
-  const stale = failed || Date.now() - Date.parse(feed.fetchedAt) > STALE_MS;
-  return stale ? s.stale(time) : s.updated(time);
-}
-
-const disruptionCause = (d: Disruption) =>
-  t().disruptions.cause[d.cause] ?? (d.cause || t().disruptions.title);
 
 function syncDisruptions() {
   const s = t().disruptions;

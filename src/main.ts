@@ -375,6 +375,7 @@ async function main() {
       trainAttribution.hidden = !visible;
       if (visible) void loadStationIndex();
     },
+    () => markDbLiveUsed(),
   );
   map.addControl(geolocate, 'bottom-right');
   geolocate.on('error', (e: GeolocationPositionError) => {
@@ -792,6 +793,7 @@ async function main() {
               persist();
             },
             onUsed: markLiveDataUsed,
+            onDbLiveUsed: markDbLiveUsed,
           });
         });
       },
@@ -3849,6 +3851,7 @@ async function main() {
       void scoreJourneys(itineraries);
     },
     onDbLiveUsed: () => markDbLiveUsed(),
+    onDisruptionsUsed: () => credit('disruptions'),
     onRetimed: () => {
       // The labels are made anew; keep the keyboard on the same journey's.
       const focused = (document.activeElement as HTMLElement | null)?.dataset.alt;

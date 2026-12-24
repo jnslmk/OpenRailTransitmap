@@ -9,6 +9,8 @@ import { MODE_SPECS, STOP_TIER_BY_RANK, textOn, type Mode } from '../shared/lnvg
 import { icon } from './icons.ts';
 import { FONT_MEDIUM } from './style.ts';
 import { CAPSULE_RISE, placeTrainLabels, type ScreenBox } from './train-capsule-layout.ts';
+import { noteTexts, t } from './strings.ts';
+import { askAboutTrain, type TrainWord } from './train-db.ts';
 import { trainLanePoint } from './train-lane.ts';
 import { NEUTRAL_TRAIN_COLOUR, type TrainBadge } from './train-line-style.ts';
 import {
@@ -33,6 +35,8 @@ const MAX_CAPSULES = 60;
 const REFRESH_MS = 60_000;
 const MAX_AGE_MS = 120_000;
 const MIN_REQUEST_GAP_MS = 2_000;
+/** Where dots lie on top of each other, a tap asks Deutsche Bahn about this many. */
+const MAX_ASKED = 3;
 const MAX_WIDTH = 0.6;
 const MAX_HEIGHT = 0.35;
 
@@ -177,6 +181,7 @@ export function mountLiveTrains(
   inExplore: () => boolean,
   badgeFor: (train: TrainPosition) => TrainBadge | null,
   showAttribution: (visible: boolean) => void,
+  onDbLiveUsed: () => void,
 ) {
   const control = document.createElement('div');
   control.className = 'maplibregl-ctrl live-trains';
@@ -203,7 +208,15 @@ export function mountLiveTrains(
   let paintTimer: number | undefined;
   let positions: ShownTrain[] = [];
   let labelOffsets = new Map<string, [number, number]>();
-  let opened: { popup: Popup; ids: ReadonlySet<string>; signature: string } | undefined;
+  let opened:
+    | {
+        popup: Popup;
+        ids: ReadonlySet<string>;
+        signature: string;
+        /** Deutsche Bahn's word, by train and stop. */
+        words: Map<string, { asked: number; word: TrainWord | null }>;
+      }
+    | undefined;
   const measure = document.createElement('canvas').getContext('2d')!;
   measure.font = '500 12px "Fira Sans", sans-serif';
 
@@ -511,17 +524,54 @@ export function mountLiveTrains(
     document.removeEventListener('visibilitychange', sync);
   });
 
-  function timeLabel(train: TrainPosition): string {
+  function timeLabel(train: TrainPosition, at = train.nextTime): string {
     const time = new Intl.DateTimeFormat('en-GB', {
       timeStyle: 'short',
       timeZone: train.timezone || 'Europe/Berlin',
-    }).format(train.nextTime);
+    }).format(at);
     const departure = train.kind === 'dwell';
     const prefix = train.realTime ? (departure ? 'ETD' : 'ETA') : departure ? 'Dep.' : 'Arr.';
     return `${prefix} ${time}`;
   }
 
+  const wordKey = (train: TrainPosition) => `${train.id}|${train.kind}|${train.to}`;
+  const wordOn = (train: TrainPosition) => opened?.words.get(wordKey(train))?.word ?? null;
+
+  /** What Deutsche Bahn says of the stop ahead, in place of the feed's time for it. */
+  function dbLines(train: ShownTrain, word: TrainWord): HTMLElement[] {
+    const s = t();
+    const line = (text: string, className = '') => {
+      const p = document.createElement('p');
+      p.textContent = text;
+      if (className) p.className = className;
+      return p;
+    };
+    const { platform, platformWas, expected, late } = word;
+    const where = platform
+      ? s.platform(platform) + (platformWas ? ` (${s.platformWas(platformWas)})` : '')
+      : '';
+    const facts = word.cancelled
+      ? [s.timetableCancelledAt(train.to)]
+      : [
+          ...(expected === null
+            ? []
+            : [
+                timeLabel({ ...train, realTime: true }, expected),
+                late ? s.timetableLate(late) : s.timetableOnTime,
+              ]),
+          where,
+        ];
+    const said = facts.filter(Boolean).join(', ');
+    const notes = noteTexts(word.notes);
+    return [
+      ...(said ? [line(`${said}.`, word.cancelled || late ? 'live-train-late' : '')] : []),
+      ...(notes.length ? [line(notes.join(' · '))] : []),
+      ...(said || notes.length ? [line(s.trainDbSource, 'live-train-source')] : []),
+    ];
+  }
+
   function describe(train: ShownTrain): HTMLElement {
+    const s = t();
     const row = document.createElement('li');
     const title = document.createElement('strong');
     title.textContent = train.label;
@@ -530,14 +580,18 @@ export function mountLiveTrains(
       train.kind === 'dwell' ? `At ${train.to}` : `${train.from} → ${train.to}`;
     const timing = document.createElement('p');
     const description = train.realTime ? 'Estimate from live stop times' : 'Timetable estimate';
-    timing.textContent = `${description}. ${timeLabel(train)}.`;
+    const word = wordOn(train);
+    const timed = word && (word.cancelled || word.expected !== null);
+    timing.textContent = timed
+      ? `${s.trainPosition(description)}.`
+      : `${description}. ${timeLabel(train)}.`;
     row.append(title);
     if (train.lineRef && train.lineRef !== train.label) {
       const line = document.createElement('p');
       line.textContent = `Line ${train.lineRef}`;
       row.append(line);
     }
-    row.append(location, timing);
+    row.append(location, ...(word ? dbLines(train, word) : []), timing);
     return row;
   }
 
@@ -548,6 +602,7 @@ export function mountLiveTrains(
       opened.popup.remove();
       return;
     }
+    trains.slice(0, MAX_ASKED).forEach(ask);
     const signature = JSON.stringify(
       trains.map((t) => [
         t.id,
@@ -559,6 +614,7 @@ export function mountLiveTrains(
         t.to,
         t.nextTime,
         t.timezone,
+        wordOn(t),
       ]),
     );
     if (signature === opened.signature) return;
@@ -566,6 +622,26 @@ export function mountLiveTrains(
     const details = document.createElement('ul');
     details.append(...trains.map(describe));
     opened.popup.setDOMContent(details);
+  }
+
+  /** Asked again each minute for as long as the details are open. */
+  function ask(train: ShownTrain) {
+    if (!opened) return;
+    const { popup, words } = opened;
+    const key = wordKey(train);
+    const known = words.get(key);
+    const now = Date.now();
+    if (known && now - known.asked < REFRESH_MS) return;
+    words.set(key, { asked: now, word: known?.word ?? null });
+    askAboutTrain(train).then(
+      (word) => {
+        if (opened?.popup !== popup) return;
+        words.set(key, { asked: now, word });
+        if (word) onDbLiveUsed();
+        updatePopup();
+      },
+      (err: unknown) => console.error('[live-trains] Deutsche Bahn failed unexpectedly:', err),
+    );
   }
 
   function openAt(event: MapMouseEvent, exactBadge = false): boolean {
@@ -587,7 +663,7 @@ export function mountLiveTrains(
     popup.on('close', () => {
       if (opened?.popup === popup) opened = undefined;
     });
-    opened = { popup, ids, signature: '' };
+    opened = { popup, ids, signature: '', words: new Map() };
     updatePopup();
     popup.setLngLat(event.lngLat).addTo(map);
     return true;
