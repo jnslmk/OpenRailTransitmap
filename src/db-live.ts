@@ -17,8 +17,8 @@ import {
   matchTrain,
   nameKey,
   platformMoved,
-  stationsAt,
-  trainsIn,
+  standsInFor,
+  trainsAt,
   type Side,
   type Sighting,
   type Station,
@@ -53,16 +53,19 @@ function soon<T>(answer: Promise<T>): Promise<T | null> {
 }
 
 /** When DB now expects a train that is running, or null if it has not said. */
-function expectedAt(event: StationEvent, scheduled: Date): Date | null {
+export function expectedAt(event: StationEvent, scheduled: Date): Date | null {
   return event.cancelled || !event.expected ? null : dbInstant(event.expected, scheduled);
 }
 
 /** The disruptions in force when the train is due. */
-function disruptionsOf(train: StationTrain, due: string): string[] {
+export function disruptionsOf(train: StationTrain, due: string): string[] {
   return train.disruptions
     .filter((d) => (!d.from || d.from <= due) && (!d.to || due <= d.to))
     .map((d) => d.category);
 }
+
+export const lateMinutes = (scheduled: Date, actual: Date | null) =>
+  actual ? Math.round((+actual - +scheduled) / MINUTE_MS) : 0;
 
 const isLate = (scheduled: Date | null, actual: Date | null) =>
   !!scheduled && !!actual && +actual - +scheduled >= MINUTE_MS;
@@ -91,7 +94,11 @@ async function sightLeg(leg: Leg): Promise<Ends | null> {
   // Matched by line alone, both ends have to be the same run: DB's id is the
   // run, then the number of the stop on it.
   const run = (s: Sighting | null) => s?.kind === 'live' && s.train.id.replace(/-\d+$/, '');
-  if (!leg.trainNumber && run(dp) && run(ar) && run(dp) !== run(ar)) return null;
+  if (run(dp) && run(ar) && run(dp) !== run(ar)) {
+    if (!leg.trainNumber) return null;
+    // A train that takes over on the way is no word on the one that is boarded.
+    if (ar?.kind === 'live' && standsInFor(ar.train, leg.trainNumber)) return { dp, ar: null };
+  }
   return { dp, ar };
 }
 
@@ -238,12 +245,17 @@ function boardRow(
   event: StationEvent,
   row: Departure | null,
 ): Departure | null {
-  const scheduled = row?.scheduled ?? dbInstant(event.planned ?? '', new Date());
+  // The two plans can be minutes apart. DB's is the one its delay is counted from.
+  const planned = dbInstant(event.planned ?? '', row?.scheduled ?? new Date());
+  const scheduled = planned ?? row?.scheduled;
   if (!scheduled) return null;
+  // Transitous's estimate belongs to its own plan; a departure it saw is a fact.
+  const samePlan = !!row?.scheduled && +row.scheduled === +scheduled;
+  const theirs = row && (samePlan || row.departureObserved) ? row.actual : null;
   const line = row?.line ?? lineName(train, event);
   const expected = row?.departureObserved ? null : expectedAt(event, scheduled);
   const cancelled = event.cancelled || (!event.live && !!row?.cancelled);
-  const actual = cancelled ? scheduled : (expected ?? row?.actual ?? scheduled);
+  const actual = cancelled ? scheduled : (expected ?? theirs ?? scheduled);
   const track = event.platform ?? row?.track ?? null;
   const was = event.plannedPlatform;
   return {
@@ -330,23 +342,8 @@ export async function liveBoard(
     hours.add(dbTime(new Date(at)).slice(0, 8));
   hours.add(dbTime(new Date(Math.min(horizon, +now + 2 * ALONE.ms))).slice(0, 8));
 
-  const places = await soon(
-    (async () => {
-      const stations = [];
-      for await (const place of stationsAt(station)) stations.push(place);
-      return Promise.all(
-        stations.map(async ({ eva, own }) => {
-          const lists = await Promise.allSettled([...hours].map((hour) => trainsIn(eva, hour)));
-          const trains = new Map<string, StationTrain>();
-          for (const list of lists)
-            if (list.status === 'fulfilled')
-              for (const train of list.value) trains.set(train.id, train);
-          // A neighbour may help to find a train, but its other trains stop elsewhere.
-          return { own, trains: [...trains.values()] };
-        }),
-      );
-    })(),
-  );
+  // A neighbour may help to find a train, but its other trains stop elsewhere.
+  const places = await soon(trainsAt(station, hours));
   if (!places) return null;
 
   const seen = new Set<string>();
@@ -386,9 +383,15 @@ export async function liveBoard(
   const added = places
     .filter((place) => place.own)
     .flatMap((place) => place.trains)
-    .flatMap((train) => {
+    .flatMap((train, _, all) => {
       const event = train.dp;
       if (!event || event.hidden || !isTrain(train) || seen.has(train.id)) return [];
+      // Cancelled in name only: another train runs in its place, and is listed.
+      const replaced = all.some(
+        ({ numbers, dp }) =>
+          numbers.indexOf(train.numbers[0]) > 0 && !dp?.cancelled && dp?.planned === event.planned,
+      );
+      if (event.cancelled && replaced) return [];
       const row = boardRow(train, event, null);
       if (!row || due(row) > horizon || listed(row, train.numbers)) return [];
       if (due(row) < +now && (!row.cancelled || due(row) < +now - DEPARTURE_LOOKBACK_MS)) return [];

@@ -52,6 +52,8 @@ describe('station names and platforms', () => {
     assert.deepEqual(dbStationNames('Braunschweig, Hauptbahnhof'), ['Braunschweig Hbf']);
     assert.deepEqual(dbStationNames('Vechelde, Bahnhof'), ['Vechelde']);
     assert.ok(dbStationNames('Frankfurt (Main) Hauptbahnhof').includes('Frankfurt(Main)Hbf'));
+    assert.ok(dbStationNames('Frankfurt (Main) Hauptwache').includes('Frankfurt(M)Hauptwache'));
+    assert.deepEqual(dbStationNames('Schwelm Bf.'), ['Schwelm']);
   });
 
   it('matches a station by position, and only for DB numbers', () => {
@@ -256,9 +258,47 @@ describe('matching a train', () => {
     assert.equal(found(SPLIT, want), null);
   });
 
-  it('needs the planned minute to agree', () => {
-    assert.equal(found(SPLIT, { ...ice('844'), time: '2612231932' }), null);
-    assert.equal(found(PLAN, { ...re60, time: '2612231917' }), null);
+  it('takes a train planned minutes apart only if number, line and way agree', () => {
+    const want = { ...ice('844'), time: '2612231936' };
+    assert.equal(found(SPLIT, want), '844');
+    assert.equal(found(SPLIT, { ...want, time: '2612231937' }), null);
+    assert.equal(found(SPLIT, { ...want, line: 'S7' }), null);
+    assert.equal(found(SPLIT, { ...want, towards: ['Berlin Hbf'] }), null);
+    // Without a number the minute is most of what there is to go by.
+    assert.equal(found(PLAN, { ...re60, time: '2612231818' }), null);
+  });
+
+  it('counts the minutes apart across midnight', () => {
+    const late = SPLIT.replaceAll('2612231931', '2612232358');
+    assert.equal(found(late, { ...ice('844'), time: '2612240002' }), '844');
+  });
+
+  it('prefers the planned minute, and takes neither of two trains near it', () => {
+    const twice = (a: string, b: string) =>
+      `${SPLIT.replace('2612231931', a)}<s id="f-1"><tl c="ICE" n="844"/><dp pt="${b}" pp="3" ppth="Köln Hbf"/></s>`;
+    const id = (xml: string) => matchTrain(joined(xml), 'dp', ice('844'))?.id;
+    assert.equal(id(twice('2612231931', '2612231933')), 'c-2612231500-4');
+    assert.equal(id(twice('2612231929', '2612231933')), undefined);
+  });
+
+  describe('when DB runs another train in place of one', () => {
+    const want = { ...re60, number: '95784' };
+    const original = (body: string) => `<s id="a-2612231500-1">${body}</s>`;
+    const standIn = (body: string) =>
+      `<s id="r-2612231817-1"><tl c="WFB" n="98400"/><ref><tl c="WFB" n="95784"/></ref>${body}</s>`;
+    const runs = '<dp pt="2612231817" ct="2612231817" l="RE60" ppth="Vechelde|Rheine"/>';
+    const id = (changes: string) => matchTrain(joined(PLAN, changes), 'dp', want)?.id ?? null;
+
+    it('takes the one that runs', () => {
+      assert.equal(id(original('<dp cs="c"/>') + standIn(runs)), 'r-2612231817-1');
+    });
+    it('takes the original if neither runs', () => {
+      const cancelled = runs.replace('ct=', 'cs="c" ct=');
+      assert.equal(id(original('<dp cs="c"/>') + standIn(cancelled)), 'a-2612231500-1');
+    });
+    it('leaves it open while both run', () => {
+      assert.equal(id(standIn(runs)), null);
+    });
   });
 
   it('needs the line and a stop on the way to agree without a number', () => {
@@ -283,6 +323,23 @@ describe('matching a train', () => {
     const rb44 = { line: 'RB44', number: null, time: '2612231919' };
     assert.equal(found(xml, { ...rb44, towards: ['SZ-Lebenstedt, Bahnhof'] }), '1');
     assert.equal(found(xml, { ...rb44, towards: ['Lebenstedt Süd'] }), null);
+  });
+
+  it('knows a station by the spellings of the regional feeds', () => {
+    for (const [stop, name] of [
+      ['München Marienplatz', 'Marienplatz'],
+      ['Düsseldorf-Benrath', 'Düsseldorf-Benrath S'],
+      ['Köln-Worringen', 'Köln Worringen S-Bahn'],
+      ['Düsseldorf Völklinger Str.', 'Düsseldorf Völklinger Straße'],
+      ['Frankfurt(M)Hauptwache', 'Frankfurt (Main) Hauptwache'],
+      ['Frankfurt Hbf (tief)', 'Frankfurt (Main) Hauptbahnhof tief'],
+      ['Frankfurt(M) Flughafen Fernbf', 'Frankfurt am Main Flughafen Fernbahnhof'],
+    ]) {
+      const xml = `<s id="s-1"><tl c="S" n="1"/><dp pt="2612231919" pp="1" l="S8" ppth="${stop}|Ende"/></s>`;
+      const want = { line: 'S8', number: null, time: '2612231919', towards: [name] };
+      assert.equal(found(xml, want), '1', name);
+      assert.equal(found(xml, { ...want, towards: ['Neustadt'] }), null);
+    }
   });
 
   it('does not take one town or airport for another', () => {
@@ -318,6 +375,44 @@ describe('looking a train up', () => {
     context.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-23T17:00:00Z') });
     const due = new Date('2026-12-23T17:17:00Z');
     assert.equal(await lookUpTrain(station, 'dp', { ...want, at: due }).catch(() => null), null);
+  });
+
+  it('looks into the next hour for a train planned minutes apart', async (context) => {
+    at('8000006');
+    const asked: string[] = [];
+    context.mock.method(globalThis, 'fetch', (url: string) => {
+      asked.push(url);
+      const body = url.includes('/station/')
+        ? NAMED
+        : url.includes('/plan/8000006/261223/18')
+          ? PLAN.replaceAll('2612231817', '2612231801')
+          : '<timetable/>';
+      return Promise.resolve(new Response(body));
+    });
+    const due = new Date('2026-12-23T16:58:00Z');
+    const found = await lookUpTrain(station, 'dp', { ...want, number: '95784', at: due });
+    assert.equal(found?.kind === 'live' && found.event.planned, '2612231801');
+    assert.equal(asked.filter((url) => url.includes('/plan/')).length, 2);
+  });
+
+  it('asks by the name on the map where the feed has one of its own', async (context) => {
+    // The map's number is another register's, so only the name is left.
+    setNearbyStations(() => Promise.resolve([{ eva: '8008117', name: 'Düsseldorf-Benrath' }]));
+    context.mock.method(globalThis, 'fetch', (url: string) => {
+      const wanted = decodeURIComponent(url);
+      const body = wanted.endsWith('/station/8008117')
+        ? '<stations><station name="Anderswo" eva="8008117"/></stations>'
+        : wanted.endsWith('/station/Düsseldorf-Benrath')
+          ? '<stations><station name="Düsseldorf-Benrath" eva="8001584"/></stations>'
+          : url.includes('/plan/8001584/')
+            ? PLAN
+            : '<timetable/>';
+      return Promise.resolve(new Response(body));
+    });
+    const benrath = { name: 'D-Benrath S', lon: 6.87, lat: 51.16 };
+    const due = new Date('2026-12-23T17:17:00Z');
+    const seen = await lookUpTrain(benrath, 'dp', { ...want, at: due });
+    assert.equal(seen?.kind === 'live' && seen.train.numbers[0], '95784');
   });
 
   it('takes no DB number for a station abroad', async (context) => {

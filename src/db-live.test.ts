@@ -383,6 +383,52 @@ describe('journeys', () => {
   });
 });
 
+describe('a train another one takes over from', () => {
+  const standIn = (stop: string) =>
+    `<s id="q1-2612231810-2"><tl c="RE" n="9101"/><ref><tl c="RE" n="101"/></ref>${stop}</s>`;
+  const legs = () => leg(place('Astadt Hbf', 1, '18:10'), place('Bdorf', 2, '18:40'));
+
+  it('follows it if it can be boarded', async (context) => {
+    serve(context, {
+      a: {
+        plan: TRAINS.a,
+        changes:
+          change('r1-2612231810-1', '<dp cs="c"/>') +
+          standIn('<dp pt="2612231810" ct="2612231812" l="RE1" ppth="Bdorf"/>'),
+      },
+      b: {
+        plan: TRAINS.b,
+        changes:
+          change('r1-2612231810-2', '<ar cs="c"/>') +
+          standIn('<ar pt="2612231840" ct="2612231843" l="RE1" ppth="Astadt Hbf"/>'),
+      },
+    });
+    const trip = journey(legs());
+    await applyLive([trip]);
+    assert.equal(trip.legs[0].cancelled, false);
+    assert.deepEqual(
+      [trip.legs[0].from, trip.legs[0].to].map((p) => clock(p.actual)),
+      ['18:12', '18:43'],
+    );
+  });
+
+  it('says nothing of the arrival if it only joins on the way', async (context) => {
+    serve(context, {
+      a: { plan: TRAINS.a, changes: change('r1-2612231810-1', '<dp ct="2612231810"/>') },
+      b: {
+        plan: TRAINS.b,
+        changes:
+          change('r1-2612231810-2', '<ar cs="c"/>') +
+          standIn('<ar pt="2612231840" ct="2612231843" cp="7" l="RE1" ppth="Astadt Hbf"/>'),
+      },
+    });
+    const trip = journey(legs());
+    await applyLive([trip]);
+    assert.deepEqual(trip.legs[0].dbLive, { from: true, to: false });
+    assert.equal(trip.legs[0].to.track, null);
+  });
+});
+
 const BOARD_PLAN = `
 <s id="d1-1"><tl c="RE" n="101"/><dp pt="2612231810" pp="5" l="RE1" ppth="Bdorf"/></s>
 <s id="d2-1"><tl c="ICE" n="586"/><dp pt="2612231812" pp="8" ppth="Hamburg Hbf"/></s>
@@ -527,13 +573,43 @@ describe('a departure board', () => {
     assert.ok((await liveBoard(rows, byName, NOW))!.length > 2);
   });
 
-  it('does not list a train twice whose planned minute the sources disagree on', async (context) => {
+  it('goes by DB where the sources disagree on the planned minute', async (context) => {
     serve(context, { a: { plan: BOARD_PLAN, changes: change('d1-1', '<dp cs="c" cpth=""/>') } });
     const board = await liveBoard([departure({ time: '18:13' })], station, NOW);
+    assert.deepEqual(
+      board?.filter((d) => d.trainNumber === '101').map((d) => [d.cancelled, clock(d.scheduled)]),
+      [[true, '18:10']],
+    );
+  });
+
+  it('counts no delay between two plans', async (context) => {
+    serve(context, { a: { plan: BOARD_PLAN, changes: '' } });
+    const [re1] = (await liveBoard([departure({ time: '18:13' })], station, NOW))!;
+    assert.deepEqual([re1.line, re1.delayMinutes, clock(re1.actual)], ['RE1 (101)', 0, '18:10']);
+  });
+
+  it('does not list a train twice that is too far off to be matched', async (context) => {
+    serve(context, { a: { plan: BOARD_PLAN, changes: change('d1-1', '<dp cs="c" cpth=""/>') } });
+    const board = await liveBoard([departure({ time: '18:18' })], station, NOW);
     assert.deepEqual(
       board?.filter((d) => d.trainNumber === '101').map((d) => d.cancelled),
       [false],
     );
+  });
+
+  it('lists the train that runs in place of a cancelled one, once', async (context) => {
+    const standIn =
+      '<s id="r1-1"><tl c="RE" n="9101"/><ref><tl c="RE" n="101"/></ref>' +
+      '<dp pt="2612231810" ct="2612231812" cp="6" l="RE1" ppth="Bdorf"/></s>';
+    const changes = change('d1-1', '<dp cs="c" cpth=""/>') + standIn;
+    serve(context, { a: { plan: BOARD_PLAN, changes } });
+    const re1 = (board: Departure[] | null) =>
+      board
+        ?.filter((d) => d.line.startsWith('RE1'))
+        .map((d) => [d.cancelled, clock(d.actual), d.track]);
+    const row = departure({ time: '18:10', cancelled: true });
+    assert.deepEqual(re1(await liveBoard([row, tram], station, NOW)), [[false, '18:12', '6']]);
+    assert.deepEqual(re1(await liveBoard([], station, NOW)), [[false, '18:12', '6']]);
   });
 
   it('finds what is left out in the last hour on show', async (context) => {
