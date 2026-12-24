@@ -73,10 +73,12 @@ export function journeyTiming(itinerary: Itinerary): JourneyTiming {
   const broken =
     services.some((leg) => leg.cancelled) ||
     journeyView(itinerary).interchanges.some((change) => changeRoom(change) === 'gone');
+  const planned = new Date(end.getTime() - moved);
   return {
     from: stopTiming(first.from, reports(first)),
+    // A broken journey has no expected arrival, only the timetable's.
     to: stopTiming(
-      { ...last.to, scheduled: new Date(end.getTime() - moved), actual: end },
+      { ...last.to, scheduled: planned, actual: broken ? planned : end },
       reports(last) && !broken,
     ),
     after: legs[0] !== first ? first : null,

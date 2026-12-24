@@ -3414,7 +3414,7 @@ function replaceItinerary(old: Itinerary, next: Itinerary): boolean {
   if (!result || index < 0) return false;
   result = { ...result, itineraries: result.itineraries.map((it) => (it === old ? next : it)) };
   if (host.state.selected === index) host.onItineraryTimes(next);
-  keepingPlace(redraw);
+  keepingPlace(redrawInPlace);
   return true;
 }
 
@@ -3434,7 +3434,9 @@ function watchClock(): void {
     if (document.hidden || !openItinerary()) return;
     keepingPlace(() => syncNow(true));
     // Not for a list the rider has left behind for another part of the app.
-    if (mount?.getClientRects().length) refreshOpen();
+    // Nor under someone typing: the redraw would close their suggestions.
+    if (mount?.getClientRects().length && !mount.querySelector('.plan-field input:focus'))
+      refreshOpen();
   };
   window.setInterval(tick, TICK);
   const back = () => {
@@ -3459,12 +3461,24 @@ function redrawInPlace(): void {
       ...(mount?.querySelectorAll<HTMLElement>('button, input, select, summary, a[href]') ?? []),
     ].filter((control) => !control.closest('.missed'));
   const sections = () => [...(mount?.querySelectorAll('details') ?? [])];
-  const focused = controls().indexOf(document.activeElement as HTMLElement);
+  // What a control is, which outlasts others appearing above it.
+  const sign = (c: Element) => `${c.tagName} ${c.className} ${c.textContent}`;
+  const active = controls().find((control) => control === document.activeElement);
+  const nth = active
+    ? controls()
+        .filter((c) => sign(c) === sign(active))
+        .indexOf(active)
+    : -1;
+  const was = active && sign(active);
   const asked = document.activeElement?.closest<HTMLElement>('.missed')?.dataset.missed;
   const open = sections().map((d) => d.open);
   redraw();
   sections().forEach((d, i) => (d.open = open[i] ?? d.open));
-  if (focused >= 0) controls()[focused]?.focus({ preventScroll: true });
+  // `redraw` has put back what it can name itself; this is for the rest.
+  if (was && !mount?.contains(document.activeElement))
+    controls()
+      .filter((c) => sign(c) === was)
+      [nth]?.focus({ preventScroll: true });
   if (asked)
     mount
       ?.querySelector<HTMLElement>(`.missed[data-missed="${CSS.escape(asked)}"] button`)

@@ -167,6 +167,7 @@ test('a journey that cannot be made as planned claims no late arrival', () => {
   const cancelled = leg('A', '17:00', 'B', '18:00', { cancelled: true });
   const afterCancel = journeyTiming(evening([cancelled, late('B', 'C', ['19:00', '19:00'])]));
   assert.equal(afterCancel.to.state, 'planned');
+  assert.equal(afterCancel.to.time?.getTime(), at('20:00').getTime());
   // In thirty minutes late, after the onward train has left.
   const first = leg('A', '17:00', 'B', ['18:00', '18:30'], { realTime: true });
   const missed = journeyTiming(evening([first, late('B', 'C', ['18:10', '18:10'])]));

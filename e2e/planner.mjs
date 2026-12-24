@@ -1793,8 +1793,13 @@ async function liveJourney(browser) {
         await page.clock.runFor(10_000);
       };
       seen.trips = running(behind);
+      await page.locator('.itin-ticket-link').focus();
       await pass();
       await page.locator('.itin-running').waitFor();
+      check(
+        await page.evaluate(() => document.activeElement?.matches('.itin-ticket-link')),
+        'the keyboard stays on the ticket link',
+      );
       check(/422 leaves 30 min late/.test(await text('.itin')), 'the new delay shows');
       check(/21:29.*21:45.*Arrives 16 min late/.test(await text('.itin')), 'and the new arrival');
       eq(asked.plan.length, 1, 'without a new search');
