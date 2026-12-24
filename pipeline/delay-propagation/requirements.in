@@ -1,0 +1,5 @@
+# What the refresh in CI runs on. Pin it anew with the command at the top of requirements.txt.
+duckdb
+numpy
+pyarrow
+torch

@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" role="img" aria-label="A late arrival at the end of the line delays the return trip" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<rect width="720" height="400" fill="#ffffff"/>
+<text x="16.0" y="26.0" fill="#191919" font-size="16" text-anchor="start" font-weight="600">A late arrival at the end of the line delays the return trip</text>
+<text x="16.0" y="46.0" fill="#666666" font-size="12" text-anchor="start" font-weight="400">Share of return trips leaving 5+ min late, by when the incoming train arrived</text>
+<line x1="56" x2="544" y1="342.0" y2="342.0" stroke="#e6e6e6"/>
+<text x="48.0" y="346.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">0%</text>
+<line x1="56" x2="544" y1="288.8" y2="288.8" stroke="#e6e6e6"/>
+<text x="48.0" y="292.8" fill="#666666" font-size="12" text-anchor="end" font-weight="400">20%</text>
+<line x1="56" x2="544" y1="235.6" y2="235.6" stroke="#e6e6e6"/>
+<text x="48.0" y="239.6" fill="#666666" font-size="12" text-anchor="end" font-weight="400">40%</text>
+<line x1="56" x2="544" y1="182.4" y2="182.4" stroke="#e6e6e6"/>
+<text x="48.0" y="186.4" fill="#666666" font-size="12" text-anchor="end" font-weight="400">60%</text>
+<line x1="56" x2="544" y1="129.2" y2="129.2" stroke="#e6e6e6"/>
+<text x="48.0" y="133.2" fill="#666666" font-size="12" text-anchor="end" font-weight="400">80%</text>
+<line x1="56" x2="544" y1="76.0" y2="76.0" stroke="#e6e6e6"/>
+<text x="48.0" y="80.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">100%</text>
+<text x="56.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">-20</text>
+<text x="117.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">-15</text>
+<text x="178.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">-10</text>
+<text x="239.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">-5</text>
+<text x="300.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">0</text>
+<text x="361.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">+5</text>
+<text x="422.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">+10</text>
+<text x="483.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">+15</text>
+<text x="544.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">+20</text>
+<text x="300.0" y="386.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Arrival of the incoming train, minutes before (-) or after (+) the planned departure</text>
+<polyline points="56.0,328.3 68.2,328.9 80.4,329.6 92.6,329.5 104.8,328.7 117.0,329.0 129.2,328.1 141.4,328.5 153.6,329.0 165.8,329.4 178.0,330.8 190.2,330.0 202.4,330.2 214.6,328.9 226.8,328.9 239.0,327.7 251.2,320.5 263.4,309.9 275.6,291.0 287.8,265.7 300.0,221.0 312.2,170.6 324.4,125.0 336.6,99.4 348.8,90.7 361.0,86.6 373.2,84.9 385.4,84.9 397.6,85.7 409.8,86.1 422.0,86.7 434.2,87.3 446.4,87.6 458.6,87.9 470.8,87.7 483.0,88.8 495.2,88.9 507.4,89.5 519.6,88.5 531.8,91.4 544.0,91.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="328.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -20 min: 5% of 106,316</title></circle>
+<circle cx="68.2" cy="328.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -19 min: 5% of 105,816</title></circle>
+<circle cx="80.4" cy="329.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -18 min: 5% of 127,910</title></circle>
+<circle cx="92.6" cy="329.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -17 min: 5% of 140,738</title></circle>
+<circle cx="104.8" cy="328.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -16 min: 5% of 144,471</title></circle>
+<circle cx="117.0" cy="329.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -15 min: 5% of 165,081</title></circle>
+<circle cx="129.2" cy="328.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -14 min: 5% of 158,110</title></circle>
+<circle cx="141.4" cy="328.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -13 min: 5% of 159,125</title></circle>
+<circle cx="153.6" cy="329.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -12 min: 5% of 171,396</title></circle>
+<circle cx="165.8" cy="329.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -11 min: 5% of 188,704</title></circle>
+<circle cx="178.0" cy="330.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -10 min: 4% of 208,988</title></circle>
+<circle cx="190.2" cy="330.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -9 min: 5% of 209,335</title></circle>
+<circle cx="202.4" cy="330.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -8 min: 4% of 252,721</title></circle>
+<circle cx="214.6" cy="328.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -7 min: 5% of 247,170</title></circle>
+<circle cx="226.8" cy="328.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -6 min: 5% of 264,190</title></circle>
+<circle cx="239.0" cy="327.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -5 min: 5% of 262,266</title></circle>
+<circle cx="251.2" cy="320.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -4 min: 8% of 177,777</title></circle>
+<circle cx="263.4" cy="309.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -3 min: 12% of 135,843</title></circle>
+<circle cx="275.6" cy="291.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -2 min: 19% of 98,728</title></circle>
+<circle cx="287.8" cy="265.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, -1 min: 29% of 78,461</title></circle>
+<circle cx="300.0" cy="221.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +0 min: 46% of 57,611</title></circle>
+<circle cx="312.2" cy="170.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +1 min: 64% of 44,016</title></circle>
+<circle cx="324.4" cy="125.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +2 min: 82% of 34,782</title></circle>
+<circle cx="336.6" cy="99.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +3 min: 91% of 28,206</title></circle>
+<circle cx="348.8" cy="90.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +4 min: 94% of 23,609</title></circle>
+<circle cx="361.0" cy="86.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +5 min: 96% of 19,447</title></circle>
+<circle cx="373.2" cy="84.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +6 min: 97% of 16,399</title></circle>
+<circle cx="385.4" cy="84.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +7 min: 97% of 13,804</title></circle>
+<circle cx="397.6" cy="85.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +8 min: 96% of 12,138</title></circle>
+<circle cx="409.8" cy="86.1" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +9 min: 96% of 10,679</title></circle>
+<circle cx="422.0" cy="86.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +10 min: 96% of 8,886</title></circle>
+<circle cx="434.2" cy="87.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +11 min: 96% of 8,066</title></circle>
+<circle cx="446.4" cy="87.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +12 min: 96% of 6,736</title></circle>
+<circle cx="458.6" cy="87.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +13 min: 96% of 5,987</title></circle>
+<circle cx="470.8" cy="87.7" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +14 min: 96% of 5,367</title></circle>
+<circle cx="483.0" cy="88.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +15 min: 95% of 4,804</title></circle>
+<circle cx="495.2" cy="88.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +16 min: 95% of 4,457</title></circle>
+<circle cx="507.4" cy="89.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +17 min: 95% of 3,856</title></circle>
+<circle cx="519.6" cy="88.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +18 min: 95% of 3,418</title></circle>
+<circle cx="531.8" cy="91.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +19 min: 94% of 3,144</title></circle>
+<circle cx="544.0" cy="91.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, +20 min: 94% of 2,817</title></circle>
+<polyline points="56.0,335.5 68.2,335.5 80.4,333.2 92.6,336.0 104.8,336.8 117.0,335.6 129.2,336.6 141.4,337.4 153.6,336.9 165.8,337.4 178.0,336.8 190.2,336.8 202.4,336.9 214.6,337.8 226.8,336.7 239.0,335.7 251.2,333.6 263.4,330.3 275.6,320.2 287.8,318.5 300.0,294.5 312.2,236.8 324.4,184.9 336.6,138.7 348.8,110.0 361.0,106.5 373.2,107.6 385.4,106.6 397.6,107.8 409.8,107.3 422.0,105.8 434.2,109.8 446.4,109.5 458.6,110.0 470.8,112.2 483.0,115.8 495.2,118.0 507.4,111.5 519.6,118.0 531.8,120.4 544.0,124.5" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="335.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -20 min: 2% of 51,837</title></circle>
+<circle cx="68.2" cy="335.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -19 min: 2% of 49,860</title></circle>
+<circle cx="80.4" cy="333.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -18 min: 3% of 39,313</title></circle>
+<circle cx="92.6" cy="336.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -17 min: 2% of 52,112</title></circle>
+<circle cx="104.8" cy="336.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -16 min: 2% of 68,853</title></circle>
+<circle cx="117.0" cy="335.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -15 min: 2% of 60,945</title></circle>
+<circle cx="129.2" cy="336.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -14 min: 2% of 91,197</title></circle>
+<circle cx="141.4" cy="337.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -13 min: 2% of 95,330</title></circle>
+<circle cx="153.6" cy="336.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -12 min: 2% of 126,679</title></circle>
+<circle cx="165.8" cy="337.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -11 min: 2% of 158,138</title></circle>
+<circle cx="178.0" cy="336.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -10 min: 2% of 133,648</title></circle>
+<circle cx="190.2" cy="336.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -9 min: 2% of 147,983</title></circle>
+<circle cx="202.4" cy="336.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -8 min: 2% of 167,554</title></circle>
+<circle cx="214.6" cy="337.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -7 min: 2% of 210,687</title></circle>
+<circle cx="226.8" cy="336.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -6 min: 2% of 177,533</title></circle>
+<circle cx="239.0" cy="335.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -5 min: 2% of 159,968</title></circle>
+<circle cx="251.2" cy="333.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -4 min: 3% of 134,763</title></circle>
+<circle cx="263.4" cy="330.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -3 min: 4% of 121,488</title></circle>
+<circle cx="275.6" cy="320.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -2 min: 8% of 87,099</title></circle>
+<circle cx="287.8" cy="318.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, -1 min: 9% of 111,443</title></circle>
+<circle cx="300.0" cy="294.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +0 min: 18% of 71,185</title></circle>
+<circle cx="312.2" cy="236.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +1 min: 40% of 37,786</title></circle>
+<circle cx="324.4" cy="184.9" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +2 min: 59% of 26,523</title></circle>
+<circle cx="336.6" cy="138.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +3 min: 76% of 19,859</title></circle>
+<circle cx="348.8" cy="110.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +4 min: 87% of 14,937</title></circle>
+<circle cx="361.0" cy="106.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +5 min: 89% of 11,964</title></circle>
+<circle cx="373.2" cy="107.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +6 min: 88% of 9,555</title></circle>
+<circle cx="385.4" cy="106.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +7 min: 89% of 7,868</title></circle>
+<circle cx="397.6" cy="107.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +8 min: 88% of 6,109</title></circle>
+<circle cx="409.8" cy="107.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +9 min: 88% of 5,078</title></circle>
+<circle cx="422.0" cy="105.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +10 min: 89% of 4,118</title></circle>
+<circle cx="434.2" cy="109.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +11 min: 87% of 3,467</title></circle>
+<circle cx="446.4" cy="109.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +12 min: 87% of 2,997</title></circle>
+<circle cx="458.6" cy="110.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +13 min: 87% of 2,475</title></circle>
+<circle cx="470.8" cy="112.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +14 min: 86% of 2,110</title></circle>
+<circle cx="483.0" cy="115.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +15 min: 85% of 1,836</title></circle>
+<circle cx="495.2" cy="118.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +16 min: 84% of 1,608</title></circle>
+<circle cx="507.4" cy="111.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +17 min: 87% of 1,317</title></circle>
+<circle cx="519.6" cy="118.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +18 min: 84% of 1,178</title></circle>
+<circle cx="531.8" cy="120.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +19 min: 83% of 976</title></circle>
+<circle cx="544.0" cy="124.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, +20 min: 82% of 933</title></circle>
+<text x="556.0" y="95.4" fill="#191919" font-size="13" text-anchor="start" font-weight="500">Regional</text>
+<text x="556.0" y="128.5" fill="#191919" font-size="13" text-anchor="start" font-weight="500">S-Bahn</text>
+</svg>

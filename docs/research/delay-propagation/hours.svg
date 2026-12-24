@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" role="img" aria-label="The evening rush is the latest part of the day" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<rect width="720" height="400" fill="#ffffff"/>
+<text x="16.0" y="26.0" fill="#191919" font-size="16" text-anchor="start" font-weight="600">The evening rush is the latest part of the day</text>
+<text x="16.0" y="46.0" fill="#666666" font-size="12" text-anchor="start" font-weight="400">Share of departures 5+ min late, by planned hour. Weekdays, Nov 2025 - Nov 2026</text>
+<line x1="56" x2="544" y1="342.0" y2="342.0" stroke="#e6e6e6"/>
+<text x="48.0" y="346.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">0%</text>
+<line x1="56" x2="544" y1="275.5" y2="275.5" stroke="#e6e6e6"/>
+<text x="48.0" y="279.5" fill="#666666" font-size="12" text-anchor="end" font-weight="400">20%</text>
+<line x1="56" x2="544" y1="209.0" y2="209.0" stroke="#e6e6e6"/>
+<text x="48.0" y="213.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">40%</text>
+<line x1="56" x2="544" y1="142.5" y2="142.5" stroke="#e6e6e6"/>
+<text x="48.0" y="146.5" fill="#666666" font-size="12" text-anchor="end" font-weight="400">60%</text>
+<line x1="56" x2="544" y1="76.0" y2="76.0" stroke="#e6e6e6"/>
+<text x="48.0" y="80.0" fill="#666666" font-size="12" text-anchor="end" font-weight="400">80%</text>
+<text x="56.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">4:00</text>
+<text x="133.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">7:00</text>
+<text x="210.1" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">10:00</text>
+<text x="287.1" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">13:00</text>
+<text x="364.2" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">16:00</text>
+<text x="441.2" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">19:00</text>
+<text x="518.3" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">22:00</text>
+<text x="544.0" y="362.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400"></text>
+<text x="300.0" y="386.0" fill="#666666" font-size="12" text-anchor="middle" font-weight="400">Hour of the planned departure</text>
+<polyline points="56.0,309.8 81.7,299.9 107.4,284.2 133.0,263.0 158.7,259.4 184.4,262.0 210.1,266.4 235.8,267.4 261.5,267.3 287.1,262.2 312.8,258.5 338.5,255.8 364.2,251.9 389.9,245.5 415.6,247.9 441.2,251.4 466.9,256.8 492.6,261.5 518.3,264.3 544.0,262.8" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="309.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 4:00: 10% of 827,353</title></circle>
+<circle cx="81.7" cy="299.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 5:00: 13% of 2,776,371</title></circle>
+<circle cx="107.4" cy="284.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 6:00: 17% of 4,005,705</title></circle>
+<circle cx="133.0" cy="263.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 7:00: 24% of 4,193,268</title></circle>
+<circle cx="158.7" cy="259.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 8:00: 25% of 3,666,794</title></circle>
+<circle cx="184.4" cy="262.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 9:00: 24% of 3,489,398</title></circle>
+<circle cx="210.1" cy="266.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 10:00: 23% of 3,402,604</title></circle>
+<circle cx="235.8" cy="267.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 11:00: 22% of 3,283,335</title></circle>
+<circle cx="261.5" cy="267.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 12:00: 22% of 3,211,204</title></circle>
+<circle cx="287.1" cy="262.2" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 13:00: 24% of 3,388,206</title></circle>
+<circle cx="312.8" cy="258.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 14:00: 25% of 3,360,953</title></circle>
+<circle cx="338.5" cy="255.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 15:00: 26% of 3,549,346</title></circle>
+<circle cx="364.2" cy="251.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 16:00: 27% of 3,742,210</title></circle>
+<circle cx="389.9" cy="245.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 17:00: 29% of 3,867,676</title></circle>
+<circle cx="415.6" cy="247.9" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 18:00: 28% of 3,773,212</title></circle>
+<circle cx="441.2" cy="251.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 19:00: 27% of 3,556,571</title></circle>
+<circle cx="466.9" cy="256.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 20:00: 26% of 3,271,983</title></circle>
+<circle cx="492.6" cy="261.5" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 21:00: 24% of 2,878,703</title></circle>
+<circle cx="518.3" cy="264.3" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 22:00: 23% of 2,421,900</title></circle>
+<circle cx="544.0" cy="262.8" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"><title>Regional, 23:00: 24% of 1,852,150</title></circle>
+<polyline points="56.0,321.2 81.7,309.3 107.4,298.1 133.0,280.8 158.7,271.5 184.4,274.6 210.1,285.2 235.8,290.0 261.5,291.2 287.1,287.2 312.8,286.2 338.5,279.3 364.2,268.6 389.9,258.8 415.6,256.5 441.2,264.2 466.9,276.0 492.6,285.0 518.3,287.8 544.0,293.4" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="321.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 4:00: 6% of 1,118,398</title></circle>
+<circle cx="81.7" cy="309.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 5:00: 10% of 2,551,801</title></circle>
+<circle cx="107.4" cy="298.1" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 6:00: 13% of 3,322,328</title></circle>
+<circle cx="133.0" cy="280.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 7:00: 18% of 3,533,020</title></circle>
+<circle cx="158.7" cy="271.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 8:00: 21% of 3,391,540</title></circle>
+<circle cx="184.4" cy="274.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 9:00: 20% of 3,165,497</title></circle>
+<circle cx="210.1" cy="285.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 10:00: 17% of 3,045,325</title></circle>
+<circle cx="235.8" cy="290.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 11:00: 16% of 2,897,613</title></circle>
+<circle cx="261.5" cy="291.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 12:00: 15% of 2,787,211</title></circle>
+<circle cx="287.1" cy="287.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 13:00: 16% of 2,788,936</title></circle>
+<circle cx="312.8" cy="286.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 14:00: 17% of 2,932,977</title></circle>
+<circle cx="338.5" cy="279.3" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 15:00: 19% of 3,200,810</title></circle>
+<circle cx="364.2" cy="268.6" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 16:00: 22% of 3,315,927</title></circle>
+<circle cx="389.9" cy="258.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 17:00: 25% of 3,368,736</title></circle>
+<circle cx="415.6" cy="256.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 18:00: 26% of 3,325,640</title></circle>
+<circle cx="441.2" cy="264.2" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 19:00: 23% of 3,098,218</title></circle>
+<circle cx="466.9" cy="276.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 20:00: 20% of 2,914,472</title></circle>
+<circle cx="492.6" cy="285.0" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 21:00: 17% of 2,608,955</title></circle>
+<circle cx="518.3" cy="287.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 22:00: 16% of 2,286,019</title></circle>
+<circle cx="544.0" cy="293.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="2"><title>S-Bahn, 23:00: 15% of 1,919,425</title></circle>
+<polyline points="56.0,228.2 81.7,246.4 107.4,249.6 133.0,229.7 158.7,204.0 184.4,185.2 210.1,174.2 235.8,170.3 261.5,165.5 287.1,161.6 312.8,163.3 338.5,164.8 364.2,159.2 389.9,154.2 415.6,154.7 441.2,147.2 466.9,147.7 492.6,139.8 518.3,130.4 544.0,125.4" fill="none" stroke="#00b894" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="228.2" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 4:00: 34% of 22,305</title></circle>
+<circle cx="81.7" cy="246.4" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 5:00: 29% of 54,149</title></circle>
+<circle cx="107.4" cy="249.6" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 6:00: 28% of 99,578</title></circle>
+<circle cx="133.0" cy="229.7" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 7:00: 34% of 116,900</title></circle>
+<circle cx="158.7" cy="204.0" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 8:00: 42% of 126,942</title></circle>
+<circle cx="184.4" cy="185.2" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 9:00: 47% of 126,747</title></circle>
+<circle cx="210.1" cy="174.2" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 10:00: 50% of 126,799</title></circle>
+<circle cx="235.8" cy="170.3" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 11:00: 52% of 122,665</title></circle>
+<circle cx="261.5" cy="165.5" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 12:00: 53% of 120,935</title></circle>
+<circle cx="287.1" cy="161.6" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 13:00: 54% of 117,043</title></circle>
+<circle cx="312.8" cy="163.3" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 14:00: 54% of 120,007</title></circle>
+<circle cx="338.5" cy="164.8" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 15:00: 53% of 123,991</title></circle>
+<circle cx="364.2" cy="159.2" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 16:00: 55% of 128,705</title></circle>
+<circle cx="389.9" cy="154.2" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 17:00: 56% of 126,544</title></circle>
+<circle cx="415.6" cy="154.7" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 18:00: 56% of 132,026</title></circle>
+<circle cx="441.2" cy="147.2" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 19:00: 59% of 122,736</title></circle>
+<circle cx="466.9" cy="147.7" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 20:00: 58% of 117,848</title></circle>
+<circle cx="492.6" cy="139.8" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 21:00: 61% of 101,972</title></circle>
+<circle cx="518.3" cy="130.4" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 22:00: 64% of 72,293</title></circle>
+<circle cx="544.0" cy="125.4" r="4" fill="#00b894" stroke="#ffffff" stroke-width="2"><title>Long-distance, 23:00: 65% of 50,314</title></circle>
+<text x="556.0" y="129.4" fill="#191919" font-size="13" text-anchor="start" font-weight="500">Long-distance</text>
+<text x="556.0" y="266.8" fill="#191919" font-size="13" text-anchor="start" font-weight="500">Regional</text>
+<text x="556.0" y="297.4" fill="#191919" font-size="13" text-anchor="start" font-weight="500">S-Bahn</text>
+</svg>

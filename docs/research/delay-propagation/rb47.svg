@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 448" role="img" aria-label="RB47 to Uelzen loses most of its time in one place" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<rect width="720" height="448" fill="#ffffff"/>
+<text x="16.0" y="26.0" fill="#191919" font-size="16" text-anchor="start" font-weight="600">RB47 to Uelzen loses most of its time in one place</text>
+<text x="16.0" y="46.0" fill="#666666" font-size="12" text-anchor="start" font-weight="400">Average minutes of delay added (right) or made up (left) between one stop and the next, Nov 2025 - Nov 2026</text>
+<text x="280.0" y="85.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Braunschweig Hbf - Gliesmarode</text>
+<rect x="438.4" y="72" width="1.5" height="16" rx="2" fill="#f47230"><title>Braunschweig Hbf to Braunschweig-Gliesmarode: +0.0 min, 6,105 trains</title></rect>
+<text x="445.9" y="85.0" fill="#191919" font-size="12" text-anchor="start" font-weight="400">+0.0</text>
+<text x="280.0" y="109.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Gliesmarode - Meine</text>
+<rect x="438.4" y="96" width="16.2" height="16" rx="2" fill="#f47230"><title>Braunschweig-Gliesmarode to Meine: +0.3 min, 6,228 trains</title></rect>
+<text x="460.7" y="109.0" fill="#191919" font-size="12" text-anchor="start" font-weight="400">+0.3</text>
+<text x="280.0" y="133.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Meine - Rötgesbüttel</text>
+<rect x="438.4" y="120" width="231.6" height="16" rx="2" fill="#f47230"><title>Meine to Rötgesbüttel: +4.0 min, 6,218 trains</title></rect>
+<text x="676.0" y="133.0" fill="#191919" font-size="12" text-anchor="start" font-weight="400">+4.0</text>
+<text x="280.0" y="157.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Rötgesbüttel - Gifhorn</text>
+<rect x="438.4" y="144" width="35.0" height="16" rx="2" fill="#f47230"><title>Rötgesbüttel to Gifhorn: +0.6 min, 6,157 trains</title></rect>
+<text x="479.4" y="157.0" fill="#191919" font-size="12" text-anchor="start" font-weight="400">+0.6</text>
+<text x="280.0" y="181.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Gifhorn - Gifhorn-Stadt</text>
+<rect x="438.4" y="168" width="64.1" height="16" rx="2" fill="#f47230"><title>Gifhorn to Gifhorn-Stadt: +1.1 min, 6,501 trains</title></rect>
+<text x="508.5" y="181.0" fill="#191919" font-size="12" text-anchor="start" font-weight="400">+1.1</text>
+<text x="280.0" y="205.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Gifhorn-Stadt - Triangel</text>
+<rect x="422.6" y="192" width="15.8" height="16" rx="2" fill="#257de0"><title>Gifhorn-Stadt to Triangel: -0.3 min, 6,506 trains</title></rect>
+<text x="416.6" y="205.0" fill="#191919" font-size="12" text-anchor="end" font-weight="400">-0.3</text>
+<text x="280.0" y="229.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Triangel - Wahrenholz</text>
+<rect x="400.0" y="216" width="38.4" height="16" rx="2" fill="#257de0"><title>Triangel to Wahrenholz: -0.7 min, 6,280 trains</title></rect>
+<text x="394.0" y="229.0" fill="#191919" font-size="12" text-anchor="end" font-weight="400">-0.7</text>
+<text x="280.0" y="253.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Wahrenholz - Schönewörde</text>
+<rect x="438.4" y="240" width="21.9" height="16" rx="2" fill="#f47230"><title>Wahrenholz to Schönewörde: +0.4 min, 6,372 trains</title></rect>
+<text x="466.3" y="253.0" fill="#191919" font-size="12" text-anchor="start" font-weight="400">+0.4</text>
+<text x="280.0" y="277.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Schönewörde - Vorhop</text>
+<rect x="399.4" y="264" width="39.0" height="16" rx="2" fill="#257de0"><title>Schönewörde to Vorhop: -0.7 min, 6,372 trains</title></rect>
+<text x="393.4" y="277.0" fill="#191919" font-size="12" text-anchor="end" font-weight="400">-0.7</text>
+<text x="280.0" y="301.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Vorhop - Knesebeck</text>
+<rect x="438.4" y="288" width="11.8" height="16" rx="2" fill="#f47230"><title>Vorhop to Knesebeck: +0.2 min, 6,374 trains</title></rect>
+<text x="456.3" y="301.0" fill="#191919" font-size="12" text-anchor="start" font-weight="400">+0.2</text>
+<text x="280.0" y="325.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Knesebeck - Wittingen</text>
+<rect x="438.4" y="312" width="7.3" height="16" rx="2" fill="#f47230"><title>Knesebeck to Wittingen: +0.1 min, 6,371 trains</title></rect>
+<text x="451.7" y="325.0" fill="#191919" font-size="12" text-anchor="start" font-weight="400">+0.1</text>
+<text x="280.0" y="349.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Wittingen - Bad Bodenteich</text>
+<rect x="330.0" y="336" width="108.4" height="16" rx="2" fill="#257de0"><title>Wittingen to Bad Bodenteich: -1.9 min, 6,325 trains</title></rect>
+<text x="324.0" y="349.0" fill="#191919" font-size="12" text-anchor="end" font-weight="400">-1.9</text>
+<text x="280.0" y="373.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Bad Bodenteich - Wieren</text>
+<rect x="438.4" y="360" width="123.5" height="16" rx="2" fill="#f47230"><title>Bad Bodenteich to Wieren: +2.1 min, 4,638 trains</title></rect>
+<text x="567.9" y="373.0" fill="#191919" font-size="12" text-anchor="start" font-weight="400">+2.1</text>
+<text x="280.0" y="397.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Wieren - Stederdorf</text>
+<rect x="391.6" y="384" width="46.8" height="16" rx="2" fill="#257de0"><title>Wieren to Stederdorf (Kr Uelzen): -0.8 min, 4,532 trains</title></rect>
+<text x="385.6" y="397.0" fill="#191919" font-size="12" text-anchor="end" font-weight="400">-0.8</text>
+<text x="280.0" y="421.0" fill="#191919" font-size="13" text-anchor="end" font-weight="400">Stederdorf - Uelzen</text>
+<rect x="420.0" y="408" width="18.4" height="16" rx="2" fill="#257de0"><title>Stederdorf (Kr Uelzen) to Uelzen: -0.3 min, 4,497 trains</title></rect>
+<text x="414.0" y="421.0" fill="#191919" font-size="12" text-anchor="end" font-weight="400">-0.3</text>
+<line x1="438.4" x2="438.4" y1="66" y2="432" stroke="#666666"/>
+</svg>

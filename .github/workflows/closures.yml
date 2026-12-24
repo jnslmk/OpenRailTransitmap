@@ -7,11 +7,11 @@ name: Log construction closures
 # that day's plan is simply gone, which is why this is its own scheduled job
 # rather than a step of the nightly map build.
 #
-# It is also the only job in this repository that writes to the repository, and
-# it is scoped to exactly that: `contents: write` on the log job, `contents: read` in
-# build.yml, which still cannot push anything it computes. It writes to a branch
-# of its own, `closure-log`, because main takes pull requests only
-# (pipeline/closure-log.sh).
+# It is also one of the two jobs in this repository that write to the repository
+# (the other is in delay-model.yml), and it is scoped to exactly that:
+# `contents: write` on the log job, `contents: read` in build.yml, which still
+# cannot push anything it computes. It writes to a branch of its own,
+# `closure-log`, because main takes pull requests only (pipeline/closure-log.sh).
 
 on:
   schedule:
