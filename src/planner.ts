@@ -105,7 +105,6 @@ import {
   type TransferReliability,
 } from './journey-reliability.ts';
 import {
-  axisFor,
   changeMinutes,
   dayLabel,
   daysAfter,
@@ -113,9 +112,8 @@ import {
   retimed,
   shorterThanWalk,
   nextAfterMissed,
-  position,
   rowVerdict,
-  type TimeAxis,
+  legBar,
 } from './journey-compare.ts';
 import {
   changeRoom,
@@ -1185,12 +1183,37 @@ function buildForm(): HTMLElement {
 
   // --- when ----------------------------------------------------------------
   const when = el('div', 'plan-when');
-  const mode = el('select', 'select');
-  mode.setAttribute('aria-label', s.planTimeMode);
-  mode.appendChild(new Option(s.planLeaveNow, 'now'));
-  mode.appendChild(new Option(s.planDepartAt, 'depart'));
-  mode.appendChild(new Option(s.planArriveBy, 'arrive'));
-  mode.value = state.time === null ? 'now' : state.arriveBy ? 'arrive' : 'depart';
+  const whenHead = el('div', 'plan-when-head');
+  const toggle = el('div', 'plan-toggle');
+  toggle.setAttribute('role', 'group');
+  toggle.setAttribute('aria-label', s.planTimeMode);
+  const modeButton = (key: 'depart' | 'arrive', text: string, name: string) => {
+    const button = el('button', '', text);
+    button.type = 'button';
+    button.dataset.when = key;
+    button.setAttribute('aria-label', name);
+    button.onclick = () => {
+      const arriveBy = key === 'arrive';
+      if (state.arriveBy === arriveBy) return;
+      state.arriveBy = arriveBy;
+      // Arriving needs a time to arrive by; leaving can simply be now.
+      if (arriveBy || state.time) state.time = picked() ?? state.time ?? new Date();
+      if (skipped) skipped.was = state.time;
+      paintWhen();
+      if (skippedTime()) {
+        refuse();
+        return;
+      }
+      host.persist();
+      if (state.from && state.to) query();
+      else repaint();
+    };
+    return button;
+  };
+  const depart = modeButton('depart', s.planDepartShort, s.planDepartAt);
+  const arrive = modeButton('arrive', s.planArriveShort, s.planArriveBy);
+  toggle.append(depart, arrive);
+  whenHead.appendChild(toggle);
 
   /**
    * A day and a clock, as two native fields rather than one `datetime-local`.
@@ -1205,24 +1228,74 @@ function buildForm(): HTMLElement {
    * and Firefox formats a date field by the document's language, not the
    * browser's. Where the browser's own locale already governs (Chrome, Safari)
    * `lang` says the same thing, so all three end up formatting for the rider.
+   *
+   * Until a time is chosen the pair reads "Today" and "Now", which is what a
+   * search without one asks for.
    */
   const at = el('div', 'plan-at');
   const day = el('input', 'select plan-date');
   day.type = 'date';
   day.lang = navigator.language;
   day.setAttribute('aria-label', s.planDate);
+  day.dataset.when = 'date';
 
   const clock = el('input', 'select plan-time');
   clock.type = 'time';
   clock.lang = navigator.language;
   clock.setAttribute('aria-label', s.planTime);
+  clock.dataset.when = 'time';
 
   const seed = state.time ?? new Date();
-  const draft = skippedTime();
-  day.value = draft?.day ?? toDateInput(seed);
-  clock.value = draft?.clock ?? toTimeInput(seed);
-  at.append(day, clock);
-  at.hidden = state.time === null;
+
+  const preset = (field: HTMLInputElement, text: string, name: string) => {
+    const button = el('button', 'select plan-preset', text);
+    button.type = 'button';
+    button.dataset.when = `preset-${field.type}`;
+    button.setAttribute('aria-label', `${name}: ${text}`);
+    // Only opens the field: the time it holds is the one already searched.
+    button.onclick = () => {
+      state.time = new Date();
+      paintWhen();
+      host.persist();
+      repaint();
+      field.focus();
+    };
+    return button;
+  };
+
+  const reset = el('button', 'plan-now', s.planTimeNow);
+  reset.type = 'button';
+  reset.dataset.when = 'now';
+  reset.title = s.planLeaveNow;
+  reset.setAttribute('aria-label', s.planLeaveNow);
+  reset.onclick = () => {
+    skipped = null;
+    state.time = null;
+    state.arriveBy = false;
+    paintWhen();
+    host.persist();
+    if (state.from && state.to) query();
+    else repaint();
+  };
+
+  function paintWhen(): void {
+    depart.setAttribute('aria-pressed', String(!state.arriveBy));
+    arrive.setAttribute('aria-pressed', String(state.arriveBy));
+    const now = state.time === null;
+    at.classList.toggle('is-now', now);
+    if (now) {
+      at.replaceChildren(
+        preset(day, s.planToday, s.planDate),
+        preset(clock, s.planTimeNow, s.planTime),
+      );
+      return;
+    }
+    const draft = skippedTime();
+    day.value = draft?.day ?? toDateInput(state.time!);
+    clock.value = draft?.clock ?? toTimeInput(state.time!);
+    at.replaceChildren(day, clock, reset);
+  }
+  paintWhen();
 
   // What the fields cannot say: whose clock they read, and where it changes.
   const timeNote = el('p', 'plan-time-note');
@@ -1277,28 +1350,6 @@ function buildForm(): HTMLElement {
     paintForm();
   };
 
-  mode.onchange = () => {
-    if (mode.value === 'now') {
-      skipped = null;
-      state.time = null;
-      state.arriveBy = false;
-      at.hidden = true;
-    } else {
-      state.arriveBy = mode.value === 'arrive';
-      state.time = picked() ?? state.time ?? new Date();
-      // Shown even for a refused time: the fields are where it gets fixed.
-      at.hidden = false;
-      if (skipped) {
-        skipped.was = state.time;
-        refuse();
-        return;
-      }
-    }
-    host.persist();
-    if (state.from && state.to) query();
-    else repaint();
-  };
-
   // Half a time is not a time. An emptied field is put back to what was already
   // chosen rather than searched with, so the pair always says something true.
   const chosen = () => {
@@ -1321,7 +1372,7 @@ function buildForm(): HTMLElement {
   day.onchange = chosen;
   clock.onchange = chosen;
 
-  when.append(mode, at, timeNote);
+  when.append(whenHead, at, timeNote);
   box.appendChild(when);
 
   // --- options & bike disclosures ------------------------------------------
@@ -1343,18 +1394,24 @@ function buildForm(): HTMLElement {
   const modesPart = customModes
     ? `, ${state.groups.size} mode${state.groups.size === 1 ? '' : 's'}`
     : '';
-  const cardPart = bahnCard !== 'none' ? `, ${s.planBahnCardShort[bahnCard]}` : '';
+  const cardLabel = bahnCard !== 'none' ? s.planBahnCardShort[bahnCard] : s.planNoBahnCard;
   const optionsActive = state.fare !== 'any' || customModes || bahnCard !== 'none';
   options.classList.toggle('is-active', optionsActive);
   const optionsSummary = el('summary', '');
-  optionsSummary.append(
-    el('span', 'plan-disclosure-label', s.planOptions),
+  const optionsSummaryText = el('span', 'plan-disclosure-summary');
+  optionsSummaryText.append(
+    el('span', 'plan-chip', `${fareLabel}${modesPart}`),
     document.createTextNode(' '),
-    el('span', 'plan-disclosure-summary', `${fareLabel}${modesPart}${cardPart}`),
+    el('span', 'plan-chip', cardLabel),
   );
   const optionsChevron = icon('chevron-down', 16);
   optionsChevron.classList.add('plan-disclosure-chevron');
-  optionsSummary.appendChild(optionsChevron);
+  optionsSummary.append(
+    el('span', 'plan-disclosure-label sr-only', s.planOptions),
+    document.createTextNode(' '),
+    optionsSummaryText,
+    optionsChevron,
+  );
   options.appendChild(optionsSummary);
 
   const optionsBody = el('div', 'plan-disclosure-body');
@@ -1505,12 +1562,19 @@ function buildForm(): HTMLElement {
   box.appendChild(disclosures);
 
   // --- go ------------------------------------------------------------------
+  // Picking a place or changing an option already searches, so this is only the
+  // way to search typed text, and sits beside the time rather than on its own.
   const submit = el('button', 'plan-submit', s.planSubmit);
   submit.type = 'button';
-  submit.onclick = () => void submitForm();
+  submit.onclick = () => {
+    optionsOpen = bikeOpen = false;
+    options.open = bikeDisclosure.open = false;
+    void submitForm();
+  };
+  whenHead.appendChild(submit);
   const submitNote = el('p', 'muted plan-submit-note');
   submitNote.setAttribute('role', 'status');
-  box.append(submit, submitNote);
+  box.append(submitNote);
   paintSubmit(box);
 
   return box;
@@ -1521,62 +1585,47 @@ function buildForm(): HTMLElement {
 // ---------------------------------------------------------------------------
 
 /**
- * What you would be on and when, on the clock every row shares, so that a wait
- * shows as a gap and two journeys can be compared by eye. The walk inside a
- * change is left out: it is part of the gap, and the change is told in words.
+ * What you would be on, each part as wide as its share of the journey, with the
+ * waits between as gaps. The walk inside a change is part of its gap, and the
+ * change is told in words.
  */
-function modeStrip(itinerary: Itinerary, axis: TimeAxis): HTMLElement {
+function modeStrip(itinerary: Itinerary): HTMLElement {
   const s = t();
   const strip = el('div', 'itin-strip');
   const view = journeyView(itinerary);
   const inChange = new Set(view.interchanges.flatMap((c) => c.connectionIndices));
 
-  view.legs.forEach(({ leg, index, number, colour, textColour }) => {
-    const from = leg.from.actual ?? leg.from.scheduled;
-    const to = leg.to.actual ?? leg.to.scheduled;
-    const mins = Math.round(leg.seconds / 60);
-    if (!leg.transit && (inChange.has(index) || mins === 0)) return;
+  for (const { index, minutes } of legBar(itinerary.legs, inChange)) {
+    if (index === null) {
+      const wait = el('span', 'itin-wait');
+      wait.setAttribute('aria-hidden', 'true');
+      wait.style.flexGrow = String(minutes);
+      strip.appendChild(wait);
+      continue;
+    }
+    const { leg, number, colour } = view.legs[index];
     let part: HTMLElement;
+    const bar = el('span', 'itin-bar');
     if (!leg.transit) {
-      part = el('span', `itin-street ${isBike(leg) ? 'is-bike' : 'is-walk'}`);
-      part.append(isBike(leg) ? bikeGlyph() : walkGlyph());
+      part = el('span', `itin-part itin-street ${isBike(leg) ? 'is-bike' : 'is-walk'}`);
+      part.append(isBike(leg) ? bikeGlyph() : walkGlyph(), bar);
       part.setAttribute('role', 'img');
-      part.title = `${isBike(leg) ? s.planBikeLeg : s.planWalk} ${mins} min`;
+      part.title = `${isBike(leg) ? s.planBikeLeg : s.planWalk} ${minutes} min`;
       part.setAttribute('aria-label', part.title);
     } else {
-      const name = leg.line || leg.mode;
-      const short = /(\d+)$/.exec(name)?.[1] ?? name;
-      part = el('span', 'badge');
-      const narrow = el('span', 'itin-short', short);
-      narrow.setAttribute('aria-hidden', 'true');
-      part.append(el('span', 'itin-long', name), narrow);
-      part.style.background = colour;
-      part.style.color = textColour;
+      const name = (leg.line || leg.mode).replace(/\s*\(\d+\)$/, '');
+      part = el('span', 'itin-part');
+      bar.style.background = colour;
+      part.append(el('span', 'itin-long', name), bar);
+      if (leg.from.track)
+        part.appendChild(el('span', 'itin-platform', s.planPlatform(leg.from.track)));
       part.title = `${number}, ${leg.line || leg.mode}`;
     }
-    const { left, width } = position(
-      axis,
-      from ?? itinerary.start,
-      to ?? new Date((from ?? itinerary.start).getTime() + leg.seconds * 1000),
-    );
-    part.style.left = `${left}%`;
-    part.style.width = `${width}%`;
+    part.style.flexGrow = String(minutes);
     strip.appendChild(part);
-  });
+  }
 
   return strip;
-}
-
-/** The hours above the bars. */
-function axisRow(axis: TimeAxis): HTMLElement {
-  const row = el('div', 'itin-axis');
-  row.setAttribute('aria-hidden', 'true');
-  for (const tick of axis.ticks) {
-    const label = el('span', 'itin-tick', tick.label);
-    label.style.left = `${tick.left}%`;
-    row.appendChild(label);
-  }
-  return row;
 }
 
 function stationLabel(name: string): string {
@@ -2383,7 +2432,7 @@ export function reliabilityNotes(reliability: JourneyReliability): string[] {
   return out;
 }
 
-function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTMLElement {
+function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   const s = t();
   const open = expanded === index;
   const selected = host.state.selected === index;
@@ -2427,8 +2476,11 @@ function itineraryRow(itinerary: Itinerary, index: number, axis: TimeAxis): HTML
   }
   if (dTicket) tags.push(el('span', 'itin-fare is-dticket', s.planDTicketBadge));
   head.append(el('span', 'itin-dur', formatDuration(itinerary.seconds)));
+  const chevron = icon('chevron-down', 16);
+  chevron.classList.add('itin-chevron');
+  head.appendChild(chevron);
   row.appendChild(head);
-  row.appendChild(modeStrip(itinerary, axis));
+  row.appendChild(modeStrip(itinerary));
 
   // How often it runs on time says nothing of a day it does not run.
   const cancelled = itinerary.legs.some((leg) => leg.cancelled);
@@ -2706,20 +2758,21 @@ function buildResults(): HTMLElement {
   }
   if (!result) return box;
 
+  const heading = el('div', 'plan-results-head');
+  heading.appendChild(el('h2', '', s.planConnections));
   if (result.earlierCursor) {
     const earlier = el('button', 'plan-page', s.planEarlier);
     earlier.prepend(icon('chevron-left', 16));
     earlier.type = 'button';
     earlier.onclick = () => runPlan(result!.earlierCursor!);
-    box.appendChild(earlier);
+    heading.appendChild(earlier);
   }
+  box.appendChild(heading);
 
-  const axis = axisFor(result.itineraries, clockAt);
-  if (axis.ticks.length) box.appendChild(axisRow(axis));
-  result.itineraries.forEach((it, i) => box.appendChild(itineraryRow(it, i, axis)));
+  result.itineraries.forEach((it, i) => box.appendChild(itineraryRow(it, i)));
 
   if (result.laterCursor) {
-    const later = el('button', 'plan-page', s.planLater);
+    const later = el('button', 'plan-page plan-later', s.planLater);
     later.append(icon('chevron-right', 16));
     later.type = 'button';
     later.onclick = () => runPlan(result!.laterCursor!);
@@ -2874,6 +2927,7 @@ function redraw(): void {
   const refreshFocused = !!mount.querySelector('.plan-refresh:focus, .plan-retry:focus');
   const bahnCardFocused = !!mount.querySelector('.plan-bahncard:focus');
   const fareFocused = !!mount.querySelector('.plan-fare:focus');
+  const whenFocused = mount.querySelector<HTMLElement>('[data-when]:focus')?.dataset.when;
   const kept = keptKey(document.activeElement);
   const focusedChip = [...mount.querySelectorAll('.plan-options .chip')].findIndex(
     (chip) => chip === document.activeElement,
@@ -2955,6 +3009,10 @@ function redraw(): void {
       .querySelector<HTMLButtonElement>('.plan-refresh, .plan-retry')
       ?.focus({ preventScroll: true });
   }
+  if (whenFocused)
+    mount
+      .querySelector<HTMLElement>(`[data-when="${whenFocused}"]`)
+      ?.focus({ preventScroll: true });
   if (fareFocused)
     mount.querySelector<HTMLSelectElement>('.plan-fare')?.focus({ preventScroll: true });
   if (focusedChip >= 0)

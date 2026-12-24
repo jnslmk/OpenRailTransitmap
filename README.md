@@ -124,8 +124,8 @@ GitHub Pages and rebuilt nightly.
   typing can continue without clicking it again. On a phone, choosing the second
   place instead puts the keyboard away and folds the form, so the journeys show
   under the map at once.
-  Journeys are listed closed, as bars on one shared clock, so a wait shows as a
-  gap. Each row says how long there is to change and, where punctuality data
+  Journeys are listed closed, each with its own bar that gives every leg its
+  share of the journey, so a wait shows as a gap. Each row says how long there is to change and, where punctuality data
   covers it, the chance of catching every change or how often a direct service
   is on time. A journey that leaves on another day than the one searched says
   which. An open journey reads route first, then reliability and price. **If you

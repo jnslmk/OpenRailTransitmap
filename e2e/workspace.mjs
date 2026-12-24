@@ -804,7 +804,7 @@ async function run(page) {
       const planning = () => page.locator('.open-plan').getAttribute('aria-pressed');
       const settings = () =>
         page.evaluate(() => ({
-          when: document.querySelector('.plan-when select').value,
+          when: document.querySelector('.plan-toggle [aria-pressed="true"]').dataset.when,
           day: document.querySelector('.plan-date').value,
           time: document.querySelector('.plan-time').value,
           modes: [...document.querySelectorAll('.plan-form .chip')].map((n) => [
