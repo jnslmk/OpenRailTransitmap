@@ -2692,10 +2692,9 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
     if (!itinerary.direct) {
       const instructions = el('details', 'journey-instructions');
       keepFold(instructions, foldKey(itinerary, 'colours'));
-      instructions.append(
-        el('summary', '', s.planRouteInstructions),
-        el('p', 'journey-colour-note', s.planJourneyColours),
-      );
+      const summary = el('summary', '', s.planRouteInstructions);
+      summary.dataset.keep = 'colours';
+      instructions.append(summary, el('p', 'journey-colour-note', s.planJourneyColours));
       wrap.appendChild(instructions);
     }
     if (reliability && punctualityData) {
@@ -2836,6 +2835,7 @@ function buildResults(): HTMLElement {
 
   if (result.laterCursor) {
     const later = el('button', 'plan-page plan-later', s.planLater);
+    later.dataset.keep = 'later';
     later.append(icon('chevron-right', 16));
     later.type = 'button';
     later.onclick = () => runPlan(result!.laterCursor!);

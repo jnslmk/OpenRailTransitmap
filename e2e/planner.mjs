@@ -1936,43 +1936,50 @@ async function liveJourney(browser) {
     },
   );
 
-  await journeyCase(
-    'live V: a disruption that turns up with an update moves nothing that is open',
-    '17:40',
-    plan(LIVE),
-    async ({ page, seen }) => {
-      const route = page.locator('.journey-instructions');
-      await route.locator('summary').click();
-      await page.locator('.itin-ticket-link').focus();
-      seen.disruptions = [
-        {
-          id: 'works',
-          cause: 'Bauarbeiten',
-          subcause: '',
-          text: '',
-          effects: [{ effect: 'delayed', modes: ['regional'] }],
-          severe: false,
-          begin: '',
-          end: '',
-          section: 'Braunschweig Hbf',
-          lines: [],
-          geometry: [{ type: 'Point', coordinates: [10.5385, 52.2525] }],
-        },
-      ];
-      seen.trips = running(behind);
-      await page.clock.fastForward(130_000);
-      await page.clock.runFor(10_000);
-      await page.locator('.leg-disruption').first().waitFor();
-      await page.locator('.itin-running').waitFor();
-      check(await route.evaluate((node) => node.open), 'what was open stays open');
-      eq(await page.locator('.leg-list details[open]').count(), 0, 'and nothing else opens');
-      check(
-        await page.evaluate(() => document.activeElement?.matches('.itin-ticket-link')),
-        'the keyboard stays on the ticket link',
-      );
-    },
-    { disruptions: true },
-  );
+  // Each of these sits below where the new section appears.
+  for (const [what, control] of [
+    ['ticket link', '.itin-ticket-link'],
+    ['route instructions', '.journey-instructions > summary'],
+    ['later button', '.plan-later'],
+  ]) {
+    await journeyCase(
+      `live V: a disruption that turns up leaves the ${what} and open sections alone`,
+      '17:40',
+      { ...plan(LIVE), nextPageCursor: 'later' },
+      async ({ page, seen }) => {
+        const route = page.locator('.journey-instructions');
+        await route.locator('summary').click();
+        await page.locator(control).focus();
+        seen.disruptions = [
+          {
+            id: 'works',
+            cause: 'Bauarbeiten',
+            subcause: '',
+            text: '',
+            effects: [{ effect: 'delayed', modes: ['regional'] }],
+            severe: false,
+            begin: '',
+            end: '',
+            section: 'Braunschweig Hbf',
+            lines: [],
+            geometry: [{ type: 'Point', coordinates: [10.5385, 52.2525] }],
+          },
+        ];
+        seen.trips = running(behind);
+        await page.clock.fastForward(130_000);
+        await page.clock.runFor(10_000);
+        await page.locator('.leg-disruption').first().waitFor();
+        await page.locator('.itin-running').waitFor();
+        check(await route.evaluate((node) => node.open), 'what was open stays open');
+        eq(await page.locator('.leg-list details[open]').count(), 0, 'and nothing else opens');
+        check(
+          await page.evaluate((c) => document.activeElement?.matches(c), control),
+          'the keyboard stays where it was',
+        );
+      },
+      { disruptions: true },
+    );
+  }
 
   const pastFigures = running(behind);
   pastFigures.itineraries[1] = lateTrain.itineraries[1];
