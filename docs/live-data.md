@@ -2,9 +2,11 @@
 
 Two sources. **Transitous** finds journeys, lists departures and moves the trains
 on the map. For trains in Germany, **Deutsche Bahn's IRIS** then has the last word
-on platform, time and cancellation in the planner and on the departure board; see
-[section 7](#7-german-trains-deutsche-bahns-iris). Trains moving on the map and
-the delays in a line's timetable tab still come from Transitous alone.
+on platform, time and cancellation in the planner, on the departure board, at the
+stop a line's timetable is listed from, and for a train tapped on the map; see
+[section 7](#7-german-trains-deutsche-bahns-iris). The other stops of a timetable
+and the positions of the trains still come from Transitous alone. Disruptions on
+the track come from a third source; see [`disruptions.md`](disruptions.md).
 
 Sections 1 to 6 are feasibility probes against the public Transitous MOTIS instance
 (`https://api.transitous.org/api/`, server reports MOTIS v2.11.1). All three
@@ -158,6 +160,10 @@ keeps one feed's copy of a train, and the live one is often the other feed's
 the one the stop answer named. Both are asked again after a minute while the
 tab is on screen; a failure leaves the plan showing and is retried later.
 
+Beside them, Deutsche Bahn is asked about the stop the departures are listed
+from, and overrules Transitous there; see
+[section 7](#7-german-trains-deutsche-bahns-iris).
+
 ## 2. Trains moving along the lines — `/api/v1/map/trips`
 
 **Current overlay.** Explore's **Train & tram positions** control uses
@@ -233,7 +239,10 @@ Coverage remains the open question. The first probe at Hannover Hbf returned 41
 departures, 7 delayed and **0 alerts**; a repeat with `withAlerts=true` returned
 0 alerts again. Two samples are not evidence of absence, but nothing so far
 suggests German feeds populate alerts densely. Worth observing over a few days
-before designing UI around it.
+before designing UI around it. On the evening of 2026-12-23, 742 rail departures at
+16 large German stations carried alerts for two trains, both of foreign operators.
+The planner therefore takes its disruptions from DB InfraGO
+([`disruptions.md`](disruptions.md)).
 
 **Physical infrastructure state** is not live data at all — it is in OSM, and our
 own pipeline can render it: `railway=construction`, `railway=proposed`,
@@ -390,13 +399,26 @@ often DB itself is right. A repeat run also checked the trains added to those
 boards: 11, all of them departing according to IRIS.
 
 **Who does what.** `src/live.ts` makes the requests, `src/iris.ts` reads the feed
-and matches trains, `src/db-live.ts` lays the result over journeys and boards.
+and matches trains, `src/db-live.ts` lays the result over journeys and boards,
+`src/timetable-live.ts` over a timetable, and `src/train-db.ts` asks about one
+train on the map.
 
 **Matching.** The number (`tripShortName` in Transitous, `tl@n` in IRIS) and the
 planned minute must agree, and the line or a stop on the way too. If there is a
 number that IRIS does not have, the train stays unmatched: the line alone once
 picked the wrong train. Without a number, line, minute and
-direction must fit exactly one train.
+direction must fit exactly one train. Two S-Bahn trains coupled together share
+all three, so they stay unmatched.
+
+- *Plans apart.* The two sources can plan one train up to five minutes apart (4 of
+  742 departures on 2026-12-23). It is then matched if number, line and direction
+  all agree and DB has no other train of that number. DB's plan is the one shown
+  on a board, since its delay is counted from it.
+- *Replacements.* If DB runs another train in place of one, the original stays in
+  the feed, cancelled, and the new one names its number in `ref`. The one that
+  runs is taken; the original counts only if no replacement runs.
+- *Spellings.* Regional feeds have their own names, such as `D-Benrath S` for
+  `Düsseldorf-Benrath`. Where they do not fit, the map's name for the place is used.
 
 **Stations.** The map's `uic_ref` is often not DB's number. Frankfurt Hbf carries
 that of Bad Brambach. So a number counts only if DB's own name for it fits the
@@ -410,6 +432,15 @@ that takes over 10 seconds is dropped. **Boards** also gain the trains Transitou
 leaves out. If Transitous has no board at all, DB's trains are shown with a
 button to try again.
 
+**Timetable.** The departures of the last hour and the next three are looked up at
+the stop the list is for. IRIS answers by station, so the other stops of a run
+stay with Transitous. If the two disagree about a train, the tab says so.
+
+**Trains on the map.** Only a tapped train is looked up, at the stop ahead or the
+one it waits at, and again each minute while its details are open. Asking for all
+would mean some 180 stations a minute in a view of the Ruhr. Its position stays
+an estimate from Transitous.
+
 **Reading the feed**
 
 - A change belongs to the plan's stop with the same id. A train in `fchg` only,
@@ -421,9 +452,10 @@ button to try again.
 - Disruption messages carry a category, such as `BAUARBEITEN`, and no text.
 - The plan ends less than a day ahead. An hour not out yet is a 404.
 
-**Load.** Requests are made only for a journey found or a station opened, six at a
-time. A plan is kept for the session and changes for a minute. A failure is not
-asked about again for a minute. Nothing is polled.
+**Load.** Requests are made only for a journey found, a station or timetable opened
+or a train tapped, six at a time. A plan is kept for the session and changes for a
+minute. A failure is not asked about again for a minute. Only what is on screen,
+a board, a timetable or a tapped train, is asked for again, once a minute.
 
 **Risk.** IRIS is undocumented and comes without terms or guarantees. If it goes
 away the app falls back to Transitous; `npm run test:db` tells.
