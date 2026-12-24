@@ -74,7 +74,8 @@ Repository-documented data limitations remain factual constraints:
 ## Brand Commitments
 
 The product name is Taktlos, with the tagline "Anschluss nicht ausgeschlossen."
-The symbol is Twin bends, the wordmark Loop and the typeface IBM Plex Sans.
+The wordmark is Umstieg: one red and one blue line write the name and meet at a
+stop on the second t, which is also the app icon. The typeface is IBM Plex Sans.
 The humour belongs to the brand; interface copy stays factual. The repository
 and site address keep the former name, OpenRailTransitmap. The repository references the LNVG
 Niedersachsen Streckenfahrplan as the incumbent map's inspiration, while retaining

@@ -1,8 +1,8 @@
 # Name and domain research
 
 Status on 23 December 2026: **the app is now called Taktlos**, formerly
-OpenRailTransitmap. It uses the [Twin bends](taktlos-close.svg) symbol, the
-[Loop](taktlos-loop.svg) wordmark and IBM Plex Sans. No domain has been bought.
+OpenRailTransitmap. It uses the [Umstieg](taktlos-umstieg.svg) wordmark, its
+second t as the icon, and IBM Plex Sans. No domain has been bought.
 [Compare the wordmarks and typefaces](type.html).
 
 ## Names

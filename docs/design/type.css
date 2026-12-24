@@ -214,6 +214,9 @@ main:has(#archivo:checked) .pair {
   gap: clamp(20px, 4vw, 44px);
   padding: 26px 0;
 }
+.lettering label:last-child {
+  grid-column: 1 / -1;
+}
 .brand {
   text-align: center;
   max-width: 350px;
@@ -228,7 +231,8 @@ main:has(#archivo:checked) .pair {
 main:has(#original:checked) .original,
 main:has(#loop:checked) .loop,
 main:has(#express:checked) .express,
-main:has(#platform:checked) .platform {
+main:has(#platform:checked) .platform,
+main:has(#umstieg:checked) .umstieg {
   display: block;
 }
 .brand p {

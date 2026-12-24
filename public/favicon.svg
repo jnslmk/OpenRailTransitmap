@@ -1,9 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
   <title>Taktlos</title>
-  <g fill="none" stroke-width="2.5" stroke-linecap="round">
-    <path stroke="#e30513" d="M1.25 4.75H5A3 3 0 0 0 7.121 3.871L9.74 1.25"/>
-    <path stroke="#014895" d="M1.25 9H9.75A3 3 0 0 0 11.871 8.121L14.75 5.242"/>
-    <path stroke="#00887d" d="M1.25 13H14.75"/>
+  <style>
+    .blue { stroke: #014895 }
+    @media (prefers-color-scheme: dark) { .blue { stroke: #6aa9f0 } }
+  </style>
+  <g fill="none" stroke-width="3" stroke-linecap="round">
+    <path stroke="#e30513" d="M1.5 6H14.5"/>
+    <path class="blue" d="M7.5 1.5V10.5A4 4 0 0 0 11.5 14.5H14"/>
   </g>
-  <rect x="6.5" y="7.5" width="3" height="7" rx="1.5" fill="#fff" stroke="#1a1a1a"/>
+  <rect x="5.5" y="3" width="4" height="6" rx="2" fill="#fff" stroke="#1a1a1a"/>
 </svg>
