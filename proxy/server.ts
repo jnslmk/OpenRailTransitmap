@@ -5,6 +5,9 @@
  * reads it at most once a minute, places each disruption on the track and
  * serves the result. See docs/disruptions.md.
  *
+ * It also hands on VBN's live tram delays, which come over plain HTTP that the
+ * map's HTTPS page may not fetch. See docs/live-data.md.
+ *
  * Runs on Node's type stripping with no dependencies.
  */
 import { createServer, type Server } from 'node:http';
@@ -14,7 +17,9 @@ import { buildRailGraph } from '../pipeline/lib/railpath.ts';
 import type { Disruption, DisruptionFeed } from '../shared/disruptions.ts';
 import { unpackWay, type PackedNetwork } from '../shared/disruption-network.ts';
 import { readFeed, REGIONS } from '../shared/strecken.ts';
+import { VBN_MAX_TRIPS, type VbnTripUpdates } from '../shared/vbn.ts';
 import { cached, type Reading } from './cache.ts';
+import { readVbnFeed, type VbnFeed } from './vbn.ts';
 import { normalise, type Network, type RawDisruption } from './normalise.ts';
 
 export const readDisruptions = () =>
@@ -64,9 +69,26 @@ export function createFeed(
   };
 }
 
+export function createVbn(
+  read: () => Promise<VbnFeed>,
+  options?: Parameters<typeof cached>[1],
+): (ids: string[]) => Promise<VbnTripUpdates | null> {
+  const reading = cached(read, { ttlMs: 30_000, ...options });
+  return async (ids) => {
+    const feed = (await reading())?.value;
+    if (!feed) return null;
+    const trips = ids.flatMap((id) => {
+      const update = feed.trips.get(id);
+      return update ? [[id, update] as const] : [];
+    });
+    return { timestamp: feed.timestamp.toISOString(), trips: Object.fromEntries(trips) };
+  };
+}
+
 export function createApp(
   feed: () => Promise<DisruptionFeed | null>,
   allowedOrigins: string[],
+  vbn?: ReturnType<typeof createVbn>,
 ): Server {
   return createServer((req, res) => {
     const send = (status: number, body: unknown, headers: Record<string, string> = {}) => {
@@ -88,21 +110,30 @@ export function createApp(
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return send(405, { error: 'method not allowed' }, { Allow: 'GET, HEAD' });
     }
-    const path = req.url?.split('?')[0];
+    const [path, query] = (req.url ?? '').split('?');
     // Liveness only. Failing this while DB is down would restart the container
     // and throw away the last good answer.
     if (path === '/healthz') return send(200, { ok: true });
-    if (path !== '/disruptions') return send(404, { error: 'not found' });
-    feed().then(
-      (body) =>
-        body
-          ? send(200, body, { ...cors, 'Cache-Control': 'public, max-age=30' })
-          : send(503, { error: 'no reading from strecken.info yet' }, cors),
-      (err) => {
-        console.error(err);
-        send(500, { error: 'internal error' }, cors);
-      },
-    );
+    const serve = (reading: Promise<unknown>, missing: string) =>
+      reading.then(
+        (body) =>
+          body
+            ? send(200, body, { ...cors, 'Cache-Control': 'public, max-age=30' })
+            : send(503, { error: missing }, cors),
+        (err) => {
+          console.error(err);
+          send(500, { error: 'internal error' }, cors);
+        },
+      );
+    if (path === '/disruptions') return void serve(feed(), 'no reading from strecken.info yet');
+    if (path === '/trip-updates' && vbn) {
+      const ids = new URLSearchParams(query).get('trips')?.split(',').filter(Boolean) ?? [];
+      if (!ids.length || ids.length > VBN_MAX_TRIPS) {
+        return send(400, { error: `name 1 to ${VBN_MAX_TRIPS} trips` }, cors);
+      }
+      return void serve(vbn(ids), 'no reading from VBN yet');
+    }
+    send(404, { error: 'not found' });
   });
 }
 
@@ -141,6 +172,7 @@ function main(): void {
   const server = createApp(
     createFeed(readDisruptions, () => network),
     origins,
+    createVbn(readVbnFeed),
   );
   server.listen(port, () => console.log(`listening on :${port}`));
   // As PID 1 in a container Node ignores SIGTERM unless told otherwise.

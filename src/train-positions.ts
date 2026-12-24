@@ -24,7 +24,7 @@ const MAX_POINT_INTERVAL = 20 * MINUTE;
 const MAX_INTERCITY_INTERVAL = 60 * MINUTE;
 const MAX_DWELL_INTERVAL = 5 * MINUTE;
 
-interface Stop {
+export interface Stop {
   name: string;
   stopId?: string;
   parentId?: string;
@@ -50,7 +50,7 @@ export interface FeedTrainSegment {
   polyline: string;
 }
 
-interface Segment {
+export interface Segment {
   label: string;
   routeShortName?: string;
   mode: TrainMode;
@@ -64,6 +64,8 @@ interface Segment {
   path: Coordinate[];
   distances: number[];
   bounds: TrainBounds;
+  /** Set where the times come from VBN's delays, not from Transitous. */
+  source?: 'vbn';
 }
 
 export type TrainRuns = Map<string, Segment[]>;
@@ -74,6 +76,7 @@ interface PositionDetails {
   routeShortName?: string;
   mode: TrainMode;
   realTime: boolean;
+  source?: 'vbn';
   fromStop: ReturnType<typeof stopLocation>;
   toStop: ReturnType<typeof stopLocation>;
   from: string;
@@ -112,6 +115,29 @@ export async function fetchTrainRuns(
   return readTrainRuns(segments, precision);
 }
 
+/** Null for a path there is nothing to move along. */
+export function measurePath(
+  path: Coordinate[],
+): Pick<Segment, 'path' | 'distances' | 'bounds'> | null {
+  if (path.length < 2) return null;
+  const distances = [0];
+  const bounds: TrainBounds = [path[0][0], path[0][1], path[0][0], path[0][1]];
+  for (let i = 1; i < path.length; i++) {
+    distances.push(distances[i - 1] + approxMetres(path[i - 1], path[i]));
+    const [lon, lat] = path[i];
+    bounds[0] = Math.min(bounds[0], lon);
+    bounds[1] = Math.min(bounds[1], lat);
+    bounds[2] = Math.max(bounds[2], lon);
+    bounds[3] = Math.max(bounds[3], lat);
+  }
+  return distances.at(-1) ? { path, distances, bounds } : null;
+}
+
+/** The order `trainPositions` expects a run's legs in: latest first. */
+export function sortRun(run: Segment[]): Segment[] {
+  return run.sort((a, b) => b.departure - a.departure || Number(b.realTime) - Number(a.realTime));
+}
+
 export function readTrainRuns(segments: FeedTrainSegment[], precision = 5): TrainRuns {
   const runs: TrainRuns = new Map();
 
@@ -121,20 +147,8 @@ export function readTrainRuns(segments: FeedTrainSegment[], precision = 5): Trai
     const departure = Date.parse(raw.departure);
     const arrival = Date.parse(raw.arrival);
     if (!Number.isFinite(departure) || !Number.isFinite(arrival) || arrival <= departure) continue;
-    const path = decodePolyline(raw.polyline, precision);
-    if (path.length < 2) continue;
-
-    const distances = [0];
-    const bounds: TrainBounds = [path[0][0], path[0][1], path[0][0], path[0][1]];
-    for (let i = 1; i < path.length; i++) {
-      distances.push(distances[i - 1] + approxMetres(path[i - 1], path[i]));
-      const [lon, lat] = path[i];
-      bounds[0] = Math.min(bounds[0], lon);
-      bounds[1] = Math.min(bounds[1], lat);
-      bounds[2] = Math.max(bounds[2], lon);
-      bounds[3] = Math.max(bounds[3], lat);
-    }
-    if (!distances.at(-1)) continue;
+    const shape = measurePath(decodePolyline(raw.polyline, precision));
+    if (!shape) continue;
 
     for (const trip of raw.trips ?? []) {
       if (!trip.tripId) continue;
@@ -149,18 +163,14 @@ export function readTrainRuns(segments: FeedTrainSegment[], precision = 5): Trai
         realTime: raw.realTime,
         scheduledDeparture: Date.parse(raw.scheduledDeparture ?? '') || departure,
         scheduledArrival: Date.parse(raw.scheduledArrival ?? '') || arrival,
-        path,
-        distances,
-        bounds,
+        ...shape,
       };
       const run = runs.get(trip.tripId);
       if (run) run.push(segment);
       else runs.set(trip.tripId, [segment]);
     }
   }
-  for (const run of runs.values()) {
-    run.sort((a, b) => b.departure - a.departure || Number(b.realTime) - Number(a.realTime));
-  }
+  runs.forEach(sortRun);
   return runs;
 }
 
@@ -227,7 +237,12 @@ export function trainPositions(
       (copy) => sameStation(copy.leg.from, leg.from) && sameStation(copy.leg.to, leg.to),
     );
     if (duplicate === -1) copies.push({ position, leg });
-    else if (leg.realTime && !copies[duplicate].leg.realTime) copies[duplicate] = { position, leg };
+    else {
+      // Transitous's own live times win over the ones worked out from VBN.
+      const { leg: kept } = copies[duplicate];
+      if (leg.realTime && (!kept.realTime || (kept.source && !leg.source)))
+        copies[duplicate] = { position, leg };
+    }
   }
   for (const [id, run] of runs) {
     const isActive = (leg: Segment) => leg.departure <= now && now < leg.arrival;
@@ -243,6 +258,7 @@ export function trainPositions(
         routeShortName: active.routeShortName,
         mode: active.mode,
         realTime: active.realTime,
+        source: active.source,
         fromStop: stopLocation(active.from),
         toStop: stopLocation(active.to),
         from: active.from.name,
@@ -279,6 +295,7 @@ export function trainPositions(
           routeShortName: next.routeShortName,
           mode: next.mode,
           realTime: next.realTime,
+          source: next.source,
           fromStop: stopLocation(next.from),
           toStop: stopLocation(next.to),
           kind: 'dwell',

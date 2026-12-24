@@ -363,6 +363,12 @@ async function main() {
   const trainAttribution = document.createElement('span');
   trainAttribution.hidden = true;
   trainAttribution.innerHTML = '<a href="https://transitous.org/sources/">Transitous</a>';
+  // VBN's licence asks for its name wherever its delays move a tram.
+  const vbnAttribution = document.createElement('span');
+  vbnAttribution.hidden = true;
+  // Short enough for a phone; the licence is spelled out under Credits.
+  vbnAttribution.innerHTML =
+    '<a href="https://creativecommons.org/licenses/by-sa/4.0/" title="Tram delays: VBN, CC BY-SA 4.0">VBN</a>';
   const liveTrains = mountLiveTrains(
     map,
     state.modes,
@@ -375,6 +381,12 @@ async function main() {
     (visible) => {
       trainAttribution.hidden = !visible;
       if (visible) void loadStationIndex();
+      else vbnAttribution.hidden = true;
+    },
+    (visible) => {
+      vbnAttribution.hidden = !visible;
+      // The full credit joins the others; declared further down.
+      if (visible) credit('vbn');
     },
     () => markDbLiveUsed(),
   );
@@ -438,6 +450,7 @@ async function main() {
   );
   const credits = attribution.querySelector('details')!;
   attribution.insertBefore(trainAttribution, credits);
+  attribution.insertBefore(vbnAttribution, credits);
   credits.classList.add('map-credits-more');
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && credits.open) {
@@ -456,11 +469,11 @@ async function main() {
 
   // Credits are earned once data is shown; adding one leaves the disclosure alone.
   const earned = new Set<
-    'live' | 'dbLive' | 'punctuality' | 'closures' | 'disruptions' | 'coach'
+    'live' | 'dbLive' | 'punctuality' | 'closures' | 'disruptions' | 'coach' | 'vbn'
   >();
 
   function credit(
-    source: 'live' | 'dbLive' | 'punctuality' | 'closures' | 'disruptions' | 'coach',
+    source: 'live' | 'dbLive' | 'punctuality' | 'closures' | 'disruptions' | 'coach' | 'vbn',
   ) {
     if (earned.has(source)) return;
     earned.add(source);
@@ -472,6 +485,7 @@ async function main() {
       closures: s.closureAttribution,
       disruptions: s.disruptions.attribution,
       coach: s.coachAttribution,
+      vbn: s.vbnAttribution,
     };
     const row = document.createElement('p');
     row.innerHTML = credits[source];

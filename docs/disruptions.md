@@ -16,6 +16,9 @@ the last good answer when DB is unreachable (`fetchedAt` says how old it is),
 and sends CORS headers for the map's origin only. CORS does not stop scripts;
 the rate limit in front of it does.
 
+The same service hands on VBN's tram delays at `/trip-updates`; see
+[`live-data.md`](live-data.md#8-braunschweig-trams-vbns-delays).
+
 ## Placing a record on the map
 
 Many records name only RIL 100 station codes. The nightly build publishes
@@ -66,7 +69,8 @@ Local development:
 
 ```bash
 ALLOWED_ORIGINS=http://localhost:5173 npm run proxy
-VITE_DISRUPTIONS_URL=http://localhost:8080/disruptions npm run dev
+VITE_DISRUPTIONS_URL=http://localhost:8080/disruptions \
+  VITE_TRIP_UPDATES_URL=http://localhost:8080/trip-updates npm run dev
 ```
 
 `/healthz` is liveness only: a DB outage must not restart the container and
