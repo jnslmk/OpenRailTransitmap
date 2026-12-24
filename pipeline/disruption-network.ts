@@ -38,9 +38,20 @@ export interface PointFeature {
   properties: Record<string, string>;
 }
 
+/**
+ * City operators number their stops too: `HB` is Bremen Hbf to DB and the
+ * U-Bahn at Nürnberg Hbf to VAG. S-Bahn stations are often `light_rail`, so
+ * that says nothing.
+ */
+const isCityStop = (tags: Record<string, string>) =>
+  (tags.station === 'subway' || tags.subway === 'yes' || tags.tram === 'yes') &&
+  tags.train !== 'yes' &&
+  tags.light_rail !== 'yes';
+
 export function operatingPoints(features: Iterable<PointFeature>): Record<string, Coord> {
   const best = new Map<string, { rank: number; at: Coord }>();
   for (const { geometry, properties } of features) {
+    if (isCityStop(properties)) continue;
     const rank = POINT_KINDS.indexOf(properties.railway);
     const order = rank < 0 ? POINT_KINDS.length : rank;
     for (const code of (properties['railway:ref'] ?? '').split(';')) {
