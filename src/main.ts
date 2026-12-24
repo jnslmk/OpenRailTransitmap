@@ -383,12 +383,12 @@ async function main() {
       if (visible) void loadStationIndex();
       else vbnAttribution.hidden = true;
     },
+    () => markDbLiveUsed(),
     (visible) => {
       vbnAttribution.hidden = !visible;
       // The full credit joins the others; declared further down.
       if (visible) credit('vbn');
     },
-    () => markDbLiveUsed(),
   );
   map.addControl(geolocate, 'bottom-right');
   geolocate.on('error', (e: GeolocationPositionError) => {
