@@ -110,6 +110,26 @@ export function noticeInstant(day: string, departure: string) {
   return new Date(utc - offsetAt(at));
 }
 
+export type BerlinInstant =
+  | { kind: 'ok'; at: Date }
+  /** The clocks go back and show this time twice; both instants. */
+  | { kind: 'repeated'; first: Date; second: Date }
+  /** The clocks go forward over this time. */
+  | { kind: 'skipped' };
+
+/** A German wall-clock `day` and `HH:MM` as an instant, whatever zone the browser is in. */
+export function berlinInstant(day: string, clock: string): BerlinInstant {
+  const utc = Date.parse(`${day}T${clock}:00Z`);
+  // The offsets on either side of any change near this time.
+  const [first, second] = [...new Set([-1, 1].map((d) => utc - offsetAt(utc + d * 86400000)))]
+    .filter((at) => at + offsetAt(at) === utc)
+    .sort((a, b) => a - b);
+  if (first === undefined) return { kind: 'skipped' };
+  return second === undefined
+    ? { kind: 'ok', at: new Date(first) }
+    : { kind: 'repeated', first: new Date(first), second: new Date(second) };
+}
+
 export function addDays(day: string, n: number): string {
   return new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 }

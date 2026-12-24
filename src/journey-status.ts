@@ -7,7 +7,7 @@
  * leg's `realTime` as well.
  */
 import type { Interchange } from './itinerary.ts';
-import { changeMinutes } from './journey-compare.ts';
+import { changeMinutes, shorterThanWalk } from './journey-compare.ts';
 import type { Itinerary, Leg, LegPlace } from './routing.ts';
 
 const MINUTE = 60_000;
@@ -68,8 +68,34 @@ export function changeRoom(change: Interchange): ChangeRoom {
   const spare = spareMinutes(change);
   if (minutes === null || spare === null) return 'unknown';
   if (minutes < 0) return 'gone';
-  if (spare < 0) return 'short';
+  if (shorterThanWalk(change)) return 'short';
   return spare <= TIGHT_SPARE ? 'tight' : 'ok';
+}
+
+/** What the row of a journey with changes has to say about them, worst first. */
+export type ChangesState =
+  | { kind: 'gone' }
+  | { kind: 'short'; change: Interchange; minutes: number; walk: number; others: number }
+  | { kind: 'unknown' }
+  | { kind: 'ok'; minutes: number[] };
+
+export function changesState(changes: readonly Interchange[]): ChangesState {
+  const rooms = changes.map(changeRoom);
+  if (rooms.includes('gone')) return { kind: 'gone' };
+  const short = changes.filter((_, i) => rooms[i] === 'short');
+  if (short.length) {
+    // Name the one with the most missing.
+    const change = short.reduce((a, b) => (spareMinutes(a)! <= spareMinutes(b)! ? a : b));
+    return {
+      kind: 'short',
+      change,
+      minutes: changeMinutes(change)!,
+      walk: walkMinutes(change),
+      others: short.length - 1,
+    };
+  }
+  const minutes = changes.map(changeMinutes);
+  return minutes.every((m) => m !== null) ? { kind: 'ok', minutes } : { kind: 'unknown' };
 }
 
 export type JourneyProblem =

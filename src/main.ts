@@ -113,7 +113,8 @@ import {
   type Interchange,
 } from './itinerary.ts';
 import { placeLabels, type Box } from './map-labels.ts';
-import { changeMinutes } from './journey-compare.ts';
+import { changeMinutes, shorterThanWalk } from './journey-compare.ts';
+import { walkMinutes } from './journey-status.ts';
 import { labelControls, ZoomReadoutControl, DEBUG } from './controls.ts';
 import { mountRail } from './rail.ts';
 import { departureUnconfirmed, fetchDepartures, LiveDataError, type Departure } from './live.ts';
@@ -1584,7 +1585,13 @@ async function main() {
     const from = arrival.trackUsual ? null : arrival.track;
     const to = departure.trackUsual ? null : departure.track;
     const detail = [
-      minutes === null || minutes < 0 ? '' : s.planMapChangeTime(minutes),
+      minutes === null
+        ? ''
+        : minutes < 0
+          ? s.planMapChangeGone
+          : shorterThanWalk(change)
+            ? s.planMapChangeShort(minutes, walkMinutes(change))
+            : s.planMapChangeTime(minutes),
       from && to ? s.planMapPlatforms(from, to) : '',
     ]
       .filter(Boolean)

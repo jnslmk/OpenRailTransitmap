@@ -10,6 +10,7 @@ import {
   nextAfterMissed,
   position,
   rowVerdict,
+  shorterThanWalk,
 } from './journey-compare.ts';
 import type { Interchange } from './itinerary.ts';
 import type { JourneyReliability } from './journey-reliability.ts';
@@ -114,6 +115,24 @@ test('a change that live times have moved claims no catch chance', () => {
   assert.equal(rowVerdict(scored, [change]), null);
   // The rider is not there to take a 10:43: arrival and the walk come first.
   assert.deepEqual(earliestAfterMissed(change), at('10:48'));
+});
+
+test('a change shorter than its walk claims no catch chance', () => {
+  const change = {
+    arrival: { scheduled: at('10:00'), actual: at('10:00') },
+    departure: { scheduled: at('10:03'), actual: at('10:03') },
+    walkingSeconds: 300,
+  } as Interchange;
+  const scored = {
+    legs: [],
+    transfers: [{ catchProbability: 0.6, risk: 'risky' }],
+  } as unknown as JourneyReliability;
+  assert.equal(shorterThanWalk(change), true);
+  assert.equal(retimed(change), false);
+  assert.equal(rowVerdict(scored, [change]), null);
+  change.walkingSeconds = 180;
+  assert.equal(shorterThanWalk(change), false);
+  assert.equal(rowVerdict(scored, [change])?.percents[0], 60);
 });
 
 test('only journeys on another day than the search are dated', () => {

@@ -10,25 +10,25 @@ A free, non-commercial map and route planner for Germany: an Android app (with A
 
 ## Worth adapting
 
-In suggested order.
+All three are fixed, written for this project; no Quervia code was copied. The gaps they describe are as they were before the fix.
 
-### 1. Show a too-short change on the closed journey row
+### 1. Flag a change that is shorter than its walk (fixed)
 
-[`endangeredConnection`](https://github.com/quervia/quervia/blob/7a21e55/web/src/transit.ts) adds the walking time to the arrival and flags the next ride if it leaves before that, already in the result list.
+[`endangeredConnection`](https://github.com/quervia/quervia/blob/7a21e55/web/src/transit.ts) adds the walking time to the arrival and flags the next ride if it leaves before that.
 
-Here, an open journey does this since [#101](https://github.com/jnslmk/OpenRailTransitmap/pull/101) (`changeRoom` in `src/journey-status.ts`). The closed row does not: `changesText` (`src/planner.ts`) warns only when the onward service leaves before you arrive, so a 3 minute change with a 5 minute walk still reads "3 min to change".
+Here, the journey row and the map label counted the walk as part of the change time and warned only when the onward service had left first. Both now name the walk (`changesState` in `src/journey-status.ts`), and no catch chance is claimed for such a change. The open journey already said how short it was.
 
-### 2. Read the planner's date and time as German time
+### 2. Read the planner's date and time as German time (fixed)
 
 Quervia reads every chosen time as Europe/Berlin, and refuses a time that the clock change skips or repeats (`planningInstant` in `web/src/transit.ts`).
 
-Here, the picker in `src/planner.ts` builds the instant in the browser's zone (`new Date(y, m - 1, d, hh, mm)`), while results show in the stop's zone. A browser set to another zone searches for a different hour from the one typed.
+Here, the picker built the instant in the browser's zone. It now reads and shows German time (`berlinInstant` in `src/timetable.ts`). A skipped time is refused. A repeated one searches the first of the two and says so.
 
-### 3. Say what failed and what to do next
+### 3. Say what failed and what to do next (fixed)
 
 [`failures.ts`](https://github.com/quervia/quervia/blob/7a21e55/web/src/failures.ts) sorts failures into fixed kinds (offline, rate limited, outside the timetable, nothing found). Each has one sentence and a recovery: retry, change the time, change an end, or none.
 
-Here, the planner shows one `planFailed` message on purpose. Telling "offline" and "too many requests" apart from the rest would be a small first step. "Nothing found" already has its own state.
+Here, the planner showed one message for every failure. It now tells offline, unreachable, too many requests, outside the timetable and a failing service apart (`src/plan-failure.ts`).
 
 ## Worth a look later
 
