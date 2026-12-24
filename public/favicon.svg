@@ -5,8 +5,8 @@
     .line { stroke: #ef5b2b }
     .stop { stroke: #17342e; fill: #fff }
     @media (prefers-color-scheme: dark) {
-      .ever { stroke: #2fc0a0 }
-      .line { stroke: #ff7a4d }
+      .ever { stroke: #35bfa3 }
+      .line { stroke: #ff7d4f }
       .stop { stroke: #fff; fill: #1b2422 }
     }
   </style>

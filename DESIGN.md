@@ -79,8 +79,8 @@ components:
 
 Open the [interactive guide](docs/design/index.html) locally to try the controls
 and compare the proposed identities. The guide reads the same
-[CSS tokens and components](src/design-system.css) as the map. The names and
-other symbols in the guide are earlier sketches. The app uses the Everyline Maps
+[CSS tokens and components](src/design-system.css) as the map. The folded
+sections about Taktlos and other names are earlier sketches. The app uses the Everyline Maps
 wordmark in `public/logo.svg` and its Y as the icon. `docs/design/everyline-icon.svg`
 is the icon at full size and the source of the `pwa-*.png` files. `public/favicon.svg`
 is a simpler drawing for 16px, with lighter colours for dark browser tabs.
