@@ -985,8 +985,8 @@ function buildSidebar() {
   const logo = el('img');
   logo.src = 'logo.svg';
   logo.alt = 'Everyline Maps';
-  logo.width = 260;
-  logo.height = 39;
+  logo.width = 186;
+  logo.height = 81;
   brand.appendChild(logo);
   root.appendChild(brand);
 

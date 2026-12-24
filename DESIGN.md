@@ -84,8 +84,9 @@ other symbols in the guide are earlier sketches. The app uses the Everyline Maps
 wordmark in `public/logo.svg` and the Twin bends symbol in `public/favicon.svg`
 and the `pwa-*.png` icons. The full-size symbol is `docs/design/taktlos-close.svg`.
 
-The wordmark is 260px wide and shrinks to 235px in the narrowest rail. The offline
-page carries its own inline copy, because it has to load without the network.
+The wordmark is 186 by 81px, which also fits the narrowest rail. The offline page
+carries its own inline copy, because it has to load without the network. On dark
+backgrounds, use `docs/design/everyline-wordmark-dark.svg`, as the README does.
 
 The app loads the system through [styles.css](src/styles.css). Keep reusable
 controls and their touch and focus states in the shared file. Keep map layout,

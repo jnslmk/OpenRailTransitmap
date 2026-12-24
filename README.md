@@ -1,4 +1,4 @@
-# <img src="public/logo.svg" alt="Everyline Maps" width="400" height="60" />
+# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/design/everyline-wordmark-dark.svg"><img src="public/logo.svg" alt="Everyline Maps" width="248" height="108" /></picture>
 
 *Where it runs, and whether it does.* (Formerly Taktlos, and OpenRailTransitmap before that.)
 

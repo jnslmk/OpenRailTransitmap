@@ -144,4 +144,6 @@ No record at the registry on 2026-12-24 for `.com`, `.app`, `.de`, `.net` and
 | Takt Maps | all five free | [Takt](https://apps.apple.com/de/app/id6800249598), a transit app for Dresden |
 | Connect the Stops | all five free | None, for comparison |
 
-Not checked: trademarks, company registers, social media handles, Google Play.
+Trademarks were checked only for Everyline Maps, in
+[naming.md](../design/naming.md#trademarks). Company registers, social media
+handles and Google Play were not checked for any name.
