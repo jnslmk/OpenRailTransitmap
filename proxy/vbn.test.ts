@@ -48,11 +48,7 @@ function encode(relationship: number, delay: number): Buffer {
     ...msg(1, num(3, 1798058800)),
     ...msg(
       2,
-      msg(
-        3,
-        msg(1, str(1, '7'), num(4, relationship)),
-        msg(2, num(1, 3), msg(2, num(1, delay))),
-      ),
+      msg(3, msg(1, str(1, '7'), num(4, relationship)), msg(2, num(1, 3), msg(2, num(1, delay)))),
     ),
   ]);
 }
