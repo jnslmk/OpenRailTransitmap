@@ -6,7 +6,7 @@
  * proves anything live. Every claim below that needs live evidence asks for the
  * leg's `realTime` as well.
  */
-import type { Interchange } from './itinerary.ts';
+import { journeyView, type Interchange } from './itinerary.ts';
 import { changeMinutes, shorterThanWalk } from './journey-compare.ts';
 import type { Itinerary, Leg, LegPlace } from './routing.ts';
 
@@ -44,7 +44,10 @@ export function stopTiming(place: LegPlace, live: boolean): StopTiming {
 export interface JourneyTiming {
   /** The first service leaving. */
   from: StopTiming;
-  /** The journey's end, which the way from the last stop moves with. */
+  /**
+   * The journey's end, which the way from the last stop moves with. Never late
+   * where a cancellation or a missed change means it is not reached that way.
+   */
   to: StopTiming;
   /**
    * The first service, where the journey starts on the way to it: that start
@@ -67,11 +70,14 @@ export function journeyTiming(itinerary: Itinerary): JourneyTiming {
   }
   const { scheduled, actual } = last.to;
   const moved = scheduled && actual ? actual.getTime() - scheduled.getTime() : 0;
+  const broken =
+    services.some((leg) => leg.cancelled) ||
+    journeyView(itinerary).interchanges.some((change) => changeRoom(change) === 'gone');
   return {
     from: stopTiming(first.from, reports(first)),
     to: stopTiming(
       { ...last.to, scheduled: new Date(end.getTime() - moved), actual: end },
-      reports(last),
+      reports(last) && !broken,
     ),
     after: legs[0] !== first ? first : null,
   };

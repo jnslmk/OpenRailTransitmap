@@ -113,6 +113,7 @@ import {
   shorterThanWalk,
   nextAfterMissed,
   rowVerdict,
+  type RowVerdict,
   legBar,
 } from './journey-compare.ts';
 import {
@@ -1699,6 +1700,16 @@ function punctualityColour(onTime: number): string {
 const offTimetable = (leg: Leg): boolean =>
   !!punctualityData && offToday(leg, punctualityData.onTimeThresholdMin);
 
+/** A row's figure from past data, said to be that where today already differs. */
+export function verdictText(verdict: RowVerdict, past: boolean): string {
+  const s = t();
+  const record =
+    verdict.kind === 'catch'
+      ? s.planRowCatch(verdict.percents)
+      : s.planLegOnTime(verdict.percents[0]);
+  return past ? s.planUsually(record) : record;
+}
+
 /** One end of a journey in the list: the planned time struck through beside the live one. */
 function rowTime({ planned, time, state }: StopTiming, tz: string | null): Node {
   const s = t();
@@ -1930,7 +1941,7 @@ function legDetail(
       const dot = el('span', 'punct-swatch');
       dot.style.backgroundColor = punctualityColour(rel.onTime);
       // Today's running outranks the record, which is then said to be one.
-      if (offTimetable(leg)) pill.append(el('span', '', s.planUsuallyOnTime(pct)));
+      if (offTimetable(leg)) pill.append(el('span', '', s.planUsually(s.planLegOnTime(pct))));
       else pill.append(dot, el('span', '', s.planLegOnTime(pct)));
       const stationHint = [rel.fromStation, rel.toStation].filter(Boolean).join(' → ');
       if (stationHint) pill.title = stationHint;
@@ -2542,17 +2553,9 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   foot.appendChild(el('span', `itin-transfers${broken ? ' is-bad' : ''}`, changesText(itinerary)));
   const verdict = reliability ? rowVerdict(reliability, journeyView(itinerary).interchanges) : null;
   if (verdict) {
-    const past = verdict.kind === 'onTime' && itinerary.legs.some(offTimetable);
+    const past = itinerary.legs.some(offTimetable);
     tags.unshift(
-      el(
-        'span',
-        `itin-verdict is-${past ? 'past' : verdict.tone}`,
-        verdict.kind === 'catch'
-          ? s.planRowCatch(verdict.percents)
-          : past
-            ? s.planUsuallyOnTime(verdict.percents[0])
-            : s.planLegOnTime(verdict.percents[0]),
-      ),
+      el('span', `itin-verdict is-${past ? 'past' : verdict.tone}`, verdictText(verdict, past)),
     );
   }
   if (cancelled) tags.unshift(el('span', 'itin-verdict is-poor', s.planTrainCancelled));

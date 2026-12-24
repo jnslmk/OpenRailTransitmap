@@ -306,7 +306,9 @@ A journey in the list carries the same struck-through times at both ends, with
 "Leaves 30 min late" or "Arrives 16 min late" under them. A journey that starts on
 foot keeps its start time and names the late service instead ("RE1 leaves 30 min
 late"). While a service is late beyond the punctuality threshold, its past score
-reads "usually 81% on time" in grey with no colour swatch.
+reads "usually 81% on time" (or "usually 92% catch") in grey with no colour
+swatch. A journey with a cancelled service or a missed change claims no late
+arrival.
 
 "Updated 3 min ago" always stands with an open journey. A failed update keeps the
 old times and says so beside their age.

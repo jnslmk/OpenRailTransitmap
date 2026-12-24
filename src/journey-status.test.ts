@@ -160,3 +160,15 @@ test('a journey walked all the way has nothing to be late', () => {
   const { from, to, after } = journeyTiming(evening([walk('A', 'B', '18:00', 20)]));
   assert.deepEqual([from.time, to.time, after], [null, null, null]);
 });
+
+test('a journey that cannot be made as planned claims no late arrival', () => {
+  const late = (from: string, to: string, times: [string, string], extra = {}) =>
+    leg(from, times, to, ['20:00', '20:16'], { realTime: true, ...extra });
+  const cancelled = leg('A', '17:00', 'B', '18:00', { cancelled: true });
+  const afterCancel = journeyTiming(evening([cancelled, late('B', 'C', ['19:00', '19:00'])]));
+  assert.equal(afterCancel.to.state, 'planned');
+  // In thirty minutes late, after the onward train has left.
+  const first = leg('A', '17:00', 'B', ['18:00', '18:30'], { realTime: true });
+  const missed = journeyTiming(evening([first, late('B', 'C', ['18:10', '18:10'])]));
+  assert.equal(missed.to.state, 'planned');
+});

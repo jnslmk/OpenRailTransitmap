@@ -1796,6 +1796,7 @@ async function liveJourney(browser) {
       await pass();
       await page.locator('.itin-running').waitFor();
       check(/422 leaves 30 min late/.test(await text('.itin')), 'the new delay shows');
+      check(/21:29.*21:45.*Arrives 16 min late/.test(await text('.itin')), 'and the new arrival');
       eq(asked.plan.length, 1, 'without a new search');
       const updated = asked.trip.length;
       eq(updated, 3, 'once for each service');
@@ -1810,6 +1811,17 @@ async function liveJourney(browser) {
       });
       await pass();
       eq(asked.trip.length, updated, 'nothing while the planner is off screen');
+      // A refresh that fails is asked again after a minute, not on every tick.
+      seen.fail = true;
+      await page.evaluate(() => {
+        document.querySelector('#journey-results').parentElement.hidden = false;
+      });
+      await pass();
+      const failed = asked.trip.length;
+      check(failed > updated, 'it tries again on return');
+      for (let i = 0; i < 4; i++) await page.clock.runFor(10_000);
+      eq(asked.trip.length, failed, 'no retry within the minute');
+      check(/422 leaves 30 min late/.test(await text('.itin')), 'the old times stand');
     },
   );
 }
