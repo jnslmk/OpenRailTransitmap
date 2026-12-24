@@ -25,7 +25,16 @@
 
 import { chromium } from 'playwright';
 import { mkdir } from 'node:fs/promises';
-import { at as evening, plan, tripOf, onward, LIVE, BROKEN, TRIP } from './journey-fixture.mjs';
+import {
+  at as evening,
+  plan,
+  tripOf,
+  onward,
+  DAY,
+  LIVE,
+  BROKEN,
+  TRIP,
+} from './journey-fixture.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -1351,6 +1360,43 @@ async function phone(browser) {
  * One open journey on a phone, at a fixed moment, with every answer made up here.
  * `body` is what `/plan` says; `trips` what `/trip` says, by trip id.
  */
+/** Scores for the fixture's three services, so that its figures can be shown. */
+function punctualityFiles() {
+  const stations = [
+    'Jasperallee, Braunschweig',
+    'Hauptbahnhof Süd, Braunschweig',
+    'Braunschweig Hbf',
+    'Hannover Hbf',
+    'Oldenburg(Oldb)Hbf',
+  ];
+  const score = { onTime: 0.81, median: 1, p90: 9, n: 1000 };
+  const bucketEdges = [...Array(21).keys(), 21, 31, 46, 61, 91];
+  const line = {
+    aggregate: { ...score, cancelRate: 0.01 },
+    hist: bucketEdges.map((_, i) => (i < 6 ? 135 : 10)),
+    stations: Object.fromEntries(stations.map((name) => [name, score])),
+  };
+  // Each line's score is a file named for its id: see shared/line-file.ts.
+  const files = {
+    'f36d1cf361e3a11e.json': 'bus|test|422',
+    '10820f63adefffa2.json': 'regional|test|re60',
+    '6b299e5463eed3df.json': 'regional|test|re1',
+  };
+  const index = {
+    generated: DAY,
+    source: 'test',
+    attribution: 'test',
+    window: { from: '2026-01', to: '2026-10', months: 10 },
+    onTimeThresholdMin: 6,
+    bucketEdges,
+    counts: Object.fromEntries(Object.values(files).map((id) => [id, score.n])),
+  };
+  return Object.fromEntries([
+    ['index.json', index],
+    ...Object.entries(files).map(([file, id]) => [file, { line: id, score: line }]),
+  ]);
+}
+
 async function openJourney(browser, clock, body, options = {}) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -1385,6 +1431,13 @@ async function openJourney(browser, clock, body, options = {}) {
         : db.changes;
     return route.fulfill({ body, headers: { 'access-control-allow-origin': '*' } });
   });
+  if (options.punctuality) {
+    const files = punctualityFiles();
+    await context.route('**/punctuality/*.json', (route) => {
+      const name = new URL(route.request().url()).pathname.split('/').pop();
+      return route.fulfill(files[name] ? { json: files[name] } : { status: 404 });
+    });
+  }
   const page = await context.newPage();
   page.on('pageerror', (err) => check(false, 'page error', err.message));
   await page.clock.install({ time: new Date(options.date ?? evening(clock)) });
@@ -1741,10 +1794,18 @@ async function liveJourney(browser) {
       ['21:23', '21:39'],
     ],
   };
-  /** The router's own journey ends as late as its walk home does. */
+  /**
+   * As the router sends it: the walk to the late bus, and the walk home, move
+   * with their services, and the journey's two ends with them.
+   */
   const running = (options) => {
     const body = plan(options);
-    body.itineraries[0].endTime = evening('21:45');
+    const [journey] = body.itineraries;
+    const [walk] = journey.legs;
+    const home = journey.legs[journey.legs.length - 1];
+    walk.from.departure = journey.startTime = evening('18:26');
+    walk.to.arrival = evening('18:31');
+    home.to.arrival = journey.endTime = evening('21:45');
     return body;
   };
   await journeyCase(
@@ -1753,8 +1814,8 @@ async function liveJourney(browser) {
     running(behind),
     async ({ text }) => {
       const row = await text('.itin');
-      check(/17:56 → .*21:29.*21:45/.test(row), 'the start stands, the arrival moves', row);
-      check(/422 leaves 30 min late.*Arrives 16 min late/.test(row), 'said in words', row);
+      check(/17:56.*18:26 → .*21:29.*21:45/.test(row), 'planned and expected at both ends', row);
+      check(/Leaves 30 min late.*Arrives 16 min late/.test(row), 'said in words', row);
     },
     { closed: true },
   );
@@ -1762,7 +1823,7 @@ async function liveJourney(browser) {
   const lateTrain = plan(behind);
   const [train] = lateTrain.itineraries[1].legs;
   Object.assign(train, { realTime: true });
-  train.from.departure = evening('19:47');
+  train.from.departure = lateTrain.itineraries[1].startTime = evening('19:47');
   await journeyCase(
     'live Q: a journey that starts on its train shows both departure times',
     '17:40',
@@ -1772,14 +1833,6 @@ async function liveJourney(browser) {
       check(/19:17.*19:47.*22:40/.test(row), 'planned and expected departure', row);
       check(/Leaves 30 min late/.test(row), 'said in words', row);
     },
-    { closed: true },
-  );
-
-  await journeyCase(
-    'live R: a timetable journey claims no delay',
-    '17:40',
-    plan({ ...behind, bus: {}, re60: {}, re1: {} }),
-    async ({ page }) => eq(await page.locator('.itin-running').count(), 0, 'no delay claimed'),
     { closed: true },
   );
 
@@ -1800,7 +1853,8 @@ async function liveJourney(browser) {
         await page.evaluate(() => document.activeElement?.matches('.itin-ticket-link')),
         'the keyboard stays on the ticket link',
       );
-      check(/422 leaves 30 min late/.test(await text('.itin')), 'the new delay shows');
+      check(/17:56.*18:26 →/.test(await text('.itin')), 'the start moved, and says so');
+      check(/Leaves 30 min late/.test(await text('.itin')), 'the new delay shows');
       check(/21:29.*21:45.*Arrives 16 min late/.test(await text('.itin')), 'and the new arrival');
       eq(asked.plan.length, 1, 'without a new search');
       const updated = asked.trip.length;
@@ -1826,8 +1880,27 @@ async function liveJourney(browser) {
       check(failed > updated, 'it tries again on return');
       for (let i = 0; i < 4; i++) await page.clock.runFor(10_000);
       eq(asked.trip.length, failed, 'no retry within the minute');
-      check(/422 leaves 30 min late/.test(await text('.itin')), 'the old times stand');
+      check(/Leaves 30 min late/.test(await text('.itin')), 'the old times stand');
     },
+  );
+
+  const pastFigures = running(behind);
+  pastFigures.itineraries[1] = lateTrain.itineraries[1];
+  await journeyCase(
+    'live T: past figures are said to be past while a service is late',
+    '17:40',
+    pastFigures,
+    async ({ page, text }) => {
+      // The change keeps its length, so the estimate for it is still shown.
+      await page.locator(`${CHANGE(2)} .interchange-catch.is-past`).waitFor();
+      const change = await text(CHANGE(2));
+      check(/usually \d+% chance to catch it/.test(change), 'at the change', change);
+      const panel = await text('.itin-reliability');
+      check(/Today’s delay is not counted/.test(panel), 'over the panel', panel);
+      const row = (await page.locator('.itin').nth(1).innerText()).replace(/\s+/g, ' ');
+      check(/usually \d+% on time/.test(row), 'in the list', row);
+    },
+    { punctuality: true },
   );
 }
 

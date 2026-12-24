@@ -1696,12 +1696,12 @@ function punctualityColour(onTime: number): string {
   return `hsl(${hue} 70% 42%)`;
 }
 
-/** Late enough, or cancelled, that past punctuality says nothing about today. */
+/** Late enough that past punctuality says nothing about today. */
 const offTimetable = (leg: Leg): boolean =>
   !!punctualityData && offToday(leg, punctualityData.onTimeThresholdMin);
 
 /** A row's figure from past data, said to be that where today already differs. */
-export function verdictText(verdict: RowVerdict, past: boolean): string {
+function verdictText(verdict: RowVerdict, past: boolean): string {
   const s = t();
   const record =
     verdict.kind === 'catch'
@@ -1727,7 +1727,7 @@ function rowTime({ planned, time, state }: StopTiming, tz: string | null): Node 
 }
 
 /** How late or early the journey runs, in words, or null if on time or unknown. */
-function rowStatus({ from, to, after }: JourneyTiming): HTMLElement | null {
+function rowStatus({ from, to }: JourneyTiming): HTMLElement | null {
   const s = t();
   const line = el('div', 'itin-running');
   const say = (timing: StopTiming, words: (how: string) => string) => {
@@ -1735,7 +1735,7 @@ function rowStatus({ from, to, after }: JourneyTiming): HTMLElement | null {
     const off = timing.state === 'late' ? s.planDelayed : s.planEarly;
     line.appendChild(el('span', `leg-status is-${timing.state}`, words(off(timing.minutes))));
   };
-  say(from, after ? (how) => s.planServiceLeaves(after.line || after.mode, how) : s.planLeaves);
+  say(from, s.planLeaves);
   say(to, s.planArrives);
   return line.childElementCount ? line : null;
 }
@@ -2102,14 +2102,17 @@ function interchangeDetail(
     meta.appendChild(el('span', 'interchange-was', s.planChangeWas(planned)));
   if (transfer && transfer.catchProbability !== null && !cancelled && !shorterThanWalk(change)) {
     if (moved) meta.appendChild(el('span', 'interchange-catch is-unknown', s.planCatchRetimed));
-    else
+    else {
+      const past = itinerary.legs.some(offTimetable);
+      const chance = s.planCatchIt(Math.round(transfer.catchProbability * 100));
       meta.appendChild(
         el(
           'span',
-          `interchange-catch is-${transfer.risk}`,
-          s.planCatchIt(Math.round(transfer.catchProbability * 100)),
+          `interchange-catch is-${past ? 'past' : transfer.risk}`,
+          past ? s.planUsually(chance) : chance,
         ),
       );
+    }
   }
   if (meta.childElementCount) button.appendChild(meta);
 
@@ -2379,6 +2382,7 @@ function reliabilityPanel(
   reliability: JourneyReliability,
   meta: PunctualityFile,
   changes: readonly Interchange[],
+  past: boolean,
 ): HTMLElement {
   const s = t();
   const box = el('section', 'itin-reliability');
@@ -2405,6 +2409,7 @@ function reliabilityPanel(
     return box;
   }
 
+  if (past) box.appendChild(el('p', 'muted', s.planReliabilityNotToday));
   const pct = Math.round(overall.onTime * 100);
   const headline = el('div', 'punct-headline');
   headline.append(
@@ -2418,7 +2423,8 @@ function reliabilityPanel(
     const catchSummary = el('div', 'itin-rel-transfers');
     const dot = el('span', 'punct-swatch');
     dot.style.backgroundColor = punctualityColour(overall.allTransfersCatchProbability);
-    catchSummary.append(dot, el('span', '', s.planAllTransfersCatch(catchPct)));
+    if (!past) catchSummary.appendChild(dot);
+    catchSummary.appendChild(el('span', '', s.planAllTransfersCatch(catchPct)));
     box.appendChild(catchSummary);
   }
 
@@ -2503,15 +2509,14 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   const to = itinerary.legs[itinerary.legs.length - 1]?.to;
   const day = dayLabel(itinerary.start, result?.queryTime ?? itinerary.start, from?.tz ?? null);
   if (day) head.append(el('span', 'itin-day', day));
-  const over = daysAfter(itinerary.start, itinerary.end, to?.tz ?? null);
   const timing = journeyTiming(itinerary);
+  // A broken journey ends by the timetable, so its day is counted from that too.
+  const over = daysAfter(itinerary.start, timing?.to.time ?? itinerary.end, to?.tz ?? null);
   const span = el('span', 'itin-span');
   span.append(
-    timing.after || !timing.from.time
-      ? clockAt(itinerary.start, from?.tz ?? null)
-      : rowTime(timing.from, from?.tz ?? null),
+    timing ? rowTime(timing.from, from?.tz ?? null) : clockAt(itinerary.start, from?.tz ?? null),
     ' → ',
-    timing.to.time ? rowTime(timing.to, to?.tz ?? null) : clockAt(itinerary.end, to?.tz ?? null),
+    timing ? rowTime(timing.to, to?.tz ?? null) : clockAt(itinerary.end, to?.tz ?? null),
     over ? ` +${over}` : '',
   );
   head.append(span);
@@ -2538,7 +2543,7 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   chevron.classList.add('itin-chevron');
   head.appendChild(chevron);
   row.appendChild(head);
-  const running = rowStatus(timing);
+  const running = timing && rowStatus(timing);
   if (running) row.appendChild(running);
   row.appendChild(modeStrip(itinerary));
 
@@ -2693,10 +2698,8 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
       wrap.appendChild(instructions);
     }
     if (reliability && punctualityData) {
-      const panel = reliabilityPanel(reliability, punctualityData, view.interchanges);
-      if (itinerary.legs.some(offTimetable))
-        panel.querySelector('.punct-head')?.after(el('p', 'muted', s.planReliabilityNotToday));
-      wrap.appendChild(panel);
+      const past = itinerary.legs.some(offTimetable);
+      wrap.appendChild(reliabilityPanel(reliability, punctualityData, view.interchanges, past));
     } else if (!itinerary.direct && !cancelled) {
       wrap.appendChild(
         el(
@@ -3461,24 +3464,12 @@ function redrawInPlace(): void {
       ...(mount?.querySelectorAll<HTMLElement>('button, input, select, summary, a[href]') ?? []),
     ].filter((control) => !control.closest('.missed'));
   const sections = () => [...(mount?.querySelectorAll('details') ?? [])];
-  // What a control is, which outlasts others appearing above it.
-  const sign = (c: Element) => `${c.tagName} ${c.className} ${c.textContent}`;
-  const active = controls().find((control) => control === document.activeElement);
-  const nth = active
-    ? controls()
-        .filter((c) => sign(c) === sign(active))
-        .indexOf(active)
-    : -1;
-  const was = active && sign(active);
+  const focused = controls().indexOf(document.activeElement as HTMLElement);
   const asked = document.activeElement?.closest<HTMLElement>('.missed')?.dataset.missed;
   const open = sections().map((d) => d.open);
   redraw();
   sections().forEach((d, i) => (d.open = open[i] ?? d.open));
-  // `redraw` has put back what it can name itself; this is for the rest.
-  if (was && !mount?.contains(document.activeElement))
-    controls()
-      .filter((c) => sign(c) === was)
-      [nth]?.focus({ preventScroll: true });
+  if (focused >= 0) controls()[focused]?.focus({ preventScroll: true });
   if (asked)
     mount
       ?.querySelector<HTMLElement>(`.missed[data-missed="${CSS.escape(asked)}"] button`)

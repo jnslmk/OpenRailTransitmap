@@ -3408,7 +3408,8 @@ body.chrome-hidden .map-tools {
   font-size: 13px;
   font-weight: 600;
 }
-.itin-verdict.is-past {
+.itin-verdict.is-past,
+.interchange-catch.is-past {
   color: var(--muted);
   font-weight: 400;
 }

@@ -367,7 +367,6 @@ export interface Strings {
   planOnTime: string;
   planLeaves: (how: string) => string;
   planArrives: (how: string) => string;
-  planServiceLeaves: (line: string, how: string) => string;
   planPlannedTimes: string;
   planPlannedSpoken: string;
   planExpectedSpoken: string;
@@ -1078,7 +1077,6 @@ const STRINGS: Strings = {
   planOnTime: 'On time',
   planLeaves: (how) => `Leaves ${how}`,
   planArrives: (how) => `Arrives ${how}`,
-  planServiceLeaves: (line, how) => `${line} leaves ${how}`,
   planPlannedTimes: 'planned times',
   planPlannedSpoken: 'planned ',
   planExpectedSpoken: ', now expected ',
@@ -1207,7 +1205,7 @@ const STRINGS: Strings = {
   planMissedChanges: (n) => (n === 1 ? '1 change.' : `${n} changes.`),
   planLegOnTime: (pct) => `${pct}% on time`,
   planUsually: (record) => `usually ${record}`,
-  planReliabilityNotToday: 'From past timetables. Today’s delay is not counted.',
+  planReliabilityNotToday: 'From past delay records. Today’s delay is not counted.',
   planReliabilityPartial: (scored, total) => `${scored} of ${total} legs scored`,
   planReliabilityUnavailable: 'No reliability data',
   planReliabilityAdjustedNote: 'Adjusted by time of day and weekday',

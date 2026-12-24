@@ -303,12 +303,13 @@ the next action large and the countdown under it; the current step is tinted and
 tagged **Now**, finished ones go grey but stay at full opacity.
 
 A journey in the list carries the same struck-through times at both ends, with
-"Leaves 30 min late" or "Arrives 16 min late" under them. A journey that starts on
-foot keeps its start time and names the late service instead ("RE1 leaves 30 min
-late"). While a service is late beyond the punctuality threshold, its past score
-reads "usually 81% on time" (or "usually 92% catch") in grey with no colour
-swatch. A journey with a cancelled service or a missed change claims no late
-arrival.
+"Leaves 30 min late" or "Arrives 16 min late" under them. The walk to the first
+service moves with it, so a journey that starts on foot shows both start times
+too. While a service is late beyond the punctuality threshold, past figures say
+so in grey with no colour: "usually 81% on time" or "usually 92% catch" in the
+list, "usually 92% chance to catch it" at a change, and a note over the
+reliability panel. A journey with a cancelled service or a missed change claims
+no late arrival.
 
 "Updated 3 min ago" always stands with an open journey. A failed update keeps the
 old times and says so beside their age.

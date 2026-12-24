@@ -42,57 +42,47 @@ export function stopTiming(place: LegPlace, live: boolean): StopTiming {
 }
 
 export interface JourneyTiming {
-  /** The first service leaving. */
   from: StopTiming;
-  /**
-   * The journey's end, which the way from the last stop moves with. Never late
-   * where a cancellation or a missed change means it is not reached that way.
-   */
   to: StopTiming;
-  /**
-   * The first service, where the journey starts on the way to it: that start
-   * need not move when the service is late, so the delay is the service's.
-   */
-  after: Leg | null;
 }
 
-/** How late the journey leaves and arrives, by its first and last services. */
-export function journeyTiming(itinerary: Itinerary): JourneyTiming {
-  const { legs, end } = itinerary;
-  const services = legs.filter((leg) => leg.transit);
-  const reports = (leg: Leg | undefined) => !!leg?.realTime && !leg.cancelled;
-  const first = services[0];
-  const last = services[services.length - 1];
-  // Walked or cycled all the way: nothing runs, so nothing runs late.
-  if (!first) {
-    const nothing: StopTiming = { planned: null, time: null, state: 'planned', minutes: 0 };
-    return { from: nothing, to: nothing, after: null };
-  }
-  const { scheduled, actual } = last.to;
-  const moved = scheduled && actual ? actual.getTime() - scheduled.getTime() : 0;
+/**
+ * How late the journey leaves and arrives, by its first and last services. The
+ * ways to and from them move along, so both ends are the journey's own. Null
+ * where nothing runs, and so nothing runs late.
+ */
+export function journeyTiming(itinerary: Itinerary): JourneyTiming | null {
+  const services = itinerary.legs.filter((leg) => leg.transit);
+  if (!services.length) return null;
   const broken =
     services.some((leg) => leg.cancelled) ||
-    journeyView(itinerary).interchanges.some((change) => changeRoom(change) === 'gone');
-  const planned = new Date(end.getTime() - moved);
+    changesState(journeyView(itinerary).interchanges).kind === 'gone';
+  /** The journey's end at `at`, late by what the service's stop there is. */
+  const end = (leg: Leg, place: LegPlace, at: Date, reached: boolean): StopTiming => {
+    const { scheduled, actual } = place;
+    const moved = scheduled && actual ? actual.getTime() - scheduled.getTime() : 0;
+    const planned = new Date(at.getTime() - moved);
+    return stopTiming(
+      { ...place, scheduled: planned, actual: reached ? at : planned },
+      reached && leg.realTime && !leg.cancelled,
+    );
+  };
+  const first = services[0];
+  const last = services[services.length - 1];
   return {
-    from: stopTiming(first.from, reports(first)),
+    from: end(first, first.from, itinerary.start, true),
     // A broken journey has no expected arrival, only the timetable's.
-    to: stopTiming(
-      { ...last.to, scheduled: planned, actual: broken ? planned : end },
-      reports(last) && !broken,
-    ),
-    after: legs[0] !== first ? first : null,
+    to: end(last, last.to, itinerary.end, !broken),
   };
 }
 
 /**
- * Whether live data says this service is not running as usual: cancelled, or
- * late enough (`minutes`) that it would no longer count as on time. Past
- * punctuality then says nothing about today.
+ * Whether live data has this service late enough (`minutes`) that it would no
+ * longer count as on time. Past punctuality then says nothing about today. A
+ * cancelled journey is given no figures at all.
  */
 export function offToday(leg: Leg, minutes: number): boolean {
   if (!leg.transit) return false;
-  if (leg.cancelled) return true;
   return [leg.from, leg.to].some((place) => {
     const timing = stopTiming(place, leg.realTime);
     return timing.state === 'late' && timing.minutes >= minutes;
