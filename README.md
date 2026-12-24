@@ -228,6 +228,8 @@ pipeline/
   extract.sh               osmium -> route relations, ways, stations
   closure-log.sh           the history log's own branch, read and written
   closures.ts              DB InfraGO possessions + the history log
+  delay-propagation/       how delays spread, and the late-train model (Python)
+  delay-model.sh           that model's own branch and data, read and written
   coach.ts                 long-distance coach from the operators' GTFS
   logos.ts                 operator marks from Wikidata / Wikimedia Commons
   lib/railpath.ts          route a closure onto the track it closes
@@ -483,8 +485,8 @@ npm run build:logos             # download what the manifest names into public/l
 
 The closure log is refreshed on its own daily schedule rather than with the map,
 because a day missed is a day of the plan gone for good — see
-[`.github/workflows/closures.yml`](.github/workflows/closures.yml). It is the
-only job in this repository with `contents: write`, and it writes only the log, on a
+[`.github/workflows/closures.yml`](.github/workflows/closures.yml). It has
+`contents: write`, and it writes only the log, on a
 branch of its own (`closure-log`) because `main` takes pull requests only:
 
 ```bash
@@ -543,9 +545,13 @@ committed because the build runs with `contents: read` and cannot push, so
 anything it computed would be thrown away; a human refreshes them and commits
 the diff.
 
-`data/closure-log/` is the exception that is written by CI, by the one job
-that may, on the `closure-log` branch; the copy on `main` is what that branch
-started from. It is append-only and it is the archive: 4.6 MB seeded in
+Two jobs in CI may write, each to a branch of its own; the copy on `main` is
+what that branch started from. `data/likely-late.json`, which says how likely a
+train is to be late, is trained again twice a week on the `delay-model` branch
+([`pipeline/delay-propagation/`](pipeline/delay-propagation/README.md)). Nothing
+in the app uses it yet.
+
+`data/closure-log/` is the other, on the `closure-log` branch. It is append-only and it is the archive: 4.6 MB seeded in
 August 2026, 39 MB by December, one file per month. The closures the map *draws* are not committed at all —
 they change daily, they ride in the tiles, and the build reads them fresh.
 

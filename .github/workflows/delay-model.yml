@@ -1,0 +1,139 @@
+name: Refresh the late-train model
+
+# Trains the model in data/likely-late.json again on the newest year of delays
+# (docs/research/delay-propagation.md, "Keeping it up to date"). Twice a week:
+# weekly is what the tests say is enough, and this way one failed run costs
+# nothing.
+#
+# A new model is only published if it does about as well as the published one on
+# the newest week, which it was not trained on. The verdict of every run is
+# logged, a refused one opens an issue, and the published model stays.
+#
+# Like closures.yml this job writes to the repository, and only to places of its
+# own: the branch `delay-model` for the model and its log, and the release
+# `delay-model-data` for the tables it learns from (pipeline/delay-model.sh).
+
+on:
+  schedule:
+    # Off the hour, where GitHub delays scheduled runs the most, and after the
+    # archive has the last replies of the day before.
+    - cron: '37 4 * * 1,4'
+  workflow_dispatch:
+  # The Python steps have no place in ci.yml, whose jobs need none of this.
+  pull_request:
+    paths:
+      - '.github/workflows/delay-model.yml'
+      - 'pipeline/delay-propagation/**'
+
+concurrency:
+  group: delay-model-${{ github.event_name == 'pull_request' && github.ref || 'refresh' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+env:
+  UV_INDEX_STRATEGY: unsafe-best-match
+  STEPS: pipeline/delay-propagation
+
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Install what the steps need
+        run: |
+          uv venv --python 3.13 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" uv pip sync --require-hashes "$STEPS/requirements.txt"
+      - name: Test the steps on made-up months
+        working-directory: pipeline/delay-propagation
+        run: '"$RUNNER_TEMP/venv/bin/python" -m unittest test_steps'
+
+  refresh:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 240
+    permissions:
+      contents: write
+    env:
+      DELAY_CACHE: ${{ github.workspace }}/.work/delay-model
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/npm-install
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Install what the steps need
+        run: |
+          uv venv --python 3.13 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" uv pip sync --require-hashes "$STEPS/requirements.txt"
+
+      - name: Take up the model and the tables where the last run left them
+        run: bash pipeline/delay-model.sh pull
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # Minutes, or over an hour when a year has to be fetched from the archive.
+      - name: Get the newest delays
+        id: data
+        timeout-minutes: 200
+        run: '"$RUNNER_TEMP/venv/bin/python" "$STEPS/refresh.py" data'
+
+      # Also after a failure: the months that were finished need not be made again.
+      - name: Keep the tables
+        if: always() && steps.data.outcome != 'skipped'
+        run: bash pipeline/delay-model.sh store
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Train, and compare with the published model
+        id: model
+        run: '"$RUNNER_TEMP/venv/bin/python" "$STEPS/refresh.py" model --published data/likely-late.json'
+
+      - name: Check that the app reads the new model the same way
+        id: same
+        run: node --test --import tsx --test-name-pattern 'gives the answers' src/likely-late.test.ts
+
+      # A refused model leaves the published one in data/, so this then adds the verdict to the log.
+      - name: Publish
+        if: ${{ !cancelled() && steps.model.outcome != 'skipped' && steps.same.outcome != 'failure' }}
+        run: bash pipeline/delay-model.sh push
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+
+  # An old model still works, only worse every week, so nobody would notice.
+  alert:
+    needs: [test, refresh]
+    if: always() && github.event_name != 'pull_request' && needs.refresh.result != 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The late-train model was not refreshed
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.refresh.result }}
+        run: |
+          body="The refresh of the late-train model ended in \`$RESULT\`: $RUN
+
+          The published model stays as it is. The run says why. If the new model was refused, or there was too little new data to train one, so does the last line of data/likely-late-log.jsonl on the branch delay-model."
+          number=$(gh issue list --state open --author 'app/github-actions' --limit 100 \
+            --json number,title --jq 'map(select(.title == env.TITLE))[0].number // empty')
+          if [[ -n "$number" ]]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi
