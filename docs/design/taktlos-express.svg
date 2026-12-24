@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 286 64" width="572" height="128">
+  <title>Taktlos — Express</title>
+  <g fill="none" stroke-width="10" stroke-linecap="round">
+    <path stroke="#e30513" d="M5 19H19A12 12 0 0 0 27.485 15.485L37.97 5"/>
+    <path stroke="#014895" d="M5 36H38A12 12 0 0 0 46.485 32.485L59 19.97"/>
+    <path stroke="#00887d" d="M5 52H59"/>
+  </g>
+  <rect x="25" y="28.5" width="10" height="31" rx="5" fill="#fff" stroke="#1a1a1a" stroke-width="3"/>
+  <g transform="translate(84 10) scale(.9) skewX(-12)" fill="#1a1a1a" fill-rule="evenodd">
+    <path d="M-5 2H36L33 12H22V47H9V12H-5Z"/>
+    <path d="M30 14Q37 12 46 12Q62 12 62 25V47H51L50 44Q46 48 39 48Q28 48 28 38Q28 26 44 26H50Q50 21 44 21Q37 21 30 24ZM50 32H45Q40 32 40 36Q40 39 44 39Q50 39 50 33Z"/>
+    <path d="M67 0H79V25L90 13H104L88 29L103 47H88L79 34V47H67Z"/>
+    <path transform="translate(3 0)" d="M109 5H121V13H132L129 22H121V34Q121 38 125 38L130 37V46Q126 48 120 48Q109 48 109 37V22H104V13H109Z"/>
+    <path transform="translate(3 0)" d="M135 0H147V47H135Z"/>
+    <path transform="translate(3 0)" d="M151 30Q151 12 170 12T189 30T170 48T151 30ZM163 30Q163 39 170 39T177 30T170 21T163 30Z"/>
+    <path transform="translate(4 0)" d="M222 14L219 22Q213 20 208 20Q203 20 203 22Q203 24 211 26Q223 29 223 36Q223 48 205 48Q196 48 190 45L193 37Q199 40 205 40Q211 40 211 37Q211 35 203 33Q191 30 191 23Q191 12 208 12Q216 12 222 14Z"/>
+  </g>
+</svg>

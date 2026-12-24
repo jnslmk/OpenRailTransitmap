@@ -1,0 +1,292 @@
+/* Chrome uses the same palette as the map so the UI reads as part of the poster. */
+
+:root {
+  --ground: #f2f2f2;
+  --grey: #dadad9;
+  --ink: #1a1a1a;
+  --muted: #6b6b6b;
+  --accent: #014895;
+  --bike-colour: #3b5266;
+  --panel: #ffffff;
+  --space-sm: 4px;
+  --space-md: 8px;
+  --space-lg: 12px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-pill: 999px;
+  --text-support: 12px;
+  --text-control: 13px;
+  --text-body: 14px;
+  --target-touch: 44px;
+  --focus-ring: 2px solid var(--accent);
+  --delay-punctual: hsl(120 72% 33%);
+  --delay-slight: hsl(88 65% 33%);
+  --delay-late: hsl(36 88% 37%);
+  --delay-severe: hsl(4 75% 44%);
+  --cancelled-dark: #666666;
+  --cancelled-light: #949494;
+  --text-badge: 11px;
+  --text-heading: 16px;
+  --text-title: 18px;
+  --text-percentage: 26px;
+  --radius-band: 2px;
+  --radius-badge: 3px;
+  color-scheme: light;
+  font-family:
+    'Fira Sans',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* `display` on our own classes would otherwise beat the UA rule for [hidden]. */
+[hidden] {
+  display: none !important;
+}
+
+/* The parts we did not draw still carry the palette. */
+::selection {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--ink);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--grey) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--grey);
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+  background-clip: content-box;
+}
+:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--grey);
+  border-radius: var(--radius-md);
+  padding: var(--space-lg);
+}
+
+.sub {
+  margin: 0 0 6px;
+  font-size: var(--text-support);
+  color: var(--muted);
+  line-height: 1.4;
+}
+.meta {
+  margin: 0 0 10px;
+  font-size: var(--text-support);
+  color: var(--accent);
+  font-weight: 500;
+}
+.muted {
+  color: var(--muted);
+  font-size: var(--text-support);
+  margin: 4px 0 0;
+}
+
+.row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chip {
+  border: 1px solid var(--grey);
+  background: var(--panel);
+  border-radius: var(--radius-pill);
+  padding: var(--space-sm) 10px;
+  font: inherit;
+  font-size: var(--text-support);
+  cursor: pointer;
+  color: var(--ink);
+}
+.chip:hover {
+  border-color: var(--accent);
+}
+.chip.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--panel);
+}
+
+.search,
+.select {
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--grey);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  line-height: 1.25;
+  background: var(--panel);
+  color: var(--ink);
+}
+select.select {
+  appearance: none;
+  padding-right: 32px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b6b6b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6 -6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px 16px;
+  cursor: pointer;
+}
+select.select:hover {
+  border-color: var(--accent);
+}
+.search:focus,
+.select:focus {
+  outline: var(--focus-ring);
+  outline-offset: -1px;
+}
+
+.badge {
+  display: inline-block;
+  min-width: 30px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-badge);
+  color: var(--panel);
+  font-size: var(--text-badge);
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.badge.big {
+  min-width: 44px;
+  padding: 5px 9px;
+  font-size: var(--text-body);
+}
+
+/* The segmented control: the line, timetable and station panels. */
+.tabs {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--grey);
+  border-radius: var(--radius-sm);
+}
+.tab {
+  flex: 1;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: var(--text-control);
+  font-weight: 500;
+  color: color-mix(in srgb, var(--muted) 75%, var(--ink));
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-band);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+.tab.on {
+  background: var(--panel);
+  color: var(--ink);
+}
+.tab:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* The delay bands, as one bar the width of the whole timetable. Deliberately
+   not a fitted curve: the measured distribution is zero-inflated with a hard
+   floor at zero and a tail out to 291 minutes, so a bell curve drawn over it
+   would invent probability where there is none. */
+.punct-bands {
+  display: flex;
+  height: 10px;
+  margin: 0 0 6px;
+  border-radius: var(--radius-band);
+  overflow: hidden;
+  background: var(--grey);
+}
+.punct-band {
+  display: block;
+  height: 100%;
+  min-width: 1px;
+}
+
+/* Green through amber to red, matching the per-station ramp, with cancelled
+   pulled out of the scale entirely - it is a different kind of failure, not a
+   worse degree of lateness. Calibrated to clear WCAG 1.4.11 (>= 3:1) on both
+   #ffffff and #f2f2f2. */
+.punct-band-punctual {
+  background: var(--delay-punctual);
+}
+.punct-band-slight {
+  background: var(--delay-slight);
+}
+.punct-band-late {
+  background: var(--delay-late);
+}
+.punct-band-severe {
+  background: var(--delay-severe);
+}
+.punct-band-cancelled {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--cancelled-dark),
+    var(--cancelled-dark) 2px,
+    var(--cancelled-light) 2px,
+    var(--cancelled-light) 4px
+  );
+}
+
+.punct-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  margin: 4px 0 8px;
+  font-size: var(--text-support);
+}
+
+.punct-legend-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.punct-legend-item:last-child:has(.punct-band-cancelled) {
+  font-weight: 500;
+}
+.punct-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-band);
+  flex: 0 0 auto;
+}
+
+@media (pointer: coarse) {
+  .search,
+  .select,
+  .chip,
+  .tab {
+    min-height: var(--target-touch);
+  }
+  button.chip {
+    min-width: var(--target-touch);
+  }
+}

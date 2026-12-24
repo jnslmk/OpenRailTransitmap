@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Taktlos — Knapp vorbei and Fira Sans</title>
+    <link rel="stylesheet" href="taktlos.css" />
+  </head>
+  <body>
+    <main>
+      <nav><a href="index.html#identity">Design system</a> <span>Identity proposal</span></nav>
+      <header>
+        <h1><img src="taktlos-lockup.svg" alt="Taktlos" /></h1>
+        <p lang="de">Anschluss nicht ausgeschlossen.</p>
+      </header>
+
+      <section>
+        <h2 lang="de">Knapp vorbei</h2>
+        <p>
+          <strong>Twin bends is the selected symbol.</strong> Red turns away just before the stop.
+          Blue makes the same 45° turn just after it. The white bar tells you exactly which two
+          services meet.
+        </p>
+        <div class="marks">
+          <figure>
+            <img src="taktlos-miss.svg" alt="Short red branch, stop left of centre" />
+            <figcaption>Original</figcaption>
+            <div class="sizes">
+              <img src="taktlos-miss.svg" width="32" alt="32 px" />
+              <img src="taktlos-miss.svg" width="16" alt="16 px" />
+            </div>
+          </figure>
+          <figure class="pick">
+            <img src="taktlos-close.svg" alt="Matched bends either side of the stop" />
+            <figcaption>Twin bends</figcaption>
+            <div class="sizes">
+              <img src="taktlos-small.svg" width="32" alt="32 px, small drawing" />
+              <img src="taktlos-small.svg" width="16" alt="16 px, small drawing" />
+            </div>
+          </figure>
+          <figure>
+            <img src="taktlos-bypass.svg" alt="Only red turns away" />
+            <figcaption>Bypass</figcaption>
+            <div class="sizes">
+              <img src="taktlos-bypass.svg" width="32" alt="32 px" />
+              <img src="taktlos-bypass.svg" width="16" alt="16 px" />
+            </div>
+          </figure>
+          <figure>
+            <img src="taktlos-offset.svg" alt="Separate stop on red, one stop too early" />
+            <figcaption>Separate stops</figcaption>
+            <div class="sizes">
+              <img src="taktlos-offset.svg" width="32" alt="32 px" />
+              <img src="taktlos-offset.svg" width="16" alt="16 px" />
+            </div>
+          </figure>
+        </div>
+        <p class="note">The 32 and 16 px icons use a thicker outline for Twin bends.</p>
+        <details>
+          <summary>What changed from the original?</summary>
+          <p>
+            The original red stub leaves a lot of empty space above the blue bend. At a glance it
+            reads as a fork. The stop sits left of centre, which makes the gap to the heavy
+            lettering feel wider. At 32 px the white core holds up. At 16 px its 0.8 px outline
+            softens and the stop starts to disappear.
+          </p>
+          <p>
+            Twin bends moves the bar from x = 25 to 30 on a 64-unit grid. Both turns use a radius of
+            12. The outline drops from 3.2 to 3 units at large sizes. At 16 px a full pixel frames a
+            two-pixel white core. The red line still peels away in one ink. Bypass isolates that
+            gesture but loses the echo. Separate stops makes the near miss literal at the cost of a
+            second tiny symbol.
+          </p>
+          <p>
+            The original navy and ink fade into a dark surface. Use the reversed drawing there. The
+            name now sits closer to the symbol. The cuts in the T and t crossbars and the upper arm
+            of the k follow the route angle. The tagline carries the joke about timing. The mark
+            alone can only show a missed stop.
+          </p>
+        </details>
+        <div class="versions">
+          <figure>
+            <img src="taktlos-lockup.svg#journey" alt="Taktlos in orange, blue and green" />
+            <figcaption>Journey planner</figcaption>
+          </figure>
+          <figure>
+            <img src="taktlos-lockup.svg#mono" alt="Taktlos in black" />
+            <figcaption>One ink</figcaption>
+          </figure>
+          <figure class="reverse">
+            <img src="taktlos-lockup.svg#reverse" alt="Taktlos in white on dark ink" />
+            <figcaption>Reversed</figcaption>
+          </figure>
+        </div>
+        <p class="note">
+          Keep the network colours above for the primary logo. The planner colours already identify
+          journey legs.
+        </p>
+        <div class="files">
+          <a href="taktlos-lockup.svg">Lockup SVG</a>
+          <a href="taktlos-close.svg">Symbol SVG</a>
+          <a href="taktlos-small.svg">Small SVG</a>
+        </div>
+      </section>
+
+      <section>
+        <h2>Earlier Fira Sans specimen</h2>
+        <p>
+          IBM Plex Sans is the selected interface typeface. This specimen records the earlier
+          comparison.
+        </p>
+        <p><a href="type.html">Compare four wordmarks and three alternatives to Fira Sans</a></p>
+        <p>
+          Keep the drawn name. Use Bold for headings, Medium for controls and times, and Regular for
+          explanations. Tabular figures keep the clock steady when an estimate changes.
+        </p>
+        <div class="specimens">
+          <table>
+            <caption>
+              Departures
+              <small>Sample data</small>
+            </caption>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Line</th>
+                <th>Destination</th>
+                <th>Pl.</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>08:08</td>
+                <td><b>ICE 91</b></td>
+                <td>München Hbf<span>8 min late</span></td>
+                <td>11</td>
+              </tr>
+              <tr>
+                <td>08:11</td>
+                <td><b>RE 1</b></td>
+                <td>Düsseldorf Hbf</td>
+                <td>8</td>
+              </tr>
+              <tr>
+                <td>08:18</td>
+                <td><b>S 11</b></td>
+                <td>Köln Messe/Deutz</td>
+                <td>10</td>
+              </tr>
+              <tr>
+                <td>08:41</td>
+                <td><b>RB 48</b></td>
+                <td>Wuppertal-Oberbarmen</td>
+                <td>2</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="labels">
+            <h3>Map lettering <small>Type specimen</small></h3>
+            <div class="place">
+              <strong>Düsseldorf</strong>
+              <span>Düsseldorf-Bilk</span>
+              <small>Friedrichstraße</small>
+            </div>
+            <div class="scale"><span>14 px</span>Ä Ö Ü ä ö ü ß ẞ</div>
+            <div class="scale"><span>13 px</span>Bad Münster am Stein</div>
+            <div class="scale"><span>12 px</span>Gießen – Groß-Gerau</div>
+            <div class="scale"><span>11 px</span>Il1 O0 &nbsp; 0123456789</div>
+          </div>
+        </div>
+        <p class="note">
+          Reserve 11 px for short codes and secondary labels. Give station names 13–14 px in lists
+          and let them wrap. On the map, retain Regular for streets, Medium for stations and Bold
+          for cities.
+        </p>
+        <details>
+          <summary>Font files, licence and adoption cost</summary>
+          <p>
+            The app names Fira Sans in CSS. Without a local installation it falls back to the system
+            font. This specimen loads the project’s three original TTFs (version 4.203). The
+            <a href="../../pipeline/fonts/OFL.txt">SIL Open Font License 1.1</a> permits free
+            self-hosting. Include the licence and copyright notices with the files. See the
+            <a href="https://github.com/bBoxType/FiraSans">type designers’ repository</a> and the
+            <a href="../../README.md">project’s pinned source</a>.
+          </p>
+          <p>
+            <strong>About 110 KiB across three requests</strong> for a cold UI load if all weights
+            are used. The measured WOFF2 subsets weigh 36,532 bytes for Regular, 36,920 for Medium
+            and 39,304 for Bold. The full TTFs total 1,403,964 bytes. The lettering is SVG and needs
+            no display font.
+          </p>
+          <p>
+            The estimate uses FontTools 4.69.1 with default features plus <code>tnum</code>, name
+            IDs 13 and 14 retained, and U+0000–01FF, U+2000–20FF, U+1E9E and U+2192 as input. All
+            three weights include ÄÖÜäöüßẞ. HarfBuzz measured every tabular digit at 560 units per
+            1,000 in each weight. Apply <code>font-variant-numeric: tabular-nums</code>
+            to schedules and percentages. Keep system fallbacks for other scripts.
+          </p>
+          <p>
+            If adopted, serve WOFF2 with <code>font-display: swap</code>. Check the existing 600
+            styles, which resolve to Bold with this set, recheck phone line wraps and remeasure the
+            live train labels once Medium loads.
+          </p>
+          <p>
+            <strong>No new map payload</strong> for the current coverage.
+            <a href="../../pipeline/fonts.ts">The font pipeline</a> uses fontnik to generate 0–255,
+            256–511 and 8192–8447 for each weight.
+            <a href="../../src/style.ts">The map style</a> requests
+            <code>fonts/{fontstack}/{range}.pbf</code> as needed.
+            <a href="https://maplibre.org/maplibre-style-spec/glyphs/">MapLibre glyph ranges</a>
+            are independent of CSS. For capital ẞ (U+1E9E), add 7680–7935 and rebuild the glyphs.
+            That optional range measured 31–36 KiB gzip per requested weight. Lowercase ß is already
+            covered.
+          </p>
+        </details>
+      </section>
+      <footer>Taktlos is a proposal. Domain and trademark availability remain unverified.</footer>
+    </main>
+  </body>
+</html>

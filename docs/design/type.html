@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Taktlos — Twin bends and type</title>
+    <link rel="stylesheet" href="type.css" />
+  </head>
+  <body>
+    <main>
+      <nav><a href="taktlos.html">Knapp vorbei</a> <span>Taktlos identity study</span></nav>
+      <h1>Twin bends</h1>
+      <p>
+        Loop and IBM Plex Sans are selected. Try the other combinations on the departure board
+        below.
+      </p>
+      <fieldset>
+        <legend>Wordmark</legend>
+        <div class="choices lettering">
+          <label>
+            <span><input type="radio" name="mark" id="original" /> A &nbsp; Original</span>
+            <img src="taktlos-lockup.svg" alt="Taktlos with angled crossbars" />
+          </label>
+          <label>
+            <span><input type="radio" name="mark" id="loop" checked /> B &nbsp; Loop</span>
+            <img src="taktlos-loop.svg" alt="Lowercase taktlos with round ends" />
+          </label>
+          <label>
+            <span><input type="radio" name="mark" id="platform" /> C &nbsp; Platform</span>
+            <img src="taktlos-platform.svg" alt="TAKTLOS in narrow capitals" />
+          </label>
+          <label>
+            <span><input type="radio" name="mark" id="express" /> D &nbsp; Express</span>
+            <img src="taktlos-express.svg" alt="Taktlos in bold, slanted lettering" />
+          </label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Interface type</legend>
+        <div class="choices faces">
+          <label class="fira">
+            <span><input type="radio" name="face" id="fira" /> Fira Sans</span>
+            <strong>Düsseldorf Hbf</strong>
+            <span class="sample">Mönchengladbach Hbf <b>08:18</b></span>
+            <small>Il1 &nbsp; O0 &nbsp; ÄÖÜ &nbsp; Straße &nbsp; ẞ &nbsp; 0123456789</small>
+          </label>
+          <label class="plex">
+            <span><input type="radio" name="face" id="plex" checked /> IBM Plex Sans</span>
+            <strong>Düsseldorf Hbf</strong>
+            <span class="sample">Mönchengladbach Hbf <b>08:18</b></span>
+            <small>Il1 &nbsp; O0 &nbsp; ÄÖÜ &nbsp; Straße &nbsp; ẞ &nbsp; 0123456789</small>
+          </label>
+          <label class="atkinson">
+            <span><input type="radio" name="face" id="atkinson" /> Atkinson Hyperlegible Next</span>
+            <strong>Düsseldorf Hbf</strong>
+            <span class="sample">Mönchengladbach Hbf <b>08:18</b></span>
+            <small>Il1 &nbsp; O0 &nbsp; ÄÖÜ &nbsp; Straße &nbsp; ẞ &nbsp; 0123456789</small>
+          </label>
+          <label class="archivo">
+            <span><input type="radio" name="face" id="archivo" /> Archivo at 85% width</span>
+            <strong>Düsseldorf Hbf</strong>
+            <span class="sample">Mönchengladbach Hbf <b>08:18</b></span>
+            <small>Il1 &nbsp; O0 &nbsp; ÄÖÜ &nbsp; Straße &nbsp; ẞ &nbsp; 0123456789</small>
+          </label>
+        </div>
+      </fieldset>
+      <section class="pair" aria-label="Selected combination">
+        <div class="brand">
+          <img class="original" src="taktlos-lockup.svg" alt="Taktlos" />
+          <img class="loop" src="taktlos-loop.svg" alt="taktlos" />
+          <img class="platform" src="taktlos-platform.svg" alt="TAKTLOS" />
+          <img class="express" src="taktlos-express.svg" alt="Taktlos" />
+          <p lang="de">Anschluss nicht ausgeschlossen.</p>
+        </div>
+        <div class="board">
+          <h2>Köln Hbf <span>Sample departures</span></h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Line</th>
+                <th>Destination</th>
+                <th>Pl.</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>08:08</td>
+                <td><b>ICE 91</b></td>
+                <td>München Hbf<em>8 min late</em></td>
+                <td>11</td>
+              </tr>
+              <tr>
+                <td>08:11</td>
+                <td><b>RE 8</b></td>
+                <td>Mönchengladbach Hbf</td>
+                <td>8</td>
+              </tr>
+              <tr>
+                <td>08:18</td>
+                <td><b>S 11</b></td>
+                <td>Düsseldorf Flughafen Terminal</td>
+                <td>10</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <details>
+        <summary>Font measurements and sources</summary>
+        <p>
+          Each specimen uses an 18 px heading, 14 px destination and time, and 11 px detail line.
+          All four include ÄÖÜäöüßẞ and keep digits equally wide at a given weight with tabular
+          figures enabled.
+        </p>
+        <table class="cost">
+          <thead>
+            <tr>
+              <th>Source</th>
+              <th>UI files</th>
+              <th>Licence</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><a href="https://github.com/bBoxType/FiraSans">Fira Sans</a></td>
+              <td>110 KiB</td>
+              <td><a href="../../pipeline/fonts/OFL.txt">OFL</a></td>
+            </tr>
+            <tr>
+              <td><a href="https://github.com/IBM/plex">IBM Plex Sans</a></td>
+              <td>48 KiB</td>
+              <td><a href="type/industrial-OFL.txt">OFL</a></td>
+            </tr>
+            <tr>
+              <td>
+                <a href="https://github.com/googlefonts/atkinson-hyperlegible-next"
+                  >Atkinson Hyperlegible Next</a
+                >
+              </td>
+              <td>23 KiB</td>
+              <td><a href="type/atkinson-OFL.txt">OFL</a></td>
+            </tr>
+            <tr>
+              <td><a href="https://github.com/Omnibus-Type/Archivo">Archivo</a></td>
+              <td>43 KiB</td>
+              <td><a href="type/archivo-OFL.txt">OFL</a></td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          These are measured WOFF2 subsets for one family at a time. Fira uses three static weights.
+          Each alternative uses one variable file covering weights 400–700. This comparison page
+          reads the original Fira TTFs from the project. All four families allow free self-hosting
+          with their licence notices.
+        </p>
+        <p>
+          Keep the existing Fira Sans map labels for a UI trial. Changing the map also requires
+          static font files for each weight, fresh MapLibre glyph ranges and collision checks. The
+          German capital ẞ needs the 7680–7935 range. See the
+          <a href="type/README.md">font sources and build notes</a>.
+        </p>
+      </details>
+      <footer>
+        <a href="taktlos-lockup.svg">Original SVG</a>
+        <a href="taktlos-loop.svg">Loop SVG</a>
+        <a href="taktlos-platform.svg">Platform SVG</a>
+        <a href="taktlos-express.svg">Express SVG</a>
+      </footer>
+    </main>
+  </body>
+</html>

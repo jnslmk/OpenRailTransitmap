@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 268 64" width="536" height="128">
+  <title>Taktlos — Platform</title>
+  <g fill="none" stroke-width="10" stroke-linecap="round">
+    <path stroke="#e30513" d="M5 19H19A12 12 0 0 0 27.485 15.485L37.97 5"/>
+    <path stroke="#014895" d="M5 36H38A12 12 0 0 0 46.485 32.485L59 19.97"/>
+    <path stroke="#00887d" d="M5 52H59"/>
+  </g>
+  <rect x="25" y="28.5" width="10" height="31" rx="5" fill="#fff" stroke="#1a1a1a" stroke-width="3"/>
+  <g transform="translate(76 10) scale(.92)" fill="#1a1a1a" fill-rule="evenodd">
+    <path d="M0 0H27V8H18V47H9V8H0Z"/>
+    <path d="M23 47L33 0H45L55 47H45.5L44 38H33.5L32 47ZM35 30H42.5L39 9Z"/>
+    <path d="M59 0H68V20L78 0H88L76 22L89 47H78L70 30L68 34V47H59Z"/>
+    <path d="M90 0H117V8H108V47H99V8H90Z"/>
+    <path d="M122 0H131V39H146V47H122Z"/>
+    <path d="M149 13Q149 -.7 163 -.7T177 13V34Q177 47.7 163 47.7T149 34ZM158 13V34Q158 39.5 163 39.5T168 34V13Q168 7.5 163 7.5T158 13Z"/>
+    <path d="M208 14H199V12Q199 7.5 195 7.5T191 12Q191 15 195 18L202 23Q209 28 209 35Q209 47.7 195 47.7T181 35V32H190V35Q190 39.5 195 39.5T200 35Q200 32 196 29L188 23Q182 18.5 182 12Q182 -.7 195 -.7T208 12Z"/>
+  </g>
+</svg>

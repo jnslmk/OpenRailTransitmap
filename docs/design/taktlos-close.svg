@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Taktlos — Knapp vorbei, twin bends</title>
+  <g fill="none" stroke-width="10" stroke-linecap="round">
+    <path stroke="#e30513" d="M5 19H19A12 12 0 0 0 27.485 15.485L37.97 5"/>
+    <path stroke="#014895" d="M5 36H38A12 12 0 0 0 46.485 32.485L59 19.97"/>
+    <path stroke="#00887d" d="M5 52H59"/>
+  </g>
+  <rect x="25" y="28.5" width="10" height="31" rx="5" fill="#fff" stroke="#1a1a1a" stroke-width="3"/>
+</svg>

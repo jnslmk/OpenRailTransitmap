@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 269 64" width="538" height="128">
+  <title>Taktlos</title>
+  <style>
+    #journey:target .red { stroke: #d55e00 }
+    #journey:target .blue { stroke: #0072b2 }
+    #journey:target .teal { stroke: #009e73 }
+    #mono:target ~ .routes path { stroke: #1a1a1a }
+    #reverse:target ~ .routes path { stroke: #fff }
+    #reverse:target ~ rect { stroke: #fff; fill: #1a1a1a }
+    #reverse:target ~ .name { fill: #fff }
+  </style>
+  <g id="mono"/>
+  <g id="reverse"/>
+  <g id="journey" class="routes" fill="none" stroke-width="10" stroke-linecap="round">
+    <path class="red" stroke="#e30513" d="M5 19H19A12 12 0 0 0 27.485 15.485L37.97 5"/>
+    <path class="blue" stroke="#014895" d="M5 36H38A12 12 0 0 0 46.485 32.485L59 19.97"/>
+    <path class="teal" stroke="#00887d" d="M5 52H59"/>
+  </g>
+  <rect x="25" y="28.5" width="10" height="31" rx="5" fill="#fff" stroke="#1a1a1a" stroke-width="3"/>
+  <g class="name" fill="#1a1a1a" transform="translate(75 8) scale(.9)">
+    <path d="M1 4H39V9L35 13H25V48H14V13H1Z"/>
+    <path fill-rule="evenodd" d="M33 17q6-3 15-3 15 0 15 14v20h-9l-.6-4q-3 5-11 5-11 0-11-10.5Q31 27 48 27h5q0-5.5-6.5-5.5-6 0-11 2.5Zm20 16h-4q-8 0-8 4.8 0 4 4.7 4 7.3 0 7.3-7.3Z"/>
+    <path d="M69 2h10v25l12-12h10L86 30l16 18H90L79 34v14H69Z"/>
+    <g transform="translate(3 0)">
+      <path d="M107 7h10v8h10v4l-4 4h-6v13q0 4.5 4.5 4.5 2 0 4.5-1v8q-3 1.5-8 1.5-11 0-11-12V23h-5v-8h5Z"/>
+      <path d="M131 2h10v46h-10Z"/>
+      <path fill-rule="evenodd" d="M163 14a17.5 17.5 0 1 1 0 35 17.5 17.5 0 1 1 0-35Zm0 8q-7 0-7 9.5t7 9.5 7-9.5-7-9.5Z"/>
+      <path d="M210 16.5l-2.5 7q-5-2.2-10-2.2-4.5 0-4.5 2.5 0 2.2 7 3.8 12 2.5 12 10.6Q212 49 196.5 49q-8 0-14-3.2l2.7-7.3q5 3 11 3 5.3 0 5.3-2.7 0-2.1-7-3.8-11.5-2.5-11.5-10.5Q183 14 198 14q7 0 12 2.5Z"/>
+    </g>
+  </g>
+</svg>

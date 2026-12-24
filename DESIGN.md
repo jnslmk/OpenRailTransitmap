@@ -8,11 +8,33 @@ colors:
   muted: "#6b6b6b"
   accent: "#014895"
   panel: "#fff"
+  bike-colour: "#3b5266"
+  delay-punctual: "hsl(120 72% 33%)"
+  delay-slight: "hsl(88 65% 33%)"
+  delay-late: "hsl(36 88% 37%)"
+  delay-severe: "hsl(4 75% 44%)"
+  cancelled-dark: "#666666"
+  cancelled-light: "#949494"
 typography:
   body:
     fontFamily: "'Fira Sans', system-ui, -apple-system, 'Segoe UI', sans-serif"
     fontSize: "14px"
+  control:
+    fontSize: "13px"
+    fontWeight: 500
+  support:
+    fontSize: "12px"
+  badge:
+    fontSize: "11px"
+  heading:
+    fontSize: "16px"
+  title:
+    fontSize: "18px"
+  percentage:
+    fontSize: "26px"
 rounded:
+  band: "2px"
+  badge: "3px"
   sm: "4px"
   md: "6px"
   pill: "999px"
@@ -29,10 +51,15 @@ components:
     backgroundColor: "{colors.panel}"
     textColor: "{colors.ink}"
     rounded: "{rounded.sm}"
-    padding: "8px 10px"
+    padding: "7px 10px"
   chip:
     backgroundColor: "{colors.panel}"
     textColor: "{colors.ink}"
+    rounded: "{rounded.pill}"
+    padding: "4px 10px"
+  chip-selected:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.panel}"
     rounded: "{rounded.pill}"
     padding: "4px 10px"
   tab-active:
@@ -49,6 +76,16 @@ components:
 # Design System: OpenRailTransitmap
 
 ## Overview
+
+Open the [interactive guide](docs/design/index.html) locally to try the controls
+and compare the proposed identities. The guide reads the same
+[CSS tokens and components](src/design-system.css) as the map. The names and
+symbols in the guide are sketches. The app still uses OpenRailTransitmap.
+
+The app loads the system through [styles.css](src/styles.css). Keep reusable
+controls and their touch and focus states in the shared file. Keep map layout,
+sheet behaviour and overrides such as `.map-search .search` in the app file.
+Update the frontmatter here alongside changes to the shared values.
 
 **Creative North Star: "The Railway Workbench"**
 
@@ -75,6 +112,16 @@ The chrome palette is light and restrained; route and operator colours remain da
 - **Ink** ({colors.ink}): Primary text and high-contrast marks.
 - **Muted Text** ({colors.muted}): Secondary labels, supporting copy, and inactive navigation.
 - **White Panel** ({colors.panel}): Cards, inputs, active tabs, and panel surfaces.
+
+Use `--ink` for text and `--muted` for secondary text on white or map ground.
+Reserve `--grey` for separators and control surfaces. Use `--bike-colour` for
+cycling legs. A route badge gets its own contrasting text and background from
+the service palette.
+
+Use the four `--delay-*` colours in order for departures on the minute,
+1–5 minutes late, 6–15 minutes late and 16 or more minutes late. Use
+`--cancelled-dark` and `--cancelled-light` for the diagonal hatch. Keep the
+hatch visible at small sizes so a cancellation has a distinct texture.
 
 **The Chrome-Not-Route Rule.** Use the blue accent for interface state and focus; line, operator, punctuality, and construction colours communicate their own map or evidence data and are not a general-purpose UI palette.
 
@@ -122,9 +169,34 @@ The UI is flat and structural, not shadow-led. White surfaces are set against th
 
 ## Shapes
 
+Use `--space-sm` (4px) between a swatch and its label, `--space-md` (8px)
+between related controls and `--space-lg` (12px) inside a panel.
+Use `--radius-sm` for fields, `--radius-md` for panels and `--radius-pill`
+for filter chips. Preserve the tighter radii on badges and delay bands.
+
 Controls and cards use restrained, mostly small corners: inputs and outlined buttons use 4px; panels use 6px; filter chips are fully pill-shaped (999px). Tabs sit in a softly rounded segmented control. Borders are thin and functional; map stations, route strokes, and closure hatching retain their domain-specific geometry rather than being softened into generic UI shapes.
 
 ## Components
+
+### Shared styles and behaviour
+
+| Pattern | HTML and state | Interaction |
+| --- | --- | --- |
+| Search and select | Label an `input.search` or `select.select` by ID | Preserve native editing and keyboard selection. |
+| Mode filters | Group `button.chip` elements in `.row` | Toggle `.on` and `aria-pressed` together. Multiple modes can be active. |
+| Evidence views | Use `.tabs` with `button.tab` and linked tab panels | Keep `.on`, `aria-selected` and the single tab stop together. Left and Right cycle between views. Home and End select the first and last. |
+| Line identifier | Use `.badge` in a list and `.badge.big` for the selected service | Show the line number in text. Give the enclosing control an accessible name. |
+| Delay distribution | Pair `.punct-bands` with `.punct-legend` | Count all scheduled departures, including cancellations. Give every band a label and count or share. |
+
+Use `--text-body` for 14px body copy, `--text-control` for 13px tab labels
+and `--text-support` for 12px captions. Apply `--focus-ring` to keyboard focus
+and leave room for its offset. On coarse pointers the shared fields, tabs and
+chips use `--target-touch` for a 44px minimum height.
+
+Keep the line name visible while data loads. If coverage is missing, say which
+data is unavailable. If a request fails, offer Retry and return focus to a
+stable control when the retry button disappears. See the [inspector
+examples](docs/design/index.html#components) for each state.
 
 ### Buttons and controls
 Compact, familiar controls keep their labels visible. Outlined controls use a white surface, grey stroke, and blue interaction cue; the phone sheet's Expand action is a small blue-text button. Focus remains a visible 2px blue outline. Coarse-pointer controls retain at least a 44px target where implemented.
@@ -136,7 +208,7 @@ Filter chips are white, grey-outlined pills with dark text; hover shifts the bor
 Panels are white with a 1px grey border, 6px corners, and 12px internal padding. The inspector is a full-height white surface with a dividing edge; its fixed heading is separated from the independently scrolling evidence body.
 
 ### Inputs / Fields
-Search and select fields use white fill, 1px grey border, 4px corners, and 8px by 10px padding. Focus receives a 2px blue outline inset by 1px. Keep native input semantics and visible focus rather than replacing fields with decorative lookalikes.
+Search and select fields use white fill, a 1px grey border, 4px corners, 7px by 10px padding and a 36px minimum height. Selects reserve 32px on the right for the arrow. Focus receives a 2px blue outline inset by 1px. Keep native input semantics and visible focus.
 
 ### Navigation
 The floating search field and Plan button share the top left of the map. Focusing search opens browsing in the rail or phone sheet and searches stations, lines, and debounced Transitous places, with a sibling **Go** action on stations and places to fill the destination and open Plan. Plan restores the journey form. Keep the query and planner inputs mounted across switches.

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Taktlos — Knapp vorbei</title>
+  <style>
+    #journey:target .first { stroke: #d55e00 }
+    #journey:target .second { stroke: #0072b2 }
+    #journey:target .third { stroke: #009e73 }
+  </style>
+  <g id="journey" fill="none" stroke-width="10" stroke-linecap="round">
+    <path class="first" stroke="#e30513" d="M5 18H15A13 13 0 0 0 24.192 14.192L33.384 5"/>
+    <path class="second" stroke="#014895" d="M5 34H32A16 16 0 0 0 43.314 29.314L59 13.628"/>
+    <path class="third" stroke="#00887d" d="M5 50H59"/>
+  </g>
+  <rect x="20" y="27" width="10" height="30" rx="5" fill="#fff" stroke="#1a1a1a" stroke-width="3.2"/>
+</svg>
