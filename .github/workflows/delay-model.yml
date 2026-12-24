@@ -79,7 +79,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      # Minutes, or over an hour when a year has to be fetched from the archive.
+      # A minute or two, or about 25 when a year has to be fetched from the archive.
       - name: Get the newest delays
         id: data
         timeout-minutes: 200
