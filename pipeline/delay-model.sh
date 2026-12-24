@@ -10,7 +10,7 @@
 # `delay-model`, as the closure log does. The copy on `main` is the one the first run is
 # compared with.
 #
-# The tables the model learns from are about 250 MB, plus up to 600 MB of the current month's
+# The tables the model learns from are about 250 MB, plus up to 1.3 GB of the current month's
 # raw replies. That is too much for git, and the Actions cache is full of OSM extracts and
 # forgets after a week. So they are files of one release, `delay-model-data`. Losing them
 # costs an hour: `refresh.py data` gets everything from the archive again.

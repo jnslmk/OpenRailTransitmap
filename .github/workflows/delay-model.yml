@@ -92,12 +92,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      # Also if the tables could not be kept: the run still fails, but the model gets its refresh.
       - name: Train, and compare with the published model
         id: model
+        if: ${{ !cancelled() && steps.data.outcome == 'success' }}
         run: '"$RUNNER_TEMP/venv/bin/python" "$STEPS/refresh.py" model --published data/likely-late.json'
 
       - name: Check that the app reads the new model the same way
         id: same
+        if: ${{ !cancelled() && steps.model.outcome == 'success' }}
         run: node --test --import tsx --test-name-pattern 'gives the answers' src/likely-late.test.ts
 
       # A refused model leaves the published one in data/, so this then adds the verdict to the log.

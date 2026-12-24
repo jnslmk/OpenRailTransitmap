@@ -51,7 +51,7 @@ export interface LateInput {
   ride: number;
   /** Delays of this line's trains that left here in the same direction within 90 minutes. */
   here: readonly number[];
-  /** Delays of all trains that were due to leave here within the last 45 minutes. */
+  /** Delays of all trains that were due here within the last 45 minutes and have left. A train still waiting is left out. */
   around: readonly number[];
 }
 

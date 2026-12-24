@@ -337,7 +337,7 @@ The workflow [`delay-model.yml`](../../.github/workflows/delay-model.yml) does t
 
 **A new model is refused** if on the last week its loss is over 1% worse than the published model's, if it expects over 25% more or 20% fewer late trains than there were, if fewer than 75% of its warnings came true, or if its expected delay misses by more than DB's forecast. If the newest delays are more than 10 days old, nothing is trained, and an issue is opened as well. Every verdict goes into a log, so that a slow decline would show.
 
-**Where things live.** The model and its log are on a branch of their own, `delay-model`, because `main` takes pull requests only. The closure log works the same way. The tables it learns from are files of a release, `delay-model-data`: about 220 MB for the year, and up to 600 MB of raw replies for the current month. The Actions cache is not an option, since OSM extracts fill it already.
+**Where things live.** The model and its log are on a branch of their own, `delay-model`, because `main` takes pull requests only. The closure log works the same way. The tables it learns from are files of a release, `delay-model-data`: about 220 MB for the year, and up to 1.3 GB of raw replies for the current month (about 42 MB a day). The Actions cache is not an option, since OSM extracts fill it already.
 
 **How long it takes.** On a desktop with 16 threads, training and testing take a minute and the current month 2. The first run has to fetch a whole year: a month took 5 minutes, so a little over an hour, probably more on GitHub's smaller machines.
 
