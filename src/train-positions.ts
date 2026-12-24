@@ -17,6 +17,9 @@ const FEED_MODES = new Map<string, TrainMode>([
   ['HIGHSPEED_RAIL', 'longdistance'],
   ['NIGHT_RAIL', 'longdistance'],
   ['TRAM', 'tram'],
+  // Stadtbahn lines the map draws as trams. U-Bahn runs under this too, so only
+  // a vehicle that matches a drawn tram line is shown (`subway` below).
+  ['SUBWAY', 'tram'],
 ]);
 const MINUTE = 60_000;
 // A straight time-to-distance estimate becomes visibly misleading over long runs.
@@ -54,6 +57,7 @@ export interface Segment {
   label: string;
   routeShortName?: string;
   mode: TrainMode;
+  subway?: true;
   departure: number;
   arrival: number;
   from: Stop;
@@ -75,6 +79,8 @@ interface PositionDetails {
   label: string;
   routeShortName?: string;
   mode: TrainMode;
+  /** The feed calls it subway: show it only as a tram line the map draws. */
+  subway?: true;
   realTime: boolean;
   source?: 'vbn';
   fromStop: ReturnType<typeof stopLocation>;
@@ -156,6 +162,7 @@ export function readTrainRuns(segments: FeedTrainSegment[], precision = 5): Trai
         label: trip.displayName || trip.routeShortName || (mode === 'tram' ? 'Tram' : 'Train'),
         routeShortName: trip.routeShortName,
         mode,
+        ...(raw.mode === 'SUBWAY' ? { subway: true as const } : {}),
         departure,
         arrival,
         from: raw.from,
@@ -257,6 +264,7 @@ export function trainPositions(
         label: active.label,
         routeShortName: active.routeShortName,
         mode: active.mode,
+        ...(active.subway ? { subway: true as const } : {}),
         realTime: active.realTime,
         source: active.source,
         fromStop: stopLocation(active.from),
@@ -294,6 +302,7 @@ export function trainPositions(
           label: next.label,
           routeShortName: next.routeShortName,
           mode: next.mode,
+          ...(next.subway ? { subway: true as const } : {}),
           realTime: next.realTime,
           source: next.source,
           fromStop: stopLocation(next.from),

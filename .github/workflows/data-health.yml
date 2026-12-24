@@ -1,0 +1,87 @@
+name: Data health
+
+# Dead stop ids, live data lost between a source and Transitous, expired data
+# files (pipeline/data-health.ts). Nothing else notices these: no build fails
+# and the app shows timetable times without complaint.
+
+on:
+  schedule:
+    # Late morning in Germany, so there are vehicles to compare, and off the
+    # hour, where GitHub delays scheduled runs the most.
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: data-health
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.check.outputs.report }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/npm-install
+
+      - name: Check the data
+        id: check
+        # `bash` by name has pipefail, without which `tee` would hide a failure.
+        shell: bash
+        run: |
+          status=0
+          npx tsx pipeline/data-health.ts 2>&1 | tee health.log || status=$?
+          {
+            echo 'report<<END_OF_REPORT'
+            tail -n 60 health.log
+            echo 'END_OF_REPORT'
+          } >> "$GITHUB_OUTPUT"
+          exit $status
+
+  # One issue holds the latest report. Its body is rewritten daily, which mails
+  # nobody; a comment is added only when what is listed changes, and a run that
+  # finds nothing closes it.
+  issue:
+    needs: check
+    if: always() && needs.check.result != 'cancelled'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the report issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The data health check found problems
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.check.result }}
+          REPORT: ${{ needs.check.outputs.report }}
+        run: |
+          number=$(gh issue list --state open --author 'app/github-actions' --limit 100 \
+            --json number,title --jq 'map(select(.title == env.TITLE))[0].number // empty')
+          if [[ "$RESULT" == success ]]; then
+            if [[ -n "$number" ]]; then
+              gh issue close "$number" --comment "Nothing found: $RUN"
+            fi
+            exit 0
+          fi
+          printf -v body 'Latest run: %s\n\n```\n%s\n```\n' "$RUN" "${REPORT:-The check did not finish.}"
+          if [[ -z "$number" ]]; then
+            gh issue create --title "$TITLE" --body "$body"
+            exit 0
+          fi
+          # The problems without their counts, which move from day to day.
+          listed() { tr -d '\r' | grep '^- ' | sed 's/[0-9][0-9]*/N/g' | sort || true; }
+          before=$(gh issue view "$number" --json body --jq .body | listed)
+          after=$(listed <<< "$body")
+          gh issue edit "$number" --body "$body"
+          if [[ "$before" != "$after" ]]; then
+            gh issue comment "$number" --body "The list of problems changed: $RUN"
+          fi

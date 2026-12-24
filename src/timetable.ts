@@ -12,7 +12,7 @@
  * docs/live-data.md for what was measured and what this cannot see.
  */
 
-import { LiveDataError, request, trainNumber } from './live.ts';
+import { LiveDataError, requestAround, trainNumber } from './live.ts';
 import { refKey } from './search.ts';
 import type { Mode } from '../shared/lnvg.ts';
 
@@ -311,10 +311,9 @@ async function fetchEvents(
     realtimeMode: 'OFF',
     withAlerts: 'false',
   };
-  if (anchor.stopId) params.stopId = anchor.stopId;
-  const data = await request<{ stopTimes?: RawEvent[] }>(
-    '/stoptimes',
+  const data = await requestAround<{ stopTimes?: RawEvent[] }>(
     params,
+    anchor.stopId,
     signal,
     // v1 puts the train number where the line should be: every ICE 13 comes
     // back as an `ICE 791`, and nothing in the answer says which line it is.

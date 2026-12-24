@@ -12,7 +12,7 @@ import { CAPSULE_RISE, placeTrainLabels, type ScreenBox } from './train-capsule-
 import { noteTexts, t } from './strings.ts';
 import { askAboutTrain, type TrainWord } from './train-db.ts';
 import { trainLanePoint } from './train-lane.ts';
-import { NEUTRAL_TRAIN_COLOUR, type TrainBadge } from './train-line-style.ts';
+import { estimateNote, NEUTRAL_TRAIN_COLOUR, type TrainBadge } from './train-line-style.ts';
 import {
   TRAIN_MODES,
   fetchTrainRuns,
@@ -23,7 +23,7 @@ import {
 } from './train-positions.ts';
 import { createVbnFallback } from './vbn-live.ts';
 
-type ShownTrain = TrainPosition & { lineRef?: string };
+type ShownTrain = TrainPosition & { lineRef?: string; operator?: string };
 
 export const LIVE_TRAIN_CAPSULES = 'live-train-points';
 const CAPSULE_ANCHOR = 'live-train-anchor';
@@ -281,11 +281,12 @@ export function mountLiveTrains(
     candidates.sort((a, b) => Number(b.realTime) - Number(a.realTime));
     for (const train of candidates) {
       const badge = badgeFor(train);
-      if (!badge) continue;
+      // A subway that is no tram line here is a U-Bahn, which is not shown.
+      if (!badge || (train.subway && !badge.lineId)) continue;
       const lane = trainLanePoint(map, train.at, train.mode, badge.lineId ?? undefined);
       if (!lane) continue;
       const { at, matched } = lane;
-      shown.push({ ...train, lineRef: matched ? badge.ref : undefined });
+      shown.push({ ...train, lineRef: matched ? badge.ref : undefined, operator: badge.operator });
       const ref =
         train.mode === 'longdistance' || (badge.lineId && !matched) ? train.label : badge.ref;
       const properties = {
@@ -400,8 +401,7 @@ export function mountLiveTrains(
           ? 'Update unavailable. Showing the last estimate.'
           : 'Vehicle positions unavailable. Retrying…',
       );
-    else if (positions.some((position) => !position.realTime))
-      say('Hollow dots use timetable estimates.');
+    else if (positions.some((position) => !position.realTime)) say(estimateNote(positions));
     else if (positions.length) say('Estimates from live stop times', false);
     else if (
       cachedBounds &&

@@ -35,7 +35,7 @@
  * Debouncing the geocoder is the UI's job, because only the UI knows what a keystroke is.
  */
 
-import { request, trainNumber, LiveDataError } from './live.ts';
+import { deadStops, request, trainNumber, LiveDataError } from './live.ts';
 import { normaliseColour } from '../shared/lnvg.ts';
 
 export { LiveDataError };
@@ -862,10 +862,35 @@ export function bookingLink(itinerary: Itinerary): BookingLink | null {
 // The call
 // ---------------------------------------------------------------------------
 
+/** A stop whose id is gone is planned from where it is. */
+const endParam = (p: Place) =>
+  p.stopId && deadStops.has(p.stopId) ? `${p.lat},${p.lon}` : placeParam(p);
+
+/** `/plan`, asked again by position for each end whose stop id MOTIS does not know. */
+async function requestPlan(q: PlanQuery, signal: AbortSignal): Promise<RawPlanResponse> {
+  for (;;) {
+    try {
+      return await request<RawPlanResponse>('/plan', planParams(q), signal);
+    } catch (err) {
+      if (!(err instanceof LiveDataError && err.unknownStop)) throw err;
+      // It names the stop, or for a whole feed that is gone only the feed.
+      const feed = /unknown feed id \\?"([^"\\]+)/.exec(err.message)?.[1];
+      const dead = [q.from.stopId, q.to.stopId].filter(
+        (id): id is string =>
+          !!id &&
+          !deadStops.has(id) &&
+          (err.message.includes(id) || (!!feed && id.startsWith(`${feed}_`))),
+      );
+      if (!dead.length) throw err;
+      for (const id of dead) deadStops.add(id);
+    }
+  }
+}
+
 function planParams(q: PlanQuery): Record<string, string> {
   const params: Record<string, string> = {
-    fromPlace: placeParam(q.from),
-    toPlace: placeParam(q.to),
+    fromPlace: endParam(q.from),
+    toPlace: endParam(q.to),
     time: q.time.toISOString(),
     arriveBy: String(q.arriveBy),
     numItineraries: '10',
@@ -938,7 +963,7 @@ export async function plan(
   if (!refresh && hit && Date.now() - hit.completedAt < PLAN_CACHE_TTL) return copyOf(hit.result);
   planCache.delete(key);
 
-  const data = await request<RawPlanResponse>('/plan', planParams(q), signal);
+  const data = await requestPlan(q, signal);
   signal.throwIfAborted();
   const completedAt = Date.now();
 

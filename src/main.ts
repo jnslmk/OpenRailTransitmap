@@ -3772,10 +3772,16 @@ async function main() {
     const hasTrains = station.lines.some((l) => !['tram', 'subway', 'coach'].includes(l.mode));
     const lookBack = hasTrains && station.stopId.startsWith('de-');
     const at = { name: station.name, lon: station.at[0], lat: station.at[1] };
-    const board = (rows: Departure[]) =>
-      rows.length
-        ? rows.map((d) => departureRow(d, colourOf(d), station.name, scoreOf(d))).join('')
-        : `<p class="muted">${t().noDepartures}</p>`;
+    // `settled` once nobody else is still to be asked for live times.
+    const board = (rows: Departure[], settled = true) => {
+      if (!rows.length) return `<p class="muted">${t().noDepartures}</p>`;
+      // A cancellation is live news too.
+      const silent = settled && !rows.some((d) => d.realTime || d.cancelled);
+      return (
+        (silent ? `<p class="muted">${t().departuresNoLive}</p>` : '') +
+        rows.map((d) => departureRow(d, colourOf(d), station.name, scoreOf(d))).join('')
+      );
+    };
 
     const scheduleRefresh = () => {
       if (!lookBack || token !== liveToken || !container.isConnected) return;
@@ -3786,28 +3792,29 @@ async function main() {
     };
     if (!refresh) container.innerHTML = `<p class="muted">${t().loadingDepartures}</p>`;
 
-    fetchDepartures(station.stopId, controller.signal, 6, lookBack)
+    fetchDepartures(station.stopId, controller.signal, 6, lookBack, at)
       .then(async (departures) => {
         window.clearTimeout(timer);
         if (token !== liveToken) return; // superseded - the inspector has moved on
         // Built before marking anything "used": if a malformed entry makes
         // departureRow throw, this rejects and falls to .catch below instead
         // of crediting Transitous for a board that never actually rendered.
-        const paint = (rows: Departure[]) => {
-          container.innerHTML = board(rows);
+        const paint = (rows: Departure[], settled = true) => {
+          container.innerHTML = board(rows, settled);
           markLiveDataUsed();
           updateDepartureScores();
         };
         const fallback = lookBack ? boardRows(departures) : departures;
         // Keep showing the previous reconciled board while a refresh is in flight.
-        if (!refresh) paint(fallback);
+        // DB is still to be asked, except where this is a tram or U-Bahn board.
+        if (!refresh) paint(fallback, false);
         if (!departures.length && !hasTrains) {
           if (refresh) paint(fallback);
           return;
         }
         const rows = await liveBoard(departures, at, new Date(), hasTrains);
         if (token !== liveToken) return;
-        if (rows || refresh) paint(rows ?? fallback);
+        paint(rows ?? fallback);
         if (rows) markDbLiveUsed();
       })
       .catch(async (err: unknown) => {

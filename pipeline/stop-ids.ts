@@ -215,7 +215,7 @@ function parseCache(raw: unknown): CacheFile {
 // killed process - see saveCache) must not take the whole build down with
 // it. Worst case we lose a run's worth of memoisation and re-resolve within
 // budget; saveCache's atomic rename means this should be rare to begin with.
-function loadCache(path = CACHE_PATH): CacheFile {
+export function loadCache(path = CACHE_PATH): CacheFile {
   if (!existsSync(path)) return { version: RESOLVER_VERSION, stops: {} };
   try {
     return parseCache(JSON.parse(readFileSync(path, 'utf8')));
@@ -243,12 +243,12 @@ function dropStaleNegatives(cache: CacheFile): number {
   return dropped;
 }
 
-function saveCache(cache: Cache, path = CACHE_PATH): void {
+export function saveCache(cache: Cache, path = CACHE_PATH, version = RESOLVER_VERSION): void {
   const sorted: Cache = {};
   for (const key of Object.keys(cache).sort()) sorted[key] = cache[key];
   // JSON.stringify's pretty-printer puts one key per line, so a nightly
   // diff shows exactly which stations changed.
-  const body = JSON.stringify({ version: RESOLVER_VERSION, stops: sorted }, null, 2) + '\n';
+  const body = JSON.stringify({ version, stops: sorted }, null, 2) + '\n';
   // Write-then-rename: a process kill mid-write leaves the temp file
   // corrupt but never touches the committed cache, so a crash here can't
   // leave a truncated file for the next run's loadCache to trip over.
@@ -995,7 +995,12 @@ const AMBIGUOUS_REPROBE_CAP = 100;
 
 export async function resolveStopIds(
   stations: StationInput[],
-  opts: { budget?: number; cachePath?: string } = {},
+  opts: {
+    budget?: number;
+    cachePath?: string;
+    /** Stations whose cached id no longer exists; see stop-id-audit.ts. */
+    dead?: ReadonlySet<string>;
+  } = {},
 ): Promise<ResolveResult> {
   const budget = opts.budget ?? envBudget() ?? DEFAULT_BUDGET;
   const cachePath = opts.cachePath ?? CACHE_PATH;
@@ -1036,6 +1041,7 @@ export async function resolveStopIds(
   // reached the untried tail of the station list).
   const neverTried: StationInput[] = [];
   const retryAmbiguous: StationInput[] = [];
+  const retryDead: StationInput[] = [];
   for (const st of stations) {
     const existing = cache[st.id];
     if (existing === undefined) {
@@ -1047,6 +1053,7 @@ export async function resolveStopIds(
     } else {
       cachedN++;
       stopIds.set(st.id, existing);
+      if (opts.dead?.has(st.id)) retryDead.push(st);
     }
   }
 
@@ -1055,7 +1062,11 @@ export async function resolveStopIds(
     try {
       const result = await lookup(st);
       consecutiveErrors = 0;
-      if (result && 'id' in result) {
+      // A dead id is only ever replaced by another: it still tells the app
+      // that there is a stop here, to be asked for by position.
+      if (opts.dead?.has(st.id) && !(result && 'id' in result)) {
+        unresolved++;
+      } else if (result && 'id' in result) {
         cache[st.id] = result.id;
         stopIds.set(st.id, result.id);
         dirty = true;
@@ -1097,6 +1108,11 @@ export async function resolveStopIds(
   }
 
   for (const st of neverTried) {
+    if (breakerTripped || budgetUsed >= budget) break;
+    await attempt(st);
+  }
+
+  for (const st of retryDead) {
     if (breakerTripped || budgetUsed >= budget) break;
     await attempt(st);
   }
@@ -1171,5 +1187,30 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     `==> resolving stop ids for ${stations.length} stations (no budget cap unless STOP_ID_BUDGET is set)`,
   );
   const budget = envBudget() ?? Infinity;
-  await resolveStopIds(stations, { budget });
+  const { auditStopIds } = await import('./stop-id-audit.ts');
+  const cacheFile = loadCache();
+  const audit = await auditStopIds(Object.entries(cacheFile.stops));
+  for (const [id, stopId] of audit.repaired) cacheFile.stops[id] = stopId;
+  // A dead id of a station that is off the map has nothing left to say. Should
+  // the station come back, it is looked up like a new one.
+  const onMap = new Set(stations.map((st) => st.id));
+  // Only where the extract is the whole map: a region's lacks most stations.
+  const keys = Object.keys(cacheFile.stops);
+  const wholeMap = keys.filter((id) => onMap.has(id)).length > keys.length * 0.75;
+  let forgotten = 0;
+  for (const id of audit.dead.keys()) {
+    if (!wholeMap || onMap.has(id)) continue;
+    delete cacheFile.stops[id];
+    audit.dead.delete(id);
+    forgotten++;
+  }
+  // The version stays, so that stale negatives are still dropped below.
+  if (audit.repaired.size || forgotten) {
+    saveCache(cacheFile.stops, undefined, cacheFile.version);
+  }
+  console.log(
+    `==> stop ids: ${audit.repaired.size} repaired, ${forgotten} forgotten, ` +
+      `${audit.dead.size} to look up again`,
+  );
+  await resolveStopIds(stations, { budget, dead: new Set(audit.dead.keys()) });
 }

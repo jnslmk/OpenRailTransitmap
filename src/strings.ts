@@ -114,6 +114,7 @@ export interface Strings {
   dataDate: string;
   loadingDepartures: string;
   departuresUnavailable: string;
+  departuresNoLive: string;
   noDepartures: string;
   cancelled: string;
   departureUnconfirmed: string;
@@ -714,6 +715,7 @@ const STRINGS: Strings = {
     `Estimated: under ${threshold} min late in sampled live predictions, not a delay record.`,
   loadingDepartures: 'Loading departures…',
   departuresUnavailable: 'Departures unavailable right now',
+  departuresNoLive: 'Timetable times only, no live data.',
   noDepartures: 'No departures found',
   cancelled: 'Cancelled',
   departureUnconfirmed: 'Departure unconfirmed',

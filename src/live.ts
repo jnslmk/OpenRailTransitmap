@@ -70,6 +70,8 @@ const LINE_MODES: Record<string, Mode[]> = {
  * let it be loud.
  */
 export class LiveDataError extends Error {
+  /** MOTIS has no stop under an id it was given; its message names what it said. */
+  unknownStop = false;
   constructor(
     message: string,
     readonly reason: LiveDataReason = 'other',
@@ -87,11 +89,29 @@ export type LiveDataReason = 'unreachable' | 'rate-limit' | 'out-of-range' | 'se
 const OUTSIDE_WINDOW =
   /outside of loaded timetable window \[(\d{4}-\d{2}-\d{2}) [\d:]+, (\d{4}-\d{2}-\d{2}) [\d:]+\[/;
 
+/** How `/stoptimes` and `/plan` say that they do not know a stop. */
+const UNKNOWN_STOP = /stop_found=false|Could not find timetable location|unknown feed id/;
+
+/**
+ * Ids found to be gone during this visit, so they are asked for by position
+ * straight away. Stop ids are resolved ahead of time and feeds rename them.
+ */
+export const deadStops = new Set<string>();
+
+/** How far around a station to look once its id no longer finds it. */
+const POSITION_RADIUS_M = 200;
+
 async function responseError(path: string, res: Response): Promise<LiveDataError> {
   const message = `${path} responded ${res.status}`;
   if (res.status === 429) return new LiveDataError(message, 'rate-limit');
   if (res.status >= 500) return new LiveDataError(message, 'server');
-  const window = res.status === 400 && OUTSIDE_WINDOW.exec(await res.text().catch(() => ''));
+  const body = await res.text().catch(() => '');
+  if (res.status === 404 && UNKNOWN_STOP.test(body)) {
+    const error = new LiveDataError(`${message}: ${body}`);
+    error.unknownStop = true;
+    return error;
+  }
+  const window = res.status === 400 && OUTSIDE_WINDOW.exec(body);
   if (!window) return new LiveDataError(message);
   // The window ends at midnight, before the day it names.
   const last = new Date(Date.parse(`${window[2]}T00:00:00Z`) - 86_400_000);
@@ -290,18 +310,59 @@ export function departureUnconfirmed(
   return !departure.departureObserved && time !== null && +time < now;
 }
 
+/**
+ * `/stoptimes` around a position, naming the stop while MOTIS knows its id. A
+ * position does not make up for an id of a feed that is gone.
+ */
+export async function requestAround<T>(
+  around: Record<string, string>,
+  stopId: string | undefined,
+  signal: AbortSignal,
+  version: 'v1' | 'v6',
+): Promise<T> {
+  if (stopId && !deadStops.has(stopId)) {
+    try {
+      return await request<T>('/stoptimes', { ...around, stopId }, signal, version);
+    } catch (err) {
+      if (!(err instanceof LiveDataError && err.unknownStop)) throw err;
+      deadStops.add(stopId);
+    }
+  }
+  return request<T>('/stoptimes', around, signal, version);
+}
+
+/** `/stoptimes` by id, or by the station's position where the id is gone. */
+async function stopTimes(
+  stopId: string,
+  at: { lat: number; lon: number } | undefined,
+  params: Record<string, string>,
+  signal: AbortSignal,
+): Promise<RawStopTimesResponse> {
+  if (!at || !deadStops.has(stopId)) {
+    try {
+      return await request<RawStopTimesResponse>('/stoptimes', { stopId, ...params }, signal);
+    } catch (err) {
+      if (!at || !(err instanceof LiveDataError && err.unknownStop)) throw err;
+      deadStops.add(stopId);
+    }
+  }
+  const around = { center: `${at.lat},${at.lon}`, radius: String(POSITION_RADIUS_M) };
+  return request<RawStopTimesResponse>('/stoptimes', { ...around, ...params }, signal);
+}
+
 /** Next `n` rail departures, optionally with recent trains for DB reconciliation. */
 export async function fetchDepartures(
   stopId: string,
   signal: AbortSignal,
   n = 6,
   lookBack = false,
+  at?: { lat: number; lon: number },
 ): Promise<Departure[]> {
   const now = Date.now();
-  const data = await request<RawStopTimesResponse>(
-    '/stoptimes',
+  const data = await stopTimes(
+    stopId,
+    at,
     {
-      stopId,
       n: String(lookBack ? n + 24 : n),
       mode: RAIL_REQUEST_MODES,
       ...(lookBack ? { time: new Date(now - DEPARTURE_LOOKBACK_MS).toISOString() } : {}),

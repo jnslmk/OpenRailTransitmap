@@ -15,7 +15,7 @@
 import type { Mode } from '../shared/lnvg.ts';
 import { disruptionsOf, expectedAt } from './db-live.ts';
 import { dbTime, matchTrain, platformMoved, trainsAt } from './iris.ts';
-import { request } from './live.ts';
+import { request, requestAround } from './live.ts';
 import {
   REQUEST_MODES,
   isSameService,
@@ -202,8 +202,12 @@ export async function fetchBoardLive(
     realtimeMode: 'REALTIME_ANNOTATION_ONLY',
     withAlerts: 'false',
   };
-  if (stop.stopId) params.stopId = stop.stopId;
-  const data = await request<{ stopTimes?: RawLiveEvent[] }>('/stoptimes', params, signal, 'v6');
+  const data = await requestAround<{ stopTimes?: RawLiveEvent[] }>(
+    params,
+    stop.stopId,
+    signal,
+    'v6',
+  );
   return matchBoard(line, board, data.stopTimes ?? []);
 }
 

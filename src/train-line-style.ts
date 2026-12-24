@@ -8,6 +8,7 @@ interface MapLine {
   ref: string;
   mode: Mode;
   colour: string;
+  operator?: string;
 }
 
 interface MapStop {
@@ -22,6 +23,7 @@ export interface TrainBadge {
   ref: string;
   colour: string;
   lineId?: string;
+  operator?: string;
   minZoom: number;
 }
 
@@ -38,6 +40,32 @@ const stopKey = (id: string | undefined) => id?.replace(/_G$/, '') ?? '';
 const shortRef = (label: string) => label.replace(/\s*\([^()]+\)\s*$/, '').trim();
 const intercityProduct = (ref: string) =>
   /^(ICE|ECE|IC|EC|RJX?|TGV|NJ|EN)(?=\s*\d|$)/i.exec(ref)?.[1].toUpperCase();
+
+/** Too few vehicles say nothing about an operator's live data. */
+const SILENT_MIN = 3;
+
+/** What to say when some or all of the dots are only the timetable. */
+export function estimateNote(shown: { realTime: boolean; operator?: string }[]): string {
+  if (shown.every((train) => !train.realTime))
+    return 'No live data here. Dots are timetable estimates.';
+  const operators = new Map<string, { n: number; live: boolean }>();
+  for (const { operator, realTime } of shown) {
+    if (!operator) continue;
+    const seen = operators.get(operator) ?? { n: 0, live: false };
+    operators.set(operator, { n: seen.n + 1, live: seen.live || realTime });
+  }
+  const silent = [...operators]
+    .filter(([, { n, live }]) => n >= SILENT_MIN && !live)
+    .map(([name]) => name);
+  if (!silent.length) return 'Hollow dots use timetable estimates.';
+  // OSM lists several operators of one line with semicolons.
+  const names =
+    silent
+      .slice(0, 2)
+      .map((name) => name.split(';').join(' / '))
+      .join(', ') + (silent.length > 2 ? ' and others' : '');
+  return `No live data for ${names} here. Hollow dots are timetable estimates.`;
+}
 
 export function trainBadgeLookup(lines: MapLine[], stations: MapStop[]) {
   const linesByStopId = new Map<string, Set<string>>();
@@ -116,6 +144,7 @@ export function trainBadgeLookup(lines: MapLine[], stations: MapStop[]) {
         (line && stopZoomByLine.get(line.id)) ??
         STOP_TIER_BY_RANK[DEFAULT_STOP_RANK[train.mode]].mark,
       ...(line ? { lineId: line.id } : {}),
+      ...(line?.operator ? { operator: line.operator } : {}),
     };
   };
 }
