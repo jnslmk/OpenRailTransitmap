@@ -1,4 +1,4 @@
-# <img src="public/logo.svg" alt="Taktlos" width="275" height="64" />
+# <img src="public/logo.svg" alt="Taktlos" width="260" height="67" />
 
 *Anschluss nicht ausgeschlossen.* (Formerly OpenRailTransitmap.)
 

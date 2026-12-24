@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 0 260 67" width="520" height="134">
+  <title>Taktlos — Umstieg</title>
+  <g fill="none" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#e30513">
+      <path d="M16 5v46a11 11 0 0 0 11 11h2"/>
+      <path d="M4 26h59a8 8 0 0 1 8 8v20a8 8 0 0 0 8 8h16V5"/>
+      <path d="M95 54l25.36-25.36A9 9 0 0 1 126.73 26H156M106 43l16 19"/>
+      <circle cx="53" cy="44" r="18"/>
+    </g>
+    <g stroke="#014895">
+      <path d="M141 5v45a12 12 0 0 0 12 12h92a9 9 0 0 0 0-18h-5a9 9 0 0 1 0-18h14"/>
+      <path d="M170 5v57"/>
+      <circle cx="203" cy="44" r="18"/>
+    </g>
+  </g>
+  <rect x="135.5" y="15.5" width="11" height="21" rx="5.5" fill="#fff" stroke="#1a1a1a" stroke-width="2.6"/>
+</svg>

@@ -985,7 +985,7 @@ function buildSidebar() {
   const logo = el('img');
   logo.src = 'logo.svg';
   logo.alt = 'Taktlos';
-  logo.width = 138;
+  logo.width = 124;
   logo.height = 32;
   brand.appendChild(logo);
   root.appendChild(brand);
