@@ -23,6 +23,16 @@ import {
   type StationScore,
 } from './punctuality.ts';
 import type { ChromeMode, Evidence, Tab, ViewState } from './state.ts';
+import {
+  SHEET_COLLAPSE_BELOW,
+  SHEET_DRAG_SLOP,
+  SHEET_KEY_STEP,
+  isSheetTallHeight,
+  sheetDefaultHeight,
+  sheetHeightAt,
+  sheetMax,
+  sheetSettledHeight,
+} from './sheet.ts';
 import { stopTimetable } from './timetable-view.ts';
 import { renderPlanner, type PlannerHost } from './planner.ts';
 import { geocode, type Place } from './routing.ts';
@@ -69,6 +79,8 @@ export interface ChromeOptions {
   onZoom: (step: 1 | -1) => void;
   /** Ask for a different sheet size: peek, working, reading or map-only. */
   onSheetMode: (mode: ChromeMode) => void;
+  /** The reader dragged the phone sheet to a custom height without changing mode. */
+  onSheetResize?: () => void;
   /** Back from map-only to the size the sheet had before. */
   onRestore: () => void;
   onSelect: (lineId: string, stationName?: string) => void;
@@ -256,20 +268,63 @@ function syncChrome() {
 // Sheet controls
 //
 // On a phone the workspace and the inspector share one content slot under the
-// map, and these controls are the only part of it that stays put: a handle that
-// folds the slot to a summary and a button that takes it to reading size. A
-// drag down from the fold leaves just the grabber, to drag the sheet back by.
-// Mounted once, outside the sidebar, so a fold never redraws what it folds.
+// map, and this handle is the only part of it that stays put: dragging tracks
+// the pointer continuously to any height without snapping to fixed stops, and
+// dragging below the floor collapses the sheet away. Mounted once, outside the
+// sidebar, so resizing never redraws what it holds.
 // ---------------------------------------------------------------------------
 
 let handleEl: HTMLButtonElement | null = null;
-let expandEl: HTMLButtonElement | null = null;
+/** The sheet height the reader dragged to, remembered while open/reopened. */
+let preferredSheetHeight: number | null = null;
+
+function sheetViewportHeight(): number {
+  return window.visualViewport?.height ?? window.innerHeight;
+}
+
+function sheetMaxHeight(): number {
+  const controls = document.querySelector<HTMLElement>('.sheet-controls');
+  return sheetMax(sheetViewportHeight(), controls?.getBoundingClientRect().height || 44);
+}
+
+function currentSheetHeight(): number {
+  const detail = document.getElementById('detail');
+  const sidebar = document.getElementById('sidebar');
+  const panel = detail?.classList.contains('open') ? detail : sidebar;
+  if (!panel) return 0;
+  return Math.round(panel.getBoundingClientRect().height);
+}
+
+function applySheetHeight(height: number | null) {
+  const style = document.body.style;
+  if (height === null) {
+    style.removeProperty('--sheet-h');
+    document.body.classList.toggle('sheet-tall', opts?.state.chrome === 'expanded');
+  } else {
+    style.setProperty('--sheet-h', `${height}px`);
+    document.body.classList.toggle('sheet-tall', isSheetTallHeight(height, sheetViewportHeight()));
+  }
+}
+
+/** Whether the phone sheet currently covers enough of the map to crowd route framing. */
+export function isPhoneSheetTall(): boolean {
+  if (!window.matchMedia('(max-width: 820px) and (min-height: 501px)').matches) return false;
+  if (opts.state.chrome === 'expanded') return true;
+  if (opts.state.chrome === 'peek' || opts.state.chrome === 'hidden') return false;
+  return isSheetTallHeight(currentSheetHeight(), sheetViewportHeight());
+}
+
+/** Drop a custom dragged height so the sheet returns to its working default. */
+export function resetSheetHeight() {
+  preferredSheetHeight = null;
+  applySheetHeight(null);
+}
 
 function mountSheetControls() {
   const host = document.querySelector<HTMLElement>('.sheet-controls');
   if (!host || host.dataset.mounted) return;
   host.dataset.mounted = '1';
-  host.append(sheetHandle(), sheetExpand());
+  host.append(sheetHandle());
   syncSheetHandle(opts.state.chrome);
 }
 
@@ -277,80 +332,180 @@ function sheetHandle(): HTMLElement {
   const btn = el('button', 'sheet-handle');
   btn.type = 'button';
 
-  // Dragging must not be the only way to any size: the arrows step the same way.
-  const step = (by: number) => {
-    const modes: ChromeMode[] = ['hidden', 'peek', 'full', 'expanded'];
-    const index = modes.indexOf(opts.state.chrome);
-    opts.onSheetMode(modes[Math.max(0, Math.min(3, index + by))]);
+  let drag: {
+    pointer: number;
+    startY: number;
+    startHeight: number;
+    startChrome: ChromeMode;
+    lastHeight: number;
+    moved: boolean;
+  } | null = null;
+  let suppressClick = false;
+
+  const commitHeight = (height: number) => {
+    const max = sheetMaxHeight();
+    const settled = sheetSettledHeight(height, max);
+    if (settled === null) {
+      applySheetHeight(null);
+      opts.onSheetMode('peek');
+      return;
+    }
+    preferredSheetHeight = settled;
+    applySheetHeight(settled);
+    if (opts.state.chrome !== 'full') opts.onSheetMode('full');
+    else {
+      opts.onSheetResize?.();
+      syncSheetSummary();
+    }
   };
-  // A drag on the handle is the gesture people try before they try a tap, so
-  // both work; `dragged` keeps the pointerup from also firing the click.
-  let startY = 0;
-  let dragged = false;
 
   btn.addEventListener('pointerdown', (e) => {
-    startY = e.clientY;
-    dragged = false;
-    // Without capture the pointerup lands on whatever the drag ended over.
+    if (e.button !== 0 || !e.isPrimary || drag) return;
+    e.preventDefault();
     btn.setPointerCapture(e.pointerId);
+    const startHeight =
+      opts.state.chrome === 'peek' || opts.state.chrome === 'hidden' ? 0 : currentSheetHeight();
+    drag = {
+      pointer: e.pointerId,
+      startY: e.clientY,
+      startHeight,
+      startChrome: opts.state.chrome,
+      lastHeight: startHeight,
+      moved: false,
+    };
+    suppressClick = false;
   });
-  btn.addEventListener('pointerup', (e) => {
-    const dy = e.clientY - startY;
-    if (Math.abs(dy) < 24) return;
-    dragged = true;
-    // Up asks for more room, down for less: the gesture names the direction,
-    // so the sheet takes the nearest state that way.
-    step(dy < 0 ? 1 : -1);
+
+  btn.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.pointer) return;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.abs(dy) < SHEET_DRAG_SLOP) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      document.body.classList.add('sheet-dragging');
+    }
+    const max = sheetMaxHeight();
+    const next = sheetHeightAt(drag.startHeight - dy, max);
+    drag.lastHeight = next;
+    if (next > 0) {
+      document.body.classList.remove('sheet-collapsed', 'chrome-hidden', 'sheet-expanded');
+    }
+    applySheetHeight(next);
   });
+
+  const endDrag = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.pointer) return;
+    const finished = drag;
+    drag = null;
+    document.body.classList.remove('sheet-dragging');
+    if (!finished.moved) return;
+    suppressClick = true;
+
+    const dy = e.clientY - finished.startY;
+    if (finished.startChrome === 'peek' && dy >= 24) {
+      applySheetHeight(null);
+      opts.onSheetMode('hidden');
+      return;
+    }
+    if (finished.startChrome === 'hidden' && finished.lastHeight < SHEET_COLLAPSE_BELOW) {
+      applySheetHeight(null);
+      document.body.classList.add('chrome-hidden');
+      opts.onSheetResize?.();
+      syncSheetSummary();
+      return;
+    }
+    const settled = sheetSettledHeight(finished.lastHeight, sheetMaxHeight());
+    if (settled === null) {
+      // Preserve the open height from before the collapse so reopening restores it.
+      if (finished.startHeight >= SHEET_COLLAPSE_BELOW) {
+        preferredSheetHeight = finished.startHeight;
+      }
+      applySheetHeight(null);
+      if (opts.state.chrome === 'peek') {
+        document.body.classList.add('sheet-collapsed');
+        opts.onSheetResize?.();
+        syncSheetSummary();
+      } else {
+        opts.onSheetMode('peek');
+      }
+    } else {
+      preferredSheetHeight = settled;
+      applySheetHeight(settled);
+      if (opts.state.chrome !== 'full') opts.onSheetMode('full');
+      else {
+        opts.onSheetResize?.();
+        syncSheetSummary();
+      }
+    }
+  };
+  btn.addEventListener('pointerup', endDrag);
+  btn.addEventListener('pointercancel', endDrag);
+  btn.addEventListener('lostpointercapture', endDrag);
+
   btn.addEventListener('keydown', (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key === 'ArrowUp') step(1);
-    else if (e.key === 'ArrowDown') step(-1);
-    else return;
+    const max = sheetMaxHeight();
+    if (e.key === 'ArrowUp') {
+      if (opts.state.chrome === 'hidden') opts.onSheetMode('peek');
+      else if (opts.state.chrome === 'peek') {
+        commitHeight(preferredSheetHeight ?? sheetDefaultHeight(sheetViewportHeight(), max));
+      } else {
+        commitHeight(Math.min(max, currentSheetHeight() + SHEET_KEY_STEP));
+      }
+    } else if (e.key === 'ArrowDown') {
+      if (opts.state.chrome === 'hidden') return;
+      if (opts.state.chrome === 'peek') opts.onSheetMode('hidden');
+      else commitHeight(currentSheetHeight() - SHEET_KEY_STEP);
+    } else if (e.key === 'Home') {
+      if (opts.state.chrome === 'hidden') return;
+      opts.onSheetMode(opts.state.chrome === 'peek' ? 'hidden' : 'peek');
+    } else if (e.key === 'End') {
+      commitHeight(max);
+    } else return;
     e.preventDefault();
   });
+
   btn.onclick = (e) => {
     // A keyboard click has no pointer travel to discount.
-    if (dragged && e.detail !== 0) return;
+    if (suppressClick && e.detail !== 0) {
+      suppressClick = false;
+      return;
+    }
+    suppressClick = false;
     if (opts.state.chrome === 'hidden') opts.onRestore();
-    else opts.onSheetMode(opts.state.chrome === 'full' ? 'peek' : 'full');
+    else opts.onSheetMode(opts.state.chrome === 'peek' ? 'full' : 'peek');
   };
 
-  btn.append(el('span', 'grabber'), el('span', 'sheet-label'));
+  const grabber = el('span', 'grabber');
+  grabber.setAttribute('aria-hidden', 'true');
+  btn.append(grabber, el('span', 'sheet-label'));
   handleEl = btn;
   return btn;
 }
 
-/** The explicit way between working and reading size, beside the handle. */
-function sheetExpand(): HTMLElement {
-  const btn = el('button', 'sheet-expand');
-  btn.type = 'button';
-  btn.onclick = () => opts.onSheetMode(opts.state.chrome === 'expanded' ? 'full' : 'expanded');
-  expandEl = btn;
-  return btn;
-}
-
 /**
- * Update the sheet controls in place; redrawing the sheet for a fold is
+ * Update the sheet controls in place; redrawing the sheet for a resize is
  * wasteful, and on the narrow layout it is the one thing that must never
  * flicker.
  */
 export function syncSheetHandle(mode: ChromeMode) {
-  const s = t();
-  if (expandEl) {
-    if (mode === 'expanded' && document.activeElement === expandEl)
-      handleEl?.focus({ preventScroll: true });
-    expandEl.hidden = mode === 'expanded';
-    expandEl.textContent = s.expandReading;
+  if (!opts) return;
+  if (mode === 'full' && preferredSheetHeight !== null) {
+    const clamped = Math.min(
+      sheetMaxHeight(),
+      Math.max(SHEET_COLLAPSE_BELOW, preferredSheetHeight),
+    );
+    applySheetHeight(clamped);
+  } else {
+    applySheetHeight(null);
   }
   syncSheetSummary();
   syncWorkspaceLayout();
 }
 
 /**
- * What the slot is showing, as the handle's visible label and as half of its
- * accessible name - the other half being what tapping it will do, so a screen
- * reader hears both what is folded away and how to open it.
+ * Accessible name for the handle, plus the compact selection title shown only
+ * when a selected line or station is peeked down to the grabber.
  */
 function syncSheetSummary() {
   if (!handleEl) return;
@@ -359,18 +514,21 @@ function syncSheetSummary() {
   const trip = from && to ? `${from.name} → ${to.name}` : s.sheetPlan;
   const summary = inspectorTitle ?? (opts.state.tab === 'plan' ? trip : s.panelPeek);
   const folded = opts.state.chrome === 'peek' || opts.state.chrome === 'hidden';
-  const action =
-    opts.state.chrome === 'expanded' ? s.halfSheet : folded ? s.expandPanel : s.minimizePanel;
+  const action = folded ? s.expandPanel : s.minimizePanel;
   const text = handleEl.querySelector('.sheet-label');
   if (text) {
     text.replaceChildren();
     const line = opts.state.selected ? opts.byId.get(opts.state.selected) : undefined;
-    if (opts.state.chrome === 'peek' && line && inspectorTitle) {
-      const badge = el('span', 'badge sheet-badge', line.ref);
-      badge.style.background = line.colour;
-      badge.style.color = textOn(line.colour);
-      text.append(badge, document.createTextNode(` ${summary}`));
-    } else text.textContent = opts.state.chrome === 'peek' ? summary : action;
+    if (opts.state.chrome === 'peek' && inspectorTitle) {
+      if (line) {
+        const badge = el('span', 'badge sheet-badge', line.ref);
+        badge.style.background = line.colour;
+        badge.style.color = textOn(line.colour);
+        text.append(badge, document.createTextNode(` ${summary}`));
+      } else {
+        text.textContent = summary;
+      }
+    }
   }
   handleEl.title = action;
   handleEl.setAttribute('aria-label', `${summary} \u2014 ${action}`);
@@ -1267,25 +1425,37 @@ function buildStamp(): string {
 function buildFooter(): HTMLElement {
   const s = t();
   const { registry } = opts;
-  const footer = el('footer', 'panel attrib');
-  // The credits are the one place that is markup rather than text: links and
-  // the build stamp, built from strings and constants this file owns.
+  const footer = el('footer', 'attrib');
+  // Required live-data attributions sit outside the disclosure so they stay
+  // visible whenever live data is on screen; secondary metadata stays folded
+  // behind one compact toggle rather than occupying a tall white card.
   footer.innerHTML = `
-    <span class="live-attrib" hidden>${s.liveAttribution}</span>
-    <span class="db-live-attrib" hidden>${s.dbLiveAttribution}</span>
-    <span class="routing-attrib" hidden>${s.planAttribution}</span>
-    <details><summary>${s.dataSources}</summary>
-      <span class="punct-attrib" hidden>${s.punctualityAttribution}</span>
-      <span class="closure-attrib" hidden>${s.closureAttribution}</span>
-      <span class="coach-attrib" hidden>${s.coachAttribution}</span>
-      <span class="logo-attrib" hidden>${s.logoAttribution}</span>
-      <a href="${import.meta.env.BASE_URL}TABLER-ICONS-LICENSE.txt">Tabler Icons (MIT)</a>
-    </details>
-    <details><summary>${s.buildDetails}</summary>
-      <p class="meta">${s.lineCount(registry.counts.lines)}, ${s.stationCount(registry.counts.stations)}</p>
-      ${buildStamp()}
-    </details>
-    <a href="${REPO}">Source on GitHub</a>`;
+    <div class="attrib-live">
+      <span class="live-attrib" hidden>${s.liveAttribution}</span>
+      <span class="db-live-attrib" hidden>${s.dbLiveAttribution}</span>
+      <span class="routing-attrib" hidden>${s.planAttribution}</span>
+    </div>
+    <details class="attrib-more">
+      <summary></summary>
+      <div class="attrib-body">
+        <div class="attrib-group">
+          <strong class="attrib-heading">${s.dataSources}</strong>
+          <span class="punct-attrib" hidden>${s.punctualityAttribution}</span>
+          <span class="closure-attrib" hidden>${s.closureAttribution}</span>
+          <span class="coach-attrib" hidden>${s.coachAttribution}</span>
+          <span class="logo-attrib" hidden>${s.logoAttribution}</span>
+          <a href="${import.meta.env.BASE_URL}TABLER-ICONS-LICENSE.txt">Tabler Icons (MIT)</a>
+        </div>
+        <div class="attrib-group">
+          <strong class="attrib-heading">${s.buildDetails}</strong>
+          <p class="meta">${s.lineCount(registry.counts.lines)}, ${s.stationCount(registry.counts.stations)}</p>
+          ${buildStamp()}
+        </div>
+        <a class="attrib-repo" href="${REPO}">Source on GitHub</a>
+      </div>
+    </details>`;
+  const summary = footer.querySelector<HTMLElement>('.attrib-more > summary')!;
+  summary.append(document.createTextNode(s.sourcesAndInfo), icon('chevron-down', 14));
   liveAttribEl = footer.querySelector('.live-attrib');
   dbLiveAttribEl = footer.querySelector('.db-live-attrib');
   if (dbLiveAttribEl) dbLiveAttribEl.hidden = !dbLiveUsed;

@@ -5,8 +5,10 @@
   --detail-w: 340px;
   /* The dragged width, held to what leaves the map usable. See rail.ts. */
   --rail-w: clamp(260px, var(--sidebar-w), calc(100vw - 360px));
-  /* Phone content-slot height, overridden per chrome state below. */
+  /* Phone content-slot height, overridden per chrome state or live drag. */
   --sheet-h: calc(var(--app-height, 100dvh) * 0.46);
+  /* Floating search bar and collapsed phone legend share one top-row height. */
+  --map-bar-h: 48px;
 }
 
 html,
@@ -179,8 +181,8 @@ body.rail-dragging #map {
 .sheet-controls {
   display: none;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  justify-content: center;
+  padding: 0 12px;
   background: var(--ground);
   border-top: 1px solid var(--grey);
 }
@@ -190,23 +192,28 @@ body.rail-dragging #map {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  padding: 4px 0;
+  justify-content: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 0;
   border: 0;
   background: none;
   font: inherit;
   color: var(--muted);
-  text-align: left;
-  cursor: pointer;
+  text-align: center;
+  cursor: ns-resize;
   /* The handle is a drag target; leave the scroll to the panels below it. */
   touch-action: none;
 }
+.sheet-handle:has(.sheet-label:not(:empty)) {
+  justify-content: flex-start;
+  text-align: left;
+}
 .sheet-handle .grabber {
-  width: 40px;
+  width: 36px;
   height: 4px;
   border-radius: 999px;
-  background: var(--grey);
+  background: color-mix(in srgb, var(--muted) 42%, var(--grey));
   flex: 0 0 auto;
 }
 .sheet-label {
@@ -215,25 +222,10 @@ body.rail-dragging #map {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
+  color: var(--ink);
 }
 .sheet-label:empty {
   display: none;
-}
-
-.sheet-expand {
-  flex: 0 0 auto;
-  padding: var(--space-md) var(--space-lg);
-  border: 1px solid var(--grey);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-  color: var(--accent);
-  font: inherit;
-  font-size: var(--text-support);
-  font-weight: 500;
-  cursor: pointer;
-}
-.sheet-expand:hover {
-  border-color: var(--accent);
 }
 
 /* --- native filter disclosure --------------------------------------------- */
@@ -359,19 +351,26 @@ details.filter-disclosure[open] {
     max-height: min(60dvh, var(--app-height, 100dvh) - 145px);
   }
 }
-/* On a phone Layers & legend is an icon at the head of the right-hand column,
+/* On a phone Layers & legend is an icon aligned flush with the top search bar,
    above the train positions and location buttons. */
 @media (max-width: 820px) {
+  :root {
+    --map-bar-h: 50px;
+  }
   details.filter-disclosure:not([open]) {
     top: 10px;
     right: 10px;
     bottom: auto;
     left: auto;
+    width: var(--map-bar-h);
+    height: var(--map-bar-h);
+    border-radius: 8px;
   }
   details.filter-disclosure:not([open]) > summary {
     justify-content: center;
-    width: 44px;
-    height: 44px;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
     padding: 0;
   }
   details.filter-disclosure:not([open]) > summary > :not(.legend-key) {
@@ -387,19 +386,29 @@ details.filter-disclosure[open] {
     background: #edf4fc;
   }
   .maplibregl-ctrl-top-right {
-    padding-top: 54px;
+    padding-top: calc(var(--map-bar-h) + 18px);
   }
 }
-/* A reading sheet leaves room for just one row above map navigation. */
+/* A very tall sheet leaves room for just one row above map navigation. */
 @container (max-height: 190px) {
   .map-tools .map-search {
     max-width: 390px;
-    width: calc(100% - 130px);
+    width: calc(100% - var(--map-bar-h) - 84px);
   }
   details.filter-disclosure:not([open]) {
-    top: 12px;
+    top: 10px;
     left: auto;
     right: 66px;
+    width: var(--map-bar-h);
+    height: var(--map-bar-h);
+    border-radius: 8px;
+  }
+  details.filter-disclosure:not([open]) > summary {
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
   }
   details.filter-disclosure:not([open]) > summary > :not(.legend-key) {
     position: absolute;
@@ -944,7 +953,8 @@ h2 {
 .attrib {
   font-size: 12px;
   color: var(--muted);
-  line-height: 1.5;
+  line-height: 1.45;
+  padding: 2px 2px 0;
 }
 .attrib a {
   color: var(--accent);
@@ -952,11 +962,77 @@ h2 {
 .attrib span {
   display: block;
 }
-.attrib summary {
-  font-size: 13px;
-  padding-block: 3px;
+.attrib-live {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.attrib-live:not(:has(> :not([hidden]))) {
+  display: none;
+}
+.attrib-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
   font-weight: 500;
+  color: var(--muted);
+  padding: 4px 0;
+  list-style: none;
+  cursor: pointer;
+}
+.attrib-more > summary::-webkit-details-marker {
+  display: none;
+}
+.attrib-more > summary:hover {
   color: var(--accent);
+}
+.attrib-more > summary svg {
+  flex: none;
+  transition: transform 0.15s ease;
+}
+.attrib-more[open] > summary svg {
+  transform: rotate(180deg);
+}
+.attrib-body {
+  margin-top: 6px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--grey);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.attrib-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.attrib-group + .attrib-group,
+.attrib-repo {
+  border-top: 1px solid var(--grey);
+  padding-top: 8px;
+}
+.attrib-heading {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.attrib-group .meta {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink);
+}
+.attrib-repo {
+  align-self: stretch;
+  font-weight: 500;
 }
 .local-lines > summary,
 .punct-breakdown summary,
@@ -998,7 +1074,8 @@ h2 {
 }
 /* The build stamp closes the sidebar, set apart from the credits above it. */
 .attrib .build {
-  margin: 8px 0 0;
+  margin: 0;
+  font-size: 11px;
 }
 .attrib .build code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -2050,34 +2127,41 @@ body.chrome-hidden .rail-resizer {
   bottom: 0;
   z-index: 5;
   display: flex;
-  align-items: center;
-  gap: 5px;
+  align-items: flex-end;
+  gap: 6px;
   width: max-content;
-  max-width: calc(100vw - 20px);
-  padding: 0 5px;
-  /* Keep the tap area clear so routes remain visible under the credits. */
-  color: #41464a;
+  max-width: calc(100cqw - 8px);
+  padding: 0 6px 2px 14px;
+  /* Keep the strip subtle and flush to the map edge so routes show through. */
+  color: rgb(26 26 26 / 62%);
   text-shadow:
-    0 0 2px white,
-    0 0 3px white,
-    0 0 4px white;
+    0 0 2px rgb(255 255 255 / 92%),
+    0 0 4px rgb(255 255 255 / 80%);
   font-family: 'IBM Plex Sans', system-ui, sans-serif;
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: 10px;
+  line-height: 1.4;
 }
 .map-credits::before {
   content: '';
   position: absolute;
   z-index: -1;
   pointer-events: none;
-  inset: 50% 0 auto;
-  transform: translateY(-50%);
-  height: 20px;
-  background: rgb(255 255 255 / 96%);
-  border-radius: 4px 0 0 4px;
+  inset: auto 0 0;
+  height: 18px;
+  background: linear-gradient(
+    to right,
+    rgb(255 255 255 / 0%),
+    rgb(255 255 255 / 54%) 12px,
+    rgb(255 255 255 / 62%)
+  );
+}
+@media (max-width: 820px) {
+  .map-credits-long {
+    display: none;
+  }
 }
 .maplibregl-ctrl-bottom-right {
-  padding-bottom: 28px;
+  padding-bottom: 24px;
 }
 .maplibregl-ctrl-bottom-right .map-credits {
   margin: 0;
@@ -2085,13 +2169,15 @@ body.chrome-hidden .rail-resizer {
 .map-credits a {
   color: inherit;
   text-decoration: underline;
+  text-decoration-color: rgb(26 26 26 / 26%);
   text-underline-offset: 2px;
 }
 .map-credits summary {
-  padding: 3px 0;
+  padding: 0;
   list-style: none;
   cursor: pointer;
   text-decoration: underline;
+  text-decoration-color: rgb(26 26 26 / 26%);
   text-underline-offset: 2px;
 }
 .map-credits summary::-webkit-details-marker {
@@ -2100,6 +2186,7 @@ body.chrome-hidden .rail-resizer {
 .map-credits a:hover,
 .map-credits summary:hover {
   color: var(--accent);
+  text-decoration-color: currentColor;
 }
 .map-credits-sources {
   position: absolute;
@@ -2112,6 +2199,7 @@ body.chrome-hidden .rail-resizer {
   overscroll-behavior: contain;
   padding: 8px 10px;
   background: rgba(255, 255, 255, 0.94);
+  color: var(--ink);
   text-shadow: none;
   font-size: 12px;
 }
@@ -2126,17 +2214,21 @@ body.chrome-hidden .rail-resizer {
 }
 @media (pointer: coarse) {
   .maplibregl-ctrl-bottom-right {
-    padding-bottom: 48px;
+    padding-bottom: 38px;
   }
   .map-credits > span a,
-  .map-credits summary,
+  .map-credits summary {
+    display: inline-flex;
+    align-items: flex-end;
+    min-height: 44px;
+  }
   .map-credits-sources a {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-height: 36px;
   }
   .map-credits summary {
-    min-width: 44px;
+    min-width: 40px;
     justify-content: center;
   }
 }
@@ -2386,7 +2478,7 @@ body.chrome-hidden .rail-resizer {
   #app,
   #app:has(#detail.open) {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(166px, 1fr) auto minmax(0, var(--sheet-h));
+    grid-template-rows: minmax(112px, 1fr) auto minmax(0, var(--sheet-h));
   }
   #map {
     grid-column: 1;
@@ -2397,12 +2489,15 @@ body.chrome-hidden .rail-resizer {
     grid-column: 1;
     grid-row: 2;
   }
+  #app:has(#detail.open) .sheet-controls {
+    background: var(--panel);
+  }
   .rail-resizer {
     display: none;
   }
-  /* The transient toast sits above the sheet, never over its handle/buttons. */
+  /* The transient toast sits above the sheet, never over its handle. */
   #status {
-    bottom: calc(var(--sheet-h) + 68px);
+    bottom: calc(var(--sheet-h) + 52px);
     max-width: calc(100% - 24px);
     text-align: center;
   }
@@ -2412,7 +2507,7 @@ body.chrome-hidden .rail-resizer {
     grid-row: 3;
     border-right: 0;
     border-left: 0;
-    border-top: 1px solid var(--grey);
+    border-top: 0;
   }
   .inspector-back {
     display: inline-flex;
@@ -2422,7 +2517,7 @@ body.chrome-hidden .rail-resizer {
     display: none;
   }
 
-  /* Peek folds both content bodies away and leaves the shared controls. */
+  /* Peek folds both content bodies away and leaves the grabber bar. */
   body.sheet-collapsed {
     --sheet-h: 0px;
   }
@@ -2441,17 +2536,25 @@ body.chrome-hidden .rail-resizer {
   body.chrome-hidden .sheet-handle {
     justify-content: center;
   }
-  body.chrome-hidden .sheet-label,
-  body.chrome-hidden .sheet-expand {
+  body.chrome-hidden .sheet-label {
     display: none;
   }
 
-  /* Reserve 166px for search, navigation and credits above the handle. */
+  /* Shared ?ui=expanded links open the sheet tall while leaving top controls clear. */
   body.sheet-expanded {
-    --sheet-h: min(calc(var(--app-height, 100dvh) * 0.78), calc(var(--app-height, 100dvh) - 228px));
+    --sheet-h: min(calc(var(--app-height, 100dvh) * 0.78), calc(var(--app-height, 100dvh) - 156px));
   }
   #app {
     transition: grid-template-rows 0.2s cubic-bezier(0.2, 0, 0, 1);
+  }
+  body.sheet-dragging #app {
+    transition: none;
+  }
+  body.sheet-dragging {
+    user-select: none;
+  }
+  body.sheet-dragging #map {
+    pointer-events: none;
   }
 }
 
@@ -2475,7 +2578,7 @@ body.chrome-hidden .rail-resizer {
     align-content: center;
   }
   .attrib {
-    padding-block: 4px;
+    padding-block: 0;
   }
   .meta-disclosure,
   .legend-disclosure {
@@ -2495,8 +2598,6 @@ body.chrome-hidden .rail-resizer {
   .meta-disclosure > summary,
   .legend-disclosure > summary,
   .sheet-handle,
-  .sheet-expand,
-  .sheet-controls button,
   .station-matches .line-row,
   .line-row,
   .plan-submit,
@@ -2507,7 +2608,11 @@ body.chrome-hidden .rail-resizer {
     min-height: var(--target-touch);
   }
   .sheet-handle {
-    padding: 6px 0;
+    padding: 0;
+  }
+  .attrib-more > summary {
+    min-height: var(--target-touch);
+    padding: 4px 0;
   }
   .close {
     min-width: var(--target-touch);
@@ -2528,18 +2633,19 @@ body.chrome-hidden .rail-resizer {
   pointer-events: auto;
   display: flex;
   align-items: center;
-  width: min(390px, calc(100% - 78px));
+  width: min(390px, calc(100% - var(--map-bar-h) - 28px));
+  height: var(--map-bar-h);
   margin: 10px;
   padding: 3px;
   background: var(--panel);
   border: 1px solid var(--grey);
-  border-radius: 9px;
+  border-radius: 8px;
   box-shadow: 0 2px 8px #0003;
 }
 .map-search::before {
   content: '';
   position: absolute;
-  margin-left: 12px;
+  margin-left: 8px;
   width: 18px;
   height: 18px;
   pointer-events: none;
@@ -2547,19 +2653,21 @@ body.chrome-hidden .rail-resizer {
 }
 .map-search .search {
   min-width: 0;
-  min-height: 42px;
-  padding-left: 38px;
+  height: 100%;
+  min-height: 0;
+  padding: 0 4px 0 31px;
   border: none;
   font-size: var(--text-heading);
 }
 .open-plan {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 0 12px;
-  min-height: 42px;
+  height: 100%;
+  padding: 0 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: 5px;
   background: #edf4fc;
   color: var(--accent);
   font: inherit;
@@ -4783,10 +4891,10 @@ details.filter-disclosure > summary:focus-visible,
   input.plan-range {
     min-height: var(--target-touch);
   }
-  .attrib a {
+  .attrib-repo {
     display: inline-flex;
     align-items: center;
-    min-height: var(--target-touch);
+    min-height: 0;
   }
   .bundle-picker-close {
     display: inline-flex;
@@ -4836,8 +4944,11 @@ details.filter-disclosure > summary:focus-visible,
     max-height: max(0px, calc(100cqh - 74px));
   }
   @media (pointer: coarse) {
+    .maplibregl-ctrl-bottom-right {
+      padding-bottom: 40px;
+    }
     .map-credits-sources {
-      bottom: calc(100% + 58px);
+      bottom: calc(100% + 48px);
       max-height: max(0px, calc(100cqh - 106px));
     }
   }
@@ -4851,16 +4962,19 @@ details.filter-disclosure > summary:focus-visible,
   }
 }
 
-/* On the default phone sheet, coarse-pointer credits are nearly as tall as the
-   body; cap the list and scroll the body so lines remain visible. Match the
-   expanded-disclosure specificity so the tighter cap always wins here. */
+/* On the default phone sheet, cap the line list and scroll the body so lines
+   remain easy to browse without crowding the footer. Once dragged tall or
+   expanded via URL, let the list flex to fill the taller sheet. */
 @media (max-width: 820px) and (min-height: 501px) {
-  body:not(.sheet-expanded) .workspace-body > .explore-body:has(> .panel),
-  body:not(.sheet-expanded) .workspace-body > .explore-body > .panel {
+  .workspace-body {
+    padding: 0 12px 12px;
+  }
+  body:not(.sheet-expanded):not(.sheet-tall) .workspace-body > .explore-body:has(> .panel),
+  body:not(.sheet-expanded):not(.sheet-tall) .workspace-body > .explore-body > .panel {
     flex: 0 0 auto;
   }
-  body:not(.sheet-expanded) .workspace-body > .explore-body > .panel > .line-list,
-  body:not(.sheet-expanded)
+  body:not(.sheet-expanded):not(.sheet-tall) .workspace-body > .explore-body > .panel > .line-list,
+  body:not(.sheet-expanded):not(.sheet-tall)
     .workspace-body:has(> .attrib details[open])
     > .explore-body
     > .panel

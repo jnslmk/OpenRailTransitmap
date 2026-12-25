@@ -28,6 +28,7 @@ export interface Strings {
   locateFailed: string;
   retry: string;
   coverage: string;
+  sourcesAndInfo: string;
   dataSources: string;
   buildDetails: string;
   delayBreakdown: string;
@@ -84,8 +85,6 @@ export interface Strings {
   panelPeek: string;
   sheetPlan: string;
   back: string;
-  expandReading: string;
-  halfSheet: string;
   filters: string;
   allFilters: string;
   modesOff: (names: string) => string;
@@ -632,6 +631,7 @@ const STRINGS: Strings = {
   locateFailed: 'Route location unavailable',
   retry: 'Retry',
   coverage: 'Punctuality available',
+  sourcesAndInfo: 'Sources & info',
   dataSources: 'Data sources and licences',
   buildDetails: 'Build and network counts',
   delayBreakdown: 'Delay breakdown',
@@ -682,10 +682,6 @@ const STRINGS: Strings = {
   panelPeek: 'Lines in view',
   sheetPlan: 'Journey planner',
   back: 'Back',
-  // The sheet-size buttons say what they will do to the sheet, not which state
-  // it is in: one expands to reading size, the other brings it back to working.
-  expandReading: 'Expand',
-  halfSheet: 'Half sheet',
   filters: 'Layers & legend',
   allFilters: 'All modes & operators, works on',
   modesOff: (names) => `${names} off`,

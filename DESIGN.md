@@ -66,11 +66,6 @@ components:
     backgroundColor: "{colors.panel}"
     textColor: "{colors.ink}"
     padding: "7px 10px"
-  sheet-expand:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.accent}"
-    rounded: "{rounded.sm}"
-    padding: "8px 12px"
 ---
 
 # Design System: Everyline Maps
@@ -155,7 +150,7 @@ hatch visible at small sizes so a cancellation has a distinct texture.
 
 At widths of 1200px and above, desktop uses a 320px browsing/planning rail beside a flexible map; an open selection adds a separate 340px right inspector. Compact desktop (821–1199px) shares a single collapsible 320px left drawer between browse/plan and selected evidence, leaving more than half the viewport for the map. At widths up to 820px, the workspace becomes a map above shared sheet controls and one content slot. The browse/plan rail and selection inspector take turns in that slot rather than stacking. The phone sheet has peek, working, and expanded reading modes. The map remains interactive without a backdrop; map-only viewing folds the chrome away without clearing the selection or its highlight.
 
-There is no show/hide button. The rail's right edge is a drag handle (a separator with a small grip): dragging sets the rail between 260px and 560px, always leaving the map at least 360px, and dragging most of the way shut collapses to map-only. The grip stays at the window's left edge to drag the rail back; double-click or Enter toggles, and the arrow, Home and End keys resize and collapse. The chosen width is remembered per browser, not shared in the URL. On phones the sheet handle plays this part: a drag down from peek hides the sheet, leaving only its grabber to drag or tap back; ArrowUp and ArrowDown on the handle step through the same sizes.
+There is no show/hide button. The rail's right edge is a drag handle (a separator with a small grip): dragging sets the rail between 260px and 560px, always leaving the map at least 360px, and dragging most of the way shut collapses to map-only. The grip stays at the window's left edge to drag the rail back; double-click or Enter toggles, and the arrow, Home and End keys resize and collapse. The chosen width is remembered per browser, not shared in the URL. On phones the sheet handle plays this part: a centered grabber with no Minimize label or Expand button drags smoothly to any height without snapping to fixed positions, collapsing when dragged below the floor (and hiding to map-only when swiped down again from peek); ArrowUp, ArrowDown, Home and End resize and collapse it.
 
 Shared URLs retain a line selection only while that line exists in the loaded registry and remains visible under the URL's mode and operator filters. On restore or a filter change, an unknown or filtered-out selection is removed from both the view and its URL so the network returns to normal emphasis and station visibility.
 
@@ -163,7 +158,7 @@ Keep layer controls in the collapsible map legend during browsing, planning and 
 
 The lines-in-view panel keeps its heading pinned and scrolls the line list inside the card so the footer credits and disclosure links remain visible at the bottom of the rail on desktop and in taller expanded phone sheets; on short screens, default/short phone sheets, with expanded footer disclosures, or in search and Plan, the body scrolls so neither controls nor credits clip.
 
-Map attribution is a small, muted text strip at the map's bottom-right edge on a translucent white backing, with no border or shadow. The linked OpenStreetMap credit is always visible; a native **Credits** disclosure opens other map-source links above the strip. It remains accessible in map-only and fullscreen views, stays above the phone sheet, and gives touch links and the disclosure at least 44px-high targets. Routing attribution belongs in the sidebar, not the map strip.
+Map attribution is a quiet, minimal text strip flush at the map's bottom-right edge over a soft feathered translucent backing, with no border or shadow. The linked OpenStreetMap credit is always visible (shortened to `© OpenStreetMap` on phones); a native **Credits** disclosure opens other map-source links above the strip. It remains accessible in map-only and fullscreen views, stays above the phone sheet, and gives touch links comfortable 44px-high targets extending upward from the bottom edge. Secondary sidebar metadata (data sources, build counts, and source link) sits behind one compact **Sources & info** disclosure at the bottom of the workspace, while active live-data attributions remain directly visible above it.
 
 At regional zooms, larger cities are geographic anchors above the railway bands:
 IBM Plex Sans Bold, dark ink and a white text halo, with collision placement favouring
@@ -209,7 +204,7 @@ stable control when the retry button disappears. See the [inspector
 examples](docs/design/index.html#components) for each state.
 
 ### Buttons and controls
-Compact, familiar controls keep their labels visible. Outlined controls use a white surface, grey stroke, and blue interaction cue; the phone sheet's Expand action is a small blue-text button. Focus remains a visible 2px blue outline. Coarse-pointer controls retain at least a 44px target where implemented.
+Compact, familiar controls keep their labels visible. Outlined controls use a white surface, grey stroke, and blue interaction cue. Focus remains a visible 2px blue outline. Coarse-pointer controls retain at least a 44px target where implemented.
 
 ### Chips
 Filter chips are white, grey-outlined pills with dark text; hover shifts the border to blue. An active chip becomes blue with white text so selected filters remain unambiguous.

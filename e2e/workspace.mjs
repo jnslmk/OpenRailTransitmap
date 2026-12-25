@@ -1291,43 +1291,119 @@ async function run(page) {
   // --- the sheet's folds ----------------------------------------------------
 
   await testCase(
-    'the phone sheet peeks, works and expands, and the URL carries the fold',
+    'the phone sheet drags smoothly to arbitrary heights without Minimize or Expand chrome',
     async () => {
       await goto(page, BERLIN, '', PHONE);
       let c = await chrome(page);
-      check(c.controls && c.sidebar, 'the sheet starts working, with its controls');
+      check(c.controls && c.sidebar, 'the sheet starts open, with its drag handle');
       check(!c.peek && !c.expanded && !c.hidden, 'in no special fold', JSON.stringify(c));
       eq(c.urlFold, null, 'and adds nothing to the URL');
+      check(!(await shown(page, '.sheet-expand')), 'there is no Expand button');
+      eq(
+        (await page.locator('.sheet-label').textContent()) ?? '',
+        '',
+        'and no Minimize label next to the grabber',
+      );
+
+      const topBar = await page.evaluate(() => {
+        const s = document.querySelector('.map-search').getBoundingClientRect();
+        const l = document.querySelector('details.filter-disclosure').getBoundingClientRect();
+        return {
+          sTop: Math.round(s.top),
+          sBottom: Math.round(s.bottom),
+          lTop: Math.round(l.top),
+          lBottom: Math.round(l.bottom),
+        };
+      });
+      eq(topBar.sTop, topBar.lTop, 'legend icon aligns at the top with the search bar');
+      eq(topBar.sBottom, topBar.lBottom, 'legend icon aligns at the bottom with the search bar');
+
+      const sheetHeight = () =>
+        page.evaluate(() =>
+          Math.round(document.getElementById('sidebar').getBoundingClientRect().height),
+        );
+      const startH = await sheetHeight();
+      const dragBy = async (dy) => {
+        const box = await page.locator('.sheet-controls .sheet-handle').boundingBox();
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y + dy, { steps: 10 });
+        await page.mouse.up();
+        await page.waitForTimeout(200);
+      };
+
+      await dragBy(-113);
+      const tallerH = await sheetHeight();
+      check(
+        Math.abs(tallerH - (startH + 113)) <= 4,
+        'dragging up lands smoothly at an arbitrary height without snapping',
+        `start=${startH}, got=${tallerH}`,
+      );
+
+      await dragBy(67);
+      const midH = await sheetHeight();
+      check(
+        Math.abs(midH - (tallerH - 67)) <= 4,
+        'dragging down lands smoothly at another arbitrary height',
+        `before=${tallerH}, got=${midH}`,
+      );
 
       await page.click('.sheet-controls .sheet-handle');
       c = await chrome(page);
       check(c.peek, 'a tap on the handle peeks the sheet');
       check(!c.sidebar && !c.detail, 'hiding both content bodies');
-      check(c.controls, 'while the shared controls stay');
+      check(c.controls, 'while the handle stays');
 
       await page.click('.sheet-controls .sheet-handle');
-      check(!(await chrome(page)).peek, 'and a second tap works it again');
+      await page.waitForTimeout(250);
+      check(!(await chrome(page)).peek, 'and a second tap opens it again');
+      check(Math.abs((await sheetHeight()) - midH) <= 4, 'restoring the last dragged height');
 
-      await page.click('.sheet-controls .sheet-expand');
+      // Short upward drag below the collapse floor from peek stays cleanly collapsed.
+      await page.click('.sheet-controls .sheet-handle');
+      await page.waitForTimeout(250);
+      await dragBy(-20);
       c = await chrome(page);
-      check(c.expanded, 'Expand reads the sheet');
-      check(!(await shown(page, '.sheet-expand')), 'only one control returns to half height');
-      eq(
-        await page.locator('.sheet-label').textContent(),
-        'Half sheet',
-        'handle names the next height',
-      );
-      eq(c.urlFold, 'expanded', 'and the fold lands in the URL');
-      check(c.sidebar, 'the rail being what is read');
+      check(c.peek && !c.sidebar, 'a short upward drag from peek stays collapsed');
+
+      // Compact footer disclosure opens and closes cleanly.
+      await page.click('.sheet-controls .sheet-handle');
+      await page.waitForTimeout(250);
+      check(await shown(page, '.attrib-more > summary'), 'Sources & info toggle is visible');
+      check(!(await shown(page, '.attrib-repo')), 'footer details start folded');
+      await page.click('.attrib-more > summary');
+      check(await shown(page, '.attrib-repo'), 'clicking Sources & info reveals footer links');
     },
   );
 
-  await testCase('a shared URL brings the expanded sheet back', async () => {
+  await testCase('a shared URL brings the expanded sheet back and drags smoothly', async () => {
     await goto(page, BERLIN, '?ui=expanded', PHONE);
     const c = await chrome(page);
     check(c.expanded, 'expanded restored from the link');
     check(c.sidebar && c.controls, 'with the rail and its controls showing');
     check(!c.peek, 'and not peeked');
+
+    const beforeH = await page.evaluate(() =>
+      Math.round(document.getElementById('sidebar').getBoundingClientRect().height),
+    );
+    const box = await page.locator('.sheet-controls .sheet-handle').boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 120, { steps: 10 });
+    const midDragH = await page.evaluate(() =>
+      Math.round(document.getElementById('sidebar').getBoundingClientRect().height),
+    );
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+    check(
+      Math.abs(midDragH - (beforeH - 120)) <= 6,
+      'dragging an expanded sheet moves live during pointermove',
+      `before=${beforeH}, midDrag=${midDragH}`,
+    );
   });
 
   await testCase('map-only leaves only the grabber, and a tap brings the sheet back', async () => {
@@ -1353,20 +1429,22 @@ async function run(page) {
       const y = box.y + box.height / 2;
       await page.mouse.move(x, y);
       await page.mouse.down();
-      await page.mouse.move(x, y + dy, { steps: 8 });
+      await page.mouse.move(x, y + dy, { steps: 10 });
       await page.mouse.up();
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(250);
     };
-    await dragHandle(80);
-    check((await chrome(page)).peek, 'one drag down peeks');
-    await dragHandle(80);
-    check((await chrome(page)).hidden, 'a second hides the sheet');
-    await dragHandle(-80);
-    check((await chrome(page)).peek, 'and a drag up brings it back');
+    await dragHandle(420);
+    check((await chrome(page)).peek, 'dragging to the bottom collapses the sheet');
+    await dragHandle(60);
+    check((await chrome(page)).hidden, 'a second drag down hides the chrome to map-only');
+    await dragHandle(-160);
+    check(!(await chrome(page)).hidden, 'and dragging up smoothly brings the sheet back');
 
     await page.focus('.sheet-controls .sheet-handle');
+    await page.keyboard.press('Home');
+    check((await chrome(page)).peek, 'Home collapses the sheet');
     await page.keyboard.press('ArrowDown');
-    check((await chrome(page)).hidden, 'the arrows hide the sheet too');
+    check((await chrome(page)).hidden, 'ArrowDown from peek hides to map-only');
     await page.keyboard.press('Enter');
     check(!(await chrome(page)).hidden, 'and Enter brings it back');
   });
