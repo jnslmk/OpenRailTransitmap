@@ -501,8 +501,28 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
   ];
 }
 
-/** Minimum route segment length (metres) that may carry a line-number badge. */
+/** Minimum route segment length (metres) that may carry a line-number badge at z13+. */
 const MIN_BADGE_SEGMENT_M = 180;
+
+/**
+ * Zoom-scaled minimum segment length for line badges. At z9–z12 a 180 m segment
+ * is only 1–7 px long and can never fit a ~30 px badge, so filtering unplaceable
+ * short segments before SymbolBucket runs avoids wasted glyph shaping and line
+ * placement work in dense urban tiles without dropping visible badges.
+ */
+const MIN_BADGE_SEGMENT_BY_ZOOM: ExpressionSpecification = [
+  'step',
+  ['zoom'],
+  1600,
+  10,
+  900,
+  11,
+  500,
+  12,
+  260,
+  13,
+  MIN_BADGE_SEGMENT_M,
+];
 
 export function routeBadgeFilter(modes: readonly Mode[]): ExpressionSpecification {
   return [
@@ -517,7 +537,7 @@ export function routeBadgeFilter(modes: readonly Mode[]): ExpressionSpecificatio
     ['!=', ['coalesce', ['get', 'taperFallback'], 0], 1],
     ['has', 'ref'],
     ['!=', ['get', 'ref'], ''],
-    ['>=', ['coalesce', ['get', 'lenM'], MIN_BADGE_SEGMENT_M], MIN_BADGE_SEGMENT_M],
+    ['>=', ['coalesce', ['get', 'lenM'], 99999], MIN_BADGE_SEGMENT_BY_ZOOM],
     [
       'any',
       ...modes.map((mode): ExpressionSpecification => [
@@ -641,7 +661,11 @@ function busBadgeLayer(): LayerSpecification {
   };
 }
 
-/** Count is the tile's unfiltered corridor total, including hidden operators. */
+/** Count is the tile's unfiltered corridor total, including hidden operators.
+ *  `ldRep` tags a single representative feature per collapsed corridor so
+ *  MapLibre builds one badge instead of one per overlapping long-distance line.
+ *  Absent `ldRep` defaults to 1 for backward compatibility with older tiles.
+ *  Keep this filter zoom-free so MapLibre stays on its fast filter path. */
 export function collapsedBadgeFilter(): ExpressionSpecification {
   return [
     'all',
@@ -649,6 +673,7 @@ export function collapsedBadgeFilter(): ExpressionSpecification {
     ['==', ['get', 'mode'], 'longdistance'],
     ['>=', ['coalesce', ['get', 'ldCount'], 0], 3],
     ['!=', ['coalesce', ['get', 'taperFallback'], 0], 1],
+    ['==', ['coalesce', ['get', 'ldRep'], 1], 1],
     ['>=', ['coalesce', ['get', 'lenM'], MIN_BADGE_SEGMENT_M], MIN_BADGE_SEGMENT_M],
   ];
 }
@@ -774,14 +799,26 @@ const PILL_SIZE_STOPS: [number, number][] = BUNDLE_SPREAD_STOPS.flatMap(([z, f],
 
 const sizeAt = (zoom: number): number => factorAt(PILL_SIZE_STOPS, zoom);
 
-const fadeIn = (rank: number): ExpressionSpecification => {
+/** Exact zoom at which a tier's bar icon steps from opacity 0 to 1. */
+export const pillVisibleZoom = (rank: number): number => {
   const [from, to] = pillZooms(rank);
-  return rank === 0 ? ['step', ['zoom'], 0, (from + to) / 2, 1] : ['step', ['zoom'], 0, to, 1];
+  return rank === 0 ? (from + to) / 2 : to;
 };
-const fadeOut = (rank: number): ExpressionSpecification => {
-  const [from, to] = pillZooms(rank);
-  return rank === 0 ? ['step', ['zoom'], 1, (from + to) / 2, 0] : ['step', ['zoom'], 1, to, 0];
-};
+
+const fadeIn = (rank: number): ExpressionSpecification => [
+  'step',
+  ['zoom'],
+  0,
+  pillVisibleZoom(rank),
+  1,
+];
+const fadeOut = (rank: number): ExpressionSpecification => [
+  'step',
+  ['zoom'],
+  1,
+  pillVisibleZoom(rank),
+  0,
+];
 
 /** `icon-size`: the factor the bundle spread uses, once it is big enough. */
 const spreadFactor: ExpressionSpecification = [
@@ -1138,7 +1175,8 @@ function stationLayers(): LayerSpecification[] {
       const markId = compact ? markLayer(tier.rank) : expandedMarkLayer(tier.rank);
       const labelId = (eastWest: boolean) =>
         compact ? labelLayer(tier.rank, eastWest) : expandedLabelLayer(tier.rank, eastWest);
-      const minzoom = compact ? tier.mark : Math.max(tier.mark, LD_COLLAPSE_END);
+      const markMinzoom = Math.max(tier.mark, pillVisibleZoom(tier.rank));
+      const minzoom = compact ? markMinzoom : Math.max(markMinzoom, LD_COLLAPSE_END);
       const labelMinzoom = compact ? tier.label : Math.max(tier.label, LD_COLLAPSE_END);
       const zoomBounds = compact ? { maxzoom: LD_COLLAPSE_END } : {};
 

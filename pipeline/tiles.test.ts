@@ -95,6 +95,24 @@ test('tiles.sh reads the buffer build.ts writes, and falls back wide enough', ()
   );
 });
 
+test('low-zoom compact buffers still cover band reach up to the next tile zoom', () => {
+  for (const bundle of BUNDLES) {
+    const maxAbsOffset = (bundle - 1) / 2;
+    const buffer = tileBufferUnits(maxAbsOffset);
+    const bufferLow = Math.floor((buffer * 10 + 99) / 100) + 6;
+    const bufferMid = Math.floor((buffer * 46 + 99) / 100) + 6;
+    // z4-z6 tiles serve map zooms up to z7; z7-z8 tiles serve up to z9.
+    assert.ok(
+      bandReachPx(7, maxAbsOffset) <= bufferLow * TILE_BUFFER_PX_PER_UNIT,
+      `bundle ${bundle}: z7 reach ${bandReachPx(7, maxAbsOffset).toFixed(1)}px > BUFFER_LOW ${bufferLow * TILE_BUFFER_PX_PER_UNIT}px`,
+    );
+    assert.ok(
+      bandReachPx(9, maxAbsOffset) <= bufferMid * TILE_BUFFER_PX_PER_UNIT,
+      `bundle ${bundle}: z9 reach ${bandReachPx(9, maxAbsOffset).toFixed(1)}px > BUFFER_MID ${bufferMid * TILE_BUFFER_PX_PER_UNIT}px`,
+    );
+  }
+});
+
 test('route and tiered station passes retain all features', () => {
   assert.doesNotMatch(tilesSh, /--drop-densest-as-needed/);
   assert.match(tilesSh, /--no-feature-limit/);

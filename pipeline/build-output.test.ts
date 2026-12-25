@@ -33,6 +33,7 @@ type Feature = {
     offsetUpC: number;
     offsetDownC: number;
     ldCount?: number;
+    ldRep?: number;
     station?: string;
     mid: number;
     span: number;
@@ -399,6 +400,8 @@ test('emits collapsed route offsets and stop mark frame for shared long-distance
   assert.equal(ld.length, 4);
   assert.equal(new Set(ld.map((f) => f.properties.offsetC)).size, 1);
   assert.ok(ld.every((f) => f.properties.ldCount === 4));
+  assert.equal(ld.filter((f) => f.properties.ldRep === 1).length, 1);
+  assert.equal(ld.filter((f) => f.properties.ldRep === 0).length, 3);
   assert.deepEqual(
     [...new Set(routes.map((f) => f.properties.offsetC))].sort((a, b) => a - b),
     [-1, 0, 1],
