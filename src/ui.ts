@@ -874,6 +874,7 @@ export function renderDisruptionPanel(
       const btn = el('button', 'badge disruption-line-btn', line.ref);
       btn.type = 'button';
       btn.style.background = line.colour;
+      btn.style.color = textOn(line.colour);
       btn.onclick = () => extras.onSelectLine?.(line.id);
       list.appendChild(btn);
     }
