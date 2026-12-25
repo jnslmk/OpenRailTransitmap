@@ -691,6 +691,64 @@ h2 {
   }
 }
 
+/* Station facilities & live lift/escalator outages (DB StaDa & FaSta). */
+.station-facilities {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 8px;
+}
+.station-facilities[hidden] {
+  display: none;
+}
+.facility-outages {
+  border-left: 2px solid #b84250;
+  padding: 2px 0 2px 8px;
+  font-size: var(--text-support);
+}
+.facility-outages-summary {
+  cursor: pointer;
+  font-size: var(--text-support);
+  font-weight: 500;
+  color: #8f2331;
+  line-height: 1.4;
+}
+.facility-outages-summary:hover {
+  text-decoration: underline;
+}
+.facility-outage-list {
+  margin: 4px 0 2px;
+  padding-left: 16px;
+  font-size: var(--text-support);
+  color: var(--ink);
+}
+.facility-outage-item {
+  margin: 2px 0;
+}
+.facility-outage-kind {
+  font-weight: 500;
+  margin-right: 4px;
+}
+.facility-outage-note {
+  display: block;
+}
+.facility-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-support);
+  color: var(--muted);
+  line-height: 1.4;
+}
+.facility-tag:not(:last-child)::after {
+  content: '·';
+  margin: 0 6px;
+  color: var(--grey);
+}
+
 /* --- operators ------------------------------------------------------------ */
 
 /* The master switch is not one of the rows, it is what all of them do at once,

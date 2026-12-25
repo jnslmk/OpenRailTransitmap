@@ -163,20 +163,59 @@ const DB_AT_ONCE = 6;
 let dbRunning = 0;
 const dbWaiting: (() => void)[] = [];
 
-/** One document of the station timetables, as XML. */
-export async function requestDbTimetable(path: string): Promise<string> {
-  if (dbRunning < DB_AT_ONCE) dbRunning++;
-  else await new Promise<void>((resolve) => dbWaiting.push(resolve));
+export const RAIL_API_URL = (
+  (import.meta.env?.VITE_RAIL_API_URL as string | undefined) ?? 'https://rail-api.lemke.dev'
+).replace(/\/$/, '');
+
+async function fetchXml(
+  url: string,
+  path: string,
+  signal: AbortSignal,
+  fetchImpl: typeof fetch,
+): Promise<string> {
   try {
-    const signal = AbortSignal.timeout(DB_TIMEOUT_MS);
-    const res = await fetch(`${DB_TIMETABLE_URL}${path}`, { signal });
+    const res = await fetchImpl(url, { signal });
     if (!res.ok) throw new LiveDataError(`${path} responded ${res.status}`);
     return await res.text();
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
     if (err instanceof LiveDataError) throw err;
     throw new LiveDataError(
       `${path} request failed: ${err instanceof Error ? err.message : String(err)}`,
     );
+  }
+}
+
+/**
+ * One document of the station timetables, as XML.
+ *
+ * Calls DB's IRIS endpoint directly first, falling back to the cached DB
+ * Timetables API v1 proxy on `rail-api.lemke.dev` when IRIS fails.
+ */
+export async function requestDbTimetable(
+  path: string,
+  options: {
+    signal?: AbortSignal;
+    irisBase?: string;
+    fallbackBase?: string;
+    fetchImpl?: typeof fetch;
+  } = {},
+): Promise<string> {
+  if (dbRunning < DB_AT_ONCE) dbRunning++;
+  else await new Promise<void>((resolve) => dbWaiting.push(resolve));
+  const irisBase = (options.irisBase ?? DB_TIMETABLE_URL).replace(/\/$/, '');
+  const fallbackBase = (options.fallbackBase ?? RAIL_API_URL).replace(/\/$/, '');
+  const fetchImpl = options.fetchImpl ?? fetch;
+  try {
+    const signal = options.signal ?? AbortSignal.timeout(DB_TIMEOUT_MS);
+    try {
+      return await fetchXml(`${irisBase}${path}`, path, signal, fetchImpl);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      if (!fallbackBase) throw err;
+      const fallbackSignal = options.signal ?? AbortSignal.timeout(DB_TIMEOUT_MS);
+      return await fetchXml(`${fallbackBase}/timetables${path}`, path, fallbackSignal, fetchImpl);
+    }
   } finally {
     const next = dbWaiting.shift();
     if (next) next();

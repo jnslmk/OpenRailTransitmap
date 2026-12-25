@@ -5,7 +5,16 @@ import type { AddressInfo } from 'node:net';
 import { packWay, type PackedNetwork } from '../shared/disruption-network.ts';
 import { operatingPoints, simplify } from '../pipeline/disruption-network.ts';
 import type { DisruptionBypassesResponse, DisruptionFeed } from '../shared/disruptions.ts';
+import type { StationFacilities, StationFacilitiesBatch } from '../shared/station-facilities.ts';
 import { cached } from './cache.ts';
+import {
+  buildFastaIndex,
+  buildStadaIndex,
+  createDbApi,
+  parseTimetablePath,
+  type RawFastaFacility,
+  type RawStadaStation,
+} from './db-api.ts';
 import { normalise, type RawDisruption } from './normalise.ts';
 import { createApp, createFeed, parseNetwork } from './server.ts';
 
@@ -358,4 +367,216 @@ test('rail bypass excludes 2-vertex simplified parallel tracks', () => {
     d.bypasses[0].via.map((v) => v.name),
     ['Hildesheim Hbf'],
   );
+});
+
+const sampleStada: RawStadaStation[] = [
+  {
+    number: 2545,
+    name: 'Hannover Hbf',
+    category: 1,
+    evaNumbers: [
+      {
+        number: 8000152,
+        isMain: true,
+        geographicCoordinates: { coordinates: [9.7417, 52.3767] },
+      },
+    ],
+    ril100Identifiers: [{ rilIdentifier: 'HH  ', isMain: true }],
+    hasSteplessAccess: 'yes',
+    hasBicycleParking: true,
+    hasLockerSystem: true,
+    hasWiFi: true,
+  },
+  {
+    number: 2770,
+    name: 'Hildesheim Hbf',
+    category: 2,
+    evaNumbers: [
+      {
+        number: 8000169,
+        isMain: true,
+        geographicCoordinates: { coordinates: [8.01, 50.05] },
+      },
+    ],
+    ril100Identifiers: [{ rilIdentifier: 'HHI', isMain: true }],
+    hasSteplessAccess: 'partial',
+    hasBicycleParking: true,
+    hasLockerSystem: false,
+    hasWiFi: false,
+  },
+  {
+    number: 9999,
+    name: 'Fallback Station',
+    category: 5,
+    evaNumbers: [{ number: 8009999, isMain: true }],
+    ril100Identifiers: [
+      { rilIdentifier: 'XFAL', geographicCoordinates: { coordinates: [8.5, 50.5] } },
+    ],
+    hasSteplessAccess: 'no',
+  },
+];
+
+const sampleFasta: RawFastaFacility[] = [
+  {
+    equipmentnumber: 1,
+    type: 'ELEVATOR',
+    description: 'zu Gleis 1/2',
+    state: 'ACTIVE',
+    stationnumber: 2545,
+  },
+  {
+    equipmentnumber: 2,
+    type: 'ESCALATOR',
+    description: 'Mittelgang',
+    state: 'UNKNOWN',
+    stationnumber: 2545,
+  },
+  {
+    equipmentnumber: 3,
+    type: 'ELEVATOR',
+    description: 'zu Gleis 7/8',
+    state: 'INACTIVE',
+    stateExplanation: 'Wartung',
+    stationnumber: 2545,
+  },
+];
+
+test('StaDa and FaSta indices map EVA/RIL100 and sort outages cleanly', () => {
+  const stada = buildStadaIndex(sampleStada);
+  assert.equal(stada.byEva.get('8000152')?.name, 'Hannover Hbf');
+  assert.equal(stada.byEva.get('8000152')?.steplessAccess, 'yes');
+  assert.equal(stada.byEva.get('8000169')?.steplessAccess, 'partial');
+  assert.deepEqual(stada.ril100Coords['HH'], [9.7417, 52.3767]);
+  assert.deepEqual(stada.ril100Coords['XFAL'], [8.5, 50.5]);
+
+  const fasta = buildFastaIndex(sampleFasta);
+  const hannover = fasta.byStationNumber.get(2545)!;
+  assert.equal(hannover.elevatorsTotal, 2);
+  assert.equal(hannover.escalatorsTotal, 1);
+  assert.equal(hannover.outages.length, 2);
+  assert.equal(hannover.outages[0].id, 3);
+  assert.equal(hannover.outages[0].state, 'inactive');
+  assert.equal(hannover.outages[1].id, 2);
+  assert.equal(hannover.outages[1].state, 'unknown');
+});
+
+test('StaDa RIL100 coordinates supplement OSM gaps when placing disruptions', () => {
+  const stada = buildStadaIndex(sampleStada);
+  const d = normalise(
+    record({
+      abschnitte: [],
+      betriebsstellen: [place('XFAL', 'Fallback Station')],
+    }),
+    network,
+    stada,
+  )!;
+  assert.deepEqual(d.geometry, [{ type: 'Point', coordinates: [8.5, 50.5] }]);
+});
+
+test('parseTimetablePath validates allowed subpaths and rejects traversal', () => {
+  assert.ok(parseTimetablePath('/plan/8000152/261223/18'));
+  assert.ok(parseTimetablePath('/fchg/8000152'));
+  assert.ok(parseTimetablePath('/station/Hannover%20Hbf'));
+  assert.equal(parseTimetablePath('/plan/8000152/bad/18'), null);
+  assert.equal(parseTimetablePath('/fchg/abc'), null);
+  assert.equal(parseTimetablePath('/station/..%2Fsecret'), null);
+  assert.equal(parseTimetablePath('/other/8000152'), null);
+});
+
+test('DB API endpoints degrade gracefully when unconfigured and serve data when configured', async (t) => {
+  const origin = 'https://map.example';
+
+  const unconfiguredApp = createApp(
+    createFeed(
+      () => Promise.resolve([record()]),
+      () => network,
+    ),
+    [origin],
+  );
+  await new Promise<void>((resolve) => unconfiguredApp.listen(0, resolve));
+  t.after(() => unconfiguredApp.close());
+  const base0 = `http://127.0.0.1:${(unconfiguredApp.address() as AddressInfo).port}`;
+
+  const health0 = (await (await fetch(`${base0}/healthz`)).json()) as {
+    ok: boolean;
+    dbApiConfigured: boolean;
+  };
+  assert.equal(health0.ok, true);
+  assert.equal(health0.dbApiConfigured, false);
+  assert.equal((await fetch(`${base0}/stations/8000152`, { headers: { origin } })).status, 503);
+  assert.equal(
+    (await fetch(`${base0}/timetables/fchg/8000152`, { headers: { origin } })).status,
+    503,
+  );
+
+  let timetableHits = 0;
+  const mockFetch: typeof fetch = (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes('/station-data/v2/stations')) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ result: sampleStada }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    }
+    if (url.includes('/fasta/v2/facilities')) {
+      return Promise.resolve(
+        new Response(JSON.stringify(sampleFasta), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    }
+    if (url.includes('/timetables/v1/fchg/8000152')) {
+      timetableHits++;
+      return Promise.resolve(
+        new Response('<timetable station="Hannover Hbf"/>', {
+          status: 200,
+          headers: { 'content-type': 'application/xml' },
+        }),
+      );
+    }
+    return Promise.resolve(new Response('not found', { status: 404 }));
+  };
+
+  const dbApi = createDbApi({ clientId: 'cid', apiKey: 'key', fetchImpl: mockFetch });
+  const app = createApp(
+    createFeed(
+      () => Promise.resolve([record()]),
+      () => network,
+      { stada: () => dbApi.getStadaIndex() },
+    ),
+    [origin],
+    undefined,
+    dbApi,
+  );
+  await new Promise<void>((resolve) => app.listen(0, resolve));
+  t.after(() => app.close());
+  const base = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;
+
+  const stRes = await fetch(`${base}/stations/8000152`, { headers: { origin } });
+  assert.equal(stRes.status, 200);
+  assert.equal(stRes.headers.get('access-control-allow-origin'), origin);
+  const stBody = (await stRes.json()) as StationFacilities;
+  assert.equal(stBody.name, 'Hannover Hbf');
+  assert.equal(stBody.facilities?.outages.length, 2);
+
+  assert.equal((await fetch(`${base}/stations/not-an-eva`)).status, 400);
+  assert.equal((await fetch(`${base}/stations/8000000`)).status, 404);
+
+  const batchRes = await fetch(`${base}/stations?evas=8000152,8000169`, { headers: { origin } });
+  assert.equal(batchRes.status, 200);
+  const batchBody = (await batchRes.json()) as StationFacilitiesBatch;
+  assert.deepEqual(Object.keys(batchBody.stations).sort(), ['8000152', '8000169']);
+
+  const tt1 = await fetch(`${base}/timetables/fchg/8000152`, { headers: { origin } });
+  assert.equal(tt1.status, 200);
+  assert.match(tt1.headers.get('content-type') ?? '', /xml/);
+  assert.equal(await tt1.text(), '<timetable station="Hannover Hbf"/>');
+  const tt2 = await fetch(`${base}/timetables/fchg/8000152`, { headers: { origin } });
+  assert.equal(tt2.status, 200);
+  assert.equal(timetableHits, 1, 'second timetable request should hit in-memory cache');
+
+  assert.equal((await fetch(`${base}/timetables/bad/path`)).status, 400);
 });

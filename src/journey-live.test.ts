@@ -135,7 +135,8 @@ test('a refresh asks once per service still to come, and is all or nothing', asy
   const asked: string[] = [];
   let ok = true;
   t.mock.method(globalThis, 'fetch', (url: string) => {
-    if (url.includes('iris')) return Promise.resolve(new Response('', { status: 503 }));
+    if (url.includes('iris') || url.includes('/timetables/'))
+      return Promise.resolve(new Response('', { status: 503 }));
     asked.push(new URL(url).searchParams.get('tripId')!);
     return Promise.resolve(ok ? Response.json(run(7)) : new Response('', { status: 503 }));
   });
@@ -162,7 +163,8 @@ function serveBoth(context: TestContext, name: string) {
   const db = { changes: '', down: false };
   context.mock.timers.enable({ apis: ['Date'], now: at('18:00') });
   context.mock.method(globalThis, 'fetch', (url: string) => {
-    if (!url.includes('iris')) return Promise.resolve(Response.json(run()));
+    if (!url.includes('iris') && !url.includes('/timetables/'))
+      return Promise.resolve(Response.json(run()));
     if (db.down) return Promise.resolve(new Response('', { status: 503 }));
     const body = url.includes('/station/')
       ? url.endsWith(name)
@@ -208,7 +210,8 @@ test('one station falling silent does not undo what only it knew', async (contex
   context.mock.timers.enable({ apis: ['Date'], now: at('18:00') });
   let silent = false;
   context.mock.method(globalThis, 'fetch', (url: string) => {
-    if (!url.includes('iris')) return Promise.resolve(Response.json(run()));
+    if (!url.includes('iris') && !url.includes('/timetables/'))
+      return Promise.resolve(Response.json(run()));
     const ends = url.includes('Zielheim') || url.includes('8099002');
     if (url.includes('/station/')) {
       const [name, eva] = ends ? ['Zielheim', '8099002'] : ['Startheim', '8099001'];

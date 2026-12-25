@@ -10,6 +10,7 @@ import type {
 } from '../shared/disruptions.ts';
 import { operatingPointKey } from '../shared/disruption-network.ts';
 import { computeBypass } from './bypass.ts';
+import type { StadaIndex } from './db-api.ts';
 
 interface RawPlace {
   ril100: string;
@@ -67,13 +68,17 @@ function locate(
   raw: RawDisruption,
   network: Network | null,
   wantBypasses: boolean,
+  stada: StadaIndex | null,
 ): { geometry: DisruptionGeometry[]; bypasses: DisruptionBypass[] } {
   const out: DisruptionGeometry[] = [];
   const bypasses: DisruptionBypass[] = [];
   const covered = new Set<string>();
   const seen = new Set<string>();
   const points = new Set<string>();
-  const at = (p: RawPlace) => network?.points[operatingPointKey(p.ril100)];
+  const at = (p: RawPlace) => {
+    const k = operatingPointKey(p.ril100);
+    return network?.points[k] ?? stada?.ril100Coords[k];
+  };
   const point = (c: Coord) => {
     const coordinates = round(c);
     if (points.has(String(coordinates))) return;
@@ -139,7 +144,11 @@ function sectionName(raw: RawDisruption): string {
 }
 
 /** Null for what a passenger map does not show: over, or freight only. */
-export function normalise(raw: RawDisruption, network: Network | null): Disruption | null {
+export function normalise(
+  raw: RawDisruption,
+  network: Network | null,
+  stada: StadaIndex | null = null,
+): Disruption | null {
   if (raw.geschlossen || raw.abgelaufen) return null;
   const effects = raw.wirkungenMitVerkehrsarten.flatMap((w) => {
     const modes = w.verkehrsarten.flatMap((v) => MODES[v] ?? []);
@@ -150,7 +159,7 @@ export function normalise(raw: RawDisruption, network: Network | null): Disrupti
   if (!effects.length) return null;
   const severe = raw.gleisEinschraenkung === 'SCHWER';
   const wantBypasses = severe || effects.some((e) => BYPASS_EFFECTS.has(e.effect));
-  const { geometry, bypasses } = locate(raw, network, wantBypasses);
+  const { geometry, bypasses } = locate(raw, network, wantBypasses, stada);
   return {
     id: raw.key,
     cause: raw.cause?.trim() ?? '',

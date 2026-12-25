@@ -64,6 +64,14 @@ republishes a live copy of the current records.
 | `PORT`            | `8080`                                   |
 | `ALLOWED_ORIGINS` | `https://jnslmk.github.io` (comma list)  |
 | `NETWORK_URL`     | the published `disruption-network.json.gz` |
+| `DB_CLIENT_ID`    | *(optional)* DB API Marketplace Client-ID  |
+| `DB_API_KEY`      | *(optional)* DB API Marketplace API-Key    |
+| `DB_API_BASE`     | `https://apis.deutschebahn.com/db-api-marketplace/apis` |
+
+Optional DB API Marketplace endpoints (return `503` when credentials are unset):
+
+- `GET /stations/:eva` & `GET /stations?evas=...` — DB StaDa station metadata combined with live DB FaSta elevator/escalator outages. StaDa RIL100 coordinates also supplement OSM operating-point lookups for disruptions.
+- `GET /timetables/plan/:eva/:date/:hour`, `/timetables/fchg/:eva`, `/timetables/station/:pattern` — cached XML fallback proxy for DB Timetables v1 behind `iris.noncd.db.de`.
 
 - `GET /disruptions` serves live unplanned disruptions routed onto the rail graph, including computed rail `bypasses` around severe/cancelled/diverted sections.
 - `GET /disruptions/bypasses` (optional `?id=<key>`) serves the computed rail bypasses and intermediate `via` stations.
