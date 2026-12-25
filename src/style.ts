@@ -1679,7 +1679,7 @@ function basemapLayers(): LayerSpecification[] {
       'source-layer': 'transportation',
       filter: ['all', ['==', ['get', 'class'], 'rail'], ['!', ['has', 'service']]],
       paint: {
-        'line-color': '#949aa3',
+        'line-color': BASEMAP_RAIL_MAIN_COLOR,
         'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.8, 11, 1.4, 14, 2.4, 16, 3.0],
         'line-opacity': ['case', ['==', ['get', 'brunnel'], 'tunnel'], 0.4, 0.9],
       },
@@ -1732,6 +1732,33 @@ function basemapLayers(): LayerSpecification[] {
 /** Geographic anchors at regional scale; station names take over on zooming in. */
 export const cityLabelFilter = cityVisible(['get', 'population'], ['==', ['get', 'place'], 'city']);
 
+/** Default basemap main-rail colour (Explore); softened to neutral grey in Plan mode. */
+export const BASEMAP_RAIL_MAIN_COLOR = '#949aa3';
+export const PLAN_BASEMAP_RAIL_MAIN_COLOR = '#adb3bb';
+/** Default city-label paint (Explore); muted in Plan mode so journey stops lead. */
+export const CITY_LABEL_TEXT_COLOR = INK;
+export const CITY_LABEL_HALO_COLOR = LNVG.white;
+export const CITY_LABEL_OPACITY: ExpressionSpecification = [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  11,
+  1,
+  12,
+  0,
+];
+export const PLAN_CITY_LABEL_TEXT_COLOR = '#6b6b6b';
+export const PLAN_CITY_LABEL_HALO_COLOR = 'rgba(255, 255, 255, 0.72)';
+export const PLAN_CITY_LABEL_OPACITY: ExpressionSpecification = [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  11,
+  0.42,
+  12,
+  0,
+];
+
 function cityLayer(): SymbolLayerSpecification {
   return {
     id: 'city-labels',
@@ -1751,10 +1778,10 @@ function cityLayer(): SymbolLayerSpecification {
       'symbol-sort-key': ['-', 0, ['get', 'population']],
     },
     paint: {
-      'text-color': INK,
-      'text-halo-color': LNVG.white,
+      'text-color': CITY_LABEL_TEXT_COLOR,
+      'text-halo-color': CITY_LABEL_HALO_COLOR,
       'text-halo-width': 2,
-      'text-opacity': ['interpolate', ['linear'], ['zoom'], 11, 1, 12, 0],
+      'text-opacity': CITY_LABEL_OPACITY,
     },
   };
 }

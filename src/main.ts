@@ -31,6 +31,15 @@ import {
   CLOSURE_HIT_LAYER_IDS,
   FONT_MEDIUM,
   FONT_BOLD,
+  BASEMAP_RAIL_MAIN_COLOR,
+  PLAN_BASEMAP_RAIL_MAIN_COLOR,
+  CITY_LABEL_TEXT_COLOR,
+  CITY_LABEL_HALO_COLOR,
+  CITY_LABEL_OPACITY,
+  PLAN_CITY_LABEL_TEXT_COLOR,
+  PLAN_CITY_LABEL_HALO_COLOR,
+  PLAN_CITY_LABEL_OPACITY,
+  cityLabelFilter,
 } from './style.ts';
 import { registerPillImages } from './stopmarks.ts';
 import {
@@ -106,15 +115,17 @@ import {
   journeyView,
   snappedLegPaths,
   legOverlapOffsets,
-  divergingAltPath,
+  distinctCorridorStretch,
   pathMidpoint,
   pathLength,
+  approxMetres,
+  stationKey,
   resolvePlaceName,
   BIKE_LEG_COLOUR,
   type JourneyFocus,
   type Interchange,
 } from './itinerary.ts';
-import { placeLabels, type Box } from './map-labels.ts';
+import { placeLabels, suppressedCityNames, type Box, type NamedPoint } from './map-labels.ts';
 import { changeMinutes, shorterThanWalk } from './journey-compare.ts';
 import { walkMinutes } from './journey-status.ts';
 import { labelControls, ZoomReadoutControl, DEBUG } from './controls.ts';
@@ -539,7 +550,8 @@ async function main() {
     clearTrace = null;
     applyRouteEmphasis();
   }
-  const quietFactor = () => (clearTrace ? 0.23 : shownItinerary && state.tab === 'plan' ? 0.14 : 1);
+  const planFocusActive = () => Boolean(shownItinerary && state.tab === 'plan');
+  const quietFactor = () => (clearTrace ? 0.23 : planFocusActive() ? 0 : 1);
 
   function routeOpacity(): number | ExpressionSpecification {
     const quiet = quietFactor();
@@ -636,6 +648,89 @@ async function main() {
       setPaint('ld-count-badges', 'text-opacity', badgeOp);
     }
     applyFocusLayers(op, hl, quiet >= 1);
+    applyPlanMapHierarchy();
+  }
+
+  let cityFilterKey = '';
+  let planRailMuted: boolean | null = null;
+  let planCitiesMuted: boolean | null = null;
+
+  /**
+   * Collect the labeled stops of the shown journey so Plan mode can suppress
+   * colliding basemap city labels underneath them.
+   */
+  function shownJourneyStopPoints(it: Itinerary | null): NamedPoint[] {
+    if (!it) return [];
+    const points: NamedPoint[] = [];
+    for (const f of itineraryData(it).features) {
+      if (f.geometry.type !== 'Point') continue;
+      const kind = String(f.properties?.kind ?? '');
+      if (kind !== 'origin' && kind !== 'dest' && kind !== 'change' && kind !== 'stop') continue;
+      const label = String(f.properties?.label ?? '')
+        .split('\n')[0]
+        .trim();
+      if (!label) continue;
+      points.push({ name: label, at: f.geometry.coordinates as [number, number] });
+    }
+    return points;
+  }
+
+  /**
+   * Quiet basemap rails and unrelated city/town labels strictly while an
+   * itinerary is drawn in Plan mode, and suppress city labels that collide with
+   * the journey's own stops. Explore mode stays completely unchanged.
+   */
+  function applyPlanMapHierarchy() {
+    const active = planFocusActive();
+    if (map.getLayer('basemap-rail-main-base') && planRailMuted !== active) {
+      planRailMuted = active;
+      setPaint(
+        'basemap-rail-main-base',
+        'line-color',
+        active ? PLAN_BASEMAP_RAIL_MAIN_COLOR : BASEMAP_RAIL_MAIN_COLOR,
+      );
+    }
+    if (!map.getLayer('city-labels')) return;
+    if (planCitiesMuted !== active) {
+      planCitiesMuted = active;
+      setPaint(
+        'city-labels',
+        'text-color',
+        active ? PLAN_CITY_LABEL_TEXT_COLOR : CITY_LABEL_TEXT_COLOR,
+      );
+      setPaint(
+        'city-labels',
+        'text-halo-color',
+        active ? PLAN_CITY_LABEL_HALO_COLOR : CITY_LABEL_HALO_COLOR,
+      );
+      setPaint(
+        'city-labels',
+        'text-opacity',
+        active ? PLAN_CITY_LABEL_OPACITY : CITY_LABEL_OPACITY,
+      );
+    }
+    let nextFilter: unknown = cityLabelFilter;
+    let nextKey = 'explore';
+    if (active) {
+      const places = map.getSource('places')
+        ? map
+            .querySourceFeatures('places')
+            .flatMap((f) =>
+              f.geometry.type === 'Point' && typeof f.properties?.name === 'string'
+                ? [{ name: f.properties.name, at: f.geometry.coordinates as [number, number] }]
+                : [],
+            )
+        : [];
+      const hidden = suppressedCityNames(shownJourneyStopPoints(shownItinerary), places);
+      nextKey = `plan:${hidden.join('\0')}`;
+      if (hidden.length) {
+        nextFilter = ['all', cityLabelFilter, ['!', ['in', ['get', 'name'], ['literal', hidden]]]];
+      }
+    }
+    if (nextKey !== cityFilterKey) {
+      cityFilterKey = nextKey;
+      map.setFilter('city-labels', nextFilter as never, NO_VALIDATE);
+    }
   }
 
   /**
@@ -1582,22 +1677,57 @@ async function main() {
     }
     const first = it.legs[0];
     const last = it.legs[it.legs.length - 1];
+    const primaryPoints: { key: string; at: [number, number] }[] = [];
     if (first?.from) {
+      const label = resolvePlaceName(first.from.name, state.plan.from?.name);
+      const at: [number, number] = [first.from.lon, first.from.lat];
+      primaryPoints.push({ key: stationKey(label), at });
       features.push({
         type: 'Feature',
-        geometry: { type: 'Point', coordinates: [first.from.lon, first.from.lat] },
-        properties: {
-          kind: 'origin',
-          label: resolvePlaceName(first.from.name, state.plan.from?.name),
-        },
+        geometry: { type: 'Point', coordinates: at },
+        properties: { kind: 'origin', label },
       });
     }
     if (last?.to) {
+      const label = resolvePlaceName(last.to.name, state.plan.to?.name);
+      const at: [number, number] = [last.to.lon, last.to.lat];
+      primaryPoints.push({ key: stationKey(label), at });
       features.push({
         type: 'Feature',
-        geometry: { type: 'Point', coordinates: [last.to.lon, last.to.lat] },
-        properties: { kind: 'dest', label: resolvePlaceName(last.to.name, state.plan.to?.name) },
+        geometry: { type: 'Point', coordinates: at },
+        properties: { kind: 'dest', label },
       });
+    }
+    for (const change of view.interchanges) {
+      primaryPoints.push({ key: stationKey(change.arrival.name), at: change.at });
+      primaryPoints.push({ key: stationKey(change.departure.name), at: change.at });
+    }
+    // Promote intermediate transit stops along the route, deduplicated against
+    // origin, destination, and interchange stations.
+    const seenStops = new Set<string>();
+    for (const { leg, index, colour } of view.legs) {
+      if (!leg.transit) continue;
+      for (const stop of leg.intermediateStops) {
+        if (!Number.isFinite(stop.lon) || !Number.isFinite(stop.lat)) continue;
+        const name = stop.name.trim();
+        if (!name) continue;
+        const key = stationKey(name);
+        if (seenStops.has(key)) continue;
+        const at: [number, number] = [stop.lon, stop.lat];
+        if (primaryPoints.some((p) => p.key === key || approxMetres(p.at, at) < 500)) continue;
+        seenStops.add(key);
+        features.push({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: at },
+          properties: {
+            kind: 'stop',
+            label: name,
+            leg: index,
+            colour,
+            major: /\b(hbf|hauptbahnhof)\b/i.test(name) ? 1 : 0,
+          },
+        });
+      }
     }
     return { type: 'FeatureCollection', features };
   }
@@ -1680,15 +1810,28 @@ async function main() {
     if (!shownItinerary) return;
     const s = t();
     const mainPaths = snappedLegPaths(journeyView(shownItinerary));
+    const drawnCorridors: [number, number][][] = [...mainPaths];
     const mainDay = journeyDay(shownItinerary);
+    const mainStartMs = shownItinerary.start.getTime();
     for (const { itinerary: it, index } of shownAlternatives) {
-      const longest = snappedLegPaths(journeyView(it))
+      if (it === shownItinerary) continue;
+      const altPaths = snappedLegPaths(journeyView(it))
         .filter((coords) => coords.length > 1)
-        .sort((a, b) => pathLength(b) - pathLength(a))[0];
-      if (!longest) continue;
-      const stretch = divergingAltPath(longest, mainPaths);
+        .sort((a, b) => pathLength(b) - pathLength(a));
+      if (!altPaths.length) continue;
+      // Place at most one callout per genuinely distinct geographic corridor.
+      let stretch: readonly [number, number][] | null = null;
+      for (const path of altPaths) {
+        const candidate = distinctCorridorStretch(path, drawnCorridors);
+        if (candidate) {
+          stretch = candidate;
+          break;
+        }
+      }
+      if (!stretch) continue;
       const mid = pathMidpoint(stretch);
       if (!mid) continue;
+      drawnCorridors.push(...altPaths);
       const points = [
         mid,
         ...[0.3, 0.7, 0.15, 0.85].map((f) => stretch[Math.floor(stretch.length * f)]),
@@ -1699,9 +1842,10 @@ async function main() {
         it.direct ? null : Math.max(0, it.legs.filter((leg) => leg.transit).length - 1),
         formatDuration(it.seconds),
       );
-      const when = it.direct
-        ? ''
-        : s.planMapLeaves(`${day === mainDay ? '' : `${day} `}${formatTime(it.start, tz)}`);
+      const when =
+        it.direct || it.start.getTime() === mainStartMs
+          ? ''
+          : s.planMapLeaves(`${day === mainDay ? '' : `${day} `}${formatTime(it.start, tz)}`);
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'map-alt-label';
@@ -1905,7 +2049,7 @@ async function main() {
         'line-color': LNVG.white,
         'line-width': itineraryWidth(2.05),
         'line-offset': itineraryOffset,
-        'line-opacity': 0.94,
+        'line-opacity': 0.98,
       },
     });
     // Walking legs: fine dotted ink, immediately distinct from cycling.
@@ -2058,15 +2202,60 @@ async function main() {
       },
     });
     map.addLayer({
+      id: 'itinerary-stops',
+      type: 'circle',
+      source: ITINERARY_SOURCE,
+      filter: ['==', ['get', 'kind'], 'stop'],
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 2.2, 8, 3, 11, 3.8, 15, 4.8],
+        'circle-color': LNVG.white,
+        'circle-stroke-color': ['get', 'colour'] as ExpressionSpecification,
+        'circle-stroke-width': 1.6,
+      },
+    });
+    map.addLayer({
+      id: 'itinerary-stop-labels',
+      type: 'symbol',
+      source: ITINERARY_SOURCE,
+      filter: ['==', ['get', 'kind'], 'stop'],
+      layout: {
+        'text-field': ['get', 'label'],
+        'text-font': FONT_MEDIUM,
+        'text-size': ['interpolate', ['linear'], ['zoom'], 6, 10.5, 11, 11.5],
+        'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
+        'text-radial-offset': 0.75,
+        'text-justify': 'auto',
+        'text-max-width': 14,
+        'text-padding': 8,
+        'text-allow-overlap': false,
+        'text-optional': true,
+        'symbol-sort-key': ['case', ['==', ['get', 'major'], 1], 0, 1],
+      },
+      paint: {
+        'text-color': '#333333',
+        'text-halo-color': LNVG.white,
+        'text-halo-width': 1.8,
+      },
+    });
+    map.addLayer({
       id: 'itinerary-labels',
       type: 'symbol',
       source: ITINERARY_SOURCE,
       filter: ['in', ['get', 'kind'], ['literal', ['change', 'origin', 'dest']]],
       layout: {
         'text-field': ['get', 'label'],
-        'text-font': FONT_MEDIUM,
+        'text-font': FONT_BOLD,
         'text-size': 12.5,
-        'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
+        'text-variable-anchor': [
+          'top',
+          'bottom',
+          'left',
+          'right',
+          'top-left',
+          'top-right',
+          'bottom-left',
+          'bottom-right',
+        ],
         'text-radial-offset': 1.15,
         'text-justify': 'auto',
         'text-max-width': 16,
@@ -2186,11 +2375,16 @@ async function main() {
       setPaint(
         'itinerary-casing',
         'line-opacity',
-        focusedJourneyPart ? ['*', opacity, 0.94] : 0.94,
+        focusedJourneyPart ? ['*', opacity, 0.98] : 0.98,
       );
-    if (map.getLayer('itinerary-joints')) {
-      setPaint('itinerary-joints', 'circle-opacity', opacity);
-      setPaint('itinerary-joints', 'circle-stroke-opacity', opacity);
+    for (const layer of ['itinerary-joints', 'itinerary-stops']) {
+      if (map.getLayer(layer)) {
+        setPaint(layer, 'circle-opacity', opacity);
+        setPaint(layer, 'circle-stroke-opacity', opacity);
+      }
+    }
+    if (map.getLayer('itinerary-stop-labels')) {
+      setPaint('itinerary-stop-labels', 'text-opacity', opacity);
     }
     for (const [layer, prop, normal] of [
       ['itinerary-alt-casing', 'line-opacity', 0.78],
@@ -2780,6 +2974,7 @@ async function main() {
   });
 
   map.on('moveend', () => {
+    if (planFocusActive()) applyPlanMapHierarchy();
     // Always: a tile restored from MapLibre's cache announces nothing, so the
     // view alone says whether curves may be missing. The fingerprint keeps an
     // unchanged result from being sent to the source again.
@@ -2790,6 +2985,10 @@ async function main() {
     else scheduleSmoothTapers();
   });
   map.on('sourcedata', (e) => {
+    if (e.sourceId === 'places' && e.isSourceLoaded && planFocusActive()) {
+      applyPlanMapHierarchy();
+      return;
+    }
     if (e.sourceId !== 'rail') return;
     const id = (e as { tile?: { tileID: { key: number | bigint } } }).tile?.tileID.key;
     if (id !== undefined && !tilesSeen.has(String(id))) {
