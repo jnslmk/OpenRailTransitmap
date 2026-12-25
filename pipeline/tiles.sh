@@ -40,7 +40,12 @@ mkdir -p "$OUT"
 # screen space rather than clipped to the tile square, so it has nothing to
 # lose at an edge.
 BUFFER="$(cat "$BUILD/tile-buffer" 2>/dev/null || echo 111)"
-echo "==> tile buffer: $BUFFER"
+# Lower zooms spread bands far less than z14 (`spreadAt(7)=0.13`, `spreadAt(9)=0.70`
+# vs `spreadAt(14)=1.55`), so carrying the full z14 buffer at z4–z8 bloats dense
+# tiles (e.g. Ruhr z6/z7/z8) by 2–3x with offscreen neighbour geometry.
+BUFFER_LOW=$(( (BUFFER * 10 + 99) / 100 + 6 ))
+BUFFER_MID=$(( (BUFFER * 46 + 99) / 100 + 6 ))
+echo "==> tile buffer: $BUFFER (z4-z6: $BUFFER_LOW, z7-z8: $BUFFER_MID)"
 
 # The route geometry is tiled in passes, because what it carries is not all
 # used the same way. Each pass is joined back into one archive at the end.
@@ -53,7 +58,7 @@ echo "==> tile buffer: $BUFFER"
 # `tapers`, which no style layer names, so the workers never open it.
 #
 # The line-number badges start at z9, and they alone read the attributes that
-# tell one stretch of a line from the next: `lenM` and `taperFallback`
+# tell one stretch of a line from the next: `lenM`, `taperFallback`, and `ldRep`
 # (`bundle` is read by nothing). Carried below that, they keep every stretch a
 # feature of its own. Up to TILE_COARSE_MAXZOOM they are left out and the
 # features that then agree are merged, which takes most of the features out of a
@@ -101,10 +106,24 @@ line_pass() {
 
 FINE_MINZOOM=4
 if (( COARSE_MAXZOOM >= 4 )); then
-  echo "==> building the route layer, z4-z$COARSE_MAXZOOM (merged)"
-  line_pass routes-coarse 4 "$COARSE_MAXZOOM" routes:"$BANDS" \
-    --exclude=lenM --exclude=taperFallback --exclude=bundle \
-    --coalesce --reorder --feature-filter-file="$MODE_FILTER"
+  if (( COARSE_MAXZOOM >= 7 )); then
+    echo "==> building the route layer, z4-z6 (merged, compact buffer)"
+    line_pass routes-coarse-low 4 6 routes:"$BANDS" \
+      --buffer="$BUFFER_LOW" --simplification=4 \
+      --exclude=lenM --exclude=taperFallback --exclude=ldRep --exclude=bundle \
+      --coalesce --reorder --feature-filter-file="$MODE_FILTER"
+    echo "==> building the route layer, z7-z$COARSE_MAXZOOM (merged, mid buffer)"
+    line_pass routes-coarse 7 "$COARSE_MAXZOOM" routes:"$BANDS" \
+      --buffer="$BUFFER_MID" --simplification=3 \
+      --exclude=lenM --exclude=taperFallback --exclude=ldRep --exclude=bundle \
+      --coalesce --reorder --feature-filter-file="$MODE_FILTER"
+  else
+    echo "==> building the route layer, z4-z$COARSE_MAXZOOM (merged)"
+    line_pass routes-coarse 4 "$COARSE_MAXZOOM" routes:"$BANDS" \
+      --buffer="$BUFFER_LOW" --simplification=4 \
+      --exclude=lenM --exclude=taperFallback --exclude=ldRep --exclude=bundle \
+      --coalesce --reorder --feature-filter-file="$MODE_FILTER"
+  fi
   FINE_MINZOOM=$((COARSE_MAXZOOM + 1))
 fi
 echo "==> building the route layer, z$FINE_MINZOOM-z13"
@@ -115,7 +134,15 @@ line_pass routes "$FINE_MINZOOM" 13 routes:"$BANDS" --feature-filter-file="$MODE
 # excluded attributes are ones the app does not read off a taper.
 if [[ -s "$TAPERS" ]]; then
   echo "==> building the taper layer ($(wc -l < "$TAPERS") features)"
-  line_pass tapers 4 13 tapers:"$TAPERS" \
+  line_pass tapers-low 4 6 tapers:"$TAPERS" \
+    --buffer="$BUFFER_LOW" --simplification=4 \
+    --exclude=taper --exclude=offset --exclude=offsetC --exclude=bundle \
+    --feature-filter-file="$MODE_FILTER"
+  line_pass tapers-mid 7 8 tapers:"$TAPERS" \
+    --buffer="$BUFFER_MID" --simplification=3 \
+    --exclude=taper --exclude=offset --exclude=offsetC --exclude=bundle \
+    --feature-filter-file="$MODE_FILTER"
+  line_pass tapers 9 13 tapers:"$TAPERS" \
     --exclude=taper --exclude=offset --exclude=offsetC --exclude=bundle \
     --feature-filter-file="$MODE_FILTER"
 fi

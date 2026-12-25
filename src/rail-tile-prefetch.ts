@@ -96,11 +96,13 @@ export function rankNearbyTiles({
         const relY = row + 0.5 - center.y * world;
         const centerDistance = Math.hypot(relX, relY);
 
-        // Directional bias: tiles in front of the pan sort before tiles behind.
+        // Directional bias: 1-tile forward (-0.6) sorts first, then immediate
+        // 1-tile orthogonal edges (~0.0) so a sudden 90° pan turn still hits warm
+        // tiles, then 2-tile forward lookahead (+0.4), and 1-tile behind (+0.6) last.
         let directionBias = 0;
         if (hasHeading && centerDistance > 1e-6) {
           const alignment = (relX * hx + relY * hy) / centerDistance;
-          directionBias = -alignment * 1.2;
+          directionBias = -alignment * 0.6;
         }
 
         const score = edgeDistance + directionBias + centerDistance * 0.01;
@@ -175,7 +177,13 @@ export function railTilePrefetch(archiveUrl: string, extraArchiveUrls: readonly 
         if (now - headingMovedAt >= 1_500) {
           heading = { x: ux, y: uy };
         } else {
-          heading = { x: heading.x * 0.5 + ux * 0.5, y: heading.y * 0.5 + uy * 0.5 };
+          const prevLen = Math.hypot(heading.x, heading.y);
+          const dot = prevLen > 1e-6 ? (heading.x * ux + heading.y * uy) / prevLen : 1;
+          // On a sharp turn (~75°+), snap heading immediately instead of dragging diagonally.
+          heading =
+            dot < 0.25
+              ? { x: ux, y: uy }
+              : { x: heading.x * 0.5 + ux * 0.5, y: heading.y * 0.5 + uy * 0.5 };
         }
         headingMovedAt = now;
       }

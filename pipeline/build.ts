@@ -1016,6 +1016,10 @@ async function main() {
   let maxAbsOffset = 0;
   segInfos.forEach((seg, segIdx) => {
     const n = seg.lineIds.length;
+    const ldRepLineId =
+      ldCounts[segIdx] >= 3
+        ? seg.lineIds.filter((id) => lines.get(id)!.mode === 'longdistance').sort()[0]
+        : undefined;
     seg.lineIds.forEach((lineId) => {
       const line = lines.get(lineId)!;
       maxAbsOffset = Math.max(maxAbsOffset, Math.abs(slotFor(segIdx, lineId)));
@@ -1082,7 +1086,7 @@ async function main() {
           offset: slotFor(segIdx, lineId),
           offsetC: collapsedFor(segIdx, lineId),
           ...(line.mode === 'longdistance' && ldCounts[segIdx] >= 3
-            ? { ldCount: ldCounts[segIdx] }
+            ? { ldCount: ldCounts[segIdx], ldRep: lineId === ldRepLineId ? 1 : 0 }
             : {}),
           bundle: n,
           lenM: Math.round(totalLenM),

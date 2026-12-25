@@ -44,8 +44,15 @@ test('panning east prioritizes eastern tiles and includes 2-tile lookahead ahead
   );
   assert.ok(!ranked.some((t) => t.x === 530), 'does not look 2 tiles behind the pan');
   const eastIdx = ranked.findIndex((t) => t.x === 533 && t.y === 340);
+  const southIdx = ranked.findIndex((t) => t.x === 532 && t.y === 341);
+  const east2Idx = ranked.findIndex((t) => t.x === 534 && t.y === 340);
   const westIdx = ranked.findIndex((t) => t.x === 531 && t.y === 340);
-  assert.ok(eastIdx < westIdx, 'ahead tile ranks ahead of behind tile');
+  assert.ok(eastIdx < southIdx, '1-tile ahead ranks before 1-tile orthogonal');
+  assert.ok(
+    southIdx < east2Idx,
+    'immediate orthogonal edge ranks before 2-tile lookahead so sudden 90-degree turns stay warm',
+  );
+  assert.ok(east2Idx < westIdx, '2-tile lookahead still ranks ahead of tiles behind the pan');
 });
 
 test('wraps x across the antimeridian and clamps y to valid tile rows', () => {

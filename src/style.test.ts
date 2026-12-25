@@ -14,6 +14,7 @@ import {
   selectionOpacity,
   collapsedOpacity,
   highlightOpacity,
+  pillVisibleZoom,
   STATION_FILTERS,
   STOP_MARK_LAYERS,
   ROUTE_LAYER_IDS,
@@ -163,6 +164,11 @@ test('route badges do not appear before their mode tracks', () => {
   assert.equal(visible(10, { mode: 'tram', ref: '1' }), true);
   assert.equal(visible(14, { mode: 'regional', ref: 'RE 7', lenM: 50 }), false);
   assert.equal(visible(14, { mode: 'regional', ref: 'RE 7', lenM: 250 }), true);
+  // Short segments unplaceable at low zoom are skipped before SymbolBucket runs.
+  assert.equal(visible(10, { mode: 'regional', ref: 'RE 7', lenM: 400 }), false);
+  assert.equal(visible(10, { mode: 'regional', ref: 'RE 7', lenM: 1000 }), true);
+  assert.equal(visible(11, { mode: 'regional', ref: 'RE 7', lenM: 300 }), false);
+  assert.equal(visible(11, { mode: 'regional', ref: 'RE 7', lenM: 600 }), true);
   assert.equal(visible(14, { mode: 'regional', ref: 'RE 7', taperFallback: 1 }), false);
   assert.equal(badges.layout?.['text-padding'], 8);
   assert.equal(badges.layout?.['symbol-placement'], 'line');
@@ -371,11 +377,14 @@ test('every tier has compact and expanded mark layers with matching bounds', () 
     assert.ok(marks && labels && xMarks && xLabels, `rank ${tier.rank} is not drawn`);
     assert.ok(tier.label > tier.mark, `rank ${tier.rank} labels before it marks`);
     // The compact frame hands over to the expanded frame at the collapse end.
-    assert.equal(marks.minzoom, tier.mark);
+    // Bar layers stay inactive below pillVisibleZoom so workers skip invisible
+    // symbol buckets while dots represent the stop.
+    const markMinzoom = Math.max(tier.mark, pillVisibleZoom(tier.rank));
+    assert.equal(marks.minzoom, markMinzoom);
     assert.equal(marks.maxzoom, LD_COLLAPSE_END);
     assert.equal(labels.minzoom, tier.label);
     assert.equal(labels.maxzoom, LD_COLLAPSE_END);
-    assert.equal(xMarks.minzoom, Math.max(tier.mark, LD_COLLAPSE_END));
+    assert.equal(xMarks.minzoom, Math.max(markMinzoom, LD_COLLAPSE_END));
     assert.equal(xMarks.maxzoom, undefined);
     assert.equal(xLabels.minzoom, Math.max(tier.label, LD_COLLAPSE_END));
     assert.equal(xLabels.maxzoom, undefined);
@@ -705,6 +714,21 @@ test('collapsed corridor offsets and station bars use the compact frame', () => 
   assert.equal(collapsedLayout['text-allow-overlap'], true);
   assert.equal(collapsedLayout['text-ignore-placement'], true);
   assert.equal(layer('ld-count-badges').filter === undefined, false);
+});
+
+test('collapsedBadgeFilter deduplicates per corridor and stays zoom-free', () => {
+  const raw = layer('ld-count-badges').filter!;
+  assert.ok(!JSON.stringify(raw).includes('"zoom"'));
+  const matches = evaluate(raw);
+  const base = { mode: 'longdistance', ldCount: 4, lenM: 500 };
+  assert.equal(matches(11, { ...base, ldRep: 1 }), true);
+  assert.equal(matches(11, { ...base, ldRep: 0 }), false);
+  // Older tiles without ldRep remain backward-compatible.
+  assert.equal(matches(11, base), true);
+  assert.equal(matches(11, { ...base, ldRep: 1, taperFallback: 1 }), false);
+  assert.equal(matches(11, { ...base, ldRep: 1, taper: 1 }), false);
+  assert.equal(matches(11, { ...base, ldRep: 1, ldCount: 2 }), false);
+  assert.equal(matches(11, { ...base, ldRep: 1, mode: 'regional' }), false);
 });
 
 test('coincident dimmed corridor strokes composite to the target opacity', () => {
