@@ -25,7 +25,6 @@ const roundCoord = ([lon, lat]: Coord): Coord => [Number(lon.toFixed(5)), Number
 
 interface CandidateStation extends BypassStation {
   alongM: number;
-  category: number;
 }
 
 function cumulativeDistances(coords: readonly Coord[]): number[] {
@@ -49,15 +48,32 @@ function corridorInterior(
   const endBuffer = Math.min(500, totalM * 0.2);
   const interior: Coord[] = [];
   let lastKept: Coord | null = null;
-  for (const c of coords) {
-    if (metres(c, from) <= endBuffer || metres(c, to) <= endBuffer) continue;
+  const keep = (c: Coord) => {
+    if (metres(c, from) <= endBuffer || metres(c, to) <= endBuffer) return;
     if (!lastKept || metres(c, lastKept) >= 200) {
       interior.push(c);
       lastKept = c;
     }
+  };
+  for (let i = 0; i < coords.length; i++) {
+    keep(coords[i]);
+    if (i + 1 < coords.length) {
+      const a = coords[i];
+      const b = coords[i + 1];
+      const segM = metres(a, b);
+      if (segM > 200) {
+        const steps = Math.ceil(segM / 200);
+        for (let s = 1; s < steps; s++) {
+          const t = s / steps;
+          keep([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        }
+      }
+    }
   }
   if (!interior.length && coords.length >= 2) {
-    interior.push(coords[coords.length >> 1]);
+    const a = coords[0];
+    const b = coords[coords.length - 1];
+    interior.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
   }
   return interior;
 }
@@ -93,6 +109,7 @@ function findViaStations(
   const bbox = boundingBox(detour.coords, 0.01);
   const cumDist = cumulativeDistances(detour.coords);
   const endClearance = Math.min(2000, Math.max(400, directM * 0.25));
+  const hasAnyNames = Boolean(catalog.names && Object.keys(catalog.names).length);
   const candidates: CandidateStation[] = [];
 
   for (const [ril100, at] of Object.entries(catalog.points)) {
@@ -119,7 +136,6 @@ function findViaStations(
     const name = catalog.names?.[ril100] || '';
     // Only suggest operating points with a readable station name (or RIL100 if
     // the catalog carries no names at all, e.g. in minimal unit-test networks).
-    const hasAnyNames = Boolean(catalog.names && Object.keys(catalog.names).length);
     if (!name && hasAnyNames) continue;
 
     candidates.push({
@@ -127,31 +143,27 @@ function findViaStations(
       name: name || ril100,
       at: roundCoord(at),
       alongM: cumDist[bestIdx],
-      category: 7,
     });
   }
 
   if (!candidates.length) return [];
 
   // Deduplicate closely spaced operating points (e.g. station + junction at the
-  // same town), keeping the more important station (lower DB category).
+  // same town).
   candidates.sort((a, b) => a.alongM - b.alongM);
   const deduped: CandidateStation[] = [];
   for (const c of candidates) {
     const prev = deduped.at(-1);
-    if (prev && c.alongM - prev.alongM < 1500) {
-      if (c.category < prev.category) deduped[deduped.length - 1] = c;
-    } else {
+    if (!prev || c.alongM - prev.alongM >= 1500) {
       deduped.push(c);
     }
   }
 
   const pickBest = (slice: CandidateStation[], targetM: number): CandidateStation | null => {
     if (!slice.length) return null;
-    return slice.reduce((best, cur) => {
-      if (cur.category !== best.category) return cur.category < best.category ? cur : best;
-      return Math.abs(cur.alongM - targetM) < Math.abs(best.alongM - targetM) ? cur : best;
-    });
+    return slice.reduce((best, cur) =>
+      Math.abs(cur.alongM - targetM) < Math.abs(best.alongM - targetM) ? cur : best,
+    );
   };
 
   let chosen: CandidateStation[];
@@ -196,9 +208,19 @@ export function computeBypass(
 ): DisruptionBypass | null {
   const avoidWays = new Set(directPath.wayIds);
   const interior = corridorInterior(directPath.coords, from, to, directPath.metres);
+  const interiorBbox = interior.length ? boundingBox(interior, 0.005) : null;
   const endBuffer = Math.min(400, directPath.metres * 0.2);
 
   const avoidEdge = (mid: Coord) => {
+    if (
+      !interiorBbox ||
+      mid[0] < interiorBbox.minLon ||
+      mid[0] > interiorBbox.maxLon ||
+      mid[1] < interiorBbox.minLat ||
+      mid[1] > interiorBbox.maxLat
+    ) {
+      return false;
+    }
     if (metres(mid, from) <= endBuffer || metres(mid, to) <= endBuffer) return false;
     return interior.some((p) => metres(mid, p) < 250);
   };

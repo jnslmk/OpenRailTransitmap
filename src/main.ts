@@ -1515,11 +1515,15 @@ async function main() {
       supersedeDepartures();
       if (hadSelection) applySelection();
     }
-    const affectedLines = matchAffectedLines(
-      record,
-      stationData.length ? stationData : searchData,
-      byId,
-    );
+    const stationsForMatch = stationData.length ? stationData : searchData;
+    const affectedLines = matchAffectedLines(record, stationsForMatch, byId);
+    if (!stationsForMatch.length) {
+      void loadStationSearch().then(() => {
+        if (shownClosure === DISRUPTION_PANEL + id && searchData.length) {
+          showDisruption(id, false);
+        }
+      });
+    }
     renderDisruptionPanel(record, disruptionReading, closeClosure, {
       affectedLines,
       onSelectLine: (lineId) => {

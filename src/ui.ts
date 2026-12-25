@@ -884,13 +884,15 @@ export function renderDisruptionPanel(
   if (d.bypasses?.length) {
     body.appendChild(el('h3', '', s.bypassHeading));
     const wrap = el('div', 'disruption-bypasses');
+    const multi = d.bypasses.length > 1;
     for (const bypass of d.bypasses) {
       const card = el('div', 'disruption-bypass');
+      const distText = s.bypassDistance(bypass.detourKm, bypass.directKm);
       card.appendChild(
         el(
           'p',
           'disruption-bypass-meta muted small',
-          s.bypassDistance(bypass.detourKm, bypass.directKm),
+          multi ? `${bypass.from} – ${bypass.to} · ${distText}` : distText,
         ),
       );
       const vias = el('div', 'disruption-bypass-vias');

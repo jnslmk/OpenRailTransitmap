@@ -286,3 +286,76 @@ test('rail bypass avoids both direct and parallel tracks and picks via stations'
   assert.equal(body.bypasses.BZI_1?.length, 1);
   assert.equal(body.bypasses.BZI_1[0].via[0].name, 'Hildesheim Hbf');
 });
+
+test('rail bypass excludes 2-vertex simplified parallel tracks', () => {
+  const simplifiedPacked: PackedNetwork = {
+    version: 1,
+    points: {
+      AA: [10.0, 52.0],
+      BB: [10.0, 52.2],
+      HHI: [10.15, 52.1],
+    },
+    names: {
+      AA: 'Alpha Hbf',
+      BB: 'Beta Hbf',
+      HHI: 'Hildesheim Hbf',
+    },
+    ways: [
+      // Direct simplified 2-vertex edge (~22 km)
+      packWay({
+        id: 'direct-1',
+        ref: '1732',
+        coords: [
+          [10.0, 52.0],
+          [10.0, 52.2],
+        ],
+      }),
+      // Parallel 2-vertex edge (~35 m east)
+      packWay({
+        id: 'direct-2',
+        ref: '1732',
+        coords: [
+          [10.0, 52.0],
+          [10.0005, 52.2],
+        ],
+      }),
+      packWay({
+        id: 'direct-2-join',
+        ref: '1732',
+        coords: [
+          [10.0005, 52.2],
+          [10.0, 52.2],
+        ],
+      }),
+      // Eastern detour via Hildesheim
+      packWay({
+        id: 'bypass-1',
+        ref: '1770',
+        coords: [
+          [10.0, 52.0],
+          [10.15, 52.1],
+        ],
+      }),
+      packWay({
+        id: 'bypass-2',
+        ref: '1770',
+        coords: [
+          [10.15, 52.1],
+          [10.0, 52.2],
+        ],
+      }),
+    ],
+  };
+  const simplifiedNet = parseNetwork(gzipSync(JSON.stringify(simplifiedPacked)));
+  const rec = record({
+    abschnitte: [
+      { von: place('AA', 'Alpha Hbf'), bis: place('BB', 'Beta Hbf'), streckennummer: 1732 },
+    ],
+  });
+  const d = normalise(rec, simplifiedNet)!;
+  assert.ok(d.bypasses && d.bypasses.length === 1, 'expected rail bypass around 2-vertex parallel');
+  assert.deepEqual(
+    d.bypasses[0].via.map((v) => v.name),
+    ['Hildesheim Hbf'],
+  );
+});
