@@ -59,6 +59,8 @@ export interface Strings {
   suburban: string;
   subway: string;
   tram: string;
+  bustrunk: string;
+  bus: string;
   coach: string;
   operator: string;
   operators: string;
@@ -277,6 +279,7 @@ export interface Strings {
   closureProjectNote: string;
   closureRegister: string;
   coachAttribution: string;
+  busAttribution: string;
   vbnAttribution: string;
   logoAttribution: string;
   buildStamp: (commit: string, when: string) => string;
@@ -675,6 +678,8 @@ const STRINGS: Strings = {
   suburban: 'S-Bahn',
   subway: 'Metro',
   tram: 'Tram',
+  bustrunk: 'Frequent bus',
+  bus: 'Local bus',
   coach: 'Long-distance coach',
   operator: 'Operator',
   operators: 'Operators',
@@ -985,6 +990,8 @@ const STRINGS: Strings = {
   closureProjectNote: 'DB InfraGO projects nearby (may include unrelated works).',
   closureRegister: 'DB InfraGO strecken.info',
   coachAttribution: 'Coach: <a href="https://global.flixbus.com">FlixMobility Tech GmbH</a>',
+  busAttribution:
+    'Local buses: <a href="https://gtfs.de/">DELFI e.V. via gtfs.de</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), shapes <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (ODbL 1.0)',
   vbnAttribution:
     'Tram delays: <a href="https://www.vbn.de/service/entwicklerinfos/open-data-und-open-service">VBN</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>; positions estimated by this map',
   // The marks are trademarks of the companies they name; the map shows them to

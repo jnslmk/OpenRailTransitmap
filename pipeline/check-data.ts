@@ -30,6 +30,9 @@ export function missingSources(work: string): string[] {
   if (!read<{ lines: unknown[] }>(`${work}/build/coach.json`).lines?.length) {
     missing.push('coach network');
   }
+  if (!read<{ lines: unknown[] }>(`${work}/build/bus-meta.json`).lines?.length) {
+    missing.push('bus network');
+  }
   return missing;
 }
 

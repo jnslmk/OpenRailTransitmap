@@ -187,5 +187,47 @@ echo "==> joining into rail.pmtiles"
 tile-join -f -pk -o "$OUT/rail.pmtiles" "${JOIN[@]}" 2>&1 | tail -2
 rm -f "${JOIN[@]}"
 
+# Separate bus.pmtiles archive (z10-z13 for bustrunk, z12-z13 for bus, z13 for
+# standalone bus-only stops) so rail.pmtiles stays untouched and zero bus bytes
+# are fetched below z10.
+if [[ -s "$BUILD/bus-routes.geojsonl" ]]; then
+  BUS_JOIN=()
+  echo "==> building bus route layer, z10-z13 ($(wc -l < "$BUILD/bus-routes.geojsonl") routes)"
+  tippecanoe \
+    -o "$WORK/bus-routes.pmtiles" --force \
+    --minimum-zoom=10 --maximum-zoom=13 \
+    --buffer=16 \
+    -P \
+    --no-feature-limit \
+    --no-tile-size-limit \
+    --simplification=2 \
+    --no-tiny-polygon-reduction \
+    --detect-shared-borders \
+    --feature-filter-file="$MODE_FILTER" \
+    -L routes:"$BUILD/bus-routes.geojsonl" \
+    2>&1 | tail -3
+  BUS_JOIN+=("$WORK/bus-routes.pmtiles")
+
+  if [[ -s "$BUILD/bus-stops.geojsonl" ]]; then
+    echo "==> building standalone bus stops, z13 ($(wc -l < "$BUILD/bus-stops.geojsonl") stops)"
+    tippecanoe \
+      -o "$WORK/bus-stops.pmtiles" --force \
+      --minimum-zoom=13 --maximum-zoom=13 \
+      -P \
+      --drop-rate=1 \
+      --no-tile-size-limit \
+      --no-feature-limit \
+      -L stopmarks:"$BUILD/bus-stops.geojsonl" \
+      2>&1 | tail -1
+    BUS_JOIN+=("$WORK/bus-stops.pmtiles")
+  fi
+
+  echo "==> joining into bus.pmtiles"
+  tile-join -f -pk -o "$OUT/bus.pmtiles" "${BUS_JOIN[@]}" 2>&1 | tail -2
+  rm -f "${BUS_JOIN[@]}"
+else
+  echo "==> no bus route features - building without bus.pmtiles"
+fi
+
 echo "==> tiles:"
 ls -lh "$OUT"/*.pmtiles | awk '{print "    " $9 "  " $5}'

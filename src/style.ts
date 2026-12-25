@@ -30,6 +30,7 @@ import {
   PT_TO_PX,
   STOP_TIERS,
   factorAt,
+  isBusMode,
   spreadAt,
   type Mode,
 } from '../shared/lnvg.ts';
@@ -176,16 +177,31 @@ export const HOVER_OVERLAY_MINZOOM = 11;
  * the switch could not be undone from the list. It used to be six highlight
  * layers, each a full copy of its mode's geometry with a per-feature offset.
  */
-function countLayer(): LayerSpecification {
-  return {
-    id: 'route-count',
-    type: 'line',
-    source: 'rail',
-    'source-layer': 'routes',
-    filter: NOT_TAPER,
-    layout: { 'line-join': 'bevel' },
-    paint: { 'line-width': 1, 'line-opacity': 0 },
-  };
+/** Vector tile source holding routes for `mode`. */
+const routeSource = (mode: Mode): 'rail' | 'bus' => (isBusMode(mode) ? 'bus' : 'rail');
+
+function countLayer(): LayerSpecification[] {
+  return [
+    {
+      id: 'route-count',
+      type: 'line',
+      source: 'rail',
+      'source-layer': 'routes',
+      filter: NOT_TAPER,
+      layout: { 'line-join': 'bevel' },
+      paint: { 'line-width': 1, 'line-opacity': 0 },
+    },
+    {
+      id: 'bus-route-count',
+      type: 'line',
+      source: 'bus',
+      'source-layer': 'routes',
+      minzoom: 10,
+      filter: NOT_TAPER,
+      layout: { 'line-join': 'bevel' },
+      paint: { 'line-width': 1, 'line-opacity': 0 },
+    },
+  ];
 }
 
 /**
@@ -194,7 +210,9 @@ function countLayer(): LayerSpecification {
  * trams kept underneath read as cut off. Regional and long-distance stay on top.
  */
 const ROUTE_PAINT_ORDER: Record<Mode, number> = {
+  bus: MODE_SPECS.bus.order,
   coach: MODE_SPECS.coach.order,
+  bustrunk: MODE_SPECS.bustrunk.order,
   subway: MODE_SPECS.subway.order,
   suburban: MODE_SPECS.suburban.order,
   tram: MODE_SPECS.suburban.order + 5,
@@ -228,11 +246,12 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
     const minzoom = mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2);
     const layout = { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 } as const;
     const split = hasExpandedCopy(mode);
+    const src = routeSource(mode);
     return [
       {
         id: `route-${mode}-casing`,
         type: 'line',
-        source: 'rail',
+        source: src,
         'source-layer': 'routes',
         minzoom,
         ...(split ? { maxzoom: LD_COLLAPSE_END } : {}),
@@ -247,7 +266,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
             {
               id: `route-${mode}${LD_EXPANDED_SUFFIX}-casing`,
               type: 'line',
-              source: 'rail',
+              source: src,
               'source-layer': 'routes',
               minzoom: Math.max(minzoom, LD_COLLAPSE_END),
               filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
@@ -297,11 +316,12 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
     };
     const layout = { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 } as const;
     const split = hasExpandedCopy(mode);
+    const src = routeSource(mode);
     return [
       {
         id: `route-${mode}`,
         type: 'line',
-        source: 'rail',
+        source: src,
         'source-layer': 'routes',
         minzoom: spec.minzoom,
         ...(split ? { maxzoom: LD_COLLAPSE_END } : {}),
@@ -314,7 +334,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
             {
               id: `route-${mode}${LD_EXPANDED_SUFFIX}`,
               type: 'line',
-              source: 'rail',
+              source: src,
               'source-layer': 'routes',
               minzoom: Math.max(spec.minzoom, LD_COLLAPSE_END),
               filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
@@ -400,6 +420,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
       ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
     };
     const baseMinzoom = hover ? Math.max(spec.minzoom, HOVER_OVERLAY_MINZOOM) : spec.minzoom;
+    const src = routeSource(mode);
     const frameOverlay = (frame: 'compact' | 'expanded') => {
       const compact = frame === 'compact';
       const suffix = compact ? '' : LD_EXPANDED_SUFFIX;
@@ -411,7 +432,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
         routeHighlight: {
           id: `route-${mode}${suffix}-${kind}-highlight`,
           type: 'line',
-          source: 'rail',
+          source: src,
           'source-layer': 'routes',
           minzoom,
           ...zoomBounds,
@@ -432,7 +453,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
         routeStroke: {
           id: `route-${mode}${suffix}-${kind}`,
           type: 'line',
-          source: 'rail',
+          source: src,
           'source-layer': 'routes',
           minzoom,
           ...zoomBounds,
@@ -457,9 +478,13 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
 
   // MapLibre rebuilds tile clipping masks on each source switch, even for
   // hidden or zero-width layers. Each overlay shows only one line at a time,
-  // so batch modes and zoom frames together, keeping both halos below the ink.
+  // so batch modes by source and zoom frames together, keeping halos below ink.
   function overlays(kind: 'focus' | 'hover'): LayerSpecification[] {
-    const frames = ordered.flatMap((mode) => overlay(mode, kind));
+    const bySourceOrder = [
+      ...ordered.filter((m) => isBusMode(m)),
+      ...ordered.filter((m) => !isBusMode(m)),
+    ];
+    const frames = bySourceOrder.flatMap((mode) => overlay(mode, kind));
     return [
       ...frames.map((f) => f.routeHighlight),
       ...frames.map((f) => f.taperHighlight),
@@ -470,7 +495,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
 
   return [
     ...ordered.flatMap((_, i) => [...casings[i], ...bands[i]]),
-    countLayer(),
+    ...countLayer(),
     ...overlays('focus'),
     ...(hoverCapable ? overlays('hover') : []),
   ];
@@ -593,6 +618,25 @@ function badgeLayer(): LayerSpecification {
       'text-halo-color': ['get', 'colour'] as ExpressionSpecification,
       'text-halo-width': 2.4,
       'text-opacity': selectionOpacity(null),
+    },
+  };
+}
+
+/** Line-number badges for bus routes, reading from the separate `bus` source. */
+function busBadgeLayer(): LayerSpecification {
+  const base = badgeLayer() as SymbolLayerSpecification;
+  return {
+    ...base,
+    id: 'bus-route-badges',
+    source: 'bus',
+    minzoom: 10,
+    filter: routeBadgeFilter(MODES.filter(isBusMode)),
+    layout: {
+      ...base.layout,
+      'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 10, 320, 12, 220, 14, 180],
+      'symbol-sort-key': ['match', ['get', 'mode'], 'bustrunk', 4, 5],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 10, 9, 13, 11],
+      'text-offset': ['literal', [0, 0]],
     },
   };
 }
@@ -981,14 +1025,21 @@ const stationFilters = Object.fromEntries(
         stationNameVisible,
       ] as ExpressionSpecification,
     ],
-    [expandedMarkLayer(t.rank), ['all', rankIs(t.rank), expandedFrame] as ExpressionSpecification],
+    [
+      expandedMarkLayer(t.rank),
+      [
+        'all',
+        rankIs(t.rank),
+        t.rank === 4 ? compactFrame : expandedFrame,
+      ] as ExpressionSpecification,
+    ],
     [
       expandedLabelLayer(t.rank),
       [
         'all',
         rankIs(t.rank),
         primary,
-        expandedFrame,
+        t.rank === 4 ? compactFrame : expandedFrame,
         ['!', horizontal],
         stationNameVisible,
       ] as ExpressionSpecification,
@@ -999,7 +1050,7 @@ const stationFilters = Object.fromEntries(
         'all',
         rankIs(t.rank),
         primary,
-        expandedFrame,
+        t.rank === 4 ? compactFrame : expandedFrame,
         horizontal,
         stationNameVisible,
       ] as ExpressionSpecification,
@@ -1080,7 +1131,9 @@ function stationLayers(): LayerSpecification[] {
     // differently, so each frame has its own mark features and its own band of
     // zooms: the compact layers stop at LD_COLLAPSE_END and the expanded copies
     // take over there, rather than one feature stretching a span across both.
-    const muted = tier.rank === 3;
+    const muted = tier.rank >= 3;
+    const stopSource = tier.rank === 4 ? 'bus' : 'rail';
+    const mutedScale = tier.rank === 4 ? 0.78 : 0.85;
     const addBarLayers = (compact: boolean) => {
       const markId = compact ? markLayer(tier.rank) : expandedMarkLayer(tier.rank);
       const labelId = (eastWest: boolean) =>
@@ -1092,34 +1145,33 @@ function stationLayers(): LayerSpecification[] {
       layers.push({
         id: markId,
         type: 'symbol',
-        source: 'rail',
+        source: stopSource,
         'source-layer': 'stopmarks',
         minzoom,
         ...zoomBounds,
         filter: STATION_FILTERS[markId],
-        layout:
-          tier.rank === 3
-            ? {
-                ...barLayout,
-                'icon-image': pillImage(MUTED_PILL_IMAGE_PREFIX),
-                'icon-size': [
-                  'interpolate',
-                  ['linear'],
-                  ['zoom'],
-                  ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * 0.85]),
-                ],
-                'icon-offset': [
-                  'step',
-                  ['zoom'],
-                  centreTable(1 / 0.85, true),
-                  LD_COLLAPSE_END,
-                  centreTable(1 / 0.85),
-                ] as unknown as ExpressionSpecification,
-              }
-            : barLayout,
+        layout: muted
+          ? {
+              ...barLayout,
+              'icon-image': pillImage(MUTED_PILL_IMAGE_PREFIX),
+              'icon-size': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * mutedScale]),
+              ],
+              'icon-offset': [
+                'step',
+                ['zoom'],
+                centreTable(1 / mutedScale, true),
+                LD_COLLAPSE_END,
+                centreTable(1 / mutedScale),
+              ] as unknown as ExpressionSpecification,
+            }
+          : barLayout,
         paint: {
           ...barPaint,
-          ...(tier.rank === 3 ? { 'icon-halo-color': MUTED_INK } : {}),
+          ...(muted ? { 'icon-halo-color': MUTED_INK } : {}),
           'icon-opacity': fadeIn(tier.rank),
         },
       });
@@ -1133,7 +1185,7 @@ function stationLayers(): LayerSpecification[] {
         layers.push({
           id: layerId,
           type: 'symbol',
-          source: 'rail',
+          source: stopSource,
           'source-layer': 'stopmarks',
           minzoom: labelMinzoom,
           ...zoomBounds,
@@ -1147,21 +1199,23 @@ function stationLayers(): LayerSpecification[] {
                     'interpolate',
                     ['linear'],
                     ['zoom'],
-                    ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * 0.85]),
+                    ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * mutedScale]),
                   ] as ExpressionSpecification,
                   'icon-offset': [
                     'step',
                     ['zoom'],
-                    centreTable(1 / 0.85, true),
+                    centreTable(1 / mutedScale, true),
                     LD_COLLAPSE_END,
-                    centreTable(1 / 0.85),
+                    centreTable(1 / mutedScale),
                   ] as unknown as ExpressionSpecification,
                 }
               : {}),
             'text-field': ['get', 'name'],
             'text-font': muted ? FONT_REGULAR : FONT_MEDIUM,
             'text-size': muted
-              ? 11
+              ? tier.rank === 4
+                ? 10.5
+                : 11
               : (['interpolate', ['linear'], ['zoom'], 9, 10, 14, 13] as ExpressionSpecification),
             'text-variable-anchor': eastWest
               ? ['top', 'bottom', 'left', 'right']
@@ -1809,6 +1863,13 @@ export function buildStyle({ base, hover = true }: StyleOptions): StyleSpecifica
         url: `pmtiles://${base}tiles/rail.pmtiles`,
         promoteId: { routes: 'line' },
       },
+      bus: {
+        type: 'vector',
+        tiles: [`pmtiles://${base}tiles/bus.pmtiles/{z}/{x}/{y}`],
+        minzoom: 10,
+        maxzoom: 13,
+        promoteId: { routes: 'line' },
+      },
       'smooth-tapers': {
         type: 'geojson',
         promoteId: 'line',
@@ -1831,6 +1892,7 @@ export function buildStyle({ base, hover = true }: StyleOptions): StyleSpecifica
   style.layers.push(
     ...routeLayers(hover),
     ...closureLayers(),
+    busBadgeLayer(),
     badgeLayer(),
     collapsedBadgeLayer(),
     ...stationLayers(),
@@ -1851,6 +1913,7 @@ export const ROUTE_LAYER_IDS = [
   ]),
   ...MODES.map((m) => `taper-${m}`),
   ...MODES.map((m) => `taper-${m}-casing`),
+  'bus-route-badges',
   'route-badges',
   'ld-count-badges',
 ];

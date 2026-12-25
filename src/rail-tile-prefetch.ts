@@ -124,10 +124,12 @@ function saveDataEnabled(): boolean {
  * Keep the nearest offscreen rail and basemap tiles ready for a pan, without
  * adding speculative parse work to MapLibre's workers.
  */
-export function railTilePrefetch(archiveUrl: string) {
+export function railTilePrefetch(archiveUrl: string, extraArchiveUrls: readonly string[] = []) {
   const protocol = new Protocol();
   // MapLibre's requests and the prefetch both read the archive through this.
-  protocol.add(new PMTiles(new CachedSource(archiveUrl.replace('pmtiles://', ''))));
+  for (const url of [archiveUrl, ...extraArchiveUrls]) {
+    protocol.add(new PMTiles(new CachedSource(url.replace('pmtiles://', ''))));
+  }
   type TileResponse = Awaited<ReturnType<Protocol['tilev4']>>;
   const prefetched = new Map<string, Promise<TileResponse | undefined>>();
 

@@ -13,15 +13,22 @@ test('a build is whole only if every upstream had something to say', () => {
     writeFileSync(join(build, name), JSON.stringify(data));
   try {
     const timetables = feeds.map((feed) => `${feed} timetable`);
-    assert.deepEqual(missingSources(work), ['construction plan', ...timetables, 'coach network']);
+    assert.deepEqual(missingSources(work), [
+      'construction plan',
+      ...timetables,
+      'coach network',
+      'bus network',
+    ]);
 
     mkdirSync(build);
     write('closures.json', { day: '2026-12-22', closures: [{}] });
     // What coach.ts leaves when the feed is down.
     write('coach.json', { lines: [], stops: [], publishers: [] });
-    assert.deepEqual(missingSources(work), [...timetables, 'coach network']);
+    write('bus-meta.json', { lines: [], stops: [] });
+    assert.deepEqual(missingSources(work), [...timetables, 'coach network', 'bus network']);
 
     write('coach.json', { lines: [{}], stops: [{}], publishers: ['FlixBus'] });
+    write('bus-meta.json', { lines: [{}], stops: [{}] });
     for (const feed of feeds) write(archive(feed, '2026-12-22').split('/').pop()!, {});
     assert.deepEqual(missingSources(work), []);
   } finally {

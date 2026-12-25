@@ -1,6 +1,6 @@
 /** Sidebar, legend, filters, search and the line detail panel. */
 
-import { MODES, MODE_SPECS, textOn, type Mode } from '../shared/lnvg.ts';
+import { isBusMode, MODES, MODE_SPECS, textOn, type Mode } from '../shared/lnvg.ts';
 import { matchingLines, refKey } from './search.ts';
 import { withOperatorAliases } from './logos.ts';
 import { t } from './strings.ts';
@@ -1606,6 +1606,7 @@ function buildFooter(): HTMLElement {
           <span class="punct-attrib" hidden>${s.punctualityAttribution}</span>
           <span class="closure-attrib" hidden>${s.closureAttribution}</span>
           <span class="coach-attrib" hidden>${s.coachAttribution}</span>
+          <span class="bus-attrib" hidden>${s.busAttribution}</span>
           <span class="facilities-attrib" hidden>${s.stationFacilitiesAttribution}</span>
           <span class="logo-attrib" hidden>${s.logoAttribution}</span>
           <a href="${import.meta.env.BASE_URL}TABLER-ICONS-LICENSE.txt">Tabler Icons (MIT)</a>
@@ -1632,6 +1633,8 @@ function buildFooter(): HTMLElement {
   coachAttribEl!.hidden = !coachUsed;
   facilitiesAttribEl = footer.querySelector('.facilities-attrib');
   facilitiesAttribEl!.hidden = !facilitiesUsed;
+  busAttribEl = footer.querySelector('.bus-attrib');
+  busAttribEl!.hidden = !busUsed;
   logoAttribEl = footer.querySelector('.logo-attrib');
   logoAttribEl!.hidden = !logosUsed;
   routingAttribEl = footer.querySelector('.routing-attrib');
@@ -1706,6 +1709,15 @@ export function setCoachAttributionUsed() {
   if (coachUsed) return;
   coachUsed = true;
   if (coachAttribEl) coachAttribEl.hidden = false;
+}
+
+let busAttribEl: HTMLElement | null = null;
+let busUsed = false;
+
+export function setBusAttributionUsed() {
+  if (busUsed) return;
+  busUsed = true;
+  if (busAttribEl) busAttribEl.hidden = false;
 }
 
 /**
@@ -3638,9 +3650,12 @@ export function renderStationPanel(station: StationRecord, handlers: StationHand
     services,
   );
 
-  // A station with no resolved stopId has no board to show, and a labelled
-  // empty section would be a claim about a station rather than about the data.
-  if (station.stopId) {
+  // A station with no resolved stopId has no board to show, except standalone
+  // bus stops whose Transitous stopId is resolved lazily on click.
+  const canLoadDepartures =
+    Boolean(station.stopId) ||
+    (station.lines.length > 0 && station.lines.every((l) => isBusMode(l.mode)));
+  if (canLoadDepartures) {
     const departures = el('div', 'station-departures');
     const live = el('div', 'pop-live');
     const note = el('p', 'departure-note');

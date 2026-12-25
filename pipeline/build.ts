@@ -81,6 +81,7 @@ import {
   type LoggedClosure,
 } from './closures.ts';
 import { readSnapshot as readCoachSnapshot } from './coach.ts';
+import { readBusMeta } from './bus.ts';
 import { bandOf, packEndMoves, spanDays } from '../shared/closures.ts';
 
 const WORK = process.env.WORK_DIR ?? '.work';
@@ -1680,6 +1681,128 @@ async function main() {
       stopsByLine.get(line)?.push({ id, name, at, stopId, lineCount: calling.length });
     }
   }
+
+  // --- local & regional buses (separate bus.pmtiles + lazy bus-lines.json) --
+  // Kept out of data/lines.json, stations-search.json and rail.pmtiles so
+  // initial page load and rail tile budgets stay unchanged.
+  const bus = readBusMeta();
+  if (bus && bus.lines.length > 0) {
+    const BUS_SNAP_M = 250;
+    const callers = new Map<string, { ids: string[]; modes: Set<'bustrunk' | 'bus'> }>();
+    for (const bl of bus.lines) {
+      for (const sid of bl.stopIds) {
+        let entry = callers.get(sid);
+        if (!entry) {
+          entry = { ids: [], modes: new Set() };
+          callers.set(sid, entry);
+        }
+        entry.ids.push(bl.id);
+        entry.modes.add(bl.mode);
+      }
+    }
+
+    const resolvedBusStop = new Map<
+      string,
+      { id: string; name: string; at: [number, number]; stopId: string; lineCount: number }
+    >();
+    const busStopFeatures: object[] = [];
+    let snapped = 0;
+    let standalone = 0;
+
+    for (const bs of bus.stops) {
+      const calling = callers.get(bs.id);
+      if (!calling) continue;
+      const near = nearestStation([bs.lon, bs.lat], BUS_SNAP_M);
+      if (near) {
+        resolvedBusStop.set(bs.id, {
+          id: near.id,
+          name: near.props.name,
+          at: near.geometry.coordinates.map((v) => Math.round(v * 100000) / 100000) as [
+            number,
+            number,
+          ],
+          stopId: stopIds.get(near.id) ?? '',
+          lineCount: near.served.size + calling.ids.length,
+        });
+        snapped++;
+        continue;
+      }
+
+      const id = `bus/${bs.id}`;
+      const modes = [...calling.modes];
+      busStopFeatures.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [bs.lon, bs.lat] },
+        properties: {
+          id,
+          name: bs.name,
+          lines: calling.ids.join(','),
+          lineCount: calling.ids.length,
+          modes: modes.join(','),
+          rank: 4,
+          primary: 1,
+          frame: 0,
+          span: 1,
+          mid: 0,
+          bearing: 0,
+          major: 0,
+          coachOnly: 0,
+          stopId: '',
+        },
+      });
+      resolvedBusStop.set(bs.id, {
+        id,
+        name: bs.name,
+        at: [bs.lon, bs.lat],
+        stopId: '',
+        lineCount: calling.ids.length,
+      });
+      standalone++;
+    }
+
+    for (const bl of bus.lines) {
+      const seen = new Set<string>();
+      const list: object[] = [];
+      for (const sid of bl.stopIds) {
+        const st = resolvedBusStop.get(sid);
+        if (!st || seen.has(st.id)) continue;
+        seen.add(st.id);
+        list.push(st);
+      }
+      stopsByLine.set(bl.id, list);
+    }
+
+    await writeFeatures(`${OUT}/bus-stops.geojsonl`, busStopFeatures);
+    const busRegistry = bus.lines.map((l) => ({
+      id: l.id,
+      ref: l.ref,
+      name: l.name,
+      mode: l.mode,
+      colour: l.colour,
+      colourSource: l.colourSource,
+      operator: l.operator,
+      network: l.network,
+      stops: l.stops,
+      ways: l.ways,
+      bbox: l.bbox,
+    }));
+    const busByMode = {
+      bustrunk: busRegistry.filter((l) => l.mode === 'bustrunk').length,
+      bus: busRegistry.filter((l) => l.mode === 'bus').length,
+    };
+    writeFileSync(
+      'public/bus-lines.json',
+      JSON.stringify({
+        weekday: bus.weekday,
+        counts: { lines: busRegistry.length, byMode: busByMode },
+        lines: busRegistry,
+      }),
+    );
+    console.log(
+      `==> bus stops: ${snapped} snapped to rail stations, ${standalone} standalone -> ${OUT}/bus-stops.geojsonl`,
+    );
+  }
+
   writeLineFiles(
     'public/line-stations',
     [...stopsByLine].map(([id, stations]) => [id, { stations }]),

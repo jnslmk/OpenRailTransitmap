@@ -11,7 +11,15 @@ import type { StationIndexEntry } from '../shared/station-index.ts';
 import { createStationIndexLoader } from './station-index.ts';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
-import { LNVG, MODES, MODE_SPECS, textOn, LD_COLLAPSE_END, type Mode } from '../shared/lnvg.ts';
+import {
+  isBusMode,
+  LNVG,
+  MODES,
+  MODE_SPECS,
+  textOn,
+  LD_COLLAPSE_END,
+  type Mode,
+} from '../shared/lnvg.ts';
 import {
   buildStyle,
   selectionOpacity,
@@ -87,6 +95,7 @@ import {
   setClosureDay,
   setClosureAttributionUsed,
   setCoachAttributionUsed,
+  setBusAttributionUsed,
   setRoutingAttributionUsed,
 } from './ui.ts';
 import {
@@ -132,7 +141,13 @@ import { changeMinutes, shorterThanWalk } from './journey-compare.ts';
 import { walkMinutes } from './journey-status.ts';
 import { labelControls, ZoomReadoutControl, DEBUG } from './controls.ts';
 import { mountRail } from './rail.ts';
-import { departureUnconfirmed, fetchDepartures, LiveDataError, type Departure } from './live.ts';
+import {
+  departureUnconfirmed,
+  fetchDepartures,
+  LiveDataError,
+  resolveBusStopId,
+  type Departure,
+} from './live.ts';
 import { LIVE_TRAIN_CAPSULES, mountLiveTrains } from './live-trains.ts';
 import { trainBadgeLookup } from './train-line-style.ts';
 import {
@@ -210,7 +225,9 @@ export interface Registry {
 }
 
 async function main() {
-  const railTiles = railTilePrefetch(`pmtiles://${BASE}tiles/rail.pmtiles`);
+  const railTiles = railTilePrefetch(`pmtiles://${BASE}tiles/rail.pmtiles`, [
+    `pmtiles://${BASE}tiles/bus.pmtiles`,
+  ]);
   maplibregl.addProtocol('pmtiles', railTiles.tile);
   // MapLibre parses every tile on one worker unless told otherwise, and this
   // style asks a lot of each tile: both basemap and rail tiles arrive together
@@ -238,6 +255,42 @@ async function main() {
   // every rail tile is parsed a second time.
   const registry = await registryRequest;
   const byId = new Map(registry.lines.map((l) => [l.id, l]));
+  const busLineBounds = new Map<string, [number, number, number, number]>();
+  let busRegistryPromise: Promise<void> | null = null;
+  let busRegistryLoaded = false;
+
+  const loadBusRegistry = (): Promise<void> => {
+    if (busRegistryPromise) return busRegistryPromise;
+    busRegistryPromise = fetch(`${BASE}bus-lines.json`, { signal: AbortSignal.timeout(10000) })
+      .then(async (r) => {
+        if (!r.ok) return;
+        const data = (await r.json()) as {
+          lines?: (LineRecord & { bbox?: [number, number, number, number] })[];
+        };
+        if (!Array.isArray(data.lines)) return;
+        for (const line of data.lines) {
+          if (byId.has(line.id)) continue;
+          const { bbox, ...rec } = line;
+          byId.set(rec.id, rec);
+          registry.lines.push(rec);
+          if (bbox) busLineBounds.set(rec.id, bbox);
+        }
+        busRegistryLoaded = true;
+      })
+      .catch(() => {});
+    return busRegistryPromise;
+  };
+
+  if (
+    state.selected &&
+    (state.selected.startsWith('bustrunk|') || state.selected.startsWith('bus|'))
+  ) {
+    await loadBusRegistry();
+  } else if (state.zoom >= 10) {
+    // Direct z10+ visits can click a bus route or stop before the first `idle`
+    // legend refresh completes, so start loading bus metadata right away.
+    void loadBusRegistry();
+  }
   if (normalizeSelection(state, byId)) writeState(state);
 
   // Load the nationwide index when a feature needs it. Ordinary map visits
@@ -494,11 +547,12 @@ async function main() {
 
   // Credits are earned once data is shown; adding one leaves the disclosure alone.
   const earned = new Set<
-    'live' | 'dbLive' | 'punctuality' | 'closures' | 'disruptions' | 'coach' | 'vbn'
+    'live' | 'dbLive' | 'punctuality' | 'closures' | 'disruptions' | 'coach' | 'bus' | 'vbn'
   >();
 
   function credit(
-    source: 'live' | 'dbLive' | 'punctuality' | 'closures' | 'disruptions' | 'coach' | 'vbn',
+    source:
+      'live' | 'dbLive' | 'punctuality' | 'closures' | 'disruptions' | 'coach' | 'bus' | 'vbn',
   ) {
     if (earned.has(source)) return;
     earned.add(source);
@@ -510,6 +564,7 @@ async function main() {
       closures: s.closureAttribution,
       disruptions: s.disruptions.attribution,
       coach: s.coachAttribution,
+      bus: s.busAttribution,
       vbn: s.vbnAttribution,
     };
     const row = document.createElement('p');
@@ -652,6 +707,9 @@ async function main() {
     if (map.getLayer('route-badges')) {
       setPaint('route-badges', 'text-opacity', badgeOp);
     }
+    if (map.getLayer('bus-route-badges')) {
+      setPaint('bus-route-badges', 'text-opacity', badgeOp);
+    }
     if (map.getLayer('ld-count-badges')) {
       setPaint('ld-count-badges', 'text-opacity', badgeOp);
     }
@@ -777,6 +835,12 @@ async function main() {
   }
 
   function setLineState(id: string, patch: { hover?: boolean; dim?: boolean }) {
+    if (id.startsWith('bustrunk|') || id.startsWith('bus|')) {
+      if (map.getSource('bus')) {
+        map.setFeatureState({ source: 'bus', sourceLayer: 'routes', id }, patch);
+      }
+      return;
+    }
     map.setFeatureState({ source: 'rail', sourceLayer: 'routes', id }, patch);
     map.setFeatureState({ source: 'smooth-tapers', id }, patch);
   }
@@ -974,14 +1038,17 @@ async function main() {
   type BoundsIndex = Record<string, [number, number, number, number]>;
   let boundsIndex: BoundsIndex | undefined;
   async function locateLine(line: LineRecord) {
-    if (!boundsIndex) {
-      const response = await fetch(`${BASE}line-bounds.json`, {
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!response.ok) throw new Error(`Route bounds request failed (${response.status})`);
-      boundsIndex = (await response.json()) as BoundsIndex;
+    let bounds = busLineBounds.get(line.id);
+    if (!bounds) {
+      if (!boundsIndex) {
+        const response = await fetch(`${BASE}line-bounds.json`, {
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) throw new Error(`Route bounds request failed (${response.status})`);
+        boundsIndex = (await response.json()) as BoundsIndex;
+      }
+      bounds = boundsIndex[line.id];
     }
-    const bounds = boundsIndex[line.id];
     if (!bounds || state.selected !== line.id) return false;
     if (isPhoneSheetTall()) {
       resetSheetHeight();
@@ -1091,6 +1158,11 @@ async function main() {
   function markCoachUsed() {
     credit('coach');
     setCoachAttributionUsed();
+  }
+
+  function markBusUsed() {
+    credit('bus');
+    setBusAttributionUsed();
   }
 
   /**
@@ -1282,6 +1354,7 @@ async function main() {
       registry.lines.map((line) => line.operator),
     );
     const modeFilter = routeBadgeFilter([...state.modes]);
+    const busModeFilter = routeBadgeFilter([...state.modes].filter(isBusMode));
     setLayout(
       'ld-count-badges',
       'visibility',
@@ -1298,6 +1371,17 @@ async function main() {
       (byOperator ? ['all', modeFilter, byOperator] : modeFilter) as never,
       NO_VALIDATE,
     );
+    if (map.getLayer('bus-route-badges')) {
+      const hasBusMode = [...state.modes].some(isBusMode);
+      setLayout('bus-route-badges', 'visibility', hasBusMode ? 'visible' : 'none');
+      if (hasBusMode) {
+        map.setFilter(
+          'bus-route-badges',
+          (byOperator ? ['all', busModeFilter, byOperator] : busModeFilter) as never,
+          NO_VALIDATE,
+        );
+      }
+    }
 
     const notTaper: unknown[] = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
     for (const mode of MODES) {
@@ -1352,6 +1436,14 @@ async function main() {
 
   async function refreshLegend() {
     if (!map.getLayer('route-count') || !map.isSourceLoaded('rail') || map.isMoving()) return;
+    if (map.getZoom() >= 10 && !busRegistryLoaded) {
+      void loadBusRegistry().then(() => {
+        if (busRegistryLoaded) {
+          legendKey = '';
+          void refreshLegend();
+        }
+      });
+    }
 
     const c = map.getCenter();
     const key =
@@ -1412,6 +1504,7 @@ async function main() {
     setVisibleModes(new Map([...counted].map(([mode, set]) => [mode, set.size])));
     setVisibleLines(ids);
     if (counted.get('coach')?.size) markCoachUsed();
+    if (counted.get('bustrunk')?.size || counted.get('bus')?.size) markBusUsed();
 
     setVisibleOperators(new Map([...ops].map(([operator, set]) => [operator, set.size])));
   }
@@ -1449,7 +1542,8 @@ async function main() {
           ],
         ];
         const cell = grid === 1 ? undefined : box;
-        yield map.queryRenderedFeatures(cell, { layers: ['route-count'] }).filter((f) => {
+        const countLayers = ['route-count', 'bus-route-count'].filter((id) => map.getLayer(id));
+        yield map.queryRenderedFeatures(cell, { layers: countLayers }).filter((f) => {
           const mode = f.properties.mode as Mode;
           return state.modes.has(mode) && zoom >= (MODE_SPECS[mode]?.minzoom ?? 0);
         });
@@ -3231,7 +3325,7 @@ async function main() {
     ...DISRUPTION_HIT_LAYER_IDS.filter((id) => map.getLayer(id)),
     ...CLOSURE_HIT_LAYER_IDS.filter((id) => map.getLayer(id)),
     ...routeLayers.filter((id) => map.getLayer(id)),
-    ...['route-badges', 'ld-count-badges'].filter((id) => map.getLayer(id)),
+    ...['route-badges', 'bus-route-badges', 'ld-count-badges'].filter((id) => map.getLayer(id)),
   ];
 
   // --- map point pin (right-click, touch long-press, search place) & pick-on-map ---
@@ -3554,8 +3648,9 @@ async function main() {
       return;
     }
     if (state.tab === 'explore' && liveTrains.openAt(e, true)) return;
+    const badgeLayers = ['route-badges', 'bus-route-badges'].filter((id) => map.getLayer(id));
     const badgeHits = map.queryRenderedFeatures(hitBox(e.point), {
-      layers: map.getLayer('route-badges') ? ['route-badges'] : [],
+      layers: badgeLayers,
     });
     const badgeIds = new Set(badgeHits.map((f) => String(f.properties.line)));
     if (badgeIds.size === 1) {
@@ -3570,6 +3665,7 @@ async function main() {
       (f) =>
         routeLayers.includes(f.layer.id) ||
         f.layer.id === 'route-badges' ||
+        f.layer.id === 'bus-route-badges' ||
         f.layer.id === 'ld-count-badges',
     );
     const station = findStationHit(hits, {
@@ -3609,6 +3705,7 @@ async function main() {
       if (
         !routeLayers.includes(f.layer.id) &&
         f.layer.id !== 'route-badges' &&
+        f.layer.id !== 'bus-route-badges' &&
         f.layer.id !== 'ld-count-badges'
       )
         continue;
@@ -3728,6 +3825,7 @@ async function main() {
       (f) =>
         routeLayers.includes(f.layer.id) ||
         f.layer.id === 'route-badges' ||
+        f.layer.id === 'bus-route-badges' ||
         f.layer.id === 'ld-count-badges',
     );
     const stationOrClosure = resolveStationOrClosure(hits, {
@@ -4045,7 +4143,10 @@ async function main() {
     const stationColours = new Map(station.lines.map((l) => [lineKey(l.ref), l.colour]));
     const colourOf = (d: Departure) => stationColours.get(lineKey(d.line)) ?? d.colour;
 
-    const hasTrains = station.lines.some((l) => !['tram', 'subway', 'coach'].includes(l.mode));
+    const busOnly = station.lines.length > 0 && station.lines.every((l) => isBusMode(l.mode));
+    const hasTrains = station.lines.some(
+      (l) => !['tram', 'subway', 'coach', 'bustrunk', 'bus'].includes(l.mode),
+    );
     const lookBack = hasTrains && station.stopId.startsWith('de-');
     const at = { name: station.name, lon: station.at[0], lat: station.at[1] };
     // `settled` once nobody else is still to be asked for live times.
@@ -4068,7 +4169,25 @@ async function main() {
     };
     if (!refresh) container.innerHTML = `<p class="muted">${t().loadingDepartures}</p>`;
 
-    fetchDepartures(station.stopId, controller.signal, 6, lookBack, at)
+    const resolveStop = async () => {
+      if (station.stopId) return station.stopId;
+      if (!busOnly) return '';
+      const resolved = await resolveBusStopId(
+        station.at[0],
+        station.at[1],
+        station.name,
+        controller.signal,
+      );
+      if (resolved) station.stopId = resolved;
+      return resolved ?? '';
+    };
+
+    resolveStop()
+      .then((stopId) =>
+        stopId
+          ? fetchDepartures(stopId, controller.signal, 6, lookBack, at, busOnly)
+          : Promise.resolve([]),
+      )
       .then(async (departures) => {
         window.clearTimeout(timer);
         if (token !== liveToken) return; // superseded - the inspector has moved on
