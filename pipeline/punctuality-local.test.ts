@@ -194,3 +194,32 @@ test('isBlend spots a second town behind one map entry', () => {
   // A few shared names in another city's long route are coincidence.
   assert.equal(isBlend(own, [{ stations: elsewhere, stops: 40 }]), false);
 });
+
+test('matchRoute matches GTFS bus routes (3 and 700..717) to bustrunk and bus lines only', () => {
+  const lines = targetLines(
+    [
+      { id: 'bustrunk|uestra|100', ref: '100', mode: 'bustrunk' },
+      { id: 'bus|regiobus|500', ref: '500', mode: 'bus' },
+      { id: 'tram|uestra|100', ref: '100', mode: 'tram' },
+    ],
+    {
+      'bustrunk|uestra|100': ['Kröpcke', 'Steintor', 'Goetheplatz', 'Schwarzer Bär'],
+      'bus|regiobus|500': ['Gehrden', 'Empelde', 'Bornum', 'ZOB'],
+      'tram|uestra|100': ['Kröpcke', 'Steintor', 'Goetheplatz', 'Schwarzer Bär'],
+    },
+  );
+  const stops = ['Hannover Kröpcke', 'Hannover Steintor', 'Hannover Goetheplatz'];
+  assert.deepEqual(
+    matchRoute({ ref: '100', type: 3 }, stops, lines).map((l) => l.id),
+    ['bustrunk|uestra|100'],
+  );
+  assert.deepEqual(
+    matchRoute({ ref: '500', type: 702 }, ['Gehrden', 'Empelde', 'Bornum'], lines).map((l) => l.id),
+    ['bus|regiobus|500'],
+  );
+  // A rail or tram route type must not match bus lines.
+  assert.deepEqual(
+    matchRoute({ ref: '100', type: 0 }, stops, lines).map((l) => l.id),
+    ['tram|uestra|100'],
+  );
+});

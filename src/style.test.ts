@@ -87,7 +87,7 @@ test('hover layers start above the zoom where tiles are expensive, and only if t
   );
 });
 
-test('focus and hover each batch the two sources separately for highlights and strokes', () => {
+test('focus and hover each batch sources separately for highlights and strokes', () => {
   for (const kind of ['focus', 'hover']) {
     const passes: string[] = [];
     for (const layer of style.layers) {
@@ -96,8 +96,10 @@ test('focus and hover each batch the two sources separately for highlights and s
       if (passes.at(-1) !== pass) passes.push(pass);
     }
     assert.deepEqual(passes, [
+      'bus-highlight',
       'rail-highlight',
       'smooth-tapers-highlight',
+      'bus',
       'rail',
       'smooth-tapers',
     ]);
@@ -429,6 +431,13 @@ test('the ranking sorts the stops it is meant to', () => {
   assert.equal(stopRank(['tram'], 6, false), 3, 'a busy tram stop is still a tram stop');
   assert.equal(stopRank(['tram', 'subway'], 2, false), 1, 'unless the U-Bahn calls too');
   assert.equal(stopRank(['subway'], 4, true), 1, 'a subway-only Hbf is not a national anchor');
+  assert.equal(stopRank(['bustrunk'], 4, false), 4, 'a standalone trunk-bus stop is rank 4');
+  assert.equal(stopRank(['bus'], 1, false), 4, 'a standalone local-bus stop is rank 4');
+  assert.equal(
+    stopRank(['tram', 'bustrunk'], 6, false),
+    3,
+    'bus lines snapped onto a tram stop do not promote it to an interchange',
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -745,6 +754,34 @@ test('badge and station bar offsets stay proportional to the slot past 36 bands'
 
 test('the offsets are two stops each, not a table per slot', () => {
   assert.ok(JSON.stringify(style.layers).length < 250_000);
+});
+
+test('bus routes, badges, and standalone bus stops read from the separate bus source', () => {
+  const busSource = style.sources.bus as {
+    type?: string;
+    url?: string;
+    tiles?: string[];
+    minzoom?: number;
+    maxzoom?: number;
+  };
+  assert.equal(busSource.type, 'vector');
+  assert.equal(busSource.url, undefined);
+  assert.deepEqual(busSource.tiles, ['pmtiles:///tiles/bus.pmtiles/{z}/{x}/{y}']);
+  assert.equal(busSource.minzoom, 10);
+  assert.equal(busSource.maxzoom, 13);
+
+  for (const id of ['route-bustrunk', 'route-bus', 'bus-route-count', 'bus-route-badges']) {
+    const l = style.layers.find((entry) => entry.id === id) as {
+      source?: string;
+      minzoom?: number;
+    };
+    assert.equal(l?.source, 'bus', id);
+    assert.ok((l?.minzoom ?? 0) >= 10, `${id} must stay at z10+`);
+  }
+  for (const id of ['stop-marks-r4', 'stop-labels-r4', 'stop-marks-r4-x', 'stop-labels-r4-x']) {
+    const l = style.layers.find((entry) => entry.id === id) as { source?: string };
+    assert.equal(l?.source, 'bus', id);
+  }
 });
 
 test('offset route layers use miter joins to avoid round-join extrusion blobs', () => {

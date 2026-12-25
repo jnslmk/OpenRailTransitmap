@@ -30,6 +30,7 @@ import type { ReadableStream } from 'node:stream/web';
 import { createBrotliDecompress } from 'node:zlib';
 
 import { splitCsvLine } from './coach.ts';
+import { lineFile } from '../shared/line-file.ts';
 import { readTripUpdates, tarEntries, type StopTimeUpdate } from './lib/gtfs-rt.ts';
 import {
   Aggregator,
@@ -110,6 +111,7 @@ export interface DayMeta {
 
 const isTramType = (t: number) => t === 0 || t === 1 || t === 900 || (t >= 400 && t <= 405);
 const isRailType = (t: number) => t === 2 || (t >= 100 && t <= 117);
+const isBusType = (t: number) => t === 3 || (t >= 700 && t <= 717);
 
 /* ---------------------------------------------------------------- matching */
 
@@ -181,7 +183,9 @@ export function targetLines(
 ): Map<string, TargetLine[]> {
   const byRef = new Map<string, TargetLine[]>();
   for (const line of registry) {
-    if (!['tram', 'subway', 'regional', 'suburban'].includes(line.mode)) continue;
+    if (!['tram', 'subway', 'regional', 'suburban', 'bustrunk', 'bus'].includes(line.mode)) {
+      continue;
+    }
     const stations = lineStations[line.id];
     if (!stations?.length || !line.ref) continue;
     const key = normaliseRef(line.ref);
@@ -198,6 +202,8 @@ function sameRefAndMode(
   lines: Map<string, TargetLine[]>,
 ): TargetLine[] {
   return (lines.get(normaliseRef(route.ref)) ?? []).filter((line) => {
+    if (isBusType(route.type)) return line.mode === 'bustrunk' || line.mode === 'bus';
+    if (line.mode === 'bustrunk' || line.mode === 'bus') return false;
     // Stuttgart's U lines are light rail that the map files as suburban.
     const tramLine =
       line.mode === 'tram' || line.mode === 'subway' || /^u\d/i.test(normaliseRef(line.ref));
@@ -346,7 +352,7 @@ async function loadTimetable(dir: string): Promise<Timetable> {
   const routeIndex = new Map<string, number>();
   await zipTable(zip, 'routes.txt', (get) => {
     const type = Number(get('route_type'));
-    if (!isTramType(type) && !isRailType(type)) return;
+    if (!isTramType(type) && !isRailType(type) && !isBusType(type)) return;
     routeIndex.set(get('route_id'), table.routes.length);
     table.routes.push({
       ref: get('route_short_name'),
@@ -649,6 +655,25 @@ async function main(): Promise<void> {
     string,
     string[]
   >;
+  if (existsSync('public/bus-lines.json')) {
+    const busRegistry = (
+      JSON.parse(await readFile('public/bus-lines.json', 'utf8')) as {
+        lines: { id: string; ref: string; mode: string }[];
+      }
+    ).lines;
+    for (const line of busRegistry) {
+      registry.push(line);
+      if (lineStations[line.id]) continue;
+      const file = `public/line-stations/${lineFile(line.id)}`;
+      if (!existsSync(file)) continue;
+      const body = JSON.parse(await readFile(file, 'utf8')) as {
+        stations?: { name: string }[];
+      };
+      if (body.stations?.length) {
+        lineStations[line.id] = body.stations.map((s) => s.name);
+      }
+    }
+  }
   const { scores, used } = await aggregate(days, targetLines(registry, lineStations));
   const out = {
     generated: new Date().toISOString().slice(0, 10),

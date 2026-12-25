@@ -606,3 +606,41 @@ runs `/plan`, so one that the router no longer offers cannot be reopened.
 
 Transitous still has not been asked about any of this, and should be before the
 planner is announced anywhere. That remains open question 3.
+
+## 12. What was built: two-tier local bus layers
+
+Option D of §5, implemented as a two-tier local bus network (`bustrunk` and
+`bus`) sourced from `gtfs.de`'s DELFI local-transit aggregate
+(`latest-shapes.zip`, ~1.25 GiB, CC BY 4.0 schedules + ODbL 1.0 OSM-derived
+`shapes.txt`).
+
+- **Two frequency tiers on the busiest Wednesday** (`pipeline/bus.ts`):
+  the feed's 35-day window is scanned for the Wednesday with the most active
+  bus trips (avoiding holiday weeks such as late December). Routes with
+  `>= 48` trips/weekday are classified as `bustrunk` (`minzoom: 10`,
+  `LNVG.teal`, dashed); routes with `4–47` trips/weekday are classified as
+  `bus` (`minzoom: 12`, muted slate `#5f7080`, dashed); routes with `< 4`
+  trips/weekday (school/market runs) are excluded. Both tiers are enabled by
+  default and zoom-gated like `tram`.
+- **Separate `bus.pmtiles` archive (`pipeline/tiles.sh`)**: bus routes
+  (`z10–z13` for `bustrunk`, `z12–z13` for `bus`, `--buffer=16`) and
+  standalone bus-only stops (`z13`, rank 4) are tiled into `public/tiles/bus.pmtiles`,
+  leaving `rail.pmtiles` untouched and ensuring zero bus tile bytes are fetched
+  below z10.
+- **Lean metadata & lazy loading**: bus line records live in `public/bus-lines.json`
+  rather than `data/lines.json` or `stations-search.json`, loaded lazily once
+  the map reaches z10 (or immediately for `?line=bustrunk|...` / `?line=bus|...`
+  deep links).
+- **Stop snapping & lazy departures**: bus stops within 250 m of an existing
+  rail/tram station snap to it and inherit its `stopId` without inflating its
+  rail rank. Standalone bus-only stops carry no build-time Transitous `stopId`
+  and resolve lazily on click via a single `/api/v1/map/stops?grouped=true`
+  bbox query (`resolveBusStopId` in `src/live.ts`).
+- **Feed quirks handled**: `route_long_name` / `trip_headsign` are 0% populated,
+  so names are derived from the representative trip's first and last
+  `parent_station`; `direction_id` is 0% populated, so the top 1–2 shapes with
+  distinct endpoints are kept; shapes are split across consecutive-point gaps
+  `> 10 km` before Liang-Barsky region clipping.
+- **Punctuality**: `pipeline/punctuality-local.ts` matches GTFS bus route types
+  (`3` and `700–717`) against `bustrunk` and `bus` lines using the existing
+  `gtfs.de` GTFS-RT archive.

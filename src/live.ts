@@ -56,6 +56,7 @@ const LINE_MODES: Record<string, Mode[]> = {
   METRO: ['suburban'],
   SUBWAY: ['subway'],
   TRAM: ['tram'],
+  BUS: ['bustrunk', 'bus'],
 };
 
 /**
@@ -389,21 +390,93 @@ async function stopTimes(
   return request<RawStopTimesResponse>('/stoptimes', { ...around, ...params }, signal);
 }
 
-/** Next `n` rail departures, optionally with recent trains for DB reconciliation. */
+interface RawMapStop {
+  stopId?: string;
+  name?: string;
+  lat?: number;
+  lon?: number;
+  modes?: string[];
+}
+
+const busStopCache = new Map<string, string | null>();
+
+/**
+ * Resolve a standalone bus stop's Transitous `stopId` lazily on click via a
+ * single `/api/v1/map/stops` bbox query, avoiding build-time API sweeps over
+ * hundreds of thousands of local bus stops.
+ */
+export async function resolveBusStopId(
+  lon: number,
+  lat: number,
+  name: string,
+  signal: AbortSignal,
+): Promise<string | null> {
+  const key = `${lat.toFixed(5)},${lon.toFixed(5)}`;
+  if (busStopCache.has(key)) return busStopCache.get(key) ?? null;
+
+  const radiusM = 200;
+  const dLat = radiusM / 111_320;
+  const dLon = radiusM / (111_320 * Math.max(Math.cos((lat * Math.PI) / 180), 0.01));
+  const stops = await request<RawMapStop[]>(
+    '/map/stops',
+    {
+      min: `${(lat - dLat).toFixed(6)},${(lon - dLon).toFixed(6)}`,
+      max: `${(lat + dLat).toFixed(6)},${(lon + dLon).toFixed(6)}`,
+      grouped: 'true',
+    },
+    signal,
+  );
+  if (!Array.isArray(stops) || !stops.length) {
+    busStopCache.set(key, null);
+    return null;
+  }
+
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9äöüß]+/g, ' ')
+      .trim();
+  const want = norm(name);
+  const cos = Math.cos((lat * Math.PI) / 180);
+  const distM = (s: RawMapStop) =>
+    Math.hypot(((s.lon ?? 0) - lon) * cos, (s.lat ?? 0) - lat) * 111_320;
+
+  let best: RawMapStop | null = null;
+  let bestScore = Infinity;
+  for (const s of stops) {
+    if (!s.stopId || s.lat === undefined || s.lon === undefined) continue;
+    const d = distM(s);
+    const got = norm(s.name ?? '');
+    const nameMatch = !!want && !!got && (got === want || got.includes(want) || want.includes(got));
+    // Prefer a matching stop name within the box; otherwise take the closest stop.
+    const score = d - (nameMatch ? 120 : 0);
+    if (score < bestScore) {
+      bestScore = score;
+      best = s;
+    }
+  }
+  const resolved = best?.stopId ?? null;
+  busStopCache.set(key, resolved);
+  return resolved;
+}
+
+/** Next `n` departures, optionally for bus-only stops or with recent trains for DB reconciliation. */
 export async function fetchDepartures(
   stopId: string,
   signal: AbortSignal,
   n = 6,
   lookBack = false,
   at?: { lat: number; lon: number },
+  busOnly = false,
 ): Promise<Departure[]> {
   const now = Date.now();
+  const requestMode = busOnly ? 'BUS' : RAIL_REQUEST_MODES;
   const data = await stopTimes(
     stopId,
     at,
     {
       n: String(lookBack ? n + 24 : n),
-      mode: RAIL_REQUEST_MODES,
+      mode: requestMode,
       ...(lookBack ? { time: new Date(now - DEPARTURE_LOOKBACK_MS).toISOString() } : {}),
     },
     signal,
@@ -414,7 +487,10 @@ export async function fetchDepartures(
   // value is distrust of this field's shape, so an entry we can't classify
   // does not get the benefit of the doubt on a rail map.
   const rows = (data.stopTimes ?? [])
-    .filter((e): e is RawStopTime & { mode: string } => !!e.mode && RAIL_RESPONSE_MODES.has(e.mode))
+    .filter(
+      (e): e is RawStopTime & { mode: string } =>
+        !!e.mode && (busOnly ? e.mode === 'BUS' : RAIL_RESPONSE_MODES.has(e.mode)),
+    )
     .map(toDeparture);
   if (!lookBack) return rows;
   const when = (d: Departure) => +(d.actual ?? d.scheduled ?? now);

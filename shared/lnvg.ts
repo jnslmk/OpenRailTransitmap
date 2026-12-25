@@ -52,17 +52,22 @@ export const FALLBACK_PALETTE: readonly string[] = [
 export const COACH_GREEN = '#73d700';
 
 /**
+ * Quiet slate for regular local buses (`bus` tier), keeping them subordinate
+ * to rail lines and frequent trunk buses (`bustrunk`, painted in `LNVG.teal`).
+ */
+export const BUS_SLATE = '#5f7080';
+
+/**
  * Mode categories. These are the user-selectable layers, and they drive the
  * three-step line-weight hierarchy of the reference map (2.24 / 2.80 / 3.36 pt).
  *
- * `coach` is the one mode the reference document has no equivalent for, because
- * a Streckenfahrplan is a rail document. It is included because long-distance
- * coach is how a large part of Germany actually travels between cities, and
- * because leaving it out would make the journey planner offer itineraries the
- * map cannot draw. It sits at the bottom of the draw order and on the thinnest
- * weight: rail is the subject here, and coach is how you reach it.
+ * `bustrunk`, `bus` and `coach` are the modes the reference document has no
+ * equivalent for, because a Streckenfahrplan is a rail document. They sit below
+ * rail in draw order and weight, and are dashed to stay visually distinct from
+ * fixed-track infrastructure.
  */
-export type Mode = 'longdistance' | 'regional' | 'suburban' | 'subway' | 'tram' | 'coach';
+export type Mode =
+  'longdistance' | 'regional' | 'suburban' | 'subway' | 'tram' | 'bustrunk' | 'bus' | 'coach';
 
 export const MODES: readonly Mode[] = [
   'longdistance',
@@ -70,8 +75,13 @@ export const MODES: readonly Mode[] = [
   'suburban',
   'subway',
   'tram',
+  'bustrunk',
+  'bus',
   'coach',
 ];
+
+/** True for local/regional bus tiers served from the separate `bus.pmtiles` archive. */
+export const isBusMode = (mode: Mode): boolean => mode === 'bustrunk' || mode === 'bus';
 
 export interface ModeSpec {
   /** Reference line weight in points. */
@@ -95,6 +105,13 @@ export const MODE_SPECS: Record<Mode, ModeSpec> = {
   suburban: { weightPt: 2.804, minzoom: 7, defaultColour: LNVG.green, order: 30 },
   subway: { weightPt: 2.243, minzoom: 9, defaultColour: LNVG.blue, order: 20 },
   tram: { weightPt: 2.243, minzoom: 10, defaultColour: LNVG.purple, order: 10 },
+  bustrunk: {
+    weightPt: 2.0,
+    minzoom: 10,
+    defaultColour: LNVG.teal,
+    order: 8,
+    dash: [2.4, 1.4],
+  },
   // Dashed because it is not a railway, and a coach drawn like a line of route
   // would claim infrastructure that is not there - the same honesty the
   // closure overlay applies when it refuses to chord between operating points.
@@ -104,6 +121,13 @@ export const MODE_SPECS: Record<Mode, ModeSpec> = {
     defaultColour: COACH_GREEN,
     order: 5,
     dash: [2.4, 1.6],
+  },
+  bus: {
+    weightPt: 1.5,
+    minzoom: 12,
+    defaultColour: BUS_SLATE,
+    order: 3,
+    dash: [1.8, 1.4],
   },
 };
 
@@ -120,7 +144,9 @@ export function fallbackColour(key: string, mode: Mode): string {
   // same case arrived at from the other direction: the feed gives every route
   // one brand colour, so the family *is* the colour and a per-line hue would be
   // this map inventing a distinction the operator does not make.
-  if (mode === 'longdistance' || mode === 'coach' || !key) return MODE_SPECS[mode].defaultColour;
+  if (mode === 'longdistance' || mode === 'coach' || isBusMode(mode) || !key) {
+    return MODE_SPECS[mode].defaultColour;
+  }
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) {
     h ^= key.charCodeAt(i);
@@ -348,6 +374,7 @@ export const STOP_TIERS: readonly StopTier[] = [
   { rank: 1, mark: 9, label: 10 },
   { rank: 2, mark: 11, label: 12 },
   { rank: 3, mark: 12, label: 13.5 },
+  { rank: 4, mark: 13, label: 14 },
 ];
 
 /** The tier table keyed by rank. */
@@ -379,15 +406,21 @@ export const markTileFile = (zoom: number): string => `stopmarks-z${zoom}.geojso
  * a map of the region should show before the halt one street over.
  */
 export function stopRank(modes: readonly Mode[], lineCount: number, major: boolean): number {
-  if (modes.length > 0 && modes.every((m) => m === 'tram')) return 3;
+  if (modes.length > 0 && modes.every(isBusMode)) return 4;
+  // Local bus lines snapped onto a rail/tram station should not inflate its
+  // rail rank (e.g. turning a tram stop into a z9 interchange).
+  const railModes = modes.filter((m) => !isBusMode(m));
+  if (railModes.length > 0 && railModes.every((m) => m === 'tram')) return 3;
   // A coach stop of its own - a ZOB, an airport forecourt - is not a railway
   // station and is not ranked as one. But there are a few hundred of them and
   // every one is an intercity point, so it comes in with the interchanges
   // rather than waiting for the zoom the local halts appear at. It is drawn in
   // the quieter of the two label colours all the same; see `coachOnly`.
-  if (modes.length > 0 && modes.every((m) => m === 'coach')) return 1;
-  const heavyRail = modes.some((m) => m === 'longdistance' || m === 'regional' || m === 'suburban');
-  if (modes.includes('longdistance') || (heavyRail && major && lineCount >= 3)) return 0;
-  if (lineCount >= 3 || major || modes.length >= 2) return 1;
+  if (railModes.length > 0 && railModes.every((m) => m === 'coach')) return 1;
+  const heavyRail = railModes.some(
+    (m) => m === 'longdistance' || m === 'regional' || m === 'suburban',
+  );
+  if (railModes.includes('longdistance') || (heavyRail && major && lineCount >= 3)) return 0;
+  if (lineCount >= 3 || major || railModes.length >= 2) return 1;
   return 2;
 }

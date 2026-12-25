@@ -66,6 +66,7 @@ jobs:
         public/diversions.json
         public/places.geojson
         public/disruption-network.json.gz
+        public/bus-lines.json
         data/lines.json
         .work/data-built
     steps:
@@ -154,6 +155,16 @@ jobs:
           key: coach-${{ github.run_id }}
           restore-keys: coach-
 
+      # The DELFI local-bus GTFS with shapes is ~1.25 GiB and refreshed weekly;
+      # cache it across runs so `bus.ts` only downloads on weekly expiry or ETag change.
+      - name: Restore bus feed cache
+        if: steps.plan.outputs.build == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .work/bus
+          key: bus-${{ github.run_id }}
+          restore-keys: bus-
+
       # 141 small files off Commons, which change only when someone re-runs the
       # resolver, so they are kept between runs rather than re-downloaded
       # nightly. `logos.ts` fetches only what the cache is missing.
@@ -200,6 +211,14 @@ jobs:
       - name: Read the long-distance coach network
         if: steps.plan.outputs.build == 'true'
         run: npx tsx pipeline/coach.ts || true
+
+      # Two-tier local/regional bus network from gtfs.de (DELFI, CC BY 4.0 + ODbL).
+      # Non-fatal so an upstream hiccup never breaks the nightly rail deploy.
+      - name: Read the local bus network
+        if: steps.plan.outputs.build == 'true'
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: npx tsx pipeline/bus.ts || true
 
       - name: Build data
         if: steps.plan.outputs.build == 'true'

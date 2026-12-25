@@ -242,6 +242,8 @@ export const REQUEST_MODES: Record<Mode, string> = {
   suburban: 'SUBURBAN,REGIONAL_RAIL,TRAM,SUBWAY',
   subway: 'SUBWAY,TRAM',
   tram: 'TRAM,SUBWAY,SUBURBAN',
+  bustrunk: 'BUS',
+  bus: 'BUS',
   coach: 'COACH',
 };
 const LONG_DISTANCE_MODES = new Set(['HIGHSPEED_RAIL', 'LONG_DISTANCE', 'NIGHT_RAIL']);
