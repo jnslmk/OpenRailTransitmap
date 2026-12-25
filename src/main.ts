@@ -54,6 +54,7 @@ import { noteTexts, t } from './strings.ts';
 import { stationSearchKey } from './station-search.ts';
 import {
   renderChrome,
+  creditsMetaHtml,
   renderLinePanel,
   renderClosurePanel,
   renderDisruptionPanel,
@@ -323,6 +324,7 @@ async function main() {
   let chromeBeforeSelection: ChromeMode | null = null;
 
   function applyChromeClasses() {
+    document.body.classList.toggle('tab-plan', state.tab === 'plan');
     document.body.classList.toggle('chrome-hidden', state.chrome === 'hidden');
     document.body.classList.toggle('sheet-collapsed', state.chrome === 'peek');
     document.body.classList.toggle('sheet-expanded', state.chrome === 'expanded');
@@ -459,6 +461,7 @@ async function main() {
         <p>Basemap: <a href="https://openfreemap.org/">OpenFreeMap</a>, <a href="https://openmaptiles.org/">OpenMapTiles</a></p>
         <p>Map rendering: <a href="https://maplibre.org/">MapLibre</a></p>
         <p>Contact: <a href="https://github.com/jnslmk/OpenRailTransitmap/issues">Project issue tracker</a></p>
+        ${creditsMetaHtml(registry)}
       </div>
     </details>`;
   map.addControl(
@@ -509,7 +512,9 @@ async function main() {
     };
     const row = document.createElement('p');
     row.innerHTML = credits[source];
-    sources.appendChild(row);
+    const meta = sources.querySelector('.map-credits-meta');
+    if (meta) sources.insertBefore(row, meta);
+    else sources.appendChild(row);
   }
 
   function markLiveDataUsed() {
@@ -1120,11 +1125,25 @@ async function main() {
    * the map the reader asked to see; on desktop the drawer or wide columns come
    * back at their previous size. Back folds it away again.
    */
+  function setTab(tab: Tab) {
+    state.tab = tab;
+    liveTrains.sync();
+    renderChrome.rerender();
+    rail.sync();
+    syncSheetHandle(state.chrome);
+    map.resize();
+  }
+
   function revealSheet() {
-    if (state.chrome !== 'hidden') return;
-    const before = state.chrome;
-    setChrome(window.matchMedia('(max-width: 820px)').matches ? 'peek' : lastVisible);
-    chromeBeforeSelection = before;
+    if (state.chrome === 'hidden') {
+      const before = state.chrome;
+      setChrome(window.matchMedia('(max-width: 820px)').matches ? 'peek' : lastVisible);
+      chromeBeforeSelection = before;
+      return;
+    }
+    if (state.chrome === 'peek' && state.tab === 'explore') {
+      setChrome('full');
+    }
   }
 
   /** Fold the sheet back to how the selection found it, if the reader has not moved it since. */
@@ -3786,9 +3805,7 @@ async function main() {
         return { name: train.endpoints![index], lon, lat, area: '', kind: 'PLACE', stopId: null };
       };
       closeClosure();
-      state.tab = 'plan';
-      liveTrains.sync();
-      renderChrome.rerender();
+      setTab('plan');
       setChrome('full');
       planAlternative(place(0), place(1), record.day, train.departure);
     }
@@ -3951,9 +3968,7 @@ async function main() {
    */
   function planFromPlace(place: Place, dir: 'from' | 'to') {
     if (window.matchMedia('(max-width: 1199px)').matches) select(null);
-    state.tab = 'plan';
-    liveTrains.sync();
-    renderChrome.rerender();
+    setTab('plan');
     if (state.chrome === 'hidden' || state.chrome === 'peek') setChrome('full');
     setPlannerPlace(dir, place);
     // Focus the empty counterpart, or the field just filled when both are set.
@@ -3963,6 +3978,7 @@ async function main() {
     const next = counterpart && !counterpart.value.trim() ? counterpart : fields[filled];
     // With both ends set a phone has its answer coming; a keyboard would hide it.
     if (!(state.plan.from && state.plan.to && window.matchMedia(PHONE).matches)) next?.focus();
+    else document.querySelector<HTMLElement>('.plan-back')?.focus({ preventScroll: true });
     persist();
   }
 
@@ -4139,11 +4155,9 @@ async function main() {
     state,
     plannerHost,
     onTab: (tab: Tab) => {
-      state.tab = tab;
-      liveTrains.sync();
       // The drawn journey survives the switch - see routeOpacity() - so this
       // only has to repaint the network at the volume the new tab wants.
-      renderChrome.rerender();
+      setTab(tab);
       applySelection();
       persist();
     },
@@ -4210,7 +4224,12 @@ async function main() {
         zoom: targetZoom,
         duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500,
       });
-      if (window.matchMedia('(max-width: 820px)').matches) setChrome('peek');
+      if (
+        window.matchMedia('(max-width: 820px)').matches &&
+        (state.tab === 'plan' || document.querySelector('#detail.open'))
+      ) {
+        setChrome('peek');
+      }
       openMapPoint(place.lon, place.lat, place);
     },
     onDirectionsTo: (place) => planFromPlace(place, 'to'),

@@ -199,7 +199,7 @@ async function autocomplete(page) {
       );
     };
     try {
-      await page.goto(BASE, { waitUntil: 'load' });
+      await page.goto(BASE + '?tab=plan', { waitUntil: 'load' });
       await ready(page);
       const controls = await page.$$eval('.plan-field input', (inputs) =>
         inputs.map((input) => ({
@@ -248,7 +248,7 @@ async function autocomplete(page) {
       );
 
       // Start with no committed destination so selecting origin does not plan.
-      await page.goto(BASE, { waitUntil: 'load' });
+      await page.goto(BASE + '?tab=plan', { waitUntil: 'load' });
       await ready(page);
       await page.fill(from, 'Braunsch');
       await active(from, 'Braunschweig Hbf');
@@ -466,6 +466,7 @@ async function autocomplete(page) {
         () => document.querySelector('.map-pin-title')?.textContent === 'Domhof 1',
       );
       await page.locator('.map-pin-card .map-pin-primary').click();
+      check(await page.locator('.map-search').isHidden(), 'From here hides floating search');
       const fromVal = await page.locator('.plan-field input[name="from"]').inputValue();
       eq(fromVal, 'Domhof 1', 'From here populates the planner origin');
     } finally {
@@ -507,6 +508,7 @@ async function autocomplete(page) {
       check(text?.includes('Freiburg (Breisgau) Hbf'), 'typo surfaces geocoded station');
       check(text?.includes('Marienplatz'), 'top search shows geocoded places');
       await page.locator('#search-results .place-matches .search-go').first().click();
+      check(await page.locator('.map-search').isHidden(), 'Go hides floating search');
       const toVal = await page.locator('.plan-field input[name="to"]').inputValue();
       eq(toVal, 'Marienplatz', 'Go fills the destination in Plan');
     } finally {
@@ -869,7 +871,15 @@ async function journeyLegibility(page) {
             'changing itinerary resets focused-leg state',
           );
           eq(await page.locator('.interchange').count(), 0, 'single transit journey has no change');
-          await page.locator('.map-search .search').click();
+          check(
+            await page.locator('.map-search').isHidden(),
+            'floating search bar stays hidden during Plan',
+          );
+          await page.locator('.plan-back').click();
+          check(
+            await page.locator('.map-search').isVisible(),
+            'Back restores the floating search bar',
+          );
           const restored = await page.evaluate(() => ({
             opacity: window.__map.getPaintProperty('route-regional', 'line-opacity'),
             tram: window.__map.getLayoutProperty('route-tram', 'visibility'),
@@ -995,7 +1005,7 @@ async function journeyLegibility(page) {
         await page.waitForSelector('.itin');
         eq(planRequests, initialRequests + 5, 'refresh retries an errored search');
 
-        await page.goto(BASE, { waitUntil: 'load' });
+        await page.goto(BASE + '?tab=plan', { waitUntil: 'load' });
         await ready(page);
         check(await refresh.isHidden(), 'refresh is absent without a journey');
         await page.click('.plan-bike-disclosure > summary');
@@ -1340,8 +1350,8 @@ async function phone(browser) {
     await testCase('phone: directions from a station also leave the keyboard down', async () => {
       await page.goto(`${BASE}?tab=explore&from=~52.40000~9.70000~Aville`);
       await ready(page);
-      await page.locator('#sidebar input, .map-tools input').first().fill('Hannover Hbf');
-      await page.locator('#sidebar .results .line-row[data-stop]').first().tap();
+      await page.locator('.map-search input.search').first().fill('Hannover Hbf');
+      await page.locator('#search-results .line-row[data-stop]').first().tap();
       await page.getByRole('button', { name: 'To here' }).tap();
       await page.locator('.itin').waitFor();
       check(await page.locator('.plan-form').isHidden(), 'the finished form folds away');
@@ -2072,14 +2082,21 @@ async function run(page) {
     navigatorLanguage = await page.evaluate(() => navigator.language);
 
     check(await page.locator('.open-plan').isVisible(), 'Plan is available beside search');
+    check(await page.locator('#sidebar').isHidden(), 'Explore opens full-screen without sidebar');
+    const modes = await page.$$eval('.toggle .label', (n) => n.map((x) => x.textContent));
+    check(modes.includes('Long-distance coach'), 'coach has a legend row', JSON.stringify(modes));
 
+    await page.click('.open-plan');
     await page.waitForSelector('.plan-form', { timeout: 10000 });
+    check(
+      await page.locator('.map-search').isHidden(),
+      'Plan hides the floating search bar while From/To are visible',
+    );
     const chips = await page.$$eval('.plan-form .chip', (n) => n.map((x) => x.textContent));
     check(chips.includes('Coach'), 'coach can be routed on', JSON.stringify(chips));
 
-    await page.click('.map-search .search');
-    const modes = await page.$$eval('.toggle .label', (n) => n.map((x) => x.textContent));
-    check(modes.includes('Long-distance coach'), 'coach has a legend row', JSON.stringify(modes));
+    await page.click('.plan-back');
+    check(await page.locator('.map-search').isVisible(), 'Back restores search and Explore');
 
     await page.click('.open-plan');
     await page.waitForSelector('.plan-form', { timeout: 10000 });
@@ -2213,13 +2230,13 @@ async function run(page) {
   await testCase('the plan survives being shared', async () => {
     const url = page.url();
     const q = new URL(url).searchParams;
-    eq(q.get('tab'), null, 'the default Plan tab is omitted from the URL');
+    eq(q.get('tab'), null, 'tab is omitted when trip endpoints are in the URL');
     check(!!q.get('from') && !!q.get('to'), 'both ends are in the URL', url);
     check(q.get('journey') !== null, 'the drawn itinerary is in the URL', url);
   });
 
   await testCase('a fresh visit defaults to no bike behind a collapsed disclosure', async () => {
-    await page.goto(BASE, { waitUntil: 'load' });
+    await page.goto(BASE + '?tab=plan', { waitUntil: 'load' });
     await ready(page);
     const open = await page.$eval('.plan-bike-disclosure', (d) => d.open);
     eq(open, false, 'the bike controls start collapsed');

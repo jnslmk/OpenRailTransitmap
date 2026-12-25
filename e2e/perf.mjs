@@ -1888,7 +1888,14 @@ async function scenarioInteractions(profileName, base, { runs }) {
     const s = [],
       c = [];
     for (let i = 0; i < reps; i++) {
-      const row = (await page.$$('.line-row[data-line]'))[i * 3 + 2];
+      await page.evaluate(() => {
+        const legend = document.querySelector('details.filter-disclosure');
+        if (legend) legend.open = true;
+        const lines = document.querySelector('details.legend-lines');
+        if (lines) lines.open = true;
+      });
+      await sleep(80);
+      const row = (await page.$$('.legend-lines .line-row[data-line]'))[i * 3 + 2];
       if (!row) break;
       s.push(
         await act(
@@ -1912,6 +1919,10 @@ async function scenarioInteractions(profileName, base, { runs }) {
         ),
       );
     }
+    await page.evaluate(() => {
+      const legend = document.querySelector('details.filter-disclosure');
+      if (legend) legend.open = false;
+    });
     S('ui:line-open (panel+highlight+fit)', s);
     S('ui:line-close', c);
   });
@@ -2063,8 +2074,8 @@ async function scenarioInteractions(profileName, base, { runs }) {
       s.push(
         await act(
           h,
-          () => click('.map-search .search'),
-          () => !document.getElementById('panel-explore').hidden,
+          () => click('.plan-back'),
+          () => !document.body.classList.contains('tab-plan'),
           { map: true },
         ),
       );
@@ -2133,6 +2144,8 @@ async function scenarioInteractions(profileName, base, { runs }) {
     // Sheet handle: tap (peek <-> full) and swipe up/down (full <-> expanded), re-measuring the handle each time
     // because the sheet moves under the finger.
     await guard('12. sheet handle', async () => {
+      await click('.open-plan');
+      await sleep(250);
       const s = [];
       const handleXY = async () => {
         await page.locator('.sheet-handle').scrollIntoViewIfNeeded();
@@ -2165,6 +2178,8 @@ async function scenarioInteractions(profileName, base, { runs }) {
         s.push(await act(h, () => page.tap('.sheet-handle'), null, { map: true }));
         s.push(await act(h, () => page.tap('.sheet-handle'), null, { map: true }));
       }
+      await click('.plan-back');
+      await sleep(200);
       S('ui:sheet-handle', s);
     });
   }
@@ -2268,7 +2283,7 @@ async function scenarioPlanner(h, profileName, th, reps, click) {
   S('plan:route-request→results', s3);
   S('plan:select-itinerary', s4);
   S('plan:swap', s5);
-  await click('.map-search .search');
+  await click('.plan-back');
 }
 
 // ---------------------------------------------------------------------------
