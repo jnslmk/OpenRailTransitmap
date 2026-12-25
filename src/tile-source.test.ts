@@ -200,3 +200,83 @@ test('stale archive entries are deleted in the background without blocking the f
   await settled();
   assert.ok(!entries.has(staleKey));
 });
+
+test('cache misses skip Cache Storage match using the in-memory entry index', async () => {
+  fakeServer();
+  let matchCalls = 0;
+  const entries = new Map<string, ArrayBuffer>();
+  const cache = {
+    keys: () => Promise.resolve([]),
+    match: (url: string) => {
+      matchCalls++;
+      return Promise.resolve(
+        entries.has(url) ? new Response(entries.get(url)!.slice(0)) : undefined,
+      );
+    },
+    put: async (url: string, response: Response) => {
+      entries.set(url, await response.arrayBuffer());
+    },
+    delete: (key: string | Request) =>
+      Promise.resolve(entries.delete(typeof key === 'string' ? key : key.url)),
+  };
+  const s = new CachedSource(URL_, {
+    storage: { open: () => Promise.resolve(cache) } as unknown as CacheStorage,
+  });
+
+  await s.getBytes(100, 4, undefined, '"a"');
+  assert.equal(matchCalls, 0, 'cold miss does not call cache.match');
+
+  await settled();
+  await s.getBytes(100, 4, undefined, '"a"');
+  assert.equal(matchCalls, 1, 'warm hit reads from Cache Storage');
+});
+
+test('concurrent requests for the same range share one network fetch', async () => {
+  const server = fakeServer();
+  const s = source(fakeStorage());
+  const [a, b] = await Promise.all([
+    s.getBytes(300, 8, undefined, '"a"'),
+    s.getBytes(300, 8, undefined, '"a"'),
+  ]);
+  assert.equal(server.requests.length, 1);
+  assert.equal(a.data.byteLength, 8);
+  assert.equal(b.data.byteLength, 8);
+  assert.notEqual(a.data, b.data, 'each caller receives an independent ArrayBuffer copy');
+});
+
+test('aborting one shared caller leaves its peer running, and aborting all cancels fetch', async () => {
+  let fetchSignal: AbortSignal | undefined;
+  let resolveFetch!: (response: Response) => void;
+  globalThis.fetch = (_url: unknown, init?: RequestInit) => {
+    fetchSignal = init?.signal ?? undefined;
+    return new Promise<Response>((resolve, reject) => {
+      resolveFetch = resolve;
+      fetchSignal?.addEventListener('abort', () =>
+        reject(new DOMException('Aborted', 'AbortError')),
+      );
+    });
+  };
+
+  const s = source(fakeStorage());
+  const c1 = new AbortController();
+  const c2 = new AbortController();
+  const p1 = s.getBytes(400, 4, c1.signal, '"a"');
+  const p2 = s.getBytes(400, 4, c2.signal, '"a"');
+  await settled();
+
+  c1.abort();
+  await assert.rejects(p1, { name: 'AbortError' });
+  assert.equal(fetchSignal?.aborted, false, 'peer still awaits the shared fetch');
+
+  resolveFetch(new Response(new Uint8Array(4), { status: 206, headers: { etag: '"a"' } }));
+  const res = await p2;
+  assert.equal(res.data.byteLength, 4);
+
+  // Now abort the sole caller and verify the underlying fetch is cancelled.
+  const c3 = new AbortController();
+  const p3 = s.getBytes(500, 4, c3.signal, '"a"');
+  await settled();
+  c3.abort();
+  await assert.rejects(p3, { name: 'AbortError' });
+  assert.equal(fetchSignal?.aborted, true, 'underlying fetch aborts when no waiters remain');
+});

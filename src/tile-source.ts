@@ -30,6 +30,11 @@ export class CachedSource implements Source {
   private store: Promise<Store | null> | undefined;
   /** The archive the entries in the store belong to. */
   private etag: string | undefined;
+  /** Deduplicate concurrent range fetches (e.g. shared PMTiles leaf directories). */
+  private readonly inFlight = new Map<
+    string,
+    { promise: Promise<RangeResponse>; controller: AbortController; waiters: number }
+  >();
 
   constructor(url: string, options: { maxBytes?: number; storage?: CacheStorage | null } = {}) {
     this.url = url;
@@ -43,6 +48,14 @@ export class CachedSource implements Source {
     return this.url;
   }
 
+  private storedUrl(key: string): string {
+    try {
+      return new URL(key, globalThis.location?.href).href;
+    } catch {
+      return key;
+    }
+  }
+
   async getBytes(
     offset: number,
     length: number,
@@ -54,38 +67,65 @@ export class CachedSource implements Source {
     if (offset === 0 || !etag) return this.direct.getBytes(offset, length, signal, etag);
 
     const store = await this.open(etag);
+    signal?.throwIfAborted();
     const key = `${this.url}?etag=${encodeURIComponent(etag)}&range=${offset}-${length}`;
-    if (store) {
+    if (store && store.entries.has(this.storedUrl(key))) {
       const data = await this.read(store, key);
       signal?.throwIfAborted();
       if (data?.byteLength === length) return { data, etag };
     }
 
-    const response = await fetch(this.url, {
-      signal,
-      cache: 'no-store',
-      headers: { range: `bytes=${offset}-${offset + length - 1}` },
-    });
-    const received = response.headers.get('etag');
-    const current = received?.startsWith('W/') ? null : received;
-    if (response.status === 416 || (current && current !== etag)) {
-      // The archive was replaced. The header has to come past the HTTP cache,
-      // or the library's retry reads the old one again.
-      this.direct.mustReload = true;
-      throw new EtagMismatch(`${this.url} is no longer ${etag}`);
+    let entry = this.inFlight.get(key);
+    if (!entry) {
+      const controller = new AbortController();
+      const promise = (async (): Promise<RangeResponse> => {
+        const response = await fetch(this.url, {
+          signal: controller.signal,
+          cache: 'no-store',
+          headers: { range: `bytes=${offset}-${offset + length - 1}` },
+        });
+        const received = response.headers.get('etag');
+        const current = received?.startsWith('W/') ? null : received;
+        if (response.status === 416 || (current && current !== etag)) {
+          // The archive was replaced. The header has to come past the HTTP cache,
+          // or the library's retry reads the old one again.
+          this.direct.mustReload = true;
+          throw new EtagMismatch(`${this.url} is no longer ${etag}`);
+        }
+        if (response.status !== 206) throw new Error(`Bad response code: ${response.status}`);
+        const data = await response.arrayBuffer();
+        // Only what the server vouches for is kept.
+        if (store && current === etag && data.byteLength === length) {
+          void this.keep(store, key, data.slice(0));
+        }
+        return {
+          data,
+          etag: current ?? undefined,
+          cacheControl: response.headers.get('cache-control') ?? undefined,
+          expires: response.headers.get('expires') ?? undefined,
+        };
+      })();
+      entry = { promise, controller, waiters: 0 };
+      const currentEntry = entry;
+      this.inFlight.set(key, currentEntry);
+      const clear = () => {
+        if (this.inFlight.get(key) === currentEntry) this.inFlight.delete(key);
+      };
+      // Both callbacks settle cleanly so a rejection is never unhandled if all callers abort.
+      promise.then(clear, clear);
     }
-    if (response.status !== 206) throw new Error(`Bad response code: ${response.status}`);
-    const data = await response.arrayBuffer();
-    // Only what the server vouches for is kept.
-    if (store && current === etag && data.byteLength === length) {
-      void this.keep(store, key, data.slice(0));
-    }
-    return {
-      data,
-      etag: current ?? undefined,
-      cacheControl: response.headers.get('cache-control') ?? undefined,
-      expires: response.headers.get('expires') ?? undefined,
+
+    entry.waiters++;
+    const currentEntry = entry;
+    const onCallerAbort = () => {
+      currentEntry.waiters--;
+      if (currentEntry.waiters <= 0) {
+        if (this.inFlight.get(key) === currentEntry) this.inFlight.delete(key);
+        currentEntry.controller.abort();
+      }
     };
+    const response = await raceAbort(currentEntry.promise, signal, onCallerAbort);
+    return { ...response, data: response.data.slice(0) };
   }
 
   /** The cache, holding nothing but the archive called `etag`. Null without one. */
@@ -136,7 +176,7 @@ export class CachedSource implements Source {
     if (data.byteLength > this.maxBytes) return;
     try {
       await store.cache.put(key, new Response(data));
-      const stored = new URL(key, globalThis.location?.href).href;
+      const stored = this.storedUrl(key);
       store.total += data.byteLength - (store.entries.get(stored) ?? 0);
       store.entries.set(stored, data.byteLength);
       await this.trim(store, this.maxBytes);
@@ -155,4 +195,37 @@ export class CachedSource implements Source {
       await store.cache.delete(key);
     }
   }
+}
+
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
+}
+
+function raceAbort<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+  onAbortCallback?: () => void,
+): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    onAbortCallback?.();
+    return Promise.reject(abortError(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      onAbortCallback?.();
+      reject(abortError(signal));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
 }
