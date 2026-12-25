@@ -198,11 +198,9 @@ async function main() {
   const railTiles = railTilePrefetch(`pmtiles://${BASE}tiles/rail.pmtiles`);
   maplibregl.addProtocol('pmtiles', railTiles.tile);
   // MapLibre parses every tile on one worker unless told otherwise, and this
-  // style asks a lot of each tile: a national view is a few seconds of
-  // single-threaded parsing with the other cores idle. Leave the main thread
-  // and the compositor a couple of cores, and cap it where more workers stop
-  // helping and start costing memory.
-  maplibregl.setWorkerCount(Math.min(3, Math.max(2, (navigator.hardwareConcurrency || 4) - 2)));
+  // style asks a lot of each tile: both basemap and rail tiles arrive together
+  // during a pan, so give 4-core phones 3 workers and larger devices up to 4.
+  maplibregl.setWorkerCount(Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) - 1)));
 
   // Asked for before anything else so the request is already in flight while
   // the bundle finishes evaluating; see where it is awaited.
@@ -264,9 +262,10 @@ async function main() {
     },
   );
 
+  const coarsePointer = window.matchMedia('(hover: none)').matches;
   const map = new MLMap({
     container: 'map',
-    style: buildStyle({ base: BASE, hover: !window.matchMedia('(hover: none)').matches }),
+    style: buildStyle({ base: BASE, hover: !coarsePointer }),
     center: state.center,
     zoom: state.zoom,
     // Far enough in that a platform is a platform: from z16 the map stops
@@ -274,6 +273,12 @@ async function main() {
     // actually is, beside the mark that stands for its lines.
     maxZoom: 18,
     minZoom: 4,
+    // On narrow phone viewports MapLibre's default 5-zoom-level cache holds
+    // only ~25–30 parsed tiles, evicting recently visited tiles during back-
+    // and-forth panning. Keep more parsed tiles warm and skip mid-session
+    // re-fetches when short CDN max-age expires.
+    maxTileCacheZoomLevels: 10,
+    refreshExpiredTiles: false,
     // This also controls how often MapLibre recalculates symbol placement.
     // Keep newly eligible labels responsive as the zoom crosses their thresholds.
     fadeDuration: 100,
@@ -2461,7 +2466,9 @@ async function main() {
   }
 
   let taperTimer = 0;
-  const TAPER_SETTLE_MS = 60;
+  // On touch devices, wait past the typical gap between consecutive swipes so
+  // smooth-taper rebuilds do not steal MapLibre workers mid-scroll.
+  const TAPER_SETTLE_MS = coarsePointer ? 180 : 60;
   /**
    * The curves depend on the view and on which tiles are loaded - not on how
    * the tiles are styled. A filter, a selection or a layout change re-parses
