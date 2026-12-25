@@ -57,6 +57,8 @@ import {
   type StationServicePosition,
   setStatus,
   compareLines,
+  isPhoneSheetTall,
+  resetSheetHeight,
   syncSheetHandle,
   setVisibleModes,
   unpinModes,
@@ -314,7 +316,7 @@ async function main() {
     // Any deliberate size change voids a pending Back restore.
     chromeBeforeSelection = null;
     state.chrome = mode;
-    if (mode !== 'hidden') lastVisible = mode;
+    if (mode === 'full' || mode === 'expanded') lastVisible = mode;
     applyChromeClasses();
     rail.sync();
     syncSheetHandle(mode);
@@ -346,6 +348,7 @@ async function main() {
   function syncGeometry() {
     const height = window.visualViewport?.height;
     if (height) document.documentElement.style.setProperty('--app-height', `${height}px`);
+    syncSheetHandle(state.chrome);
     map.resize();
   }
   new ResizeObserver(() => map.resize()).observe(map.getContainer());
@@ -431,7 +434,7 @@ async function main() {
   const attribution = document.createElement('div');
   attribution.className = 'maplibregl-ctrl map-credits';
   attribution.innerHTML = `
-    <span>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors</span>
+    <span>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a><span class="map-credits-long"> contributors</span></span>
     <details>
       <summary>Credits</summary>
       <div class="map-credits-sources">
@@ -872,7 +875,8 @@ async function main() {
     }
     const bounds = boundsIndex[line.id];
     if (!bounds || state.selected !== line.id) return false;
-    if (state.chrome === 'expanded' && window.matchMedia('(max-width:820px)').matches) {
+    if (isPhoneSheetTall()) {
+      resetSheetHeight();
       setChrome('full');
       const app = document.getElementById('app')!;
       await Promise.allSettled(app.getAnimations().map((animation) => animation.finished));
@@ -908,7 +912,8 @@ async function main() {
       (await loadStationIndex().then(() => stationData.find((st) => norm(st.name) === want)));
     if (state.selected !== line.id) return false;
     if (!match) return locateLine(line);
-    if (state.chrome === 'expanded' && window.matchMedia('(max-width:820px)').matches) {
+    if (isPhoneSheetTall()) {
+      resetSheetHeight();
       setChrome('full');
       const app = document.getElementById('app')!;
       await Promise.allSettled(app.getAnimations().map((animation) => animation.finished));
@@ -2209,7 +2214,8 @@ async function main() {
     if (shownItinerary && focus?.kind === 'change') {
       const change = journeyView(shownItinerary).interchanges.find((c) => c.number === focus.index);
       if (change) {
-        if (state.chrome === 'expanded' && window.matchMedia('(max-width: 820px)').matches) {
+        if (isPhoneSheetTall()) {
+          resetSheetHeight();
           setChrome('full');
           await Promise.allSettled(
             document
@@ -2803,7 +2809,6 @@ async function main() {
   let bundleOpener: HTMLElement | null = null;
   const mapContainer = map.getContainer();
   const app = document.getElementById('app')!;
-  const phoneSheet = window.matchMedia('(max-width: 820px) and (min-height: 501px)');
   mapContainer.appendChild(bundlePicker);
 
   function hideHoverTip() {
@@ -2912,7 +2917,7 @@ async function main() {
     const box = mapContainer.getBoundingClientRect();
     const rows = Array.from(list.children).slice(0, 2) as HTMLElement[];
     const neededListHeight = 10 + rows.reduce((height, row) => height + row.offsetHeight, 0);
-    if (phoneSheet.matches && state.chrome === 'expanded' && list.clientHeight < neededListHeight) {
+    if (isPhoneSheetTall() && list.clientHeight < neededListHeight) {
       bundlePicker.classList.add('in-sheet');
       app.appendChild(bundlePicker);
     } else {
@@ -3925,6 +3930,10 @@ async function main() {
       else map.zoomOut();
     },
     onSheetMode: (mode) => setChrome(mode),
+    onSheetResize: () => {
+      chromeBeforeSelection = null;
+      map.resize();
+    },
     onRestore: () => setHidden(false),
     onSelect: (id, stationName) => {
       const line = byId.get(id);
