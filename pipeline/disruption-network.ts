@@ -49,20 +49,37 @@ const isCityStop = (tags: Record<string, string>) =>
   tags.light_rail !== 'yes';
 
 export function operatingPoints(features: Iterable<PointFeature>): Record<string, Coord> {
-  const best = new Map<string, { rank: number; at: Coord }>();
+  return operatingPointData(features).points;
+}
+
+export function operatingPointData(features: Iterable<PointFeature>): {
+  points: Record<string, Coord>;
+  names: Record<string, string>;
+} {
+  const best = new Map<string, { rank: number; at: Coord; name?: string }>();
   for (const { geometry, properties } of features) {
     if (isCityStop(properties)) continue;
     const rank = POINT_KINDS.indexOf(properties.railway);
     const order = rank < 0 ? POINT_KINDS.length : rank;
+    const name = properties.name?.trim() || undefined;
     for (const code of (properties['railway:ref'] ?? '').split(';')) {
       const key = operatingPointKey(code);
       if (!key) continue;
-      if (order < (best.get(key)?.rank ?? Infinity)) {
-        best.set(key, { rank: order, at: geometry.coordinates });
+      const cur = best.get(key);
+      if (order < (cur?.rank ?? Infinity)) {
+        best.set(key, { rank: order, at: geometry.coordinates, name: name ?? cur?.name });
+      } else if (cur && !cur.name && name) {
+        cur.name = name;
       }
     }
   }
-  return Object.fromEntries([...best].map(([key, { at }]) => [key, at]));
+  const points: Record<string, Coord> = {};
+  const names: Record<string, string> = {};
+  for (const [key, entry] of best) {
+    points[key] = entry.at;
+    if (entry.name) names[key] = entry.name;
+  }
+  return { points, names };
 }
 
 /** Distance from `p` to the segment `a`-`b`, in metres. */
@@ -152,9 +169,11 @@ async function main(): Promise<void> {
     ways.push({ id: String(ways.length), coords, ref, service });
   }
 
+  const { points: pointCoords, names } = operatingPointData(points);
   const network: PackedNetwork = {
     version: 1,
-    points: operatingPoints(points),
+    points: pointCoords,
+    names,
     ways: simplify(ways).map(packWay),
   };
   const body = gzipSync(JSON.stringify(network));

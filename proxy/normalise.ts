@@ -3,11 +3,13 @@ import { toWgs84 } from '../pipeline/lib/mercator.ts';
 import { routeBetween, type Coord, type RailGraph } from '../pipeline/lib/railpath.ts';
 import type {
   Disruption,
+  DisruptionBypass,
   DisruptionEffect,
   DisruptionGeometry,
   DisruptionMode,
 } from '../shared/disruptions.ts';
 import { operatingPointKey } from '../shared/disruption-network.ts';
+import { computeBypass } from './bypass.ts';
 
 interface RawPlace {
   ril100: string;
@@ -32,6 +34,7 @@ export interface RawDisruption {
 export interface Network {
   graph: RailGraph;
   points: Record<string, Coord>;
+  names?: Record<string, string>;
 }
 
 const EFFECTS: Record<string, DisruptionEffect> = {
@@ -57,9 +60,16 @@ const round = ([lon, lat]: Coord): Coord => [Number(lon.toFixed(5)), Number(lat.
 const placeName = (p: RawPlace) => p.langname?.trim() || operatingPointKey(p.ril100);
 const unique = <T>(values: T[]) => [...new Set(values)];
 
-/** Sections routed along the track, and a point for every other named place. */
-function locate(raw: RawDisruption, network: Network | null): DisruptionGeometry[] {
+const BYPASS_EFFECTS = new Set<DisruptionEffect>(['cancelled', 'partly-cancelled', 'diverted']);
+
+/** Sections routed along the track, a point for every other named place, and rail bypasses. */
+function locate(
+  raw: RawDisruption,
+  network: Network | null,
+  wantBypasses: boolean,
+): { geometry: DisruptionGeometry[]; bypasses: DisruptionBypass[] } {
   const out: DisruptionGeometry[] = [];
+  const bypasses: DisruptionBypass[] = [];
   const covered = new Set<string>();
   const seen = new Set<string>();
   const points = new Set<string>();
@@ -86,7 +96,21 @@ function locate(raw: RawDisruption, network: Network | null): DisruptionGeometry
             routes: streckennummer ? [streckennummer] : [],
           })
         : null;
-    if (path) out.push({ type: 'LineString', coordinates: path.coords.map(round) });
+    if (path) {
+      out.push({ type: 'LineString', coordinates: path.coords.map(round) });
+      if (wantBypasses && network && from && to && bypasses.length < 2) {
+        const bypass = computeBypass(
+          network.graph,
+          from,
+          to,
+          path,
+          placeName(von),
+          placeName(bis),
+          { points: network.points, names: network.names },
+        );
+        if (bypass) bypasses.push(bypass);
+      }
+    }
     // Never a chord: an end that cannot be routed is marked where it is.
     else [from, to].forEach((c) => c && point(c));
   }
@@ -97,7 +121,7 @@ function locate(raw: RawDisruption, network: Network | null): DisruptionGeometry
   }
 
   if (!out.length) raw.koordinaten.forEach(({ x, y }) => point(toWgs84(x, y)));
-  return out;
+  return { geometry: out, bypasses };
 }
 
 /** "A - B" for the sections, else the places named. */
@@ -124,17 +148,21 @@ export function normalise(raw: RawDisruption, network: Network | null): Disrupti
       : [];
   });
   if (!effects.length) return null;
+  const severe = raw.gleisEinschraenkung === 'SCHWER';
+  const wantBypasses = severe || effects.some((e) => BYPASS_EFFECTS.has(e.effect));
+  const { geometry, bypasses } = locate(raw, network, wantBypasses);
   return {
     id: raw.key,
     cause: raw.cause?.trim() ?? '',
     subcause: raw.subcause?.trim() ?? '',
     text: raw.text?.trim() ?? '',
     effects,
-    severe: raw.gleisEinschraenkung === 'SCHWER',
+    severe,
     begin: raw.zeitraum.beginn,
     end: raw.zeitraum.ende,
     section: sectionName(raw),
     lines: unique(raw.abschnitte.flatMap((a) => a.streckennummer ?? [])),
-    geometry: locate(raw, network),
+    geometry,
+    ...(bypasses.length ? { bypasses } : {}),
   };
 }

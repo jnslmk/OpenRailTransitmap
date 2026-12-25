@@ -286,6 +286,13 @@ export interface RouteOptions {
    */
   detourFactor?: number;
   detourFloorM?: number;
+  /** Way IDs to exclude from the path (e.g. a disrupted section). */
+  avoidWays?: ReadonlySet<string>;
+  /**
+   * Spatial exclusion predicate for edges (e.g. blocking parallel tracks on a
+   * disrupted corridor). Called with the edge's midpoint; return true to block.
+   */
+  avoidEdge?: (midpoint: Coord, wayId: string) => boolean;
 }
 
 /**
@@ -298,7 +305,14 @@ export function routeBetween(
   to: Coord,
   options: RouteOptions = {},
 ): RoutedPath | null {
-  const { routes = [], snapM = 2000, detourFactor = 3.5, detourFloorM = 8000 } = options;
+  const {
+    routes = [],
+    snapM = 2000,
+    detourFactor = 3.5,
+    detourFloorM = 8000,
+    avoidWays,
+    avoidEdge,
+  } = options;
 
   const start = nearestNode(graph, from, snapM);
   const goal = nearestNode(graph, to, snapM);
@@ -320,6 +334,13 @@ export function routeBetween(
     if (cost > budget) break; // everything left in the queue costs at least this
 
     for (const edge of graph.edges[node]) {
+      if (avoidWays?.has(edge.wayId)) continue;
+      if (avoidEdge) {
+        const c = edge.coords;
+        const mid: Coord =
+          c.length === 2 ? [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2] : c[c.length >> 1];
+        if (avoidEdge(mid, edge.wayId)) continue;
+      }
       let weight = edge.metres;
       // A way with no `ref` at all is not evidence of being off the line - most
       // of the network is untagged - so only a way tagged with a *different*

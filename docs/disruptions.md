@@ -65,6 +65,9 @@ republishes a live copy of the current records.
 | `ALLOWED_ORIGINS` | `https://jnslmk.github.io` (comma list)  |
 | `NETWORK_URL`     | the published `disruption-network.json.gz` |
 
+- `GET /disruptions` serves live unplanned disruptions routed onto the rail graph, including computed rail `bypasses` around severe/cancelled/diverted sections.
+- `GET /disruptions/bypasses` (optional `?id=<key>`) serves the computed rail bypasses and intermediate `via` stations.
+
 Local development:
 
 ```bash

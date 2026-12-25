@@ -14,7 +14,11 @@ import { createServer, type Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { buildRailGraph } from '../pipeline/lib/railpath.ts';
-import type { Disruption, DisruptionFeed } from '../shared/disruptions.ts';
+import type {
+  Disruption,
+  DisruptionBypassesResponse,
+  DisruptionFeed,
+} from '../shared/disruptions.ts';
 import { unpackWay, type PackedNetwork } from '../shared/disruption-network.ts';
 import { readFeed, REGIONS } from '../shared/strecken.ts';
 import { VBN_MAX_TRIPS, type VbnTripUpdates } from '../shared/vbn.ts';
@@ -38,7 +42,11 @@ export const readDisruptions = () =>
 export function parseNetwork(gzipped: Buffer): Network {
   const packed = JSON.parse(gunzipSync(gzipped).toString()) as PackedNetwork;
   if (packed.version !== 1) throw new Error(`unknown network version ${String(packed.version)}`);
-  return { points: packed.points, graph: buildRailGraph(packed.ways.map(unpackWay)) };
+  return {
+    points: packed.points,
+    names: packed.names,
+    graph: buildRailGraph(packed.ways.map(unpackWay)),
+  };
 }
 
 export function createFeed(
@@ -126,6 +134,21 @@ export function createApp(
         },
       );
     if (path === '/disruptions') return void serve(feed(), 'no reading from strecken.info yet');
+    if (path === '/disruptions/bypasses') {
+      const id = new URLSearchParams(query).get('id');
+      return void serve(
+        feed().then((body): DisruptionBypassesResponse | null => {
+          if (!body) return null;
+          const bypasses: DisruptionBypassesResponse['bypasses'] = {};
+          for (const d of body.disruptions) {
+            if (id && d.id !== id) continue;
+            if (d.bypasses?.length) bypasses[d.id] = d.bypasses;
+          }
+          return { fetchedAt: body.fetchedAt, bypasses };
+        }),
+        'no reading from strecken.info yet',
+      );
+    }
     if (path === '/trip-updates' && vbn) {
       const ids = new URLSearchParams(query).get('trips')?.split(',').filter(Boolean) ?? [];
       if (!ids.length || ids.length > VBN_MAX_TRIPS) {

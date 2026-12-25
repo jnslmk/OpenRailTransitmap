@@ -17,6 +17,8 @@ type PackedWay = [string, 0 | 1, number[]];
 export interface PackedNetwork {
   version: 1;
   points: Record<string, Coord>;
+  /** Optional OSM station/operating-point names keyed by RIL100. */
+  names?: Record<string, string>;
   ways: PackedWay[];
 }
 

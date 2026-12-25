@@ -49,11 +49,12 @@ import { addDays, berlinDate, isDay } from './timetable.ts';
 import { servicePlan, type ServicePlan } from './service-plans.ts';
 import { impactText, impactDetail, type Departure } from './construction.ts';
 import { MAX_MOVES, spanDays } from '../shared/closures.ts';
-import type { Disruption } from '../shared/disruptions.ts';
+import type { BypassStation, Disruption } from '../shared/disruptions.ts';
 import {
   disruptionCause,
   formatWallClock,
   readingAge,
+  type AffectedLine,
   type DisruptionReading,
 } from './disruptions.ts';
 import {
@@ -829,13 +830,21 @@ function buildDisruptions(): HTMLElement[] {
   return [row, disruptionStatus, disruptionList, disruptionNote];
 }
 
+export interface DisruptionPanelExtras {
+  affectedLines?: AffectedLine[];
+  onSelectLine?: (lineId: string) => void;
+  onBypassVia?: (station: BypassStation) => void;
+}
+
 export function renderDisruptionPanel(
   d: Disruption,
   reading: DisruptionReading,
   onClose: () => void,
+  extras: DisruptionPanelExtras = {},
 ) {
   inspectorClose = onClose;
-  const key = `disruption:${d.id}:${reading.feed?.fetchedAt}:${reading.failed}`;
+  const affectedKey = (extras.affectedLines ?? []).map((l) => l.id).join(',');
+  const key = `disruption:${d.id}:${reading.feed?.fetchedAt}:${reading.failed}:${affectedKey}`;
   if (key === shownKey) return;
 
   const s = t().disruptions;
@@ -857,6 +866,47 @@ export function renderDisruptionPanel(
     effects.appendChild(item);
   }
   body.appendChild(effects);
+
+  if (extras.affectedLines?.length) {
+    body.appendChild(el('h3', '', s.affectedLines));
+    const list = el('div', 'disruption-lines');
+    for (const line of extras.affectedLines) {
+      const btn = el('button', 'badge disruption-line-btn', line.ref);
+      btn.type = 'button';
+      btn.style.background = line.colour;
+      btn.style.color = textOn(line.colour);
+      btn.onclick = () => extras.onSelectLine?.(line.id);
+      list.appendChild(btn);
+    }
+    body.appendChild(list);
+  }
+
+  if (d.bypasses?.length) {
+    body.appendChild(el('h3', '', s.bypassHeading));
+    const wrap = el('div', 'disruption-bypasses');
+    const multi = d.bypasses.length > 1;
+    for (const bypass of d.bypasses) {
+      const card = el('div', 'disruption-bypass');
+      const distText = s.bypassDistance(bypass.detourKm, bypass.directKm);
+      card.appendChild(
+        el(
+          'p',
+          'disruption-bypass-meta muted small',
+          multi ? `${bypass.from} – ${bypass.to} · ${distText}` : distText,
+        ),
+      );
+      const vias = el('div', 'disruption-bypass-vias');
+      for (const via of bypass.via) {
+        const btn = el('button', 'pop-action bypass-via-btn', s.bypassVia(via.name));
+        btn.type = 'button';
+        btn.onclick = () => extras.onBypassVia?.(via);
+        vias.appendChild(btn);
+      }
+      card.appendChild(vias);
+      wrap.appendChild(card);
+    }
+    body.appendChild(wrap);
+  }
 
   const meta = el('dl', 'detail-meta');
   const add = (term: string, value: string) => meta.append(el('dt', '', term), el('dd', '', value));

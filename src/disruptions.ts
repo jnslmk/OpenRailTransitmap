@@ -7,6 +7,7 @@
  */
 import type { ExpressionSpecification, LayerSpecification } from 'maplibre-gl';
 import type { Disruption, DisruptionFeed } from '../shared/disruptions.ts';
+import type { Mode } from '../shared/lnvg.ts';
 import { t } from './strings.ts';
 
 export const DISRUPTIONS_URL =
@@ -100,6 +101,83 @@ export function inBounds(d: Disruption, [w, s, e, n]: number[]): boolean {
       ([lon, lat]) => lon >= w && lon <= e && lat >= s && lat <= n,
     ),
   );
+}
+
+const HEAVY_RAIL_MODES = new Set<Mode>(['longdistance', 'regional', 'suburban']);
+const MODE_ORDER: Record<string, number> = { longdistance: 0, regional: 1, suburban: 2 };
+
+function approxMetres(a: [number, number], b: [number, number]): number {
+  const dx = (a[0] - b[0]) * 111_320 * Math.cos((a[1] * Math.PI) / 180);
+  return Math.hypot(dx, (a[1] - b[1]) * 111_320);
+}
+
+export interface AffectedLine {
+  id: string;
+  ref: string;
+  colour: string;
+  mode: Mode;
+}
+
+/**
+ * Match passenger heavy-rail lines whose stations sit on the disrupted section.
+ * For routed sections, prefers lines touching at least two stations along the
+ * section so crossing lines at a single hub do not dominate.
+ */
+export function matchAffectedLines(
+  disruption: Disruption,
+  stations: readonly { at: [number, number]; lines: string[] }[],
+  byId: ReadonlyMap<string, AffectedLine>,
+  maxLines = 12,
+): AffectedLine[] {
+  const vertices: [number, number][] = [];
+  let hasLine = false;
+  for (const g of disruption.geometry) {
+    if (g.type === 'Point') vertices.push(g.coordinates);
+    else {
+      hasLine = true;
+      vertices.push(...g.coordinates);
+    }
+  }
+  if (!vertices.length || !stations.length) return [];
+
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  for (const [lon, lat] of vertices) {
+    if (lon < minLon) minLon = lon;
+    if (lon > maxLon) maxLon = lon;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+  }
+  const pad = 0.01;
+
+  const hits = new Map<string, number>();
+  for (const st of stations) {
+    const [lon, lat] = st.at;
+    if (lon < minLon - pad || lon > maxLon + pad || lat < minLat - pad || lat > maxLat + pad) {
+      continue;
+    }
+    if (!vertices.some((v) => approxMetres(st.at, v) <= 500)) continue;
+    for (const lineId of st.lines) {
+      const line = byId.get(lineId);
+      if (!line || !HEAVY_RAIL_MODES.has(line.mode)) continue;
+      hits.set(lineId, (hits.get(lineId) ?? 0) + 1);
+    }
+  }
+  if (!hits.size) return [];
+
+  const minHits = hasLine && [...hits.values()].some((c) => c >= 2) ? 2 : 1;
+  return [...hits.entries()]
+    .filter(([, count]) => count >= minHits)
+    .map(([id]) => byId.get(id)!)
+    .sort((a, b) => {
+      const ma = MODE_ORDER[a.mode] ?? 9;
+      const mb = MODE_ORDER[b.mode] ?? 9;
+      if (ma !== mb) return ma - mb;
+      return a.ref.localeCompare(b.ref, 'de', { numeric: true });
+    })
+    .slice(0, maxLines);
 }
 
 /** `2026-12-23T10:44:02`, Berlin wall clock as DB states it, as `23 Dec, 10:44`. */
