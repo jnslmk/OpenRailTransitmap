@@ -325,14 +325,23 @@ moves to that panel. Up to 820px wide the legend is an icon at the head of the
 right-hand column. Map-only view keeps every corner button.
 
 ### Journey legibility
-In Plan, a selected journey is the foreground: keep its white casing, quiet the
-network routes, and hide network station marks while retaining active mode,
-operator and line-selection filters for restoration. Origin, destination and
-interchange labels sit above the route with white text halos. Explore or clearing
-the journey restores normal network marks and route emphasis.
+In Plan, a selected journey is the foreground: keep its bold white casing, hide
+the coloured network bands and line badges so the neutral grey basemap rail
+tracks ground the route without competing dashes, and hide network station
+marks while retaining active mode, operator and line-selection filters for
+restoration. Generic basemap city and town labels fade to muted grey, and city
+labels that collide with the journey's own stops are suppressed so duplicate
+place names do not overlap. Origin, destination and interchange labels sit above
+the route with white text halos, and intermediate transit stops appear as
+smaller white pips with lighter labels underneath them in collision priority.
+Explore or clearing the journey restores crisp city labels, normal network
+marks and full route emphasis.
 
-Other journeys are grey lines, each labelled by a white, grey-bordered box with
-its changes and duration over its departure time. The box is a button (44px on
+Other journeys are grey lines, with at most one callout box per genuinely
+distinct geographic corridor — same-corridor departures (e.g. a later train on
+the same line) are not stacked on the map, and the selected journey's departure
+time is never repeated. Each callout is a white, grey-bordered box with its
+changes and duration over its departure time. The box is a button (44px on
 touch) that sits beside the route, clear of the selected line, change names and
 map controls, and is dropped when there is no room. Pointing at a list row or an
 alternative draws that route in ink over a white casing and marks the row; this

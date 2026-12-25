@@ -6,6 +6,7 @@ import {
   legOverlapOffsets,
   pathMidpoint,
   divergingAltPoint,
+  distinctCorridorStretch,
   pathLength,
   resolvePlaceName,
   transferPlatforms,
@@ -319,4 +320,35 @@ test('transferPlatforms resolves arrival/departure tracks, same-platform, missin
     .interchanges[0];
   assert.equal(transferPlatforms(differentStations).sameStation, false);
   assert.equal(transferPlatforms(differentStations).samePlatform, false);
+});
+
+test('distinctCorridorStretch skips same-corridor departures and finds diverging routes', () => {
+  // Oldenburg -> Bremen -> Hannover corridor
+  const main: [number, number][] = [
+    [8.2225, 53.1435],
+    [8.6301, 53.0528],
+    [8.8137, 53.0834],
+    [9.2362, 52.9211],
+    [9.2177, 52.6455],
+    [9.7413, 52.3767],
+  ];
+  // Same corridor, shifted slightly north (~150 m)
+  const parallelSameCorridor: [number, number][] = main.map(([lon, lat]) => [lon, lat + 0.0013]);
+  assert.equal(distinctCorridorStretch(parallelSameCorridor, [main]), null);
+  assert.equal(distinctCorridorStretch(main, [main]), null);
+
+  // Distinct corridor via Osnabrück
+  const viaOsna: [number, number][] = [
+    [8.2225, 53.1435],
+    [8.0573, 52.8453],
+    [8.0616, 52.2729],
+    [8.9347, 52.2903],
+    [9.7413, 52.3767],
+  ];
+  const stretch = distinctCorridorStretch(viaOsna, [main]);
+  assert.ok(stretch && stretch.length > 2);
+
+  // Second departure on the same Osnabrück corridor is deduplicated once it is in referencePaths
+  const viaOsnaLater: [number, number][] = viaOsna.map(([lon, lat]) => [lon + 0.001, lat]);
+  assert.equal(distinctCorridorStretch(viaOsnaLater, [main, viaOsna]), null);
 });

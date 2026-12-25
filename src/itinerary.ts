@@ -386,6 +386,33 @@ export function divergingAltPath(
   altPath: readonly [number, number][],
   mainPaths: readonly [number, number][][],
 ): readonly [number, number][] {
+  return longestSeparatedStretch(altPath, mainPaths, 150, 0) ?? altPath;
+}
+
+/**
+ * The longest contiguous stretch of an alternative that runs clearly apart from
+ * `referencePaths`, or `null` when it stays on the same corridor (e.g. a later
+ * departure of the same line or a parallel track). Used to show at most one map
+ * callout per genuinely distinct geographic corridor.
+ */
+export function distinctCorridorStretch(
+  altPath: readonly [number, number][],
+  referencePaths: readonly [number, number][][],
+  separationM = 500,
+  minStretchM = 1000,
+): readonly [number, number][] | null {
+  const total = pathLength(altPath);
+  if (total === 0) return null;
+  const requiredM = Math.min(minStretchM, total * 0.25);
+  return longestSeparatedStretch(altPath, referencePaths, separationM, requiredM);
+}
+
+function longestSeparatedStretch(
+  altPath: readonly [number, number][],
+  mainPaths: readonly [number, number][][],
+  separationM: number,
+  minLengthM: number,
+): readonly [number, number][] | null {
   // Index segment bounding boxes so samples only test nearby geometry. Very
   // large segments stay in a separate list to bound index construction cost.
   type Segment = { a: [number, number]; b: [number, number] };
@@ -420,7 +447,7 @@ export function divergingAltPath(
   }
   const isNearMain = (point: [number, number]): boolean => {
     const scale = Math.abs(Math.cos((point[1] * Math.PI) / 180));
-    const radiusLat = 150 / 111320;
+    const radiusLat = separationM / 111320;
     const radiusLon = scale > 1e-8 ? radiusLat / scale : Infinity;
     const x0 = Math.floor((point[0] - radiusLon) / gridSize);
     const x1 = Math.floor((point[0] + radiusLon) / gridSize);
@@ -443,7 +470,7 @@ export function divergingAltPath(
       const dy = b[1] - a[1];
       const length2 = dx * dx + dy * dy;
       const f = length2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / length2)) : 0;
-      if (Math.hypot(ax + f * dx, ay + f * dy) * 111320 <= 150) return true;
+      if (Math.hypot(ax + f * dx, ay + f * dy) * 111320 <= separationM) return true;
     }
     return false;
   };
@@ -474,5 +501,5 @@ export function divergingAltPath(
       }
     }
   }
-  return longest.length ? longest : altPath;
+  return longest.length && bestLength >= minLengthM ? longest : null;
 }
