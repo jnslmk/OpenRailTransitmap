@@ -596,8 +596,9 @@ through `/trip`, and its times, platforms and cancellations are laid over the
 journey, all or nothing. Deutsche Bahn's timetables are laid
 over that before anything is shown; if they stop answering for a train they covered,
 the update fails and the old times stay, with their age. That happens on
-**Update**, or by itself once the times are over two minutes old: on coming back to
-the page, and on a timer while the open journey is on screen. It never happens in a
+**Update**, or by itself once the times are over two minutes old (ten while the
+start is more than an hour off): on coming back to the page, and on a timer while
+the open journey is on screen. It never happens in a
 hidden tab or behind another part of the app, for a journey more than three hours
 away or half an hour over, or twice at
 once; after a failure it waits a minute. Reopening a saved or shared journey still

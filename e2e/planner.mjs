@@ -1423,10 +1423,12 @@ async function openJourney(browser, clock, body, options = {}) {
   const db = { changes: '<timetable/>' };
   if (options.disruptions)
     await context.route('https://rail-api.lemke.dev/disruptions', (route) =>
-      route.fulfill({
-        json: { fetchedAt: evening(clock), disruptions: seen.disruptions },
-        headers: { 'access-control-allow-origin': '*' },
-      }),
+      Promise.resolve(options.heldUntil).then(() =>
+        route.fulfill({
+          json: { fetchedAt: evening(clock), disruptions: seen.disruptions },
+          headers: { 'access-control-allow-origin': '*' },
+        }),
+      ),
     );
   await context.route('https://iris.noncd.db.de/**', (route) => {
     if (!options.db) return route.abort();
@@ -1891,48 +1893,122 @@ async function liveJourney(browser) {
     },
   );
 
+  const works = {
+    id: 'works',
+    cause: 'Bauarbeiten',
+    subcause: '',
+    text: '',
+    effects: [{ effect: 'delayed', modes: ['regional'] }],
+    severe: false,
+    begin: '',
+    end: '',
+    section: 'Braunschweig Hbf',
+    lines: [],
+    geometry: [{ type: 'Point', coordinates: [10.5385, 52.2525] }],
+  };
   await journeyCase(
-    'live U: a timed update waits while a field is in use',
+    'live U: updates arrive under a field in use without rebuilding the form',
     '17:40',
     plan(LIVE),
     async ({ page, asked, seen }) => {
-      const pass = async () => {
-        await page.clock.fastForward(130_000);
-        await page.clock.runFor(10_000);
-        // A request is counted out here, a moment after the page sends it.
-        await page.waitForTimeout(500);
-      };
       // The form stands beside the journey only on a wide screen.
       await page.setViewportSize({ width: 1280, height: 900 });
       if (await page.locator('.plan-edit').count()) await page.locator('.plan-edit').click();
+      await page.setViewportSize({ width: 1280, height: 520 });
       const time = page.locator('[data-when="time"]');
       await time.focus();
-      check(
-        await time.evaluate((node) => node === document.activeElement),
-        'the time field has it',
-      );
-      await pass();
-      eq(asked.trip.length, 0, 'not asked while the time is being set');
+      await time.evaluate((node) => node.scrollIntoView({ block: 'start' }));
+      const top = (await time.boundingBox()).y;
+      const field = await time.elementHandle();
+      const untouched = () =>
+        field.evaluate((node) => node.isConnected && node === document.activeElement);
+      seen.trips = running(behind);
+      await page.clock.fastForward(130_000);
+      await page.clock.runFor(10_000);
+      await page.waitForTimeout(500);
+      check(asked.trip.length > 0, 'asked although a field has the keyboard');
+      eq(await page.locator('.itin-running').count(), 1, 'and the answer is shown');
+      check(await untouched(), 'the form is not rebuilt under it');
+      const moved = Math.abs((await time.boundingBox()).y - top);
+      check(moved < 3, 'nor scrolled out from under the keyboard', `${moved} px`);
 
-      // Taken up while the answer is on its way.
+      // Asked for by hand, the field taken up before the answer arrives.
       let answer;
       seen.hold = new Promise((resolve) => (answer = resolve));
-      seen.trips = running(behind);
-      await time.blur();
-      await page.clock.runFor(10_000);
-      await page.waitForTimeout(500);
-      check(asked.trip.length > 0, 'asked once it is let go');
+      seen.trips = plan(LIVE);
+      await page.locator('.journey-update').click();
       await time.focus();
-      const before = await time.elementHandle();
       seen.hold = null;
       answer();
-      await page.waitForTimeout(500);
-      check(await before.evaluate((node) => node.isConnected), 'the form is not rebuilt under it');
-      eq(await page.locator('.itin-running').count(), 0, 'the answer is not shown yet');
+      await page.locator('.itin-running').waitFor({ state: 'detached' });
+      check(await untouched(), 'nor by an update asked for by hand');
+    },
+  );
 
-      await time.blur();
-      await page.clock.runFor(10_000);
-      await page.locator('.itin-running').waitFor();
+  let turnUp;
+  await journeyCase(
+    'live W: a disruption that turns up leaves the station suggestions open',
+    '17:40',
+    plan(LIVE),
+    async ({ page, seen }) => {
+      await page.route('**/api/v1/geocode?**', (route) =>
+        route.fulfill({
+          json: [{ type: 'ADDRESS', name: 'Bremen 1', lat: 53.08, lon: 8.81, country: 'DE' }],
+        }),
+      );
+      await page.setViewportSize({ width: 1280, height: 900 });
+      if (await page.locator('.plan-edit').count()) await page.locator('.plan-edit').click();
+      await page.locator('.plan-field input[name="to"]').fill('Bremen');
+      await page.locator('.plan-suggestion').first().waitFor();
+      seen.disruptions = [works];
+      turnUp();
+      await page.locator('.leg-disruption').first().waitFor();
+      eq(await page.locator('.plan-suggestion').count(), 1, 'the suggestions are still there');
+    },
+    { disruptions: true, heldUntil: new Promise((resolve) => (turnUp = resolve)) },
+  );
+
+  await journeyCase(
+    'live X: a broken journey gives no duration to contradict its times',
+    '18:40',
+    running({ ...BROKEN, busTimes: behind.busTimes }),
+    async ({ page }) => {
+      eq(await page.locator('.itin').first().locator('.itin-dur').textContent(), '', 'no duration');
+    },
+    { closed: true },
+  );
+
+  const overnight = plan(LIVE);
+  const night = overnight.itineraries[1];
+  const [sleeper] = night.legs;
+  sleeper.realTime = true;
+  sleeper.from.scheduledDeparture = evening('23:50');
+  sleeper.from.departure = night.startTime = '2026-11-19T00:10:00+01:00';
+  sleeper.to.scheduledArrival = sleeper.to.arrival = night.endTime = '2026-11-19T01:40:00+01:00';
+  night.duration = sleeper.duration = 90 * 60;
+  await journeyCase(
+    'live Y: a start delayed past midnight keeps the planned day',
+    '17:40',
+    overnight,
+    async ({ page }) => {
+      const row = (await page.locator('.itin').nth(1).innerText()).replace(/\s+/g, ' ');
+      eq(await page.locator('.itin').nth(1).locator('.itin-day').count(), 0, 'no day of its own');
+      check(/23:50.*00:10 → 01:40 \+1/.test(row), 'the arrival is the day after', row);
+    },
+    { closed: true },
+  );
+
+  await journeyCase(
+    'live Z: a journey more than an hour off is updated less often',
+    '15:30',
+    plan(LIVE),
+    async ({ asked, away }) => {
+      await away(5);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      eq(asked.trip.length, 0, 'five minutes old is fresh enough');
+      await away(6);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      eq(asked.trip.length, 3, 'asked after ten');
     },
   );
 
@@ -1950,21 +2026,7 @@ async function liveJourney(browser) {
         const route = page.locator('.journey-instructions');
         await route.locator('summary').click();
         await page.locator(control).focus();
-        seen.disruptions = [
-          {
-            id: 'works',
-            cause: 'Bauarbeiten',
-            subcause: '',
-            text: '',
-            effects: [{ effect: 'delayed', modes: ['regional'] }],
-            severe: false,
-            begin: '',
-            end: '',
-            section: 'Braunschweig Hbf',
-            lines: [],
-            geometry: [{ type: 'Point', coordinates: [10.5385, 52.2525] }],
-          },
-        ];
+        seen.disruptions = [works];
         seen.trips = running(behind);
         await page.clock.fastForward(130_000);
         await page.clock.runFor(10_000);

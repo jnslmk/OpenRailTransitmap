@@ -138,7 +138,7 @@ import {
   LIVE_BEHIND,
   refreshJourney,
   RETRY_AFTER,
-  STALE_AFTER,
+  staleAfter,
 } from './journey-live.ts';
 
 // ---------------------------------------------------------------------------
@@ -2508,11 +2508,14 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   const head = el('div', 'itin-head');
   const from = itinerary.legs[0]?.from;
   const to = itinerary.legs[itinerary.legs.length - 1]?.to;
-  const day = dayLabel(itinerary.start, result?.queryTime ?? itinerary.start, from?.tz ?? null);
-  if (day) head.append(el('span', 'itin-day', day));
   const timing = journeyTiming(itinerary);
+  // Count days from the struck planned time, so a delay past midnight does not move them.
+  const struck = timing?.from.state === 'late' || timing?.from.state === 'early';
+  const start = (struck && timing?.from.planned) || itinerary.start;
+  const day = dayLabel(start, result?.queryTime ?? start, from?.tz ?? null);
+  if (day) head.append(el('span', 'itin-day', day));
   // A broken journey ends by the timetable, so its day is counted from that too.
-  const over = daysAfter(itinerary.start, timing?.to.time ?? itinerary.end, to?.tz ?? null);
+  const over = daysAfter(start, timing?.to.time ?? itinerary.end, to?.tz ?? null);
   const span = el('span', 'itin-span');
   span.append(
     timing ? rowTime(timing.from, from?.tz ?? null) : clockAt(itinerary.start, from?.tz ?? null),
@@ -2539,7 +2542,9 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
     tags.push(badge);
   }
   if (dTicket) tags.push(el('span', 'itin-fare is-dticket', s.planDTicketBadge));
-  head.append(el('span', 'itin-dur', formatDuration(itinerary.seconds)));
+  // A broken journey's two ends are no longer one trip, so it has no length.
+  const duration = timing?.broken ? '' : formatDuration(itinerary.seconds);
+  head.append(el('span', 'itin-dur', duration));
   const chevron = icon('chevron-down', 16);
   chevron.classList.add('itin-chevron');
   head.appendChild(chevron);
@@ -3131,6 +3136,9 @@ function keepingPlace(change: () => void): void {
     const { top, height } = node.getBoundingClientRect();
     return height > 0 && !!view && top >= view.top && top < view.bottom;
   };
+  // The form stands above the list: a field in use on screen stays put if nothing is scrolled.
+  const field = mount?.querySelector<HTMLElement>('.plan-form :focus');
+  if (field && inView(field)) return change();
   // What has the keyboard is what is being read; else whatever is topmost.
   const nodes = [...(mount?.querySelectorAll<HTMLElement>('[data-keep]') ?? [])].filter(inView);
   const anchor = nodes.find((node) => node.contains(document.activeElement)) ?? nodes[0];
@@ -3376,7 +3384,7 @@ function refreshOpen(asked = false): void {
   if (refreshing?.itinerary === itinerary && now.getTime() - refreshing.at < REFRESH_LIMIT) return;
   if (!canRefresh(itinerary, now)) return;
   if (!asked) {
-    if (now.getTime() - ageOf(itinerary).getTime() < STALE_AFTER) return;
+    if (now.getTime() - ageOf(itinerary).getTime() < staleAfter(itinerary, now)) return;
     if (failedRefresh?.itinerary === itinerary && now.getTime() - failedRefresh.at < RETRY_AFTER)
       return;
   }
@@ -3392,9 +3400,6 @@ function refreshOpen(asked = false): void {
     .then((next) => {
       if (refreshing !== current) return;
       refreshing = null;
-      // Begun since this was asked for. The times are still stale, so it is
-      // asked again once they are done.
-      if (!asked && editing()) return syncNow();
       const before = problemTexts(itinerary);
       updatedAt.set(next, new Date());
       if (!replaceItinerary(itinerary, next)) return;
@@ -3431,12 +3436,6 @@ const problemTexts = (itinerary: Itinerary): string[] =>
     problemText(itinerary, problem),
   );
 
-/**
- * A field or choice is in use. A redraw would close its suggestions or picker,
- * and a half-typed time would be read as another one.
- */
-const editing = (): boolean => !!mount?.querySelector('input:focus, select:focus');
-
 let watching = false;
 /** Often enough that a minute is never shown long after it has passed. */
 const TICK = 10_000;
@@ -3448,7 +3447,7 @@ function watchClock(): void {
     if (document.hidden || !openItinerary()) return;
     keepingPlace(() => syncNow(true));
     // Not for a list the rider has left behind for another part of the app.
-    if (mount?.getClientRects().length && !editing()) refreshOpen();
+    if (mount?.getClientRects().length) refreshOpen();
   };
   window.setInterval(tick, TICK);
   const back = () => {
@@ -3462,29 +3461,45 @@ function watchClock(): void {
 }
 
 /**
- * For news that arrives on its own, seconds after the list: a redraw that
- * leaves focus and open sections where the reader has them. What `redraw` cannot
- * find again by key is found by position. Answers about a missed change go back to their buttons, so what is
+ * For news that arrives on its own: only the list is drawn anew, so a field in
+ * use, its suggestions and its picker are left alone, and focus and open
+ * sections stay where the reader has them. A control with no key is found by
+ * position. Answers about a missed change go back to their buttons, so what is
  * in there does not count, and is found by its journey and change.
  */
 function redrawInPlace(): void {
+  const list = mount?.querySelector<HTMLElement>('.plan-results');
+  if (!list) return;
   const controls = () =>
-    [
-      ...(mount?.querySelectorAll<HTMLElement>('button, input, select, summary, a[href]') ?? []),
-    ].filter((control) => !control.closest('.missed'));
-  // A keyed fold is `redraw`'s to restore: news can add one and move the rest.
-  const sections = () => [...(mount?.querySelectorAll('details:not([data-fold])') ?? [])];
-  const focused = controls().indexOf(document.activeElement as HTMLElement);
-  const asked = document.activeElement?.closest<HTMLElement>('.missed')?.dataset.missed;
-  const open = sections().map((d) => (d as HTMLDetailsElement).open);
-  redraw();
-  sections().forEach((d, i) => ((d as HTMLDetailsElement).open = open[i] ?? false));
-  if (focused >= 0 && !mount?.contains(document.activeElement))
+    [...list.querySelectorAll<HTMLElement>('button, summary, a[href]')].filter(
+      (control) => !control.closest('.missed'),
+    );
+  // A keyed fold is `buildResults`'s to restore: news can add one and move the rest.
+  const sections = () => [...list.querySelectorAll<HTMLDetailsElement>('details:not([data-fold])')];
+  const active = list.contains(document.activeElement)
+    ? (document.activeElement as HTMLElement)
+    : null;
+  const row = active?.dataset.itinerary;
+  const kept = keptKey(active);
+  const focused = active ? controls().indexOf(active) : -1;
+  const asked = active?.closest<HTMLElement>('.missed')?.dataset.missed;
+  const open = sections().map((d) => d.open);
+  list.replaceChildren(...buildResults().childNodes);
+  sections().forEach((d, i) => (d.open = open[i] ?? false));
+  syncFocusedPart();
+  // A journey's row and its save button.
+  if (row !== undefined)
+    list
+      .querySelector<HTMLElement>(`.${active!.classList[0]}[data-itinerary="${row}"]`)
+      ?.focus({ preventScroll: true });
+  if (kept) focusKept(kept);
+  if (focused >= 0 && !list.contains(document.activeElement))
     controls()[focused]?.focus({ preventScroll: true });
   if (asked)
-    mount
-      ?.querySelector<HTMLElement>(`.missed[data-missed="${CSS.escape(asked)}"] button`)
+    list
+      .querySelector<HTMLElement>(`.missed[data-missed="${CSS.escape(asked)}"] button`)
       ?.focus({ preventScroll: true });
+  syncNow();
 }
 
 export function renderPlanner(container: HTMLElement, h: PlannerHost): void {
@@ -3499,14 +3514,14 @@ export function renderPlanner(container: HTMLElement, h: PlannerHost): void {
 /** Say that the scores of the journeys on show are being fetched again. */
 export function setPlannerPunctualityPending(): void {
   punctualityPending = true;
-  if (result) redraw();
+  if (result) keepingPlace(redrawInPlace);
 }
 
 /** Supply loaded punctuality data so selected journeys display delay & transfer reliability. */
 export function setPlannerPunctuality(file: PunctualityFile | null): void {
   punctualityData = file;
   punctualityPending = false;
-  if (result) redraw();
+  if (result) keepingPlace(redrawInPlace);
 }
 
 /**
