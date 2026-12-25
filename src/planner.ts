@@ -2509,8 +2509,9 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   const from = itinerary.legs[0]?.from;
   const to = itinerary.legs[itinerary.legs.length - 1]?.to;
   const timing = journeyTiming(itinerary);
-  // A delay past midnight does not move the day of the planned time shown.
-  const start = timing?.from.planned ?? itinerary.start;
+  // Count days from the struck planned time, so a delay past midnight does not move them.
+  const struck = timing?.from.state === 'late' || timing?.from.state === 'early';
+  const start = (struck && timing?.from.planned) || itinerary.start;
   const day = dayLabel(start, result?.queryTime ?? start, from?.tz ?? null);
   if (day) head.append(el('span', 'itin-day', day));
   // A broken journey ends by the timetable, so its day is counted from that too.
@@ -3127,8 +3128,6 @@ function focusKept(key: string): void {
 
 /** Run something that changes the list without what is being read moving away. */
 function keepingPlace(change: () => void): void {
-  // The form stands above the list: a field in use stays put only if nothing is scrolled.
-  if (mount?.querySelector('.plan-form :focus')) return change();
   let scroller = mount?.parentElement ?? null;
   while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
     scroller = scroller.parentElement;
@@ -3137,6 +3136,9 @@ function keepingPlace(change: () => void): void {
     const { top, height } = node.getBoundingClientRect();
     return height > 0 && !!view && top >= view.top && top < view.bottom;
   };
+  // The form stands above the list: a field in use on screen stays put if nothing is scrolled.
+  const field = mount?.querySelector<HTMLElement>('.plan-form :focus');
+  if (field && inView(field)) return change();
   // What has the keyboard is what is being read; else whatever is topmost.
   const nodes = [...(mount?.querySelectorAll<HTMLElement>('[data-keep]') ?? [])].filter(inView);
   const anchor = nodes.find((node) => node.contains(document.activeElement)) ?? nodes[0];
