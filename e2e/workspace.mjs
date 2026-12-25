@@ -277,7 +277,7 @@ async function openStationFromSearch(page) {
   // Search is debounced and keeps the preceding result list until it renders.
   // Bind both the wait and click to this query's station, never a live first row.
   const result = page
-    .locator('#sidebar .results .line-row[data-stop]')
+    .locator('#search-results .line-row[data-stop]')
     .filter({ has: page.getByText(name, { exact: true }) });
   await result.waitFor({ timeout: 15000 });
   await result.click();
@@ -383,7 +383,7 @@ async function run(page) {
     );
 
     await page.fill('.map-search input[type="search"]', 'RB47');
-    await page.locator('#sidebar .results .line-row').filter({ hasText: 'Braunschweig' }).click();
+    await page.locator('#search-results .line-row').filter({ hasText: 'Braunschweig' }).click();
     await settle(page);
     const selected = await stops();
     eq(
@@ -517,6 +517,7 @@ async function run(page) {
   for (const viewport of [PHONE, DESKTOP]) {
     await testCase(`Map legend works during planning at ${viewport.width}px`, async () => {
       await goto(page, BERLIN, '?tab=plan', viewport);
+      check(!(await shown(page, '.map-search')), 'Plan hides the floating search bar');
       const from = page.locator('.plan-places .plan-field input').first();
       await from.fill('Hannover Hbf');
       await openFilters(page);
@@ -525,9 +526,11 @@ async function run(page) {
       await page.keyboard.press('Escape');
       check(!(await filterOpen(page)), 'Escape closes the legend');
       eq(await from.inputValue(), 'Hannover Hbf', 'the planner draft survives');
-      await page.click('.map-search .search');
-      check(await shown(page, '#panel-explore'), 'search opens browsing');
+      await page.click('.plan-back');
+      check(!(await shown(page, '#sidebar')), 'Back closes the planner sidebar');
+      check(await shown(page, '.map-search'), 'Back restores the floating search bar');
       await page.click('.open-plan');
+      check(!(await shown(page, '.map-search')), 'Plan hides the floating search bar again');
       eq(await from.inputValue(), 'Hannover Hbf', 'Plan restores the draft');
     });
   }
@@ -688,16 +691,19 @@ async function run(page) {
     eq(await page.locator('.tt-date').inputValue(), day, 'and a shared link restores it');
   });
 
-  await testCase('a phone shows one content slot and Back hands it back', async () => {
+  await testCase('a phone opens full-screen and Back closes selection cleanly', async () => {
     await goto(page, BERLIN, '?tab=explore', PHONE);
-    check(await shown(page, '#sidebar'), 'the rail is the slot to begin with');
+    check(!(await shown(page, '#sidebar')), 'Explore opens without a default sidebar');
     check(!(await shown(page, '#detail')), 'with no inspector on screen');
+    check(!(await chrome(page)).controls, 'and no idle bottom grabber bar');
 
-    const rows = page.locator('#sidebar .line-list .line-row');
-    check((await rows.count()) > 0, 'the index has lines to open');
+    await openFilters(page);
+    await page.click('.legend-lines > summary');
+    const rows = page.locator('.legend-lines .line-list .line-row');
+    check((await rows.count()) > 0, 'the legend holds lines in view on demand');
     await rows.first().click();
     await page.waitForTimeout(250);
-    check(await shown(page, '#detail'), 'a line takes the slot');
+    check(await shown(page, '#detail'), 'a line opens the bottom sheet inspector');
     check(!(await shown(page, '#sidebar')), 'and the rail is not left behind it');
     eq(
       await page.evaluate(() => document.querySelectorAll('.maplibregl-popup').length),
@@ -707,8 +713,9 @@ async function run(page) {
 
     await page.click('#detail .inspector-back');
     await page.waitForTimeout(250);
-    check(await shown(page, '#sidebar'), 'Back hands the slot back to the rail');
+    check(!(await shown(page, '#sidebar')), 'Back returns to full-screen Explore');
     check(!(await shown(page, '#detail')), 'and closes the inspector');
+    check(!(await chrome(page)).controls, 'and hides the bottom sheet handle');
   });
 
   await testCase('station search opens the station in that same slot, not a popup', async () => {
@@ -720,7 +727,7 @@ async function run(page) {
     }
 
     await page.locator('.map-search .search').first().fill(name);
-    const result = page.locator('#sidebar .results .line-row[data-stop]').first();
+    const result = page.locator('#search-results .line-row[data-stop]').first();
     await result.waitFor({ timeout: 15000 });
     await result.click();
     await page.waitForTimeout(250);
@@ -801,7 +808,8 @@ async function run(page) {
       await goto(page, BERLIN, `?${query}`, PHONE);
       const field = (i) =>
         page.locator('#sidebar .plan-places .plan-field').nth(i).locator('input');
-      const planning = () => page.locator('.open-plan').getAttribute('aria-pressed');
+      const planning = async () =>
+        (await shown(page, '#panel-plan')) && !(await shown(page, '.map-search'));
       const settings = () =>
         page.evaluate(() => ({
           when: document.querySelector('.plan-toggle [aria-pressed="true"]').dataset.when,
@@ -819,8 +827,8 @@ async function run(page) {
       // confirmed place until the rider deliberately chooses a replacement.
       await field(1).fill('Hannover Hbf raw');
 
-      await page.locator('.map-search .search').click();
-      eq(await planning(), 'false', 'Explore is selected before the handoff');
+      await page.locator('.plan-back').click();
+      eq(await planning(), false, 'Explore is selected before the handoff');
       const origin = await openStationFromSearch(page);
       check(!!origin, 'the loaded station can be opened from search');
       if (!origin) return;
@@ -832,7 +840,7 @@ async function run(page) {
 
       check(!(await shown(page, '#detail')), 'Directions-from relinquishes the inspector slot');
       check(await shown(page, '#sidebar .plan-form'), 'Directions-from reveals the planner');
-      eq(await planning(), 'true', 'Plan is the active view');
+      eq(await planning(), true, 'Plan is the active view');
       eq(await field(0).inputValue(), origin, 'the origin is the station selected from search');
       eq(
         await field(1).inputValue(),
@@ -863,7 +871,7 @@ async function run(page) {
       // then exercises the already-active tab without station-bar hit guesses.
       await page.setViewportSize(DESKTOP);
       await settle(page, -1);
-      await page.locator('.map-search .search').click();
+      await page.locator('.plan-back').click();
       const nextStation = await openStationFromSearch(page);
       check(!!nextStation, 'a loaded station can be opened for the destination');
       if (!nextStation) return;
@@ -882,7 +890,7 @@ async function run(page) {
           await shown(page, '#sidebar .plan-form'),
           `desktop Directions-${direction} reveals the planner beside evidence`,
         );
-        eq(await planning(), 'true', `desktop Directions-${direction} selects Plan`);
+        eq(await planning(), true, `desktop Directions-${direction} selects Plan`);
         eq(
           await page.locator('#detail .detail-title').textContent(),
           nextStation,
@@ -902,7 +910,7 @@ async function run(page) {
       const confirmedOrigin = await page.evaluate(() =>
         new URLSearchParams(location.search).get('from'),
       );
-      eq(await planning(), 'true', 'Plan is already selected before Directions-to');
+      eq(await planning(), true, 'Plan is already selected before Directions-to');
       await page.setViewportSize(PHONE);
       await page.waitForTimeout(300);
       check(await shown(page, '#detail'), 'the station inspector takes the phone slot again');
@@ -919,7 +927,7 @@ async function run(page) {
         await shown(page, '#sidebar .plan-form'),
         'the already-active planner becomes visible again',
       );
-      eq(await planning(), 'true', 'Plan remains the active view after handoff');
+      eq(await planning(), true, 'Plan remains the active view after handoff');
       eq(
         await field(0).inputValue(),
         nextStation,
@@ -974,9 +982,11 @@ async function run(page) {
     'compact evidence survives map interaction, collapse and layout boundaries',
     async () => {
       await goto(page, BERLIN, '?tab=explore', COMPACT);
-      await compactGeometry(page, '#sidebar');
+      check(!(await shown(page, '#sidebar')), 'compact Explore opens full-screen without sidebar');
       check(!(await chrome(page)).controls, 'compact desktop has no phone sheet controls');
-      await page.locator('#sidebar .line-list .line-row').first().click();
+      await openFilters(page);
+      await page.click('.legend-lines > summary');
+      await page.locator('.legend-lines .line-list .line-row').first().click();
       await page.waitForTimeout(300);
       check(await shown(page, '#detail'), 'the selected line opens evidence');
       check(
@@ -1096,8 +1106,8 @@ async function run(page) {
         const wide = viewport.width >= 1200;
         eq(
           await shown(page, '#sidebar'),
-          wide,
-          `${viewport.width}px ${wide ? 'keeps browse beside evidence' : 'uses one content slot'}`,
+          false,
+          `${viewport.width}px keeps Explore free of a left sidebar`,
         );
         eq(
           (await chrome(page)).controls,
@@ -1124,7 +1134,10 @@ async function run(page) {
         }
       }
       await page.click('#detail .inspector-back');
-      check(await shown(page, '#sidebar'), 'Back still returns browse after all resizes');
+      check(
+        !(await shown(page, '#detail')) && !(await shown(page, '#sidebar')),
+        'Back returns to full-screen Explore after all resizes',
+      );
     },
   );
 
@@ -1133,7 +1146,7 @@ async function run(page) {
     const field = (i) => page.locator('#sidebar .plan-places .plan-field').nth(i).locator('input');
     await field(1).fill('Hannover Hbf raw');
     for (const [i, direction] of ['from', 'to'].entries()) {
-      await page.locator('.map-search .search').click();
+      await page.locator('.plan-back').click();
       const station = await openStationFromSearch(page);
       check(!!station, `a real station is available for Directions-${direction}`);
       if (!station) return;
@@ -1144,10 +1157,9 @@ async function run(page) {
         !(await shown(page, '#detail')) && (await shown(page, '#sidebar .plan-form')),
         `Directions-${direction} hands the drawer to the visible planner`,
       );
-      eq(
-        await page.locator('.open-plan').getAttribute('aria-pressed'),
-        'true',
-        `Directions-${direction} selects Plan`,
+      check(
+        !(await shown(page, '.map-search')),
+        `Directions-${direction} hides the floating search bar`,
       );
       eq(await field(i).inputValue(), station, `Directions-${direction} fills its endpoint`);
       if (i === 0)
@@ -1186,30 +1198,25 @@ async function run(page) {
       });
       await settle(page, n0);
 
-      // A query with results, and a scroll position to come back to.
+      // A query with floating results, then select a line and press Back.
+      await page.click('.legend-lines > summary');
       const query = await page.evaluate(
-        () => document.querySelector('#sidebar .line-list .line-row .line-name')?.textContent ?? '',
+        () =>
+          document.querySelector('.legend-lines .line-list .line-row .line-name')?.textContent ??
+          '',
       );
       await page.locator('.map-search .search').first().fill(query.slice(0, 4));
-      await page.locator('#sidebar .results .line-row').first().waitFor({ timeout: 10000 });
-
-      const rows = page.locator('#sidebar .line-list .line-row');
-      check(await rows.first().isHidden(), 'search folds the local list');
-      await page.click('.local-lines > summary');
-      const target = rows.last();
-      await target.scrollIntoViewIfNeeded();
+      await page.locator('#search-results .line-row').first().waitFor({ timeout: 10000 });
 
       const modesBefore = await modeState(page);
       const before = await page.evaluate(() => ({
         query: document.querySelector('.map-search .search').value,
-        scroll: document.querySelector('.workspace-body')?.scrollTop ?? 0,
-        open: !!document.querySelector('details.filter-disclosure')?.open,
       }));
 
-      check(before.scroll > 0, 'the reader has a nonzero scroll position to restore');
-      await target.click();
+      await page.locator('#search-results .line-matches .line-row').first().click();
       await page.waitForTimeout(250);
       check(await shown(page, '#detail'), 'the line opens the inspector');
+      check(!(await shown(page, '#search-results')), 'picking a result closes the search dropdown');
 
       await page.click('#detail .inspector-back');
       await page.waitForTimeout(300);
@@ -1218,8 +1225,6 @@ async function run(page) {
       const modesAfter = await modeState(page);
       const after = await page.evaluate(() => ({
         query: document.querySelector('.map-search .search').value,
-        scroll: document.querySelector('.workspace-body')?.scrollTop ?? 0,
-        open: !!document.querySelector('details.filter-disclosure')?.open,
         line: new URLSearchParams(location.search).get('line'),
         focusVisible: (() => {
           const a = document.activeElement;
@@ -1237,12 +1242,6 @@ async function run(page) {
 
       eq(after.query, before.query, 'the search query is still there');
       eq(modesAfter.join(','), modesBefore.join(','), 'the filters are still where they were');
-      check(
-        Math.abs(after.scroll - before.scroll) <= 4,
-        'the scroll position came back',
-        `${before.scroll} -> ${after.scroll}`,
-      );
-      eq(after.open, before.open, 'Back preserves legend visibility');
       eq(after.line, null, 'and the selection left the URL');
       check(after.focusVisible, 'Back returns focus to a visible workspace control');
     });
@@ -1254,7 +1253,7 @@ async function run(page) {
     await testCase(
       `Back returns the planner with its raw text at ${viewport.width}px`,
       async () => {
-        await goto(page, BERLIN, '', viewport);
+        await goto(page, BERLIN, '?tab=plan', viewport);
         const from = page.locator('#sidebar .plan-places .plan-field').first().locator('input');
         await from.fill('Hannover Hbf raw');
         const raw = await from.inputValue();
@@ -1295,15 +1294,7 @@ async function run(page) {
     async () => {
       await goto(page, BERLIN, '', PHONE);
       let c = await chrome(page);
-      check(c.controls && c.sidebar, 'the sheet starts open, with its drag handle');
-      check(!c.peek && !c.expanded && !c.hidden, 'in no special fold', JSON.stringify(c));
-      eq(c.urlFold, null, 'and adds nothing to the URL');
-      check(!(await shown(page, '.sheet-expand')), 'there is no Expand button');
-      eq(
-        (await page.locator('.sheet-label').textContent()) ?? '',
-        '',
-        'and no Minimize label next to the grabber',
-      );
+      check(!c.controls && !c.sidebar && !c.detail, 'idle Explore opens full-screen on phone');
 
       const topBar = await page.evaluate(() => {
         const s = document.querySelector('.map-search').getBoundingClientRect();
@@ -1317,6 +1308,19 @@ async function run(page) {
       });
       eq(topBar.sTop, topBar.lTop, 'legend icon aligns at the top with the search bar');
       eq(topBar.sBottom, topBar.lBottom, 'legend icon aligns at the bottom with the search bar');
+
+      await page.click('.open-plan');
+      await page.waitForTimeout(250);
+      c = await chrome(page);
+      check(c.controls && c.sidebar, 'Plan opens the phone sheet with its drag handle');
+      check(!c.peek && !c.expanded && !c.hidden, 'in no special fold', JSON.stringify(c));
+      eq(c.urlFold, null, 'and adds nothing to the URL');
+      check(!(await shown(page, '.sheet-expand')), 'there is no Expand button');
+      eq(
+        (await page.locator('.sheet-label').textContent()) ?? '',
+        '',
+        'and no Minimize label next to the grabber',
+      );
 
       const sheetHeight = () =>
         page.evaluate(() =>
@@ -1379,7 +1383,7 @@ async function run(page) {
   );
 
   await testCase('a shared URL brings the expanded sheet back and drags smoothly', async () => {
-    await goto(page, BERLIN, '?ui=expanded', PHONE);
+    await goto(page, BERLIN, '?tab=plan&ui=expanded', PHONE);
     const c = await chrome(page);
     check(c.expanded, 'expanded restored from the link');
     check(c.sidebar && c.controls, 'with the rail and its controls showing');
@@ -1407,7 +1411,7 @@ async function run(page) {
   });
 
   await testCase('map-only leaves only the grabber, and a tap brings the sheet back', async () => {
-    await goto(page, BERLIN, '?ui=map', PHONE);
+    await goto(page, BERLIN, '?tab=plan&ui=map', PHONE);
     const c = await chrome(page);
     check(c.hidden, 'the map is alone');
     check(!c.sidebar && !c.detail, 'with no rail or inspector', JSON.stringify(c));
@@ -1422,7 +1426,7 @@ async function run(page) {
   });
 
   await testCase('the phone sheet drags down to map-only and back up', async () => {
-    await goto(page, BERLIN, '', PHONE);
+    await goto(page, BERLIN, '?tab=plan', PHONE);
     const dragHandle = async (dy) => {
       const box = await page.locator('.sheet-controls .sheet-handle').boundingBox();
       const x = box.x + box.width / 2;
@@ -1450,7 +1454,7 @@ async function run(page) {
   });
 
   await testCase('the rail edge resizes, collapses and remembers its width', async () => {
-    await goto(page, BERLIN, '', DESKTOP);
+    await goto(page, BERLIN, '?tab=plan', DESKTOP);
     eq(await railWidth(page), 320, 'the rail starts at its default width');
     await dragRail(page, 440);
     eq(await railWidth(page), 440, 'a drag sets the width');
@@ -1524,7 +1528,7 @@ async function run(page) {
   );
 
   await testCase('the fold is a phone affordance; the desktop keeps the rail', async () => {
-    await goto(page, BERLIN, '?ui=peek', PHONE);
+    await goto(page, BERLIN, '?tab=plan&ui=peek', PHONE);
     check((await chrome(page)).peek, 'peeked on the phone');
 
     await page.setViewportSize(DESKTOP);

@@ -201,7 +201,7 @@ let inspectorTitle: string | null = null;
 /** Where focus goes when the inspector closes: whatever opened it. */
 let returnFocus: HTMLElement | null = null;
 /** Scroll in workspace regions survives a hidden drawer or sheet. */
-let workspaceScroll = { body: 0, list: 0 };
+let workspaceScroll = 0;
 let workspaceVisible = false;
 let lastFocus: HTMLElement | null = null;
 /**
@@ -236,7 +236,7 @@ export function renderChrome(o: ChromeOptions) {
       !document.querySelector('#detail.open') ||
       [
         ...document.querySelectorAll(
-          '.bundle-picker:not([hidden]), .map-pin-card, .map-pick-banner, dialog[open], [role="dialog"]:not([hidden]), .map-credits-more[open]',
+          '#search-results:not([hidden]), .bundle-picker:not([hidden]), .map-pin-card, .map-pick-banner, dialog[open], [role="dialog"]:not([hidden]), .map-credits-more[open]',
         ),
       ].some((element) => element.getClientRects().length > 0)
     )
@@ -300,16 +300,20 @@ function applySheetHeight(height: number | null) {
   const style = document.body.style;
   if (height === null) {
     style.removeProperty('--sheet-h');
-    document.body.classList.toggle('sheet-tall', opts?.state.chrome === 'expanded');
   } else {
     style.setProperty('--sheet-h', `${height}px`);
-    document.body.classList.toggle('sheet-tall', isSheetTallHeight(height, sheetViewportHeight()));
   }
+}
+
+/** Whether a mobile bottom sheet surface (Plan or selection) is currently active. */
+function hasActiveSheet(): boolean {
+  return opts?.state.tab === 'plan' || Boolean(document.querySelector('#detail.open'));
 }
 
 /** Whether the phone sheet currently covers enough of the map to crowd route framing. */
 export function isPhoneSheetTall(): boolean {
   if (!window.matchMedia('(max-width: 820px) and (min-height: 501px)').matches) return false;
+  if (!hasActiveSheet()) return false;
   if (opts.state.chrome === 'expanded') return true;
   if (opts.state.chrome === 'peek' || opts.state.chrome === 'hidden') return false;
   return isSheetTallHeight(currentSheetHeight(), sheetViewportHeight());
@@ -1178,18 +1182,37 @@ function syncOperators() {
   operatorEmpty.hidden = !counts || names.length > 0;
 }
 
-let exploreBody: HTMLElement | null = null;
+let searchBoxEl: HTMLElement | null = null;
+let searchInputEl: HTMLInputElement | null = null;
+let searchResultsEl: HTMLElement | null = null;
+let suppressSearchReopen = false;
 let planRoot: HTMLElement | null = null;
 let planButton: HTMLButtonElement;
+let planBackButton: HTMLButtonElement;
 let filterSummaryEl: HTMLElement | null = null;
+let linesDisclosure: HTMLDetailsElement | null = null;
+let linesCountEl: HTMLElement | null = null;
 
-// Keep both bodies mounted so switching preserves searches and unfinished trips.
+function closeSearchResults() {
+  if (!searchResultsEl) return;
+  searchResultsEl.hidden = true;
+  searchInputEl?.setAttribute('aria-expanded', 'false');
+}
+
+function openSearchResults() {
+  if (!searchResultsEl || !searchInputEl) return;
+  const open = searchInputEl.value.trim().length >= 2 && searchResultsEl.childElementCount > 0;
+  searchResultsEl.hidden = !open;
+  searchInputEl.setAttribute('aria-expanded', String(open));
+}
+
+// Keep Plan mounted so switching preserves searches and unfinished trips.
 function buildSidebar() {
   const s = t();
   const root = document.getElementById('sidebar')!;
   root.innerHTML = '';
 
-  const brand = el('h1', 'brand');
+  const brand = el('div', 'brand');
   const logo = el('img');
   logo.src = 'logo.svg';
   logo.alt = 'Everyline Maps';
@@ -1200,69 +1223,131 @@ function buildSidebar() {
 
   // --- search ---------------------------------------------------------------
   const searchBox = document.querySelector<HTMLElement>('.map-search')!;
+  searchBoxEl = searchBox;
+  searchBox.replaceChildren();
   const input = el('input', 'search');
+  searchInputEl = input;
   input.type = 'search';
   input.placeholder = s.search;
   input.setAttribute('aria-label', s.search);
   const results = el('div', 'results');
+  searchResultsEl = results;
   results.setAttribute('role', 'group');
   results.setAttribute('aria-label', s.search);
   results.id = 'search-results';
+  results.hidden = true;
   input.setAttribute('aria-controls', results.id);
+  input.setAttribute('aria-expanded', 'false');
   planButton = el('button', 'open-plan', s.tabPlan);
   planButton.type = 'button';
+  planButton.title = s.sheetPlan;
   planButton.setAttribute('aria-controls', 'panel-plan');
   planButton.prepend(icon('navigation', 17));
-  searchBox.append(input, planButton);
-  searchBox.hidden = false;
+  searchBox.append(input, planButton, results);
 
-  function showWorkspace(tab: Tab) {
-    if (!root.getClientRects().length && inspectorClose) {
-      const active = document.activeElement;
-      inspectorClose();
-      if (active instanceof HTMLElement) active.focus({ preventScroll: true });
+  function enterPlan() {
+    closeSearchResults();
+    if (window.matchMedia('(max-width: 1199px)').matches && inspectorClose) inspectorClose();
+    if (opts.state.chrome === 'peek' || opts.state.chrome === 'hidden') opts.onSheetMode('full');
+    if (opts.state.tab !== 'plan') opts.onTab('plan');
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const fields = planRoot?.querySelectorAll<HTMLInputElement>('.plan-field input');
+    const bothSet = Boolean(opts.state.plan.from && opts.state.plan.to);
+    if (fields?.length && !(coarse && bothSet)) {
+      const next = !fields[0].value.trim()
+        ? fields[0]
+        : fields[1] && !fields[1].value.trim()
+          ? fields[1]
+          : fields[0];
+      if (next.getClientRects().length) {
+        next.focus({ preventScroll: true });
+        return;
+      }
     }
-    if (opts.state.chrome === 'peek') opts.onSheetMode('full');
-    if (opts.state.tab !== tab) opts.onTab(tab);
+    if (planBackButton.getClientRects().length) {
+      planBackButton.focus({ preventScroll: true });
+    } else {
+      focusWorkspace();
+    }
   }
-  input.onfocus = () => showWorkspace('explore');
-  input.onclick = () => showWorkspace('explore');
-  planButton.onclick = () => showWorkspace('plan');
+  function leavePlan(event: MouseEvent) {
+    if (opts.state.tab !== 'explore') opts.onTab('explore');
+    const touchTap = event.detail !== 0 && window.matchMedia('(pointer: coarse)').matches;
+    const target = touchTap ? planButton : (searchInputEl ?? planButton);
+    if (target && focusableInViewport(target)) {
+      suppressSearchReopen = true;
+      target.focus({ preventScroll: true });
+      suppressSearchReopen = false;
+    } else {
+      focusWorkspace();
+    }
+  }
+  planButton.onclick = () => enterPlan();
 
-  let browseScroll = 0;
-  let browseListScroll = 0;
   let timer: number | undefined;
   const searchNow = () => {
     window.clearTimeout(timer);
     timer = undefined;
     runSearch(input.value, results);
+    openSearchResults();
   };
+  const maybeReopenSearch = () => {
+    if (input.value.trim().length < 2) return;
+    if (results.childElementCount > 0) openSearchResults();
+    else searchNow();
+  };
+  input.onfocus = () => {
+    if (suppressSearchReopen) return;
+    maybeReopenSearch();
+  };
+  input.onclick = () => maybeReopenSearch();
   input.oninput = () => {
     window.clearTimeout(timer);
     cancelPlaceSearch();
     refreshSearch = () => {};
     results.replaceChildren();
-    const searching = input.value.trim().length >= 2;
-    if (searching && !localLines.isConnected) {
-      browseScroll = body.scrollTop;
-      browseListScroll = lineList?.scrollTop ?? 0;
-      localLines.open = false;
-      linesBox.replaceWith(localLines);
-      localLines.appendChild(linesBox);
-      body.scrollTop = 0;
-    } else if (!searching && localLines.isConnected) {
-      localLines.replaceWith(linesBox);
-      body.scrollTop = browseScroll;
-      if (lineList) lineList.scrollTop = browseListScroll;
-    }
+    closeSearchResults();
+    if (input.value.trim().length < 2) return;
     timer = window.setTimeout(searchNow, 120);
   };
+  document.addEventListener('pointerdown', (event) => {
+    if (!results.hidden && event.target instanceof Node && !searchBox.contains(event.target)) {
+      closeSearchResults();
+    }
+  });
+  searchBox.addEventListener('focusout', (event) => {
+    if (
+      !results.hidden &&
+      event.relatedTarget instanceof Node &&
+      !searchBox.contains(event.relatedTarget)
+    ) {
+      closeSearchResults();
+    }
+  });
+  results.addEventListener('click', (event) => {
+    if (event.target instanceof Element && event.target.closest('.line-row, .search-go')) {
+      if (event.target.closest('.line-row')) returnFocus = searchInputEl;
+      closeSearchResults();
+    }
+  });
   const navigateResults = (event: KeyboardEvent) => {
     if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Escape' && !results.hidden) {
+      event.preventDefault();
+      closeSearchResults();
+      suppressSearchReopen = true;
+      input.focus({ preventScroll: true });
+      suppressSearchReopen = false;
+      return;
+    }
     const enter = event.key === 'Enter' && event.target === input;
     const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (!enter && !direction) return;
     if (timer !== undefined) searchNow();
+    else if (results.hidden && input.value.trim().length >= 2) {
+      if (results.childElementCount > 0) openSearchResults();
+      else searchNow();
+    }
     if (
       event.target === input &&
       results.firstElementChild?.matches('.station-matches[data-loading]')
@@ -1298,42 +1383,43 @@ function buildSidebar() {
   // --- body -----------------------------------------------------------------
   const body = el('div', 'workspace-body');
 
-  exploreBody = el('div', 'explore-body');
-  exploreBody.id = 'panel-explore';
-
-  const linesBox = el('div', 'panel');
-  linesBox.appendChild(lineHeading(s.linesInView));
-  lineList = el('div', 'line-list');
-  fillLines();
-  linesBox.appendChild(lineList);
-  exploreBody.append(results, linesBox);
-  const localLines = el('details', 'local-lines');
-  localLines.appendChild(el('summary', '', s.linesInView));
-
   planRoot = el('div', 'plan-root');
   planRoot.id = 'panel-plan';
 
-  renderPlanner(planRoot, opts.plannerHost);
+  const planHead = el('div', 'plan-head');
+  planBackButton = el('button', 'plan-back');
+  planBackButton.type = 'button';
+  const backChevron = el('span', 'back-chevron');
+  backChevron.appendChild(icon('chevron-left', 18));
+  planBackButton.append(backChevron, el('span', '', s.back));
+  planBackButton.setAttribute('aria-label', s.planBack);
+  planBackButton.title = s.planBack;
+  planBackButton.onclick = (event) => leavePlan(event);
+  planHead.append(planBackButton, el('h2', 'plan-head-title', s.sheetPlan));
 
-  body.append(exploreBody, planRoot, buildFooter());
+  const planContent = el('div', 'plan-content');
+  planRoot.append(planHead, planContent);
+
+  renderPlanner(planContent, opts.plannerHost);
+
+  body.append(planRoot, buildFooter());
   root.appendChild(body);
-  for (const region of [body, lineList]) {
-    region.addEventListener('scroll', () => {
-      if (root.getClientRects().length) rememberWorkspaceScroll();
-    });
-  }
+  body.addEventListener('scroll', () => {
+    if (root.getClientRects().length) rememberWorkspaceScroll();
+  });
   syncTab();
 }
 
-/** Show the half of the workspace the state names; the other is left mounted. */
+/** Show the active surface; the planner stays mounted across switches. */
 function syncTab() {
   const plan = opts.state.tab === 'plan';
-  planButton.setAttribute('aria-pressed', String(plan));
-  if (exploreBody) exploreBody.hidden = plan;
+  document.body.classList.toggle('tab-plan', plan);
+  if (searchBoxEl) searchBoxEl.hidden = plan;
+  if (plan) closeSearchResults();
   if (planRoot) planRoot.hidden = !plan;
 }
 
-/** Map layers stay available while planning or inspecting a selection. */
+/** Map layers stay available while exploring, planning, or inspecting a selection. */
 function buildLegend(searchBox: HTMLElement): HTMLDetailsElement {
   const s = t();
   const details = el('details', 'filter-disclosure');
@@ -1349,19 +1435,34 @@ function buildLegend(searchBox: HTMLElement): HTMLDetailsElement {
 
   const content = el('div', 'filter-content');
   const operators = el('details', 'legend-operators');
-  operators.append(el('summary', '', s.operators), buildOperators());
-  content.append(buildMapActions(), buildModes(), buildClosures(), operators);
+  const opSummary = el('summary');
+  opSummary.append(el('span', '', s.operators), icon('chevron-down', 15));
+  operators.append(opSummary, buildOperators());
+
+  linesDisclosure = el('details', 'legend-lines');
+  const linesSummary = el('summary');
+  linesCountEl = el('span', 'count');
+  linesSummary.append(el('span', '', s.linesInView), linesCountEl, icon('chevron-down', 15));
+  const linesBox = el('div', 'panel');
+  linesBox.appendChild(lineHeading(s.linesInView));
+  lineList = el('div', 'line-list');
+  linesBox.appendChild(lineList);
+  linesDisclosure.append(linesSummary, linesBox);
+  linesDisclosure.ontoggle = () => {
+    if (linesDisclosure?.open) {
+      fillLines();
+      linesDisclosure.scrollIntoView({ block: 'nearest' });
+    }
+  };
+
+  content.append(buildMapActions(), buildModes(), buildClosures(), operators, linesDisclosure);
   details.append(summary, content);
 
-  content.addEventListener(
-    'click',
-    (event) => {
-      if (event.target instanceof Element && event.target.closest('.closure-row')) {
-        details.open = false;
-      }
-    },
-    true,
-  );
+  content.addEventListener('click', (event) => {
+    if (event.target instanceof Element && event.target.closest('.closure-row, .line-row')) {
+      details.open = false;
+    }
+  });
 
   // Close the overlay before Escape reaches a selection underneath it.
   document.addEventListener('keydown', (event) => {
@@ -1465,6 +1566,17 @@ function buildStamp(): string {
       });
   const link = `<a href="${REPO}/commit/${__BUILD_COMMIT__}"><code>${__BUILD_COMMIT__}</code></a>`;
   return `<p class="build" title="${__BUILD_TIME__}">${t().buildStamp(link, time)}</p>`;
+}
+
+/** Build metadata and source links for the map Credits disclosure. */
+export function creditsMetaHtml(registry: Registry): string {
+  const s = t();
+  return `<div class="map-credits-meta">
+    <p class="meta">Everyline Maps: ${s.lineCount(registry.counts.lines)}, ${s.stationCount(registry.counts.stations)}</p>
+    ${buildStamp()}
+    <p><a href="${import.meta.env.BASE_URL}TABLER-ICONS-LICENSE.txt">Tabler Icons (MIT)</a></p>
+    <p><a href="${REPO}">Source on GitHub</a></p>
+  </div>`;
 }
 
 /**
@@ -1639,7 +1751,10 @@ let filledKey = '';
 function fillLines() {
   if (!lineList) return;
   if (!inViewLines) {
-    lineList.replaceChildren(el('p', 'muted', t().loadingLinesInView));
+    if (linesCountEl) linesCountEl.textContent = '';
+    if (linesDisclosure?.open) {
+      lineList.replaceChildren(el('p', 'muted', t().loadingLinesInView));
+    }
     return;
   }
   const { registry, state } = opts;
@@ -1650,6 +1765,8 @@ function fillLines() {
     // carries the selection, and dropping it drops the way to clear it.
     .filter((l) => !inViewLines || inViewLines.has(l.id) || state.selected === l.id)
     .sort(compareLines);
+  if (linesCountEl) linesCountEl.textContent = String(visible.length);
+  if (linesDisclosure && !linesDisclosure.open) return;
   // A settled view usually lists what the last one did, and rebuilding a few
   // hundred rows to arrive at the same list costs a layout pass for nothing.
   // Rows that depend on anything else (coverage, filters, selection) are
@@ -2044,11 +2161,10 @@ function runSearch(query: string, container: HTMLElement) {
     for (const extra of extraStops.slice(0, 4)) {
       rows.push(renderPlaceRow(extra));
     }
-    const searchInput = () => document.querySelector<HTMLInputElement>('.map-search input.search');
     const restore = (old: HTMLElement) =>
       (old.dataset.stopGo
         ? goButtons.find((btn) => btn.dataset.stopGo === old.dataset.stopGo)
-        : stopButtons.find((row) => row.dataset.stop === old.dataset.stop)) ?? searchInput();
+        : stopButtons.find((row) => row.dataset.stop === old.dataset.stop)) ?? searchInputEl;
     if (returnFocus && stops.contains(returnFocus)) {
       const nextReturn = restore(returnFocus);
       if (nextReturn) returnFocus = nextReturn;
@@ -2129,7 +2245,12 @@ function openInspector(
     !host.contains(active) &&
     (!host.classList.contains('open') || workspace.getClientRects().length)
   ) {
-    returnFocus = active;
+    const legend = active.closest<HTMLDetailsElement>('details.filter-disclosure');
+    returnFocus = searchResultsEl?.contains(active)
+      ? searchInputEl
+      : legend
+        ? legend.querySelector<HTMLElement>(':scope > summary')
+        : active;
   }
   if (workspace.getClientRects().length) rememberWorkspaceScroll();
 
@@ -2198,15 +2319,14 @@ function closeInspector() {
   // and disclosures; put its scroll back before returning focus.
   syncWorkspaceLayout();
   if (target && target.isConnected && focusableInViewport(target)) {
+    suppressSearchReopen = target === searchInputEl;
     target.focus({ preventScroll: true });
+    suppressSearchReopen = false;
   } else focusWorkspace();
 }
 
 function rememberWorkspaceScroll() {
-  workspaceScroll = {
-    body: document.querySelector<HTMLElement>('.workspace-body')?.scrollTop ?? 0,
-    list: lineList && !lineList.closest('.local-lines') ? lineList.scrollTop : workspaceScroll.list,
-  };
+  workspaceScroll = document.querySelector<HTMLElement>('.workspace-body')?.scrollTop ?? 0;
 }
 
 /** CSS owns layout; only restore context and move focus out of hidden content. */
@@ -2224,8 +2344,7 @@ function syncWorkspaceLayout() {
   const visible = sidebar.getClientRects().length > 0;
   if (visible && !workspaceVisible) {
     const body = sidebar.querySelector<HTMLElement>('.workspace-body');
-    if (body) body.scrollTop = workspaceScroll.body;
-    if (lineList && !lineList.closest('.local-lines')) lineList.scrollTop = workspaceScroll.list;
+    if (body) body.scrollTop = workspaceScroll;
   }
   workspaceVisible = visible;
 

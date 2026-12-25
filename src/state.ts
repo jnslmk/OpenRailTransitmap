@@ -11,7 +11,7 @@
  *   ?show=timetable         the selected line's timetable rather than its punctuality
  *   ?day=2026-12-19         which day of it; absent meaning today
  *   ?ui=map|peek|expanded   sidebar hidden / folded / reading size
- *   ?tab=explore            the line index rather than the journey planner
+ *   ?tab=plan|explore       journey planner or line index (explore by default unless from/to is set)
  *   ?from= / ?to=           the planner's two ends (see `encodePlace`)
  *   ?at= / ?arrive=1        depart-at / arrive-by, absent meaning "leave now"
  *   ?pmodes=rail,bus        which modes the planner may use
@@ -192,6 +192,17 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
   plan.carriage = plan.bikeMinutes > 0 && q.get('carry') === '1';
   plan.sharedJourney = readSharedJourney(q);
 
+  const tabParam = q.get('tab');
+  const hasTrip = Boolean(plan.from || plan.to);
+  const tab: Tab =
+    tabParam === 'plan'
+      ? 'plan'
+      : tabParam === 'explore'
+        ? 'explore'
+        : hasTrip
+          ? 'plan'
+          : 'explore';
+
   return {
     center,
     zoom,
@@ -210,7 +221,7 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
           : q.get('ui') === 'expanded'
             ? 'expanded'
             : 'full',
-    tab: q.get('tab') === 'explore' ? 'explore' : 'plan',
+    tab,
     plan,
   };
 }
@@ -233,8 +244,10 @@ export function writeState(s: ViewState) {
   if (s.chrome === 'peek') q.set('ui', 'peek');
   if (s.chrome === 'expanded') q.set('ui', 'expanded');
 
-  if (s.tab === 'explore') q.set('tab', 'explore');
   const p = s.plan;
+  const hasTrip = Boolean(p.from || p.to);
+  if (s.tab === 'plan' && !hasTrip) q.set('tab', 'plan');
+  else if (s.tab === 'explore' && hasTrip) q.set('tab', 'explore');
   if (p.from) q.set('from', encodePlace(p.from));
   if (p.to) q.set('to', encodePlace(p.to));
   if (p.time) q.set('at', p.time.toISOString());

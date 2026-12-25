@@ -104,22 +104,43 @@ test('a legacy or malformed journey link does not restore an unrelated itinerary
   }
 });
 
-test('plan mode is the default tab and only explore is serialized in the URL', (t) => {
+test('explore is the default tab, trip links open plan, and URL persistence round-trips cleanly', (t) => {
   const replaceState = t.mock.fn((_state: unknown, _unused: string, _url: string) => {});
   Object.defineProperty(globalThis, 'history', { configurable: true, value: { replaceState } });
 
   const initial = restored('');
-  assert.equal(initial.tab, 'plan');
+  assert.equal(initial.tab, 'explore');
   writeState(initial);
   const initialUrl = new URL(replaceState.mock.calls[0].arguments[2], 'https://example.test');
   assert.equal(initialUrl.searchParams.has('tab'), false);
 
-  assert.equal(restored('?tab=plan').tab, 'plan');
-  assert.equal(restored('?tab=unknown').tab, 'plan');
+  assert.equal(restored('?tab=explore').tab, 'explore');
+  assert.equal(restored('?tab=unknown').tab, 'explore');
 
-  const explore = restored('?tab=explore');
-  assert.equal(explore.tab, 'explore');
-  writeState(explore);
-  const exploreUrl = new URL(replaceState.mock.calls[1].arguments[2], 'https://example.test');
-  assert.equal(exploreUrl.searchParams.get('tab'), 'explore');
+  const emptyPlan = restored('?tab=plan');
+  assert.equal(emptyPlan.tab, 'plan');
+  writeState(emptyPlan);
+  const emptyPlanUrl = new URL(replaceState.mock.calls[1].arguments[2], 'https://example.test');
+  assert.equal(emptyPlanUrl.searchParams.get('tab'), 'plan');
+  assert.equal(restored(emptyPlanUrl.search).tab, 'plan');
+
+  const fromOnly = restored('?from=~53.08300~8.81300~Bremen+Hbf');
+  assert.equal(fromOnly.tab, 'plan');
+  writeState(fromOnly);
+  const fromOnlyUrl = new URL(replaceState.mock.calls[2].arguments[2], 'https://example.test');
+  assert.equal(fromOnlyUrl.searchParams.has('tab'), false);
+  assert.equal(restored(fromOnlyUrl.search).tab, 'plan');
+
+  const toOnly = restored('?to=~52.37670~9.74100~Hannover+Hbf');
+  assert.equal(toOnly.tab, 'plan');
+
+  const exploreWithDraft = restored('?tab=explore&from=~53.08300~8.81300~Bremen+Hbf');
+  assert.equal(exploreWithDraft.tab, 'explore');
+  writeState(exploreWithDraft);
+  const exploreWithDraftUrl = new URL(
+    replaceState.mock.calls[3].arguments[2],
+    'https://example.test',
+  );
+  assert.equal(exploreWithDraftUrl.searchParams.get('tab'), 'explore');
+  assert.equal(restored(exploreWithDraftUrl.search).tab, 'explore');
 });

@@ -23,19 +23,20 @@ body {
   caret-color: var(--accent);
 }
 
-/* Browse + inspector, desktop: rail, map, and an inspector that only takes
-   width once something is selected. `--app-height` follows the visual viewport
-   so an open keyboard shrinks the workspace instead of scrolling it. */
+/* Full-screen map by default in Explore; Plan opens the left rail and a
+   selection adds the right inspector on wide desktop. `--app-height` follows
+   the visual viewport so an open keyboard shrinks the workspace instead of
+   scrolling it. */
 #app {
   display: grid;
-  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   height: var(--app-height, 100dvh);
   overflow: hidden;
 }
 
 #map {
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 1;
   min-width: 0;
   min-height: 0;
@@ -43,7 +44,7 @@ body {
   container-type: size;
 }
 
-/* --- workspace rail ------------------------------------------------------- */
+/* --- workspace rail (opened on demand for Plan) --------------------------- */
 
 #sidebar {
   grid-column: 1;
@@ -53,8 +54,19 @@ body {
   overflow: hidden;
   background: var(--ground);
   border-right: 1px solid var(--grey);
-  display: flex;
+  display: none;
   flex-direction: column;
+}
+
+body.tab-plan:not(.chrome-hidden) #app {
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+}
+body.tab-plan:not(.chrome-hidden) #sidebar {
+  display: flex;
+}
+body.tab-plan:not(.chrome-hidden) #map,
+body.tab-plan:not(.chrome-hidden) .map-tools {
+  grid-column: 2;
 }
 
 .brand {
@@ -64,14 +76,10 @@ body {
   line-height: 0;
 }
 
-/* The phone sheet has no room for the lockup; keep the heading for readers. */
+/* The phone sheet has no room for the lockup. */
 @media (max-width: 820px) {
   .brand {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+    display: none;
   }
 }
 
@@ -90,62 +98,26 @@ body {
   flex-shrink: 0;
 }
 
-/* Keep the lines-in-view list bounded inside its card so footer credits stay
-   visible below a long list instead of scrolling out of the rail. Only when
-   the panel is a direct child of .explore-body does it shrink to fit; when
-   folded into .local-lines during search, it scrolls in .workspace-body
-   without overflowing behind the footer. */
-.explore-body {
-  display: flex;
-  flex-direction: column;
-  flex: 0 0 auto;
-}
-.explore-body:has(> .panel) {
-  flex: 0 1 auto;
-  min-height: 0;
-}
-.explore-body > .panel {
-  display: flex;
-  flex-direction: column;
-  flex: 0 1 auto;
-  min-height: 0;
-}
-.explore-body > .panel > .line-heading {
-  flex: 0 0 auto;
-}
-.explore-body > .panel > .line-list {
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 2px;
-}
-
-/* When footer disclosures squeeze the body, cap the list
-   and let the body scroll so neither the lines panel nor credits get crushed. */
-.workspace-body:has(> .attrib details[open]) > .explore-body:has(> .panel),
-.workspace-body:has(> .attrib details[open]) > .explore-body > .panel {
-  flex: 0 0 auto;
-}
-.workspace-body:has(> .attrib details[open]) > .explore-body > .panel > .line-list {
-  max-height: 320px;
-}
-
 /* --- rail resizer --------------------------------------------------------- */
 
 /* Sits in the rail's own grid cell and straddles its right edge, mostly on the
-   map side so it stays off the panel's scrollbar. */
+   map side so it stays off the panel's scrollbar. Shown only when a left panel
+   is open or when map-only mode needs a grip to restore chrome. */
 .rail-resizer {
   grid-column: 1;
   grid-row: 1;
   justify-self: end;
   z-index: 6;
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: center;
   width: 12px;
   transform: translateX(8px);
   cursor: col-resize;
   touch-action: none;
+}
+body.tab-plan:not(.chrome-hidden) .rail-resizer {
+  display: flex;
 }
 body.chrome-hidden .rail-resizer::before {
   content: '';
@@ -318,17 +290,65 @@ details.filter-disclosure[open] {
 .filter-content summary {
   cursor: pointer;
 }
-.legend-operators > summary {
+.legend-operators > summary,
+.legend-lines > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 12px;
   background: var(--panel);
   border: 1px solid var(--grey);
   border-radius: 6px;
   font-weight: 500;
+  list-style: none;
+}
+.legend-operators > summary::-webkit-details-marker,
+.legend-lines > summary::-webkit-details-marker {
+  display: none;
+}
+.legend-operators > summary > svg,
+.legend-lines > summary > svg {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+.legend-lines > summary > .count {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.legend-lines > summary > svg {
+  margin-left: 0;
+}
+.legend-operators[open] > summary > svg,
+.legend-lines[open] > summary > svg {
+  transform: rotate(180deg);
+}
+.legend-operators > .panel,
+.legend-lines > .panel {
+  margin-top: 6px;
+}
+.legend-lines .line-heading {
+  justify-content: flex-end;
+}
+.legend-lines .line-heading h2 {
+  display: none;
+}
+.legend-lines .line-list {
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 @container (max-height: 500px) {
   details.filter-disclosure {
     top: 68px;
     bottom: auto;
+  }
+  .map-tools:has(> .map-search[hidden]) > details.filter-disclosure:not([open]) {
+    top: 10px;
   }
   details.filter-disclosure[open] {
     position: fixed;
@@ -464,14 +484,6 @@ h2 {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
-}
-.results:not(:empty) {
-  padding: 10px;
-  background: var(--panel);
-  border-radius: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 
 /* --- mode toggles --------------------------------------------------------- */
@@ -1079,7 +1091,6 @@ h2 {
   align-self: stretch;
   font-weight: 500;
 }
-.local-lines > summary,
 .punct-breakdown summary,
 .closure-links summary,
 .closure-history summary,
@@ -1088,15 +1099,6 @@ h2 {
   font-size: 13px;
   font-weight: 500;
   padding-block: 6px;
-}
-.local-lines > summary {
-  padding-inline: 8px;
-}
-.local-lines .line-heading {
-  justify-content: flex-end;
-}
-.local-lines .line-heading h2 {
-  display: none;
 }
 .punct-definition {
   font-size: 12px;
@@ -1145,13 +1147,23 @@ h2 {
 #detail.open {
   display: flex;
 }
-/* Only wide desktop has room for browse, map and evidence together. */
+/* Only wide desktop has room for Plan, map and evidence together. In Explore,
+   the right inspector sits directly beside the full-width map. */
 @media (min-width: 1200px) {
-  body:not(.chrome-hidden) #app:has(#detail.open) {
+  body:not(.chrome-hidden):not(.tab-plan) #app:has(#detail.open) {
+    grid-template-columns: minmax(0, 1fr) var(--detail-w);
+  }
+  body:not(.chrome-hidden):not(.tab-plan) #detail {
+    grid-column: 2;
+  }
+  body.tab-plan:not(.chrome-hidden) #app:has(#detail.open) {
     grid-template-columns:
       clamp(260px, var(--sidebar-w), calc(100vw - var(--detail-w) - 360px))
       minmax(0, 1fr)
       var(--detail-w);
+  }
+  body.tab-plan:not(.chrome-hidden) #detail {
+    grid-column: 3;
   }
 }
 
@@ -2082,6 +2094,7 @@ body.chrome-hidden #map {
   grid-column: 1;
 }
 body.chrome-hidden .rail-resizer {
+  display: flex;
   justify-self: start;
   transform: none;
 }
@@ -2256,6 +2269,23 @@ body.chrome-hidden .rail-resizer {
 }
 .map-credits-sources p + p {
   margin-top: 6px;
+}
+.map-credits-meta {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--grey);
+  color: var(--muted);
+}
+.map-credits-meta .meta {
+  color: var(--ink);
+}
+.map-credits-meta .build {
+  margin: 4px 0 0;
+  font-size: 11px;
+}
+.map-credits-meta .build code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
 }
 @media (pointer: coarse) {
   .maplibregl-ctrl-bottom-right {
@@ -2503,7 +2533,16 @@ body.chrome-hidden .rail-resizer {
 /* --- responsive ----------------------------------------------------------- */
 
 @media (min-width: 821px) and (max-width: 1199px) {
-  /* Browse and evidence take turns in one left drawer; the map stays live. */
+  /* Plan and evidence take turns in one left drawer; Explore opens full-screen. */
+  body:not(.chrome-hidden) #app:has(#detail.open) {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  }
+  body:not(.chrome-hidden) #app:has(#detail.open) :is(#map, .map-tools) {
+    grid-column: 2;
+  }
+  body:not(.chrome-hidden) #app:has(#detail.open) .rail-resizer {
+    display: flex;
+  }
   #detail {
     grid-column: 1;
     border-left: 0;
@@ -2517,34 +2556,56 @@ body.chrome-hidden .rail-resizer {
   }
 }
 
-@media (max-width: 820px) {
-  /* One column: map, shared controls, one content slot. Sidebar and inspector
-     take turns in the slot, so they can never stack. */
+@media (max-width: 820px) and (min-height: 501px) {
+  /* Idle Explore opens full-screen; Plan and selection take turns in one
+     bottom sheet below the map and shared grabber handle. */
   #app,
-  #app:has(#detail.open) {
+  body.tab-plan:not(.chrome-hidden) #app {
     grid-template-columns: minmax(0, 1fr);
+  }
+  #app {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  body.tab-plan #app,
+  #app:has(#detail.open),
+  body.chrome-hidden #app {
     grid-template-rows: minmax(112px, 1fr) auto minmax(0, var(--sheet-h));
   }
-  #map {
+  #map,
+  body.tab-plan:not(.chrome-hidden) #map,
+  .map-tools,
+  body.tab-plan:not(.chrome-hidden) .map-tools {
     grid-column: 1;
     grid-row: 1;
   }
   .sheet-controls {
-    display: flex;
+    display: none;
     grid-column: 1;
     grid-row: 2;
+  }
+  body.tab-plan .sheet-controls,
+  #app:has(#detail.open) .sheet-controls,
+  body.chrome-hidden .sheet-controls {
+    display: flex;
   }
   #app:has(#detail.open) .sheet-controls {
     background: var(--panel);
   }
-  .rail-resizer {
+  .rail-resizer,
+  body.tab-plan:not(.chrome-hidden) .rail-resizer,
+  body.chrome-hidden .rail-resizer {
     display: none;
   }
-  /* The transient toast sits above the sheet, never over its handle. */
+  /* The transient toast sits above the sheet when one is open. */
   #status {
-    bottom: calc(var(--sheet-h) + 52px);
+    bottom: 18px;
     max-width: calc(100% - 24px);
     text-align: center;
+  }
+  body.tab-plan #status,
+  body:has(#detail.open) #status,
+  body.chrome-hidden #status {
+    bottom: calc(var(--sheet-h) + 52px);
   }
   #sidebar,
   #detail {
@@ -2566,7 +2627,7 @@ body.chrome-hidden .rail-resizer {
   body.sheet-collapsed {
     --sheet-h: 0px;
   }
-  body.sheet-collapsed #sidebar,
+  body.tab-plan.sheet-collapsed #sidebar,
   body.sheet-collapsed #detail {
     display: none;
   }
@@ -2645,6 +2706,9 @@ body.chrome-hidden .rail-resizer {
   .sheet-handle,
   .station-matches .line-row,
   .line-row,
+  .search-go,
+  .legend-operators > summary,
+  .legend-lines > summary,
   .plan-submit,
   .plan-refresh,
   .inspector-back,
@@ -2659,14 +2723,15 @@ body.chrome-hidden .rail-resizer {
     min-height: var(--target-touch);
     padding: 4px 0;
   }
-  .close {
+  .close,
+  .search-go {
     min-width: var(--target-touch);
   }
 }
 
 /* Search shares the map grid cell, including when a drawer is resized. */
 .map-tools {
-  grid-area: 1 / 2;
+  grid-area: 1 / 1;
   min-width: 0;
   min-height: 0;
   position: relative;
@@ -2675,6 +2740,7 @@ body.chrome-hidden .rail-resizer {
   container-type: size;
 }
 .map-search {
+  position: relative;
   pointer-events: auto;
   display: flex;
   align-items: center;
@@ -2690,7 +2756,9 @@ body.chrome-hidden .rail-resizer {
 .map-search::before {
   content: '';
   position: absolute;
-  margin-left: 8px;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
   width: 18px;
   height: 18px;
   pointer-events: none;
@@ -2703,6 +2771,41 @@ body.chrome-hidden .rail-resizer {
   padding: 0 4px 0 31px;
   border: none;
   font-size: var(--text-heading);
+}
+.map-search > .results {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -1px;
+  right: -1px;
+  z-index: 6;
+  max-height: min(560px, calc(100cqh - var(--map-bar-h) - 32px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--grey);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px #0003;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.map-search > .results:empty {
+  display: none;
+}
+@media (max-width: 820px) and (min-height: 501px) {
+  .map-search > .results {
+    position: fixed;
+    top: calc(var(--map-bar-h) + 16px);
+    left: 10px;
+    right: 10px;
+    max-height: calc(var(--app-height, 100dvh) - var(--map-bar-h) - 26px);
+  }
+}
+@media (max-height: 500px) {
+  .map-search > .results {
+    max-height: calc(var(--app-height, 100dvh) - var(--map-bar-h) - 26px);
+  }
 }
 .open-plan {
   flex: none;
@@ -2719,25 +2822,63 @@ body.chrome-hidden .rail-resizer {
   font-weight: 600;
   cursor: pointer;
 }
-.open-plan:is(:hover, [aria-pressed='true']) {
+.open-plan:hover {
   background: var(--accent);
   color: white;
+}
+@media (pointer: coarse) {
+  :root {
+    --map-bar-h: 50px;
+  }
+  .map-search {
+    padding: 2px;
+  }
 }
 body.chrome-hidden .map-tools {
   display: none;
 }
-@media (max-width: 820px) and (min-height: 501px) {
-  .map-tools {
-    grid-column: 1;
-  }
-}
 
 /* --- the plan form -------------------------------------------------------- */
 
-.plan-root {
+.plan-root,
+.plan-content {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.plan-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.plan-head-title {
+  margin: 0;
+  min-width: 0;
+}
+.plan-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid var(--grey);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-control);
+  font-weight: 500;
+  cursor: pointer;
+}
+.plan-back:hover {
+  border-color: var(--accent);
+  background: var(--ground);
+}
+@media (pointer: coarse) {
+  .plan-back {
+    min-height: var(--target-touch);
+  }
 }
 .plan-form {
   display: flex;
@@ -5007,61 +5148,28 @@ details.filter-disclosure > summary:focus-visible,
   }
 }
 
-/* On the default phone sheet, cap the line list and scroll the body so lines
-   remain easy to browse without crowding the footer. Once dragged tall or
-   expanded via URL, let the list flex to fill the taller sheet. */
+/* Phone workspace sheet padding sits cleanly below the grabber handle. */
 @media (max-width: 820px) and (min-height: 501px) {
   .workspace-body {
     padding: 0 12px 12px;
   }
-  body:not(.sheet-expanded):not(.sheet-tall) .workspace-body > .explore-body:has(> .panel),
-  body:not(.sheet-expanded):not(.sheet-tall) .workspace-body > .explore-body > .panel {
-    flex: 0 0 auto;
-  }
-  body:not(.sheet-expanded):not(.sheet-tall) .workspace-body > .explore-body > .panel > .line-list,
-  body:not(.sheet-expanded):not(.sheet-tall)
-    .workspace-body:has(> .attrib details[open])
-    > .explore-body
-    > .panel
-    > .line-list {
-    max-height: 240px;
-  }
 }
 
-/* On short phones (e.g. 375x667), even the expanded sheet leaves too little
-   body height for both coarse-pointer credits and the line list. */
-@media (max-width: 820px) and (min-height: 501px) and (max-height: 750px) {
-  .workspace-body > .explore-body:has(> .panel),
-  .workspace-body > .explore-body > .panel {
-    flex: 0 0 auto;
-  }
-  .workspace-body > .explore-body > .panel > .line-list,
-  .workspace-body:has(> .attrib details[open]) > .explore-body > .panel > .line-list {
-    max-height: 240px;
-  }
-}
-
-/* Short screens need vertical room for both filters, results, and credits. */
-@media (max-height: 500px) {
-  .workspace-body > .explore-body:has(> .panel),
-  .workspace-body > .explore-body > .panel {
-    flex: 0 0 auto;
-  }
-  .workspace-body > .explore-body > .panel > .line-list,
-  .workspace-body:has(> .attrib details[open]) > .explore-body > .panel > .line-list {
-    max-height: 220px;
-  }
-}
-
-/* Short landscape screens need vertical room for both filters and results. */
+/* Short landscape screens share one left drawer for Plan and selection. */
 @media (max-height: 500px) and (max-width: 960px) {
   :root {
     --sidebar-w: 300px;
   }
   #app,
-  #app:has(#detail.open) {
-    grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  body.tab-plan #app,
+  #app:has(#detail.open),
+  body.chrome-hidden #app {
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
+  }
+  body.tab-plan:not(.chrome-hidden) #app,
+  body:not(.chrome-hidden) #app:has(#detail.open) {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr);
   }
   #sidebar,
   #detail {
@@ -5070,20 +5178,33 @@ details.filter-disclosure > summary:focus-visible,
     border: 0;
     border-right: 1px solid var(--grey);
   }
-  #map {
-    grid-column: 2;
+  #map,
+  .map-tools {
+    grid-column: 1;
     grid-row: 1;
   }
-  .sheet-controls {
+  body.tab-plan:not(.chrome-hidden) :is(#map, .map-tools),
+  body:not(.chrome-hidden) #app:has(#detail.open) :is(#map, .map-tools) {
+    grid-column: 2;
+  }
+  .sheet-controls,
+  body.tab-plan .sheet-controls,
+  #app:has(#detail.open) .sheet-controls,
+  body.chrome-hidden .sheet-controls {
     display: none;
   }
   .rail-resizer {
+    display: none;
+  }
+  body.tab-plan:not(.chrome-hidden) .rail-resizer,
+  body:not(.chrome-hidden) #app:has(#detail.open) .rail-resizer,
+  body.chrome-hidden .rail-resizer {
     display: flex;
   }
-  body.sheet-collapsed #sidebar {
+  body.tab-plan:not(.chrome-hidden) #sidebar {
     display: flex;
   }
-  body.sheet-collapsed #detail.open {
+  body:not(.chrome-hidden) #detail.open {
     display: flex;
   }
   #app:has(#detail.open) #sidebar {
@@ -5092,14 +5213,11 @@ details.filter-disclosure > summary:focus-visible,
   .inspector-back {
     display: inline-flex;
   }
-  #status {
+  #status,
+  body.tab-plan #status,
+  body:has(#detail.open) #status,
+  body.chrome-hidden #status {
     bottom: 18px;
-  }
-  body.chrome-hidden #app {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  body.chrome-hidden #map {
-    grid-column: 1;
   }
   body.chrome-hidden #sidebar,
   body.chrome-hidden #detail {

@@ -142,16 +142,17 @@ async function goto(page, hash, query = '') {
   // The first idle is the one that counts what is in view; before it the legend
   // is still showing national totals.
   await settle(page, 0);
-  // The modes and operators live behind map disclosures, and a
-  // closed one renders neither: a row read as invisible would make every count
-  // a lie. Switch to Explore and open it the way a reader does.
-  if (await page.evaluate(() => !!document.getElementById('panel-explore')?.hidden)) {
-    await page.click('.map-search .search');
+  // The modes, operators, and lines in view live behind map disclosures, and a
+  // closed one renders none of them: a row read as invisible would make every
+  // count a lie. Switch to Explore and open them the way a reader does.
+  if (await page.evaluate(() => document.body.classList.contains('tab-plan'))) {
+    await page.click('.plan-back');
   }
   if (!(await page.evaluate(() => !!document.querySelector('details.filter-disclosure')?.open))) {
     await page.click('details.filter-disclosure > summary');
   }
   await page.click('.legend-operators > summary');
+  await page.click('.legend-lines > summary');
 }
 
 /** Jump to a view without a reload, so filter state survives. */
@@ -280,7 +281,7 @@ const opParams = (page) =>
   });
 
 const lineIndexSize = (page) =>
-  page.evaluate(() => document.querySelectorAll('#sidebar .line-list .line-row').length);
+  page.evaluate(() => document.querySelectorAll('.legend-lines .line-list .line-row').length);
 
 // ---------------------------------------------------------------------------
 // Cases
@@ -315,7 +316,7 @@ async function run(page) {
 
     await jumpTo(page, VIEWS.braunschweigCity);
     check((await badges(page)).length > 0, 'tram badges are drawn above z10');
-    await page.click('#sidebar .line-list .line-row');
+    await page.click('.legend-lines .line-list .line-row');
     await page.waitForTimeout(150);
     check(
       await page.evaluate(() => !!new URLSearchParams(location.search).get('line')),
@@ -462,7 +463,7 @@ async function run(page) {
 
   await testCase('switching a mode off drops a selection it carried', async () => {
     await goto(page, VIEWS.braunschweigStreets, '?modes=tram');
-    await page.evaluate(() => document.querySelector('#sidebar .line-list .line-row').click());
+    await page.evaluate(() => document.querySelector('.legend-lines .line-list .line-row').click());
     await page.waitForTimeout(150);
     check(
       await page.evaluate(() => document.getElementById('detail').classList.contains('open')),
@@ -642,7 +643,7 @@ async function run(page) {
   await testCase('filtering an operator away drops a selection it carried', async () => {
     await goto(page, VIEWS.berlin);
     const who = await page.evaluate(() => {
-      document.querySelector('#sidebar .line-list .line-row').click();
+      document.querySelector('.legend-lines .line-list .line-row').click();
       const dl = document.querySelector('#detail .detail-meta');
       const keys = [...dl.querySelectorAll('dt')].map((d) => d.textContent);
       return [...dl.querySelectorAll('dd')][keys.indexOf('Operator')].textContent;

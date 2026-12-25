@@ -269,6 +269,7 @@ export interface Strings {
 
   // --- journey planner ------------------------------------------------------
   tabPlan: string;
+  planBack: string;
   planFrom: string;
   planTo: string;
   planSwap: string;
@@ -683,7 +684,7 @@ const STRINGS: Strings = {
   resizeHintHidden: 'Drag right to show the panel',
   minimizePanel: 'Minimize',
   expandPanel: 'Expand panel',
-  panelPeek: 'Lines in view',
+  panelPeek: 'Map controls',
   sheetPlan: 'Journey planner',
   back: 'Back',
   filters: 'Layers & legend',
@@ -966,6 +967,7 @@ const STRINGS: Strings = {
   buildStamp: (commit, when) => (when ? `Build ${commit}, ${when}` : `Build ${commit}`),
 
   tabPlan: 'Plan',
+  planBack: 'Back to search',
   planFrom: 'From',
   planTo: 'To',
   planSwap: 'Swap origin and destination',
