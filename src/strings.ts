@@ -222,6 +222,20 @@ export interface Strings {
     message: string;
     attribution: string;
   };
+  stationFacilities: {
+    outageHeading: (n: number) => string;
+    elevator: string;
+    escalator: string;
+    statusUnknown: string;
+    allLiftsWorking: (n: number) => string;
+    steplessYes: string;
+    steplessPartial: string;
+    steplessNo: string;
+    bicycleParking: string;
+    lockers: string;
+    wifi: string;
+  };
+  stationFacilitiesAttribution: string;
   closures: string;
   showClosures: string;
   closureCount: (n: number) => string;
@@ -882,6 +896,23 @@ const STRINGS: Strings = {
     message: 'DB message (German)',
     attribution: 'Disruptions: <a href="https://strecken-info.de">DB InfraGO strecken.info</a>',
   },
+  stationFacilities: {
+    outageHeading: (n) =>
+      n === 1 ? '1 lift or escalator out of service' : `${n} lifts or escalators out of service`,
+    elevator: 'Lift',
+    escalator: 'Escalator',
+    statusUnknown: 'Status unknown',
+    allLiftsWorking: (n) =>
+      n === 1 ? '1 lift/escalator working' : `All ${n} lifts & escalators working`,
+    steplessYes: 'Step-free access',
+    steplessPartial: 'Partially step-free',
+    steplessNo: 'Not step-free',
+    bicycleParking: 'Bike parking',
+    lockers: 'Lockers',
+    wifi: 'Wi-Fi',
+  },
+  stationFacilitiesAttribution:
+    'Station facilities: <a href="https://developers.deutschebahn.com/db-api-marketplace/">DB StaDa &amp; FaSta</a> (CC BY 4.0)',
   closures: 'Works and disruptions',
   showClosures: 'Closures and works',
   closureCount: (n) => `${n} in view`,

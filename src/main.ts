@@ -60,6 +60,7 @@ import {
   renderDisruptionPanel,
   setDisruptions,
   renderStationPanel,
+  renderStationFacilities,
   updateDepartureScores,
   stationServicePosition,
   restoreStationServicePosition,
@@ -158,6 +159,7 @@ import {
   watchDisruptions,
   type DisruptionReading,
 } from './disruptions.ts';
+import { fetchStationFacilities } from './station-facilities.ts';
 import { findStationHit, resolveStationOrClosure, stopNameOf } from './hover.ts';
 import {
   operatorExpression,
@@ -3940,13 +3942,30 @@ async function main() {
       onClose: closeStation,
       onDirections: (dir, st) => planFrom(st, dir),
       loadDepartures: (container) => loadDepartures(container, station),
+      loadFacilities: (container) => loadFacilities(container, station),
     });
     revealSheet();
     persist();
   }
 
+  let facilitiesAbort: AbortController | null = null;
+  function loadFacilities(container: HTMLElement, station: StationRecord) {
+    facilitiesAbort?.abort();
+    if (!station.uicRef) return;
+    const controller = new AbortController();
+    facilitiesAbort = controller;
+    void fetchStationFacilities(station.uicRef, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted || !data || !container.isConnected) return;
+        renderStationFacilities(container, data);
+      })
+      .catch(() => {});
+  }
+
   function closeStation() {
     stationRequest++;
+    facilitiesAbort?.abort();
+    facilitiesAbort = null;
     if (!shownStation) return;
     shownStation = null;
     supersedeDepartures();

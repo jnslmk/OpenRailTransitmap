@@ -50,6 +50,7 @@ import { servicePlan, type ServicePlan } from './service-plans.ts';
 import { impactText, impactDetail, type Departure } from './construction.ts';
 import { MAX_MOVES, spanDays } from '../shared/closures.ts';
 import type { BypassStation, Disruption } from '../shared/disruptions.ts';
+import type { StationFacilities } from '../shared/station-facilities.ts';
 import {
   disruptionCause,
   formatWallClock,
@@ -1605,6 +1606,7 @@ function buildFooter(): HTMLElement {
           <span class="punct-attrib" hidden>${s.punctualityAttribution}</span>
           <span class="closure-attrib" hidden>${s.closureAttribution}</span>
           <span class="coach-attrib" hidden>${s.coachAttribution}</span>
+          <span class="facilities-attrib" hidden>${s.stationFacilitiesAttribution}</span>
           <span class="logo-attrib" hidden>${s.logoAttribution}</span>
           <a href="${import.meta.env.BASE_URL}TABLER-ICONS-LICENSE.txt">Tabler Icons (MIT)</a>
         </div>
@@ -1628,6 +1630,8 @@ function buildFooter(): HTMLElement {
   closureAttribEl!.hidden = !closuresUsed;
   coachAttribEl = footer.querySelector('.coach-attrib');
   coachAttribEl!.hidden = !coachUsed;
+  facilitiesAttribEl = footer.querySelector('.facilities-attrib');
+  facilitiesAttribEl!.hidden = !facilitiesUsed;
   logoAttribEl = footer.querySelector('.logo-attrib');
   logoAttribEl!.hidden = !logosUsed;
   routingAttribEl = footer.querySelector('.routing-attrib');
@@ -1702,6 +1706,19 @@ export function setCoachAttributionUsed() {
   if (coachUsed) return;
   coachUsed = true;
   if (coachAttribEl) coachAttribEl.hidden = false;
+}
+
+/**
+ * Station metadata (DB StaDa) and live lift/escalator status (DB FaSta) are
+ * CC BY 4.0; credit them in Data sources once a station actually shows them.
+ */
+let facilitiesAttribEl: HTMLElement | null = null;
+let facilitiesUsed = false;
+
+function markStationFacilitiesUsed() {
+  if (facilitiesUsed) return;
+  facilitiesUsed = true;
+  if (facilitiesAttribEl) facilitiesAttribEl.hidden = false;
 }
 
 /**
@@ -3449,6 +3466,76 @@ export interface StationHandlers {
    * it.
    */
   loadDepartures: (container: HTMLElement) => void;
+  /** Optional DB StaDa/FaSta station metadata and live lift/escalator outages. */
+  loadFacilities?: (container: HTMLElement) => void;
+}
+
+/** Populate the station facilities & live lift/escalator outage block. */
+export function renderStationFacilities(container: HTMLElement, data: StationFacilities): void {
+  const s = t().stationFacilities;
+  const parts: HTMLElement[] = [];
+
+  const outages = data.facilities?.outages ?? [];
+  if (outages.length) {
+    const box = el('details', 'facility-outages');
+    const summary = el('summary', 'facility-outages-summary', s.outageHeading(outages.length));
+    box.appendChild(summary);
+
+    const list = el('ul', 'facility-outage-list');
+    for (const o of outages) {
+      const li = el('li', 'facility-outage-item');
+      const kind = el(
+        'span',
+        'facility-outage-kind',
+        o.type === 'elevator' ? s.elevator : s.escalator,
+      );
+      li.appendChild(kind);
+      if (o.description) {
+        const desc = el('span', 'facility-outage-desc', o.description);
+        desc.lang = 'de';
+        li.appendChild(desc);
+      }
+      if (o.state === 'unknown') {
+        li.appendChild(el('span', 'muted small', ` (${s.statusUnknown})`));
+      }
+      if (o.explanation) {
+        const exp = el('span', 'facility-outage-note muted small', o.explanation);
+        exp.lang = 'de';
+        li.appendChild(exp);
+      }
+      list.appendChild(li);
+    }
+    box.appendChild(list);
+    parts.push(box);
+  }
+
+  const tags: string[] = [];
+  if (data.steplessAccess === 'yes') tags.push(s.steplessYes);
+  else if (data.steplessAccess === 'partial') tags.push(s.steplessPartial);
+  else if (data.steplessAccess === 'no') tags.push(s.steplessNo);
+
+  if (data.facilities && outages.length === 0) {
+    const total = data.facilities.elevatorsTotal + data.facilities.escalatorsTotal;
+    if (total > 0) tags.push(s.allLiftsWorking(total));
+  }
+  if (data.bicycleParking) tags.push(s.bicycleParking);
+  if (data.lockers) tags.push(s.lockers);
+  if (data.wifi) tags.push(s.wifi);
+
+  if (tags.length) {
+    const strip = el('ul', 'facility-tags');
+    for (const label of tags) strip.appendChild(el('li', 'facility-tag', label));
+    parts.push(strip);
+  }
+
+  if (!parts.length) {
+    container.hidden = true;
+    return;
+  }
+
+  markStationFacilitiesUsed();
+  container.replaceChildren(...parts);
+  container.hidden = false;
 }
 
 export interface StationServicePosition {
@@ -3538,6 +3625,12 @@ export function renderStationPanel(station: StationRecord, handlers: StationHand
   };
   actions.append(action('from', s.planDirectionsFrom), action('to', s.planDirectionsTo));
   body.appendChild(actions);
+
+  const facilities = el('div', 'station-facilities');
+  facilities.hidden = true;
+  body.appendChild(facilities);
+  handlers.loadFacilities?.(facilities);
+
   const lines = el('div', 'station-lines');
   lines.append(
     el('h3', 'pop-lines-label', s.lineCount(station.lines.length)),
