@@ -178,7 +178,9 @@ export function makeZipReader(zipPath: string): TableReader {
     }
     const code = await done;
     if (spawnError) {
-      throw new BusFeedError(`unzip ${member} from ${zipPath} failed: ${(spawnError as Error).message}`);
+      throw new BusFeedError(
+        `unzip ${member} from ${zipPath} failed: ${(spawnError as Error).message}`,
+      );
     }
     if (code !== 0) {
       if (optional && /not matched|caution: filename not matched/i.test(stderr)) return;
