@@ -153,6 +153,7 @@ import {
   disruptionFeatures,
   disruptionLayers,
   inBounds as disruptionInBounds,
+  matchAffectedLines,
   watchDisruptions,
   type DisruptionReading,
 } from './disruptions.ts';
@@ -1514,7 +1515,32 @@ async function main() {
       supersedeDepartures();
       if (hadSelection) applySelection();
     }
-    renderDisruptionPanel(record, disruptionReading, closeClosure);
+    const affectedLines = matchAffectedLines(
+      record,
+      stationData.length ? stationData : searchData,
+      byId,
+    );
+    renderDisruptionPanel(record, disruptionReading, closeClosure, {
+      affectedLines,
+      onSelectLine: (lineId) => {
+        closeClosure();
+        select(lineId);
+      },
+      onBypassVia: (via) => {
+        closeClosure();
+        planFromPlace(
+          {
+            name: via.name,
+            lat: via.at[1],
+            lon: via.at[0],
+            stopId: null,
+            area: '',
+            kind: 'PLACE',
+          },
+          'to',
+        );
+      },
+    });
     if (reveal) {
       revealSheet();
       persist();

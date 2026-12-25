@@ -21,6 +21,25 @@ export type DisruptionGeometry =
   | { type: 'Point'; coordinates: [number, number] }
   | { type: 'LineString'; coordinates: [number, number][] };
 
+export interface BypassStation {
+  ril100: string;
+  name: string;
+  eva?: string;
+  at: [number, number];
+}
+
+export interface DisruptionBypass {
+  /** Disrupted section endpoint names. */
+  from: string;
+  to: string;
+  /** Direct disrupted track length in km. */
+  directKm: number;
+  /** Bypass rail track length in km. */
+  detourKm: number;
+  /** Suggested intermediate `via` stations along the rail bypass. */
+  via: BypassStation[];
+}
+
 export interface Disruption {
   id: string;
   /** DB's category and sub-category, in German. */
@@ -39,10 +58,17 @@ export interface Disruption {
   lines: number[];
   /** Empty where nothing in the record could be placed on the map. */
   geometry: DisruptionGeometry[];
+  /** Computed rail bypasses around disrupted sections, when a rail detour exists. */
+  bypasses?: DisruptionBypass[];
 }
 
 export interface DisruptionFeed {
   /** When DB was last read successfully, ISO 8601 with offset. */
   fetchedAt: string;
   disruptions: Disruption[];
+}
+
+export interface DisruptionBypassesResponse {
+  fetchedAt: string;
+  bypasses: Record<string, DisruptionBypass[]>;
 }

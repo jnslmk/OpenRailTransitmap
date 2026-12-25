@@ -215,6 +215,10 @@ export interface Strings {
     since: string;
     until: string;
     line: string;
+    affectedLines: string;
+    bypassHeading: string;
+    bypassDistance: (detourKm: number, directKm: number) => string;
+    bypassVia: (name: string) => string;
     message: string;
     attribution: string;
   };
@@ -869,6 +873,11 @@ const STRINGS: Strings = {
     since: 'Since',
     until: 'Expected until',
     line: 'Line',
+    affectedLines: 'Likely affected lines',
+    bypassHeading: 'Possible rail bypass',
+    bypassDistance: (detourKm, directKm) =>
+      `${detourKm.toFixed(1)} km rail bypass (normally ${directKm.toFixed(1)} km)`,
+    bypassVia: (name) => `Plan via ${name}`,
     message: 'DB message (German)',
     attribution: 'Disruptions: <a href="https://strecken-info.de">DB InfraGO strecken.info</a>',
   },
