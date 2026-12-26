@@ -3,7 +3,7 @@
  *
  *   #10.45/51.16/6.2        map position (lon/lat/zoom)
  *   ?line=regional|gvh|re1  selected line
- *   ?modes=longdistance,regional
+ *   ?modes=longdistance,regional  visible transport modes (empty: none)
  *   ?op=DB Regio~erixx      only these operators (empty: none of them)
  *   ?opoff=DB Regio         every operator except these
  *   ?closures=0             construction overlay off
@@ -152,11 +152,12 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
   }
 
   const modesParam = q.get('modes');
-  const modes = modesParam
-    ? new Set(
-        modesParam.split(',').filter((m): m is Mode => (MODES as readonly string[]).includes(m)),
-      )
-    : new Set<Mode>(MODES);
+  const modes =
+    modesParam !== null
+      ? new Set(
+          modesParam.split(',').filter((m): m is Mode => (MODES as readonly string[]).includes(m)),
+        )
+      : new Set<Mode>(MODES);
 
   const plan = defaultPlannerState();
   plan.from = decodePlace(q.get('from'));
@@ -209,7 +210,7 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
     selected: q.get('line'),
     evidence: q.get('show') === 'timetable' ? 'timetable' : 'punctuality',
     day: isDay(q.get('day')) ? q.get('day') : null,
-    modes: modes.size ? modes : new Set<Mode>(MODES),
+    modes: modes.size || modesParam === '' ? modes : new Set<Mode>(MODES),
     operators: readOperators(q),
     closures: q.get('closures') !== '0',
     disruptions: q.get('disruptions') !== '0',

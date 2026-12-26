@@ -551,6 +551,7 @@ function runPlan(
       from: s.from,
       to: s.to,
       time: saved?.time ?? s.time ?? new Date(),
+      exactTime: Boolean(saved || s.time),
       arriveBy: s.arriveBy,
       modes,
       bike: { maxRideSeconds: s.bikeMinutes * 60, carriage: s.carriage },
