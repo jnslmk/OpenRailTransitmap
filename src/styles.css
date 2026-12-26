@@ -160,13 +160,15 @@ body.rail-dragging #map {
 }
 
 .sheet-handle {
-  flex: 1 1 auto;
+  --handle-height: 32px;
+  position: relative;
+  width: 64px;
   min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 32px;
+  min-height: var(--handle-height);
   padding: 6px 0;
   border: 0;
   background: none;
@@ -178,15 +180,23 @@ body.rail-dragging #map {
   touch-action: none;
 }
 .sheet-handle:has(.sheet-label:not(:empty)) {
+  flex: 1 1 auto;
   justify-content: flex-start;
   text-align: left;
 }
+.sheet-handle:focus-visible {
+  outline: none;
+}
 .sheet-handle .grabber {
-  width: 36px;
+  width: 28px;
   height: 4px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--muted) 42%, var(--grey));
   flex: 0 0 auto;
+}
+.sheet-handle:focus-visible .grabber {
+  height: 6px;
+  border: 3px solid var(--ink);
 }
 .sheet-label {
   min-width: 0;
@@ -2761,7 +2771,6 @@ body.chrome-hidden .rail-resizer {
   .more-services summary,
   .meta-disclosure > summary,
   .legend-disclosure > summary,
-  .sheet-handle,
   .station-matches .line-row,
   .line-row,
   .search-go,
@@ -2776,6 +2785,17 @@ body.chrome-hidden .rail-resizer {
   }
   .sheet-handle {
     padding: 0;
+  }
+  .sheet-handle:has(.sheet-label:not(:empty)) {
+    min-height: var(--target-touch);
+  }
+  /* Extend the drag target over the map without taking space from the sheet. */
+  .sheet-handle::before {
+    content: '';
+    position: absolute;
+    inset-block: calc(var(--handle-height) - var(--target-touch)) 0;
+    inset-inline-start: 0;
+    width: 64px;
   }
   .attrib-more > summary {
     min-height: var(--target-touch);
