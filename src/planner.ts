@@ -1418,60 +1418,51 @@ function buildForm(): HTMLElement {
   const modesPart = customModes
     ? `, ${state.groups.size} mode${state.groups.size === 1 ? '' : 's'}`
     : '';
-  const cardLabel = bahnCard !== 'none' ? s.planBahnCardShort[bahnCard] : s.planNoBahnCard;
-  const optionsActive = state.fare !== 'any' || customModes || bahnCard !== 'none';
-  options.classList.toggle('is-active', optionsActive);
+  options.classList.toggle('is-active', state.fare !== 'any' || customModes);
   const optionsSummary = el('summary', '');
-  const optionsSummaryText = el('span', 'plan-disclosure-summary');
-  optionsSummaryText.append(
-    el('span', 'plan-chip', `${fareLabel}${modesPart}`),
-    document.createTextNode(' '),
-    el('span', 'plan-chip', cardLabel),
-  );
-  const optionsChevron = icon('chevron-down', 16);
-  optionsChevron.classList.add('plan-disclosure-chevron');
-  optionsSummary.append(
-    el('span', 'plan-disclosure-label sr-only', s.planOptions),
-    document.createTextNode(' '),
-    optionsSummaryText,
-    optionsChevron,
-  );
+  const serviceChip = el('span', 'plan-chip plan-disclosure-summary', `${fareLabel}${modesPart}`);
+  const arrow = icon('chevron-down', 14);
+  arrow.classList.add('plan-disclosure-chevron');
+  serviceChip.appendChild(arrow);
+  optionsSummary.append(el('span', 'sr-only', s.planFare), serviceChip);
   options.appendChild(optionsSummary);
 
   const optionsBody = el('div', 'plan-disclosure-body');
 
   /** A fare preset replaces the chips rather than constraining them: it is
    *  the answer to the same question, given more precisely. */
-  const fareField = el('label', 'plan-option-field');
-  fareField.appendChild(el('span', 'plan-option-label', s.planFare));
-  const fare = el('select', 'select plan-fare');
-  fare.appendChild(new Option(s.planFareAny, 'any'));
-  fare.appendChild(new Option(s.planFareRegional, 'regional'));
-  fare.appendChild(new Option(s.planFareTicket, 'ticket'));
-  fare.value = state.fare;
-  fare.onchange = () => {
-    state.fare = fare.value as FareFilter;
-    host.persist();
-    if (state.from && state.to) query();
-    else redraw();
-  };
-  fareField.appendChild(fare);
-  optionsBody.appendChild(fareField);
-
-  const cardField = el('label', 'plan-option-field');
-  cardField.appendChild(el('span', 'plan-option-label', s.planBahnCard));
-  const cardSelect = el('select', 'select plan-bahncard');
-  for (const cardId of ['none', 'bc25', 'bc50', 'bc100'] as const) {
-    cardSelect.appendChild(new Option(s.planBahnCardOptions[cardId], cardId));
+  const fareField = el('div', 'plan-fare-field');
+  const fareHeading = el('span', 'plan-option-label', s.planFare);
+  fareHeading.id = 'plan-fare-label';
+  const help = el('details', 'plan-fare-help');
+  const helpSummary = el('summary', '');
+  helpSummary.append(fareHeading, el('span', '', s.planFareHelp));
+  help.append(helpSummary, el('p', '', s.planFareCoverage));
+  const fares = el('div', 'row');
+  fares.setAttribute('role', 'radiogroup');
+  fares.setAttribute('aria-labelledby', fareHeading.id);
+  for (const [value, label] of [
+    ['any', s.planFareAny],
+    ['ticket', s.planFareTicket],
+    ['regional', s.planFareRegional],
+  ] as const) {
+    const option = el('label', 'plan-fare-option');
+    const fare = el('input', 'plan-fare');
+    fare.type = 'radio';
+    fare.name = 'plan-fare';
+    fare.value = value;
+    fare.checked = state.fare === value;
+    fare.onchange = () => {
+      state.fare = value;
+      host.persist();
+      if (state.from && state.to) query();
+      else redraw();
+    };
+    option.append(fare, el('span', '', label));
+    fares.appendChild(option);
   }
-  cardSelect.value = bahnCard;
-  cardSelect.onchange = () => {
-    bahnCard = cardSelect.value as BahnCard;
-    saveBahnCard(bahnCard);
-    redraw();
-  };
-  cardField.appendChild(cardSelect);
-  optionsBody.appendChild(cardField);
+  fareField.append(help, fares);
+  optionsBody.appendChild(fareField);
 
   const modesField = el('div', 'plan-option-field');
   const modesHeading = el('span', 'plan-option-label', s.planModes);
@@ -1488,6 +1479,7 @@ function buildForm(): HTMLElement {
     chip.onclick = () => {
       if (state.groups.has(group.key)) state.groups.delete(group.key);
       else state.groups.add(group.key);
+      if (!state.groups.size) state.groups = new Set(MODE_GROUPS.map((mode) => mode.key));
       host.persist();
       if (state.from && state.to) query();
       else redraw();
@@ -1501,6 +1493,20 @@ function buildForm(): HTMLElement {
   optionsBody.appendChild(modesField);
   options.appendChild(optionsBody);
   disclosures.appendChild(options);
+
+  const cardSelect = el('select', 'plan-chip plan-bahncard');
+  cardSelect.setAttribute('aria-label', s.planBahnCard);
+  for (const cardId of ['none', 'bc25', 'bc50', 'bc100'] as const) {
+    cardSelect.appendChild(new Option(s.planBahnCardOptions[cardId], cardId));
+  }
+  cardSelect.value = bahnCard;
+  cardSelect.classList.toggle('is-active', bahnCard !== 'none');
+  cardSelect.onchange = () => {
+    bahnCard = cardSelect.value as BahnCard;
+    saveBahnCard(bahnCard);
+    redraw();
+  };
+  disclosures.appendChild(cardSelect);
 
   // --- bike ----------------------------------------------------------------
   const bikeDisclosure = el('details', 'plan-bike-disclosure');
@@ -2913,10 +2919,25 @@ function buildResults(): HTMLElement {
   }
   if (status === 'empty') {
     if (!sharedUnavailable) box.appendChild(el('p', 'muted', s.planNothing));
+    const actions = el('div', 'plan-empty-actions');
+    if (host.state.fare !== 'any') {
+      const change = el('button', 'plan-page', s.planChangeTicket);
+      change.type = 'button';
+      change.onclick = () => {
+        formCollapsed = false;
+        optionsOpen = true;
+        redraw();
+        const selected = mount?.querySelector<HTMLInputElement>('.plan-fare:checked');
+        selected?.focus({ preventScroll: true });
+        selected?.closest('.plan-options')?.scrollIntoView({ block: 'nearest' });
+      };
+      actions.appendChild(change);
+    }
     const refresh = el('button', 'plan-page plan-refresh', s.planRefresh);
     refresh.type = 'button';
     refresh.onclick = () => runPlan(undefined, { refresh: true });
-    box.appendChild(refresh);
+    actions.appendChild(refresh);
+    box.appendChild(actions);
     return box;
   }
   if (!result) return box;
@@ -3178,7 +3199,7 @@ function redraw(): void {
       .querySelector<HTMLElement>(`[data-when="${whenFocused}"]`)
       ?.focus({ preventScroll: true });
   if (fareFocused)
-    mount.querySelector<HTMLSelectElement>('.plan-fare')?.focus({ preventScroll: true });
+    mount.querySelector<HTMLInputElement>('.plan-fare:checked')?.focus({ preventScroll: true });
   if (focusedChip >= 0)
     mount
       .querySelectorAll<HTMLButtonElement>('.plan-options .chip')

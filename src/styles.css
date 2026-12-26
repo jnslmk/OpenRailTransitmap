@@ -3444,7 +3444,6 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 }
 .plan-disclosure-summary {
   display: inline-flex;
-  flex-wrap: wrap;
   gap: 4px;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -3464,6 +3463,22 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 .plan-disclosures > .plan-bike-disclosure > summary {
   box-sizing: border-box;
   min-height: 28px;
+}
+.plan-bahncard {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-block: 2px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.plan-bahncard:hover {
+  border-color: var(--accent);
+}
+.plan-bahncard.is-active {
+  color: var(--accent);
+  font-weight: 500;
 }
 .plan-disclosures > .plan-bike-disclosure > summary {
   gap: 4px;
@@ -3495,9 +3510,11 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   color: var(--muted);
   transition: transform 0.15s ease;
 }
-/* In the form a chip says it opens by itself; open, it wears the accent. */
-.plan-disclosures .plan-disclosure-chevron {
+.plan-bike-disclosure .plan-disclosure-chevron {
   display: none;
+}
+.plan-options[open] > summary .plan-disclosure-chevron {
+  transform: rotate(180deg);
 }
 .plan-disclosures > details[open] > summary .plan-chip,
 .plan-bike-disclosure[open] > summary {
@@ -3523,8 +3540,46 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   font-weight: 500;
   color: var(--muted);
 }
+.plan-options .plan-disclosure-body {
+  padding-block: 0 6px;
+  gap: 4px;
+}
+.plan-fare-help {
+  font-size: 12px;
+}
+.plan-fare-help summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.plan-fare-help summary::-webkit-details-marker {
+  display: none;
+}
+.plan-fare-help p {
+  margin: 4px 0;
+  line-height: 1.4;
+}
+.plan-fare-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  padding-inline: 3px;
+  cursor: pointer;
+}
+.plan-fare-option input {
+  flex: none;
+  margin: 0;
+}
 .plan-options .row {
   gap: 4px;
+}
+.plan-fare-field .row {
+  row-gap: 0;
 }
 .plan-options .chip {
   padding: 4px 7px;
@@ -3582,6 +3637,8 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 
 @media (pointer: coarse) {
   .plan-disclosures > details > summary,
+  .plan-fare-help summary,
+  .plan-fare-option,
   .plan-toggle button,
   .plan-now,
   .plan-preset,
@@ -3595,6 +3652,17 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   .plan-chip,
   .plan-disclosures > .plan-bike-disclosure > summary {
     min-height: var(--target-touch);
+  }
+  .plan-bahncard {
+    margin-block: 0;
+  }
+  /* Bring the wrapped ticket labels closer while keeping full touch targets. */
+  .plan-fare-field .row {
+    align-items: baseline;
+  }
+  .plan-fare-option:last-child {
+    padding-bottom: 20px;
+    margin-bottom: -10px;
   }
 }
 
@@ -3650,6 +3718,12 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   display: none;
 }
 
+.plan-empty-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+}
 .plan-page {
   padding: 6px;
   font: inherit;

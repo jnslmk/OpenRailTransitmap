@@ -320,7 +320,6 @@ export interface Strings {
   planDepartShort: string;
   planArriveShort: string;
   planTimeNow: string;
-  planNoBahnCard: string;
   planConnections: string;
   planDepartAt: string;
   planArriveBy: string;
@@ -331,6 +330,9 @@ export interface Strings {
   planFareAny: string;
   planFareRegional: string;
   planFareTicket: string;
+  planFareHelp: string;
+  planFareCoverage: string;
+  planChangeTicket: string;
   planBahnCard: string;
   planBahnCardOptions: {
     none: string;
@@ -344,7 +346,6 @@ export interface Strings {
     bc50: string;
     bc100: string;
   };
-  planOptions: string;
   planBike: string;
   planBikeLabel: string;
   planBikeHint: string;
@@ -1039,7 +1040,6 @@ const STRINGS: Strings = {
   planArriveShort: 'Arrive',
   planToday: 'Today',
   planTimeNow: 'Now',
-  planNoBahnCard: 'No BahnCard',
   planConnections: 'Connections',
   planDepartAt: 'Depart at',
   planArriveBy: 'Arrive by',
@@ -1050,6 +1050,10 @@ const STRINGS: Strings = {
   planFareAny: 'All services',
   planFareRegional: 'Regional trains only',
   planFareTicket: 'Deutschland-Ticket only',
+  planFareHelp: 'What’s included?',
+  planFareCoverage:
+    '“Regional trains only” searches regional trains and S-Bahn. “Deutschland-Ticket only” also includes local buses, trams, subways and ferries.',
+  planChangeTicket: 'Change ticket',
   planBahnCard: 'Discount card',
   planBahnCardOptions: {
     none: 'No BahnCard',
@@ -1063,7 +1067,6 @@ const STRINGS: Strings = {
     bc50: 'BC50',
     bc100: 'BC100',
   },
-  planOptions: 'Options',
   planBike: 'Bike at each end',
   planBikeLabel: 'Bike',
   planBikeHint: 'Cycle to or from stations instead of only walking.',

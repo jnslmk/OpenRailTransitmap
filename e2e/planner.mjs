@@ -1067,6 +1067,43 @@ async function journeyLegibility(page) {
       );
     }
 
+    await testCase(
+      'ticket filters recover from empty results and reset the last mode',
+      async () => {
+        responseBody = { itineraries: [] };
+        try {
+          await page.goto(
+            `${BASE}?tab=plan&from=${RURAL}&to=${HANNOVER}&fare=ticket&bike=0&at=2026-10-04T07:00:00Z`,
+          );
+          await page.getByRole('button', { name: 'Change ticket' }).click();
+          const ticket = page.getByRole('radio', { name: 'Deutschland-Ticket only' });
+          check(
+            await ticket.evaluate((el) => el.checked && el === document.activeElement),
+            'changing the ticket focuses the current choice',
+          );
+          const help = page.getByText('What’s included?', { exact: true });
+          await help.click();
+          check(await page.locator('.plan-fare-help p').isVisible(), 'coverage opens on demand');
+          await help.click();
+          await page.getByRole('radio', { name: 'All services' }).check();
+          await page.getByText('No journeys found', { exact: true }).waitFor();
+          check(
+            await page.getByRole('button', { name: 'Change ticket' }).isHidden(),
+            'unrestricted searches only offer refresh',
+          );
+          const modes = page.getByRole('group', { name: 'Travel by' });
+          for (const mode of await modes.getByRole('button').all()) await mode.click();
+          eq(
+            await modes.getByRole('button', { pressed: true }).count(),
+            5,
+            'all modes reset together',
+          );
+        } finally {
+          responseBody = body;
+        }
+      },
+    );
+
     // The fare presets are a request contract: what the router is allowed to
     // offer, not a client-side prune of what came back. So the check is on the
     // parameter, which is also the part that cannot drift with the timetable.
@@ -1077,9 +1114,16 @@ async function journeyLegibility(page) {
       });
       await ready(page);
       await page.click('.plan-edit');
-      check(await page.locator('.plan-fare').isHidden(), 'trip options start folded');
-      await page.click('.plan-options > summary');
-      await page.waitForSelector('.plan-fare', { timeout: 10000 });
+      const ticket = page.getByRole('radio', { name: 'Deutschland-Ticket only' });
+      check(await ticket.isHidden(), 'trip options start folded');
+      const card = page.getByRole('combobox', { name: 'Discount card' });
+      check(await card.isVisible(), 'BahnCard is available with trip options folded');
+      await card.selectOption('bc25');
+      eq(await card.inputValue(), 'bc25', 'the card selection survives the redraw');
+      check(await ticket.isHidden(), 'changing BahnCard keeps trip options folded');
+      await card.selectOption('none');
+      await page.locator('.plan-options > summary').getByText('All services').click();
+      check(await ticket.isVisible(), 'Deutschland-Ticket is available in the first disclosure');
       await page.waitForSelector('.itin');
       check(
         await page.locator('.plan-form .chip').first().isVisible(),
@@ -1094,7 +1138,7 @@ async function journeyLegibility(page) {
       const TICKET = 'REGIONAL_RAIL,SUBURBAN,SUBWAY,TRAM,BUS,FERRY';
       const ANY = 'HIGHSPEED_RAIL,LONG_DISTANCE,REGIONAL_RAIL,SUBURBAN,SUBWAY,TRAM,BUS,COACH,FERRY';
 
-      await page.selectOption('.plan-fare', 'ticket');
+      await ticket.check();
       await settle(TICKET);
       eq(askedModes, TICKET, 'Deutschland-Ticket routes on Nahverkehr only');
       check(
@@ -1104,13 +1148,14 @@ async function journeyLegibility(page) {
         'no ICE, IC/EC, FlixTrain or FlixBus is asked for',
       );
       check(await page.locator('.plan-form .chip').first().isHidden(), 'chips stand down');
+      check(await ticket.isChecked(), 'the selected preset survives the results redraw');
       eq(new URL(page.url()).searchParams.get('fare'), 'ticket', 'the preset is in the URL');
 
-      await page.selectOption('.plan-fare', 'regional');
+      await page.getByRole('radio', { name: 'Regional trains only' }).check();
       await settle('REGIONAL_RAIL,SUBURBAN');
       eq(askedModes, 'REGIONAL_RAIL,SUBURBAN', 'regional is trains only');
 
-      await page.selectOption('.plan-fare', 'any');
+      await page.getByRole('radio', { name: 'All services' }).check();
       await page.waitForSelector('.itin');
       // Returning to All services can reuse the fresh first result; refresh
       // explicitly when this request-contract check needs to observe the API.
