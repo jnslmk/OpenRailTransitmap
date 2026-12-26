@@ -41,6 +41,19 @@ test('a restored selection survives while its line remains visible', () => {
   assert.equal(state.selected, 'tram|test|1');
 });
 
+test('a link preserves having every map mode turned off', (t) => {
+  const replaceState = t.mock.fn((_state: unknown, _unused: string, _url: string) => {});
+  Object.defineProperty(globalThis, 'history', { configurable: true, value: { replaceState } });
+
+  const state = restored('');
+  state.modes.clear();
+  writeState(state);
+  const url = new URL(replaceState.mock.calls[0].arguments[2], 'https://example.test');
+  assert.equal(url.searchParams.get('modes'), '');
+  assert.equal(restored(url.search).modes.size, 0);
+  assert.deepEqual(restored('?modes=unknown').modes, restored('').modes);
+});
+
 test('bike carriage cannot be restored for a walking journey', () => {
   assert.equal(restored('?bike=0&carry=1').plan.carriage, false);
   assert.equal(restored('?carry=1').plan.carriage, false);

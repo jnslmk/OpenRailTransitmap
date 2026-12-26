@@ -1254,6 +1254,8 @@ async function run(page) {
       `Back returns the planner with its raw text at ${viewport.width}px`,
       async () => {
         await goto(page, BERLIN, '?tab=plan', viewport);
+        const map = page.locator('#map');
+        const mapBefore = await map.boundingBox();
         const from = page.locator('#sidebar .plan-places .plan-field').first().locator('input');
         await from.fill('Hannover Hbf raw');
         const raw = await from.inputValue();
@@ -1264,6 +1266,7 @@ async function run(page) {
           return;
         }
         check(await shown(page, '#detail'), 'the selection opens a detail');
+        eq((await map.boundingBox())?.width, mapBefore?.width, 'Plan keeps the same map width');
 
         eq(
           await page.evaluate(

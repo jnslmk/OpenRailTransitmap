@@ -589,6 +589,7 @@ async function journeyLegibility(page) {
   let askedModes = '';
   let askedPage = '';
   let askedTime = '';
+  let askedArriveBy = '';
   let laterBody = null;
   let planRequests = 0;
   let responseBody = body;
@@ -600,6 +601,7 @@ async function journeyLegibility(page) {
     const params = new URL(route.request().url()).searchParams;
     askedPage = params.get('pageCursor') ?? '';
     askedTime = params.get('time') ?? '';
+    askedArriveBy = params.get('arriveBy') ?? '';
     const json = askedPage === 'fixture-later' && laterBody ? laterBody : responseBody;
     const status = responseStatus;
     askedModes = params.get('transitModes') ?? '';
@@ -1031,6 +1033,39 @@ async function journeyLegibility(page) {
     responseStatus = 200;
     releaseRefresh = undefined;
     askedModes = '';
+
+    for (const [arriveBy, first, second] of [
+      [false, '08:01', '08:13'],
+      [true, '08:13', '08:01'],
+    ]) {
+      await testCase(
+        `${arriveBy ? 'Arrive by' : 'Depart at'} uses the newly chosen minute`,
+        async () => {
+          const initialTime = encodeURIComponent(time(first));
+          await page.goto(
+            `${BASE}?tab=plan&from=${RURAL}&to=${HANNOVER}&at=${initialTime}&arrive=${Number(arriveBy)}`,
+          );
+          await ready(page);
+          await page.waitForSelector('.itin');
+          await page.click('.plan-edit');
+          eq(
+            askedTime,
+            new Date(time(first)).toISOString(),
+            'initial search uses the requested time',
+          );
+
+          await Promise.all([
+            page.waitForRequest((req) => new URL(req.url()).pathname.endsWith('/plan'), {
+              timeout: 5000,
+            }),
+            page.locator('.plan-time').fill(second),
+          ]);
+          await page.waitForSelector('.itin');
+          eq(askedTime, new Date(time(second)).toISOString(), 'editing the minute searches again');
+          eq(askedArriveBy, String(arriveBy), 'the edited search retains the time direction');
+        },
+      );
+    }
 
     // The fare presets are a request contract: what the router is allowed to
     // offer, not a client-side prune of what came back. So the check is on the

@@ -2591,7 +2591,7 @@ body.chrome-hidden .rail-resizer {
   body:not(.chrome-hidden) #app:has(#detail.open) {
     grid-template-columns: var(--rail-w) minmax(0, 1fr);
   }
-  body:not(.chrome-hidden) #app:has(#detail.open) :is(#map, .map-tools) {
+  body:not(.chrome-hidden):not(.tab-plan) #app:has(#detail.open) :is(#map, .map-tools) {
     grid-column: 2;
   }
   body:not(.chrome-hidden) #app:has(#detail.open) .rail-resizer {
