@@ -1,14 +1,16 @@
 @import './design-system.css';
 
 :root {
-  --sidebar-w: 320px;
+  --sidebar-default-w: 320px;
   --detail-w: 340px;
   /* The dragged width, held to what leaves the map usable. See rail.ts. */
-  --rail-w: clamp(260px, var(--sidebar-w), calc(100vw - 360px));
+  --rail-w: clamp(260px, var(--sidebar-w, var(--sidebar-default-w)), calc(100vw - 360px));
   /* Phone content-slot height, overridden per chrome state or live drag. */
   --sheet-h: calc(var(--app-height, 100dvh) * 0.46);
   /* Floating search bar and collapsed phone legend share one top-row height. */
   --map-bar-h: 48px;
+  --map-surface-radius: 10px;
+  --map-surface-shadow: 0 1px 5px #18232824;
 }
 
 html,
@@ -23,10 +25,7 @@ body {
   caret-color: var(--accent);
 }
 
-/* Full-screen map by default in Explore; Plan opens the left rail and a
-   selection adds the right inspector on wide desktop. `--app-height` follows
-   the visual viewport so an open keyboard shrinks the workspace instead of
-   scrolling it. */
+/* The visual viewport keeps the workspace above an open keyboard. */
 #app {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -357,9 +356,6 @@ details.filter-disclosure[open] {
     top: 68px;
     bottom: auto;
   }
-  .map-tools:has(> .map-search[hidden]) > details.filter-disclosure:not([open]) {
-    top: 10px;
-  }
   details.filter-disclosure[open] {
     position: fixed;
     inset: auto 10px 10px;
@@ -381,7 +377,7 @@ details.filter-disclosure[open] {
     max-height: min(60dvh, var(--app-height, 100dvh) - 145px);
   }
 }
-/* On a phone Layers & legend is an icon aligned flush with the top search bar,
+/* On a phone Map layers is an icon aligned flush with the top search bar,
    above the train positions and location buttons. */
 @media (max-width: 820px) {
   :root {
@@ -1215,23 +1211,13 @@ h2 {
 #detail.open {
   display: flex;
 }
-/* Only wide desktop has room for Plan, map and evidence together. In Explore,
-   the right inspector sits directly beside the full-width map. */
+/* Wide Explore docks evidence beside the map. */
 @media (min-width: 1200px) {
   body:not(.chrome-hidden):not(.tab-plan) #app:has(#detail.open) {
     grid-template-columns: minmax(0, 1fr) var(--detail-w);
   }
   body:not(.chrome-hidden):not(.tab-plan) #detail {
     grid-column: 2;
-  }
-  body.tab-plan:not(.chrome-hidden) #app:has(#detail.open) {
-    grid-template-columns:
-      clamp(260px, var(--sidebar-w), calc(100vw - var(--detail-w) - 360px))
-      minmax(0, 1fr)
-      var(--detail-w);
-  }
-  body.tab-plan:not(.chrome-hidden) #detail {
-    grid-column: 3;
   }
 }
 
@@ -2934,30 +2920,31 @@ body.chrome-hidden .map-tools {
   min-width: 0;
 }
 .plan-back {
-  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 36px;
-  padding: 6px 10px 6px 6px;
+  min-height: var(--target-touch);
+  margin: 10px;
+  padding: 6px 12px 6px 8px;
+  pointer-events: auto;
   border: 1px solid var(--grey);
-  border-radius: var(--radius-sm);
+  border-radius: var(--map-surface-radius);
+  box-shadow: var(--map-surface-shadow);
   background: var(--panel);
   color: var(--accent);
   font: inherit;
-  font-size: var(--text-control);
   font-weight: 500;
   cursor: pointer;
 }
 .plan-back:hover {
-  border-color: var(--accent);
-  background: var(--ground);
+  background: var(--field-tint);
 }
-@media (pointer: coarse) {
-  .plan-back {
-    min-height: var(--target-touch);
-  }
+
+body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
+  border-radius: var(--map-surface-radius);
+  box-shadow: var(--map-surface-shadow);
 }
+
 .plan-form {
   display: flex;
   flex-direction: column;
@@ -3399,6 +3386,8 @@ body.chrome-hidden .map-tools {
 .plan-at .select {
   min-width: 0;
   padding-inline: 5px;
+  border-color: transparent;
+  background-color: var(--field-tint);
   font-size: 13px;
 }
 .plan-preset {
@@ -3463,8 +3452,9 @@ body.chrome-hidden .map-tools {
 .plan-chip,
 .plan-bike-disclosure > summary {
   padding: 3px 6px;
-  border: 1px solid var(--grey);
+  border: 1px solid transparent;
   border-radius: 999px;
+  background: var(--field-tint);
 }
 .plan-chip {
   display: inline-flex;
@@ -5252,7 +5242,7 @@ details.filter-disclosure > summary:focus-visible,
 /* Short landscape screens share one left drawer for Plan and selection. */
 @media (max-height: 500px) and (max-width: 960px) {
   :root {
-    --sidebar-w: 300px;
+    --sidebar-default-w: 300px;
   }
   #app,
   body.tab-plan #app,
@@ -5599,7 +5589,7 @@ details.filter-disclosure > summary:focus-visible,
 
 /* The map corner keeps only what is used on the move: zoom on a desktop, the
    location button everywhere, and the compass while the map is turned. Full
-   screen, and on a phone zoom (pinching does it), sit under Layers & legend.
+   screen, and on a phone zoom (pinching does it), sit under Map layers.
    Map-only view folds the legend away too, so there the buttons stay. */
 body:not(.chrome-hidden)
   :is(
@@ -5694,4 +5684,111 @@ body:not(.chrome-hidden)
 .itin-wrap.linked {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
+}
+
+/* The desktop Plan card shares the map canvas. The grid still sizes the
+   separator, so keyboard resizing and map-only collapse use the same rail. */
+@media (min-width: 821px) and (min-height: 501px), (min-width: 961px) {
+  :root:has(body.tab-plan) {
+    --sidebar-default-w: 288px;
+    --plan-card-top: 64px;
+    --plan-card-bottom: 12px;
+    --plan-card-max-height: calc(
+      var(--app-height, 100dvh) - var(--plan-card-top) - var(--plan-card-bottom)
+    );
+  }
+  body.tab-plan:not(.chrome-hidden) #app :is(#map, .map-tools) {
+    grid-column: 1 / -1;
+  }
+  body.tab-plan:not(.chrome-hidden) :is(#sidebar, #detail) {
+    grid-column: 1;
+    z-index: 4;
+    position: relative;
+    left: 10px;
+    align-self: start;
+    max-height: var(--plan-card-max-height);
+    margin-block-start: var(--plan-card-top);
+    background: var(--panel);
+    border: 1px solid var(--grey);
+    border-radius: 12px;
+    box-shadow: var(--map-surface-shadow);
+  }
+  body.tab-plan:not(.chrome-hidden) #app:has(#detail.open) #sidebar {
+    display: none;
+  }
+  #sidebar .workspace-body {
+    padding: 8px;
+  }
+  #sidebar .brand {
+    padding: 8px 8px 0;
+  }
+  #sidebar .brand img {
+    width: 116px;
+    height: auto;
+  }
+  #sidebar:has(.plan-trip-summary) .brand {
+    display: none;
+  }
+  #sidebar:has(.plan-trip-summary) .plan-head-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  #sidebar:has(.plan-trip-summary) .plan-root {
+    gap: 0;
+  }
+  #sidebar :is(.plan-trip-summary, .plan-results) {
+    padding: 0;
+    border: 0;
+  }
+  #sidebar .plan-trip-summary {
+    padding: 0 2px 8px;
+    border-bottom: 1px solid var(--grey);
+    border-radius: 0;
+  }
+  body.tab-plan:not(.chrome-hidden) .rail-resizer {
+    align-self: start;
+    height: var(--rail-panel-height, var(--plan-card-max-height));
+    margin-block-start: var(--plan-card-top);
+    margin-right: -10px;
+  }
+  body.tab-plan:not(.chrome-hidden) .rail-resizer::before {
+    content: '';
+    width: 4px;
+    height: 32px;
+    border-radius: var(--radius-pill);
+    background: var(--grey);
+  }
+  body.tab-plan #detail .inspector-head {
+    max-height: calc(var(--plan-card-max-height) * 0.48);
+    flex-flow: row wrap;
+    align-items: center;
+    padding: 8px;
+  }
+  body.tab-plan #detail .detail-head {
+    flex: 1;
+    min-width: 0;
+  }
+  body.tab-plan #detail .line-location {
+    flex: 1 0 100%;
+  }
+  body.tab-plan #detail .inspector-body {
+    padding: 8px;
+  }
+  body.tab-plan .inspector-back {
+    display: inline-flex;
+  }
+  body.tab-plan .inspector-head .close {
+    display: none;
+  }
+  /* Keep the same anchor as the card grows, folds or changes width. */
+  body.tab-plan details.filter-disclosure {
+    inset: 10px 10px auto auto;
+    max-width: min(340px, 100% - var(--rail-w) - 30px);
+  }
+  body.tab-plan details.filter-disclosure > summary {
+    min-height: calc(var(--target-touch) - 2px);
+  }
 }

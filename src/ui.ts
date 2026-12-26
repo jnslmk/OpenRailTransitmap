@@ -1248,9 +1248,8 @@ function buildSidebar() {
 
   function enterPlan() {
     closeSearchResults();
-    if (window.matchMedia('(max-width: 1199px)').matches && inspectorClose) inspectorClose();
-    if (opts.state.chrome === 'peek' || opts.state.chrome === 'hidden') opts.onSheetMode('full');
     if (opts.state.tab !== 'plan') opts.onTab('plan');
+    if (opts.state.chrome === 'peek' || opts.state.chrome === 'hidden') opts.onSheetMode('full');
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     const fields = planRoot?.querySelectorAll<HTMLInputElement>('.plan-field input');
     const bothSet = Boolean(opts.state.plan.from && opts.state.plan.to);
@@ -1379,7 +1378,6 @@ function buildSidebar() {
 
   input.onkeydown = navigateResults;
   results.onkeydown = navigateResults;
-  searchBox.after(buildLegend(searchBox));
 
   // --- body -----------------------------------------------------------------
   const body = el('div', 'workspace-body');
@@ -1388,15 +1386,12 @@ function buildSidebar() {
   planRoot.id = 'panel-plan';
 
   const planHead = el('div', 'plan-head');
-  planBackButton = el('button', 'plan-back');
+  planBackButton = el('button', 'plan-back', s.planBack);
   planBackButton.type = 'button';
-  const backChevron = el('span', 'back-chevron');
-  backChevron.appendChild(icon('chevron-left', 18));
-  planBackButton.append(backChevron, el('span', '', s.back));
-  planBackButton.setAttribute('aria-label', s.planBack);
-  planBackButton.title = s.planBack;
-  planBackButton.onclick = (event) => leavePlan(event);
-  planHead.append(planBackButton, el('h2', 'plan-head-title', s.sheetPlan));
+  planBackButton.prepend(icon('chevron-left', 18));
+  planBackButton.onclick = leavePlan;
+  searchBox.after(planBackButton, buildLegend(searchBox));
+  planHead.append(el('h2', 'plan-head-title', s.sheetPlan));
 
   const planContent = el('div', 'plan-content');
   planRoot.append(planHead, planContent);
@@ -1416,6 +1411,7 @@ function syncTab() {
   const plan = opts.state.tab === 'plan';
   document.body.classList.toggle('tab-plan', plan);
   if (searchBoxEl) searchBoxEl.hidden = plan;
+  planBackButton.hidden = !plan;
   if (plan) closeSearchResults();
   if (planRoot) planRoot.hidden = !plan;
 }

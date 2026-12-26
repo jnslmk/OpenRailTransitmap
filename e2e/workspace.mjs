@@ -96,9 +96,9 @@ async function goto(page, hash, query = '', viewport = DESKTOP) {
 /** Drag the rail's edge to `x`, the only way to resize or collapse it. */
 async function dragRail(page, x) {
   const grip = await page.locator('.rail-resizer').boundingBox();
-  // The handle keeps the offset it was grabbed at, so travel is measured from
-  // the edge itself (the map's left side) rather than from the handle.
-  const edge = (await page.locator('#map').boundingBox()).x;
+  // The handle keeps its grab offset. Its value is the rail width, even
+  // when the map extends underneath the floating card.
+  const edge = Number(await page.locator('.rail-resizer').getAttribute('aria-valuenow'));
   const from = grip.x + grip.width / 2;
   await page.mouse.move(from, grip.y + grip.height / 2);
   await page.mouse.down();
@@ -1453,9 +1453,32 @@ async function run(page) {
     check(!(await chrome(page)).hidden, 'and Enter brings it back');
   });
 
+  await testCase('Plan clears a line opened from a station', async () => {
+    await goto(page, BERLIN, '?tab=explore', DESKTOP);
+    await openStationFromSearch(page);
+    const lines = page.locator('#station-lines');
+    if (await lines.isVisible()) await lines.click();
+    await page.locator('#detail .pop-lines [data-line]').first().click();
+    await page.waitForSelector('#detail .pop-actions', { state: 'hidden' });
+    await page.click('.open-plan');
+    check(await shown(page, '#sidebar .plan-form'), 'Plan shows the form');
+    check(!(await shown(page, '#detail')), 'the previous station stays closed');
+  });
+
   await testCase('the rail edge resizes, collapses and remembers its width', async () => {
     await goto(page, BERLIN, '?tab=plan', DESKTOP);
-    eq(await railWidth(page), 320, 'the rail starts at its default width');
+    eq(await railWidth(page), 288, 'the Plan card starts at its compact default width');
+    eq(
+      (await page.locator('#map').boundingBox()).width,
+      DESKTOP.width,
+      'Plan uses the full map width',
+    );
+    check(!(await shown(page, '.map-search')), 'Explore search is hidden in Plan');
+    check(await shown(page, '.plan-back'), 'Explore map remains available');
+    const card = await page.locator('#sidebar').boundingBox();
+    const grip = await page.locator('.rail-resizer').boundingBox();
+    check(card.height < DESKTOP.height - card.y - 12, 'the empty form uses its content height');
+    check(Math.abs(grip.height - card.height) < 1, 'the resize grip tracks the card height');
     await dragRail(page, 440);
     eq(await railWidth(page), 440, 'a drag sets the width');
     await dragRail(page, 1000);
@@ -1488,6 +1511,15 @@ async function run(page) {
     eq(await railWidth(page), 424, 'it fits a compact desktop');
     await dragRail(page, 700);
     eq(await railWidth(page), 461, 'where the map keeps 360px');
+    const layers = page.locator('details.filter-disclosure');
+    const closed = await layers.boundingBox();
+    const back = await page.locator('.plan-back').boundingBox();
+    eq(closed.y, back.y, 'Map layers aligns with Explore map');
+    await openFilters(page);
+    const opened = await layers.boundingBox();
+    const resized = await page.locator('#sidebar').boundingBox();
+    eq(opened.x + opened.width, closed.x + closed.width, 'the right edge stays anchored');
+    check(opened.x > resized.x + resized.width, 'Map layers clears the resized planner');
     await page.evaluate(() => localStorage.clear());
   });
 
