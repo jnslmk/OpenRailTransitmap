@@ -373,22 +373,6 @@ export function pathMidpoint(path: readonly [number, number][]): [number, number
   return path[path.length - 1];
 }
 
-/** Midpoint of the longest portion of an alternative over 150 m from the main routes. */
-export function divergingAltPoint(
-  altPath: readonly [number, number][],
-  mainPaths: readonly [number, number][][],
-): [number, number] | null {
-  return pathMidpoint(divergingAltPath(altPath, mainPaths));
-}
-
-/** The longest stretch of an alternative over 150 m from the main routes, or all of it. */
-export function divergingAltPath(
-  altPath: readonly [number, number][],
-  mainPaths: readonly [number, number][][],
-): readonly [number, number][] {
-  return longestSeparatedStretch(altPath, mainPaths, 150, 0) ?? altPath;
-}
-
 /**
  * The longest contiguous stretch of an alternative that runs clearly apart from
  * `referencePaths`, or `null` when it stays on the same corridor (e.g. a later

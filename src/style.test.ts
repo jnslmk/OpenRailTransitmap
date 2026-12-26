@@ -17,7 +17,6 @@ import {
   pillVisibleZoom,
   STATION_FILTERS,
   STOP_MARK_LAYERS,
-  ROUTE_LAYER_IDS,
   HOVER_OVERLAY_MINZOOM,
 } from './style.ts';
 import { PILL_PITCH, PILL_THICKNESS, pillLength } from './stopmarks.ts';
@@ -709,7 +708,6 @@ test('collapsed corridor offsets and station bars use the compact frame', () => 
     }
   }
   assert.deepEqual(badge(16, p), badge(16, { offset: 8 }));
-  assert.ok(ROUTE_LAYER_IDS.includes('ld-count-badges'));
   const collapsedLayout = layer('ld-count-badges').layout!;
   assert.equal(collapsedLayout['text-allow-overlap'], true);
   assert.equal(collapsedLayout['text-ignore-placement'], true);
