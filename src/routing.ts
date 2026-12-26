@@ -35,6 +35,7 @@
  * Debouncing the geocoder is the UI's job, because only the UI knows what a keystroke is.
  */
 
+import type { DelayEstimate } from './delay-estimate.ts';
 import { deadStops, request, trainNumber, LiveDataError } from './live.ts';
 import { normaliseColour } from '../shared/lnvg.ts';
 
@@ -450,6 +451,8 @@ export interface Leg {
   cancelled: boolean;
   /** Deutsche Bahn's timetables had this train, and so the last word on it. */
   dbLive?: { from: boolean; to: boolean };
+  /** How late we expect it at either end, whatever DB says; see `delay-estimate.ts`. */
+  estimate?: { from: DelayEstimate | null; to: DelayEstimate | null };
   /** Why it is late or cancelled, and what it lacks: keys of `trainNotes` in `strings.ts`. */
   notes?: string[];
   /**

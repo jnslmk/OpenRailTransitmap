@@ -3760,6 +3760,19 @@ body.chrome-hidden .map-tools {
   font-size: 13px;
   font-weight: 600;
 }
+/* Lighter than a live time, which it must not be taken for. */
+.leg-estimate {
+  color: var(--muted);
+  font-size: var(--text-support);
+  font-weight: 400;
+}
+.leg-estimate.is-likely {
+  color: #7a5800;
+  font-weight: 600;
+}
+.leg-stop > .leg-estimate {
+  flex-basis: 100%;
+}
 .itin-verdict.is-past,
 .interchange-catch.is-past {
   color: var(--muted);
@@ -4309,6 +4322,9 @@ body.chrome-hidden .map-tools {
   padding: 0 9px 8px;
   font-size: 11px;
   color: var(--muted);
+}
+.journey-colour-note a {
+  color: var(--accent);
 }
 .itin-fare {
   font-size: 11px;

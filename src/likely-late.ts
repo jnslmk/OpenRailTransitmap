@@ -1,7 +1,7 @@
 /**
  * How likely a train is to leave (or end its trip) at least five minutes late, from what
- * the station feeds say now and what usually happens on its line. Nothing in the app calls
- * this yet: docs/research/delay-propagation.md has the evidence and what a feature needs.
+ * the station feeds say now and what usually happens on its line. `delay-estimate.ts` gets it
+ * its inputs for the journey planner; docs/research/delay-propagation.md has the evidence.
  *
  * The model is a small neural network, trained by pipeline/delay-propagation/network.py and
  * brought up to date by .github/workflows/delay-model.yml. `inputs` and `shiftTerms` repeat the
@@ -33,8 +33,10 @@ export interface LateInput {
   seen?: { delay: number; run: number };
   /**
    * For a train that has not set off, the one it is probably formed from: the last of the
-   * same operator and line to end at the platform it starts from. Leave it out once the train's
-   * planned first departure has passed: by then it says little, and the model never saw it.
+   * same operator to end at the platform it starts from, 3 to 75 minutes before, if no other
+   * train started from there in between. Mostly it is of the same line, but in training one in
+   * twelve was not. Leave it out once the train's planned first departure has passed: by then it
+   * says little, and the model never saw it.
    */
   incoming?: {
     /** Its forecast delay on arriving at the terminus. */
@@ -47,7 +49,10 @@ export interface LateInput {
   };
   /** Whether the train ends here, so that its arrival is what counts. */
   ends: boolean;
-  /** Planned minutes from the train's first stop to this one. */
+  /**
+   * Planned minutes from the train's first stop to this one. Only counts for a train without
+   * `seen`: the training tables leave it empty once a train is under way.
+   */
   ride: number;
   /** Delays of this line's trains that left here in the same direction within 90 minutes. */
   here: readonly number[];
@@ -106,7 +111,8 @@ export interface LatePrediction {
 }
 
 export const LATE_MINUTES = 5;
-const LEAD_RANGE = [5, 60] as const;
+/** The model knows this far ahead, in minutes. */
+export const LEAD_RANGE = [5, 60] as const;
 
 const DAYS: readonly LateDay[] = ['weekday', 'saturday', 'sunday'];
 
@@ -167,7 +173,7 @@ function inputs(input: LateInput, usual: number, usualLine: number): [string, nu
     ['gap', incoming ? clamp(incoming.gap, -10, 60) / 30 : 0],
     ['arrived', flag(incoming?.arrived ?? false)],
     ['incoming seen', delay(incoming?.seen) / 10],
-    ['ride', Math.min(input.ride, 60) / 60],
+    ['ride', seen ? 0 : Math.min(input.ride, 60) / 60],
     ['arrival', flag(input.ends)],
     ['here', average(input.here, 1) / 10],
     ['around', average(input.around, 3) / 10],

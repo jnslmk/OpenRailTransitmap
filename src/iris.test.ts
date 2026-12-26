@@ -11,6 +11,7 @@ import {
   nameIsShared,
   platformMoved,
   readTrains,
+  runOf,
   sameTrack,
   setNearbyStations,
   stationsNear,
@@ -140,6 +141,23 @@ describe('DB times', () => {
 });
 
 describe('reading the feed', () => {
+  it('tells who runs a train, its class, and whether the timetable has it', () => {
+    const [re60, erb] = joined(PLAN);
+    assert.deepEqual([re60.owner, re60.flag, re60.planned], ['WFB', 'N', true]);
+    assert.deepEqual([erb.owner, erb.flag], ['', '']);
+    const extra = '<s id="z-2612231500-1"><tl c="RE" n="2"/><dp pt="2612231820" ps="a"/></s>';
+    const added = joined(PLAN, extra).find((train) => train.id.startsWith('z'));
+    assert.equal(added?.planned, false);
+  });
+
+  it('knows a run, when it sets off and which stop this is by the id', () => {
+    assert.deepEqual(runOf('-7342652457950091174-2612250052-12'), {
+      run: '-7342652457950091174-2612250052',
+      start: '2612250052',
+    });
+    assert.equal(runOf('x-1'), null);
+  });
+
   const event = (changes: string) =>
     joined(PLAN, `<timetable><s id="a-2612231500-1" eva="8000049">${changes}</s></timetable>`)[0];
 

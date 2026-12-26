@@ -52,6 +52,12 @@ test('late trains just before raise the chance, and silence is not taken for pun
   assert.notEqual(chance({ shown: null }), chance({ shown: 0 }));
 });
 
+test('how long a train has been going says nothing once it was seen, as in training', () => {
+  const seen = { delay: 4, run: 12 };
+  assert.equal(chance({ seen, ride: 5 }), chance({ seen, ride: 90 }));
+  assert.notEqual(chance({ ride: 5 }), chance({ ride: 90 }));
+});
+
 test('names a line the way the history does', () => {
   assert.equal(lateLineKey('800337', 'S', 'S1'), '800337|S1');
   assert.equal(lateLineKey('800337', 'S', '1'), '800337|S1');

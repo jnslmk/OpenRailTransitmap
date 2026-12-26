@@ -22,7 +22,7 @@ The request was for "prediction models per connection". This takes a connection 
 
 A separate model for each connection would have too few trains to learn from. The result is one model for all, which knows each line's and stop's own history and has learned a few numbers of its own for every operator, line and hour of the week.
 
-"Connection" could also mean changing trains. That was not modelled, but [What a feature needs](#what-a-feature-needs) says how these predictions would improve the chance of catching a transfer.
+"Connection" could also mean changing trains. That was not modelled, but [How the app uses it](#how-the-app-uses-it) says how these predictions would improve the chance of catching a transfer.
 
 "Late" means **at least 5 minutes** throughout.
 
@@ -359,21 +359,28 @@ Both comparisons with the published model were draws, as they had to be: each ti
 
 - **The archive can fail again.** It is one person's project; see [Is something wrong with the data source?](#is-something-wrong-with-the-data-source) If the last week has too little to judge by, the refresh takes two weeks, then four, and then gives up and says so.
 - **A new timetable** renames lines. Those start with their operator's numbers and the national average, and get their own within about a week.
-- **The model goes stale without a sound** if the app does not read the branch. The app does not use the model yet, so the build does not fetch it. The feature has to add `delay-model.sh pull` to `build.yml`.
+- **The site can lag behind.** `build.yml` takes the model from the branch on every build, at least once a night. If it cannot, or if the model has other inputs than the app computes, the site goes out with the copy on `main`, and the run has a warning. It also warns when the model has learned nothing for 14 days.
 
-## What a feature needs
+## How the app uses it
 
-Nothing here is wired into the app. [`src/likely-late.ts`](../../src/likely-late.ts) turns the inputs into a chance and an expected delay, and [`data/likely-late.json`](../../data/likely-late.json) holds the network and the history. A feature would still need:
+The journey planner shows the expected delay for regional and S-Bahn trains that are 5 to 60 minutes away, and "Likely late" from an 80% chance if DB shows under 5 minutes. [`src/delay-estimate.ts`](../../src/delay-estimate.ts) gathers the inputs from DB's feed, [`src/likely-late.ts`](../../src/likely-late.ts) does the sum, and [`data/likely-late.json`](../../data/likely-late.json) holds the network and the history. Where it appears and what it asks for is in [`docs/live-data.md`](../live-data.md#our-delay-estimate), the wording in [`DESIGN.md`](../../DESIGN.md).
 
-1. **The operator code from DB's feed.** Line names repeat across Germany (there are 22 different S1s), so everything is kept per operator and line. The code is in the feed (`tl@o`), but `src/iris.ts` does not read it yet.
-2. **One or two station feeds per prediction.** The rider's own station gives DB's forecast and the trains that just left. If the train starts there, it gives the incoming train too. A second station, 15–20 minutes back or the line's start, says how late the train is now. With one station only, about 85% of the extra warnings remain (measured with the first version). A feed is 1–37 kB on the wire.
-3. **The incoming train.** The feed names it for about 1.5% of trains. Otherwise it is the last train of the same operator and line to end at the platform the return trip starts from. Matching on line alone gave impossible departures in 30% of pairs; with the platform it is 5–8%, about the same as for the pairs DB names itself.
-4. **The hour and type of day** of the planned departure, on a German clock.
-5. **A decision on wording.** "Likely late" should say it is an estimate and never replace DB's time.
-6. **The model from the branch `delay-model`** in every build, as described under [Keeping it up to date](#keeping-it-up-to-date).
-7. **Credit** to the archive, under CC BY 4.0. The text is in the data file.
+The inputs have to mean what they meant in training. These are easy to get wrong:
 
-**For transfers:** `src/journey-reliability.ts` works out the chance of a transfer from a line's usual delays. For a train running now, this model's chance and expected delay say more. The model gives one threshold (5 minutes) and a middle value, not a full spread, so that would need a few more thresholds fitted first.
+1. **Line and operator go together**, since line names repeat across Germany (there are 22 different S1s). The operator code is `tl@o` in the feed.
+2. **Times are departures**, except where the train ends. At stops of up to a minute, 91% of all, arrival and departure delay agree to within about half a minute. So the app also uses the answer for an arrival where the train waits 2 minutes at most, and gives none where it waits longer.
+3. **The incoming train** is the last one of the same operator to end at the platform, 3 to 75 minutes before, with no other train starting there in between. It need not be of the same line: in 8.6% of the training pairs it was not. Matching on line alone gave impossible departures in 30% of pairs; with the platform it is 5–8%, about the same as for the pairs DB names itself. Its delay so far (`incoming.seen`) counts also while it is still on its way, so the app looks for it like for a train under way.
+4. **The minutes since the train set off** (`ride`) count only if it was not seen under way. The training table has nothing there otherwise. `src/likely-late.ts` used it for them too at first, which skewed the estimate of every train under way.
+5. **Where the train was last seen** takes a second station. The feed does not say where a train is, so the app works out where it should have been 3 minutes ago and asks there, then where it should have been 10 minutes ago. This finds 94% of trains under way.
+6. **The answer counts from DB's plan**, which can differ from the router's by up to 5 minutes. The app adds the difference, so that the minutes fit the time beside them.
+
+**The second station matters.** On 150,000 departures from October, the expected delay missed by 2.04 minutes with both stations and by 2.13 with the rider's own alone; DB's forecast missed by 2.46. But of 679 warnings beyond DB's, only 172 were left with one station. (The model had learned from that month, so only the comparison counts.) An earlier version of this report said that 85% remain. That was measured with the first version of the model.
+
+**The app was checked against the training data.** One fetch from the archive, of 23 December at 16:02, was played through the app's own code for a sample of 545 stations, and the inputs were compared with the training table's for 2,598 trains: time, line and the trains that just left agree in over 99%, the incoming train always where both found one (at that time without its delay so far, which the app left out until later), and the last delay seen to within a minute in 95%.
+
+**On real trains it has only been tried on one night, and there DB was slightly better.** This was before the app followed points 3 and 6 in full. Between 00:15 and 00:45 on 25 December 2026, 648 estimates were recorded for 470 departures and final arrivals at 41 stations, some of them twice. By 01:27 the outcome of 526 was known. Ours missed by 1.32 minutes on average, DB's forecast by 1.16. No train reached the 80% needed for a warning. Christmas is probably why: only 8% of the trains were late, and the model, which counts holidays as ordinary days, expected 16%. On 24 to 26 December 2025 the two were almost level (1.29 and 1.33), although the model had learned from those days, while over all nights of the year between midnight and 2 it was ahead (2.32 and 2.58). An ordinary working day has yet to be checked live.
+
+**For transfers:** `src/journey-reliability.ts` works out the chance of a transfer from a line's usual delays. The app does not use the estimate for that. For a train running now, this model's chance and expected delay say more. The model gives one threshold (5 minutes) and a middle value, not a full spread, so that would need a few more thresholds fitted first.
 
 ## Limits
 

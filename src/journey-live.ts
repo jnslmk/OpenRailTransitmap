@@ -155,6 +155,7 @@ export function overlayTrip(leg: Leg, trip: RawJourneyTrip): Leg | null {
     // Said of the times before.
     dbLive: undefined,
     notes: undefined,
+    estimate: undefined,
     from,
     to,
     seconds:

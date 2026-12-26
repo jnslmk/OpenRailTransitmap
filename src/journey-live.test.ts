@@ -40,8 +40,11 @@ const run = (delay = 0): RawJourneyTrip => {
 };
 
 test('a trip is laid over the stretch of it that is ridden', () => {
-  const next = overlayTrip(train, run(7))!;
+  const estimated = { ...train, estimate: { from: { minutes: 3, warn: false }, to: null } };
+  const next = overlayTrip(estimated, run(7))!;
   assert.equal(next.realTime, true);
+  // It was worked out from the times before.
+  assert.equal(next.estimate, undefined);
   assert.equal(next.from.actual?.getTime(), at('18:27').getTime());
   assert.equal(next.to.actual?.getTime(), at('19:07').getTime());
   assert.equal(next.from.scheduled?.getTime(), at('18:20').getTime(), 'the plan stays');

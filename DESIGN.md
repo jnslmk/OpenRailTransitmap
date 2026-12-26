@@ -313,6 +313,18 @@ list, "usually 92% chance to catch it" at a change, and a note over the
 reliability panel. A journey with a cancelled service or a missed change claims
 no late arrival.
 
+**Our delay estimate** is ours and must never pass for Deutsche Bahn's word. It
+always begins "Our estimate:" and says "about": "leaves about 3 min late" on a
+list row, "about 3 min late" on its own line under a stop. It is set in the quiet
+grey of a side note, moves no time, strikes nothing through and counts for no
+change or missed connection. Only when we are at least 80% sure of 5 minutes or
+more, and DB shows less, does it turn amber and bold and begin "Likely late."; the
+words carry it, not the colour. It appears from an hour to 5 minutes ahead, for
+regional and S-Bahn trains. Nothing is shown in its place otherwise, since no
+estimate does not mean on time. An open journey further ahead says when to expect
+one. The fold **About our delay estimate** under the stops says how far to trust
+it and credits the data.
+
 "Updated 3 min ago" always stands with an open journey. A failed update keeps the
 old times and says so beside their age.
 

@@ -38,6 +38,12 @@ export interface StationEvent {
 export interface StationTrain {
   id: string;
   category: string;
+  /** DB's code for who runs it. */
+  owner: string;
+  /** DB's class of train: `F` for long distance. */
+  flag: string;
+  /** It is in the timetable, and not only in the changes to it. */
+  planned: boolean;
   /** Its number, and those of the trains it stands in for. */
   numbers: string[];
   ar: StationEvent | null;
@@ -214,6 +220,12 @@ interface RawEvent {
   messages: Attributes[];
 }
 
+/** What DB's id of a train at a stop says: the run, and when it sets off. */
+export function runOf(id: string): { run: string; start: string } | null {
+  const parts = /^(.+-(\d{10}))-\d+$/.exec(id);
+  return parts && { run: parts[1], start: parts[2] };
+}
+
 /** One train in a plan or a change list; a change names only what is different. */
 export interface RawTrain {
   id: string;
@@ -326,6 +338,9 @@ export function joinTrains(plan: RawTrain[], changes: Map<string, RawTrain>): St
     return {
       id: train.id,
       category: train.label?.c ?? '',
+      owner: train.label?.o ?? '',
+      flag: train.label?.f ?? '',
+      planned: planned.has(train.id),
       numbers: [...new Set([...train.numbers, ...(change?.numbers ?? [])])],
       ar,
       dp,
@@ -614,7 +629,8 @@ const askStation = (wanted: string) =>
       .filter((s) => s.eva && s.name),
   );
 
-async function namedStation(name: string): Promise<string | null> {
+/** DB's number for the station it calls `name`, if there is one in Germany. */
+export async function namedStation(name: string): Promise<string | null> {
   for (const candidate of dbStationNames(name)) {
     const same = (await askStation(candidate)).find((s) => nameKey(s.name) === nameKey(candidate));
     if (same && GERMAN.test(same.eva)) return same.eva;
@@ -704,7 +720,8 @@ export function usualTimes(time: string, now: Date): [string, string] {
 
 /** What DB says of one stop of a train: how it runs, or only where it usually does. */
 export type Sighting =
-  { kind: 'live'; train: StationTrain; event: StationEvent } | { kind: 'usual'; platform: string };
+  | { kind: 'live'; eva: string; train: StationTrain; event: StationEvent }
+  | { kind: 'usual'; platform: string };
 
 /** One train at one station, or null if DB cannot say. */
 export async function lookUpTrain(
@@ -730,7 +747,7 @@ export async function lookUpTrain(
           want,
         );
       }
-      if (train) return { kind: 'live', train, event: train[side]! };
+      if (train) return { kind: 'live', eva, train, event: train[side]! };
     } catch {
       if (+wanted.at - Date.now() < PUBLISHED_MS) continue;
       for (const time of usualTimes(want.time, new Date())) {
