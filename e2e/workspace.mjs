@@ -1453,6 +1453,18 @@ async function run(page) {
     check(!(await chrome(page)).hidden, 'and Enter brings it back');
   });
 
+  await testCase('Plan clears a line opened from a station', async () => {
+    await goto(page, BERLIN, '?tab=explore', DESKTOP);
+    await openStationFromSearch(page);
+    const lines = page.locator('#station-lines');
+    if (await lines.isVisible()) await lines.click();
+    await page.locator('#detail .pop-lines [data-line]').first().click();
+    await page.waitForSelector('#detail .pop-actions', { state: 'hidden' });
+    await page.click('.open-plan');
+    check(await shown(page, '#sidebar .plan-form'), 'Plan shows the form');
+    check(!(await shown(page, '#detail')), 'the previous station stays closed');
+  });
+
   await testCase('the rail edge resizes, collapses and remembers its width', async () => {
     await goto(page, BERLIN, '?tab=plan', DESKTOP);
     eq(await railWidth(page), 288, 'the Plan card starts at its compact default width');

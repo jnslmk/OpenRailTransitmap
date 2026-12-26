@@ -4309,6 +4309,8 @@ async function main() {
     onTab: (tab: Tab) => {
       // The drawn journey survives the switch - see routeOpacity() - so this
       // only has to repaint the network at the volume the new tab wants.
+      // A line's Back action can reopen its station. Plan needs the whole slot.
+      if (tab === 'plan' && (shownStation || shownClosure || state.selected)) select(null);
       setTab(tab);
       applySelection();
       persist();

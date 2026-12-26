@@ -1248,9 +1248,8 @@ function buildSidebar() {
 
   function enterPlan() {
     closeSearchResults();
-    if (inspectorClose) inspectorClose();
-    if (opts.state.chrome === 'peek' || opts.state.chrome === 'hidden') opts.onSheetMode('full');
     if (opts.state.tab !== 'plan') opts.onTab('plan');
+    if (opts.state.chrome === 'peek' || opts.state.chrome === 'hidden') opts.onSheetMode('full');
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     const fields = planRoot?.querySelectorAll<HTMLInputElement>('.plan-field input');
     const bothSet = Boolean(opts.state.plan.from && opts.state.plan.to);
