@@ -609,7 +609,7 @@ test('plan requests minTransferTime=4 and numItineraries=10', async (t) => {
   assert.equal(params.get('numItineraries'), '10');
 });
 
-test('arrive-by adds a safer alternative when the latest journey has no transfer slack', async (t) => {
+test('arrive-by recommends the safer Bremen connection when the latest journey has no transfer slack', async (t) => {
   const time = (hhmm: string) => `2026-12-27T${hhmm}:00+01:00`;
   const connection = (departure: string, line: string, bremen: string, walkMinutes: number) => ({
     startTime: time(departure),
@@ -634,6 +634,20 @@ test('arrive-by adds a safer alternative when the latest journey has no transfer
   const early = routeResponse('Early').itineraries[0];
   const tight = connection('10:11', 'RS3', '11:28', 5);
   const buffered = connection('10:00', 'RE1', '11:05', 8);
+  const ice = {
+    ...routeResponse('ICE 616').itineraries[0],
+    startTime: time('10:00'),
+    endTime: time('12:34'),
+    transfers: 0,
+    legs: [
+      {
+        mode: 'HIGHSPEED_RAIL',
+        routeShortName: 'ICE 616',
+        from: { departure: time('10:00') },
+        to: { arrival: time('12:34') },
+      },
+    ],
+  };
   const minima: string[] = [];
   const timeout = new AbortController();
   t.mock.method(AbortSignal, 'timeout', () => timeout.signal);
@@ -660,7 +674,7 @@ test('arrive-by adds a safer alternative when the latest journey has no transfer
     }
     return Promise.resolve(
       Response.json({
-        itineraries: [early, tight],
+        itineraries: [early, ice, tight],
         previousPageCursor: 'earlier',
         nextPageCursor: 'later',
       }),
@@ -676,20 +690,21 @@ test('arrive-by adds a safer alternative when the latest journey has no transfer
   const lines = (itineraries: Itinerary[]) => itineraries.map((i) => i.legs[0].line);
   const result = await plan(q, signal, true);
   assert.deepEqual(minima, ['4', '8']);
-  assert.deepEqual(lines(result.itineraries), ['Early', 'RE1', 'RS3']);
+  assert.deepEqual(lines(result.itineraries), ['RE1', 'Early', 'ICE 616', 'RS3']);
   assert.equal(result.earlierCursor, 'earlier');
   assert.equal(result.laterCursor, 'later');
 
-  await plan(q, signal);
+  assert.deepEqual(lines((await plan(q, signal)).itineraries), lines(result.itineraries));
   assert.deepEqual(minima, ['4', '8'], 'the cache includes the additional journey');
   assert.deepEqual(lines((await plan({ ...q, pageCursor: 'earlier' }, signal)).itineraries), [
     'Early',
+    'ICE 616',
     'RS3',
   ]);
   assert.deepEqual(minima, ['4', '8', '4']);
 
   stallSupplemental = true;
-  assert.deepEqual(lines((await plan(q, signal, true)).itineraries), ['Early', 'RS3']);
+  assert.deepEqual(lines((await plan(q, signal, true)).itineraries), ['ICE 616', 'Early', 'RS3']);
   assert.deepEqual(minima, ['4', '8', '4', '4', '8']);
 });
 

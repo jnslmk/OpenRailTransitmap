@@ -943,6 +943,39 @@ function hasTightTransfer(itinerary: Itinerary): boolean {
   return false;
 }
 
+// A much earlier departure can be useful, but should not lead the first page.
+const ARRIVE_BY_DEPARTURE_WINDOW_MS = 15 * 60_000;
+
+/** Promote one practical arrival while keeping the other journeys in time order. */
+function recommendArrival(itineraries: Itinerary[], deadline: Date): void {
+  const onTime = itineraries.filter(
+    (itinerary) =>
+      !itinerary.direct &&
+      itinerary.end <= deadline &&
+      !itinerary.legs.some((leg) => leg.cancelled),
+  );
+  const latest = onTime.at(-1);
+  if (!latest) return;
+
+  const earliest = latest.start.getTime() - ARRIVE_BY_DEPARTURE_WINDOW_MS;
+  const nearby = onTime.filter((itinerary) => itinerary.start.getTime() >= earliest);
+  const sameTicket = isDeutschlandTicketEligible(latest);
+  const recommended =
+    nearby
+      .filter((itinerary) => !hasTightTransfer(itinerary))
+      .sort(
+        (a, b) =>
+          (sameTicket
+            ? Number(isDeutschlandTicketEligible(b)) - Number(isDeutschlandTicketEligible(a))
+            : 0) ||
+          a.transfers - b.transfers ||
+          b.start.getTime() - a.start.getTime() ||
+          a.end.getTime() - b.end.getTime(),
+      )[0] ?? latest;
+  itineraries.splice(itineraries.indexOf(recommended), 1);
+  itineraries.unshift(recommended);
+}
+
 /**
  * An earlier departure to catch the same onward train can be absent from an
  * arrive-by page when MOTIS finds a later departure with a fragile change.
@@ -1069,6 +1102,7 @@ export async function plan(
     queryTime: q.time,
     fetchedAt: new Date(completedAt),
   };
+  if (q.arriveBy && !q.pageCursor) recommendArrival(result.itineraries, q.time);
 
   planCache.set(key, { result, completedAt });
   if (planCache.size > PLAN_CACHE_MAX) {
