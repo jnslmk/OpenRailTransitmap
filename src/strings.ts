@@ -1017,7 +1017,7 @@ const STRINGS: Strings = {
   buildStamp: (commit, when) => (when ? `Build ${commit}, ${when}` : `Build ${commit}`),
 
   tabPlan: 'Plan',
-  planBack: 'Back to search',
+  planBack: 'Explore map',
   planFrom: 'From',
   planTo: 'To',
   planSwap: 'Swap origin and destination',

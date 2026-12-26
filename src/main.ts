@@ -2051,7 +2051,7 @@ async function main() {
     const obstacles: Box[] = [];
     const route: Box[] = [];
     for (const node of document.querySelectorAll(
-      '.map-tools > *, .maplibregl-ctrl-group, .map-credits',
+      '.map-tools > *, .maplibregl-ctrl-group, .map-credits, #sidebar, #detail.open',
     )) {
       const r = node.getBoundingClientRect();
       if (r.width && r.height)
@@ -2478,11 +2478,26 @@ async function main() {
         controlInset = Math.max(controlInset, mapRect.right - rect.left);
     }
     const pad = Math.min(64, mapRect.height / 5, mapRect.width / 5);
+    // Only the visible card that overlaps the canvas consumes camera space.
+    const leftInset = Math.max(
+      0,
+      ...Array.from(
+        document.querySelectorAll<HTMLElement>(
+          'body.tab-plan #sidebar, body.tab-plan #detail.open',
+        ),
+      )
+        .filter((panel) => panel.getClientRects().length)
+        .map((panel) => panel.getBoundingClientRect())
+        .filter((rect) => rect.top < mapRect.bottom && rect.left < mapRect.right)
+        .map((rect) => rect.right - mapRect.left),
+    );
+    const back = document.querySelector<HTMLElement>('.plan-back')?.getBoundingClientRect();
+    const topInset = back?.height ? Math.max(0, back.bottom - mapRect.top) : 0;
     map.fitBounds(bounds, {
       padding: {
-        top: pad,
+        top: Math.min(mapRect.height / 2, Math.max(pad, topInset + 8)),
         bottom: Math.min(48, pad),
-        left: pad,
+        left: leftInset + pad,
         right: Math.max(
           pad + controlInset,
           window.matchMedia('(max-width: 820px)').matches ? 64 : 48,
@@ -4076,15 +4091,13 @@ async function main() {
    * Hand a station to the planner as one end of a journey.
    *
    * The reader has asked to plan, so when this returns the planner has to be
-   * usable. Phones and compact desktop share one workspace/evidence slot, so
-   * the station panel gives it up; wide desktop keeps the two side by side and
-   * the evidence stays where it is. The size is settled after `select(null)`
-   * because that also resolves what a Back would put the sheet back to, and this
-   * request outranks it: a folded or map-only sheet comes back to working size,
+   * usable. The station gives up the shared workspace slot before the planner
+   * opens. Closing it restores the prior sheet size, then this explicit action
+   * unfolds peek or map-only to working size,
    * while `expanded` is left alone because it is already readable.
    */
   function planFromPlace(place: Place, dir: 'from' | 'to') {
-    if (window.matchMedia('(max-width: 1199px)').matches) select(null);
+    select(null);
     setTab('plan');
     if (state.chrome === 'hidden' || state.chrome === 'peek') setChrome('full');
     setPlannerPlace(dir, place);

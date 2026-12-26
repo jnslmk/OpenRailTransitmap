@@ -96,9 +96,9 @@ async function goto(page, hash, query = '', viewport = DESKTOP) {
 /** Drag the rail's edge to `x`, the only way to resize or collapse it. */
 async function dragRail(page, x) {
   const grip = await page.locator('.rail-resizer').boundingBox();
-  // The handle keeps the offset it was grabbed at, so travel is measured from
-  // the edge itself (the map's left side) rather than from the handle.
-  const edge = (await page.locator('#map').boundingBox()).x;
+  // The handle keeps its grab offset. Its value is the rail width, even
+  // when the map extends underneath the floating card.
+  const edge = Number(await page.locator('.rail-resizer').getAttribute('aria-valuenow'));
   const from = grip.x + grip.width / 2;
   await page.mouse.move(from, grip.y + grip.height / 2);
   await page.mouse.down();
@@ -1456,6 +1456,13 @@ async function run(page) {
   await testCase('the rail edge resizes, collapses and remembers its width', async () => {
     await goto(page, BERLIN, '?tab=plan', DESKTOP);
     eq(await railWidth(page), 320, 'the rail starts at its default width');
+    eq(
+      (await page.locator('#map').boundingBox()).width,
+      DESKTOP.width,
+      'Plan uses the full map width',
+    );
+    check(!(await shown(page, '.map-search')), 'Explore search is hidden in Plan');
+    check(await shown(page, '.plan-back'), 'Explore map remains available');
     await dragRail(page, 440);
     eq(await railWidth(page), 440, 'a drag sets the width');
     await dragRail(page, 1000);

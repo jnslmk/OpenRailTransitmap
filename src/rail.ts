@@ -88,12 +88,13 @@ export function mountRail(
     const left = app.getBoundingClientRect().left;
     const panel = panels.find((p) => {
       const box = p.getBoundingClientRect();
-      return box.width > 0 && box.left === left;
+      return box.width > 0 && (document.body.classList.contains('tab-plan') || box.left === left);
     });
     return panel ? Math.round(panel.getBoundingClientRect().width) : 0;
   }
 
   function maxWidth(): number {
+    if (document.body.classList.contains('tab-plan')) return railMax(app.clientWidth);
     const detail = document.getElementById('detail');
     const box = detail?.getBoundingClientRect();
     const beside = box && box.left > app.getBoundingClientRect().left ? box.width : 0;

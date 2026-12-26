@@ -9,6 +9,8 @@
   --sheet-h: calc(var(--app-height, 100dvh) * 0.46);
   /* Floating search bar and collapsed phone legend share one top-row height. */
   --map-bar-h: 48px;
+  --map-surface-radius: 10px;
+  --map-surface-shadow: 0 1px 5px #18232824;
 }
 
 html,
@@ -23,10 +25,7 @@ body {
   caret-color: var(--accent);
 }
 
-/* Full-screen map by default in Explore; Plan opens the left rail and a
-   selection adds the right inspector on wide desktop. `--app-height` follows
-   the visual viewport so an open keyboard shrinks the workspace instead of
-   scrolling it. */
+/* The visual viewport keeps the workspace above an open keyboard. */
 #app {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -356,9 +355,6 @@ details.filter-disclosure[open] {
   details.filter-disclosure {
     top: 68px;
     bottom: auto;
-  }
-  .map-tools:has(> .map-search[hidden]) > details.filter-disclosure:not([open]) {
-    top: 10px;
   }
   details.filter-disclosure[open] {
     position: fixed;
@@ -1215,23 +1211,13 @@ h2 {
 #detail.open {
   display: flex;
 }
-/* Only wide desktop has room for Plan, map and evidence together. In Explore,
-   the right inspector sits directly beside the full-width map. */
+/* Wide Explore docks evidence beside the map. */
 @media (min-width: 1200px) {
   body:not(.chrome-hidden):not(.tab-plan) #app:has(#detail.open) {
     grid-template-columns: minmax(0, 1fr) var(--detail-w);
   }
   body:not(.chrome-hidden):not(.tab-plan) #detail {
     grid-column: 2;
-  }
-  body.tab-plan:not(.chrome-hidden) #app:has(#detail.open) {
-    grid-template-columns:
-      clamp(260px, var(--sidebar-w), calc(100vw - var(--detail-w) - 360px))
-      minmax(0, 1fr)
-      var(--detail-w);
-  }
-  body.tab-plan:not(.chrome-hidden) #detail {
-    grid-column: 3;
   }
 }
 
@@ -2934,30 +2920,31 @@ body.chrome-hidden .map-tools {
   min-width: 0;
 }
 .plan-back {
-  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 36px;
-  padding: 6px 10px 6px 6px;
+  min-height: var(--target-touch);
+  margin: 10px;
+  padding: 6px 12px 6px 8px;
+  pointer-events: auto;
   border: 1px solid var(--grey);
-  border-radius: var(--radius-sm);
+  border-radius: var(--map-surface-radius);
+  box-shadow: var(--map-surface-shadow);
   background: var(--panel);
   color: var(--accent);
   font: inherit;
-  font-size: var(--text-control);
   font-weight: 500;
   cursor: pointer;
 }
 .plan-back:hover {
-  border-color: var(--accent);
-  background: var(--ground);
+  background: var(--field-tint);
 }
-@media (pointer: coarse) {
-  .plan-back {
-    min-height: var(--target-touch);
-  }
+
+body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
+  border-radius: var(--map-surface-radius);
+  box-shadow: var(--map-surface-shadow);
 }
+
 .plan-form {
   display: flex;
   flex-direction: column;
@@ -3399,6 +3386,8 @@ body.chrome-hidden .map-tools {
 .plan-at .select {
   min-width: 0;
   padding-inline: 5px;
+  border-color: transparent;
+  background-color: var(--field-tint);
   font-size: 13px;
 }
 .plan-preset {
@@ -3463,8 +3452,9 @@ body.chrome-hidden .map-tools {
 .plan-chip,
 .plan-bike-disclosure > summary {
   padding: 3px 6px;
-  border: 1px solid var(--grey);
+  border: 1px solid transparent;
   border-radius: 999px;
+  background: var(--field-tint);
 }
 .plan-chip {
   display: inline-flex;
@@ -5694,4 +5684,39 @@ body:not(.chrome-hidden)
 .itin-wrap.linked {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
+}
+
+/* The desktop Plan card shares the map canvas. The grid still sizes the
+   separator, so keyboard resizing and map-only collapse use the same rail. */
+@media (min-width: 821px) and (min-height: 501px), (min-width: 961px) {
+  body.tab-plan:not(.chrome-hidden) #app :is(#map, .map-tools) {
+    grid-column: 1 / -1;
+  }
+  body.tab-plan:not(.chrome-hidden) :is(#sidebar, #detail) {
+    grid-column: 1;
+    z-index: 4;
+    position: relative;
+    left: 10px;
+    margin-block: 64px 12px;
+    background: var(--panel);
+    border: 1px solid var(--grey);
+    border-radius: 12px;
+    box-shadow: var(--map-surface-shadow);
+  }
+  body.tab-plan:not(.chrome-hidden) #app:has(#detail.open) #sidebar {
+    display: none;
+  }
+  body.tab-plan:not(.chrome-hidden) .rail-resizer {
+    margin-block: 64px 12px;
+    margin-right: -10px;
+  }
+  body.tab-plan .inspector-back {
+    display: inline-flex;
+  }
+  body.tab-plan .inspector-head .close {
+    display: none;
+  }
+  body.tab-plan .filter-disclosure {
+    left: calc(var(--rail-w) + 20px);
+  }
 }

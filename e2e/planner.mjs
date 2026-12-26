@@ -736,14 +736,12 @@ async function journeyLegibility(page) {
                 })
                 .map((feature) => feature.properties.label);
             const controls = [
-              ...map
-                .getContainer()
-                .querySelectorAll(
-                  '.maplibregl-ctrl-top-right .maplibregl-ctrl-group, .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group',
-                ),
+              ...document.querySelectorAll(
+                '.maplibregl-ctrl-top-right .maplibregl-ctrl-group, .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group, .plan-back, #sidebar',
+              ),
             ].flatMap((control) => {
               const bounds = control.getBoundingClientRect();
-              return bounds.width
+              return bounds.width && bounds.top < rect.bottom && bounds.right > rect.left
                 ? labelsIn([
                     [bounds.left - rect.left, bounds.top - rect.top],
                     [bounds.right - rect.left, bounds.bottom - rect.top],
@@ -794,7 +792,7 @@ async function journeyLegibility(page) {
           eq(
             labelSafety.controls.join(','),
             '',
-            'journey labels do not intersect map control rail',
+            'journey labels clear the planner and map controls',
           );
           eq(labelSafety.edges.join(','), '', 'journey labels do not intersect map edges');
           await page.screenshot({ path: `${SCREENSHOTS}/${surface}-overview.png` });
