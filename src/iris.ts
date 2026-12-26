@@ -220,10 +220,10 @@ interface RawEvent {
   messages: Attributes[];
 }
 
-/** What DB's id of a train at a stop says: the run, when it sets off, and the stop's place on it. */
-export function runOf(id: string): { run: string; start: string; stop: number } | null {
-  const parts = /^(.+-(\d{10}))-(\d+)$/.exec(id);
-  return parts && { run: parts[1], start: parts[2], stop: Number(parts[3]) };
+/** What DB's id of a train at a stop says: the run, and when it sets off. */
+export function runOf(id: string): { run: string; start: string } | null {
+  const parts = /^(.+-(\d{10}))-\d+$/.exec(id);
+  return parts && { run: parts[1], start: parts[2] };
 }
 
 /** One train in a plan or a change list; a change names only what is different. */

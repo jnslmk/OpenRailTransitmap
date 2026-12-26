@@ -25,6 +25,7 @@ import {
 } from './iris.ts';
 import {
   LATE_MINUTES,
+  LEAD_RANGE,
   lateLineKey,
   predictLate,
   type LateCategory,
@@ -46,8 +47,6 @@ export interface DelayEstimate {
 
 /** From this chance on, 84 of 100 warnings that went beyond DB's came true. */
 const WARN_FROM = 0.8;
-/** The model knows this far ahead, in minutes. */
-const LEAD = { min: 5, max: 60 };
 /**
  * A train's delay is learned by its departure. Where it waits no longer than this, it arrives
  * as late as it leaves, give or take a minute; after a longer wait it may have made up time.
@@ -169,7 +168,7 @@ export function incomingTrain(
   train: StationTrain,
   trains: readonly StationTrain[],
   now: Date,
-): LateInput['incoming'] {
+): { other: StationTrain; delay: number; gap: number; arrived: boolean } | undefined {
   const run = runOf(train.id)?.run;
   const own = trains.find((other) => runOf(other.id)?.run === run);
   const leaves = own?.dp?.planned && dbInstant(own.dp.planned, now);
@@ -197,8 +196,7 @@ export function incomingTrain(
   const call = callOf(last.other, now);
   const delay = call && delayOf(call);
   if (taken || !call?.expected || delay === null) return undefined;
-  const arrived = call.expected <= now;
-  return { delay, gap: last.gap, arrived, ...(arrived && { seen: delay }) };
+  return { other: last.other, delay, gap: last.gap, arrived: call.expected <= now };
 }
 
 // --- asking for the feeds ----------------------------------------------------
@@ -249,29 +247,27 @@ export function lastStop(
 
 export type LiveSighting = Extract<Sighting, { kind: 'live' }>;
 
-/** Where a train was last seen or, if it has not set off, the train it is formed from. */
-export async function whereaboutsOf({ eva, train }: LiveSighting, now: Date): Promise<Whereabouts> {
+/** Where a train on its way to a station was last seen, and how late it was there. */
+async function lastSeen(
+  train: StationTrain,
+  now: Date,
+): Promise<{ planned: Date; delay: number } | null> {
   const run = runOf(train.id);
   const setsOff = dbInstant(run?.start ?? '', now);
   const call = callOf(train, now);
-  if (!run || !setsOff || !call) return {};
-  const path = train.ar?.path ?? [];
-
-  if (setsOff > now) {
-    const start = path.length ? await namedStation(path[0]) : eva;
-    if (!start) return {};
-    const trains = await trainsBetween(start, new Date(+setsOff - TURN.max * MINUTE), setsOff);
-    return { incoming: incomingTrain(train, trains, now) };
-  }
-
+  if (!run || !setsOff || !call) return null;
   const late = delayOf(call) ?? 0;
   let asked: string | null = null;
   for (const goneFor of GONE_FOR) {
-    const stop = lastStop(path, { setsOff, planned: call.planned, late, goneFor }, now);
+    const where = { setsOff, planned: call.planned, late, goneFor };
+    const stop = lastStop(train.ar?.path ?? [], where, now);
     // Asked already, and it was not there.
     if (!stop || stop.name === asked) break;
     asked = stop.name;
-    const there = await namedStation(stop.name);
+    const there = await namedStation(stop.name).catch((err: unknown) => {
+      quiet(err);
+      return null;
+    });
     if (!there) continue;
     const find = async (from: number, to: number) =>
       (await trainsBetween(there, ago(stop.planned, -from), ago(stop.planned, -to))).find(
@@ -280,9 +276,30 @@ export async function whereaboutsOf({ eva, train }: LiveSighting, now: Date): Pr
     // Its time there is a guess, and may be in the hour before or after.
     const other = (await find(0, 0)) ?? (await find(-20, 20));
     const seen = other && delayGone(other, now);
-    if (seen) return { seen };
+    if (seen) return seen;
   }
-  return {};
+  return null;
+}
+
+/** Where a train was last seen or, if it has not set off, the train it is formed from. */
+export async function whereaboutsOf({ eva, train }: LiveSighting, now: Date): Promise<Whereabouts> {
+  const setsOff = dbInstant(runOf(train.id)?.start ?? '', now);
+  if (!setsOff) return {};
+  const path = train.ar?.path ?? [];
+
+  if (setsOff > now) {
+    const start = path.length ? await namedStation(path[0]) : eva;
+    if (!start) return {};
+    const trains = await trainsBetween(start, new Date(+setsOff - TURN.max * MINUTE), setsOff);
+    const incoming = incomingTrain(train, trains, now);
+    if (!incoming) return {};
+    const { other, ...known } = incoming;
+    // In training, a train still on its way counts with its delay so far, not as punctual.
+    const seen = known.arrived ? known.delay : (await lastSeen(other, now))?.delay;
+    return { incoming: { ...known, ...(seen !== undefined && { seen }) } };
+  }
+  const seen = await lastSeen(train, now);
+  return seen ? { seen } : {};
 }
 
 /** The model's inputs for a train at the station it was sighted at. */
@@ -310,17 +327,19 @@ function loadModel(): Promise<LateModel> {
 
 const inRange = (at: Date | null, now: Date) => {
   const lead = at ? minutesBetween(now, at) : NaN;
-  return lead >= LEAD.min && lead <= LEAD.max;
+  return lead >= LEAD_RANGE[0] && lead <= LEAD_RANGE[1];
 };
 
 async function estimateAt(
   sighting: LiveSighting,
   side: Side,
+  scheduled: Date,
   whereabouts: Whereabouts,
   now: Date,
 ): Promise<DelayEstimate | null> {
   const { train, event } = sighting;
-  if (event.cancelled) return null;
+  const planned = dbInstant(event.planned ?? '', now);
+  if (event.cancelled || !planned) return null;
   if (side === 'ar' && event.planned && train.dp?.planned) {
     const [comes, goes] = [event.planned, train.dp.planned].map((time) => dbInstant(time, now));
     if (!comes || !goes || minutesBetween(comes, goes) > LONGEST_STOP) return null;
@@ -328,9 +347,11 @@ async function estimateAt(
   const input = await inputAt(sighting, whereabouts, now);
   const said = input && predictLate(await loadModel(), input);
   if (!said) return null;
+  // The model counts from DB's plan, the rider from the time on show, which can be minutes apart.
+  const apart = minutesBetween(scheduled, planned);
   return {
-    minutes: Math.max(0, Math.round(said.expected)),
-    warn: said.chance >= WARN_FROM && (input.shown ?? 0) < LATE_MINUTES,
+    minutes: Math.max(0, Math.round(said.expected + apart)),
+    warn: said.chance >= WARN_FROM && apart >= 0 && (input.shown ?? 0) + apart < LATE_MINUTES,
   };
 }
 
@@ -368,7 +389,7 @@ async function estimateLeg(leg: Leg, sides: readonly Side[], now: Date): Promise
   const found = await Promise.all(
     known.map(async ({ side, sighting }) => [
       side,
-      await estimateAt(sighting, side, whereabouts, now),
+      await estimateAt(sighting, side, planned(side)!, whereabouts, now),
     ]),
   );
   note(Object.fromEntries(found) as Partial<Record<Side, DelayEstimate | null>>);
@@ -412,7 +433,7 @@ export function estimateLater(itinerary: Itinerary, now: Date): boolean {
     !!next?.dbLive?.from &&
     !next.cancelled &&
     COVERED_MODES.has(next.mode) &&
-    minutesBetween(now, next.from.scheduled!) > LEAD.max
+    minutesBetween(now, next.from.scheduled!) > LEAD_RANGE[1]
   );
 }
 

@@ -3546,18 +3546,27 @@ function estimateOpen(): void {
   const at = estimatedAt.get(itinerary);
   if (at !== undefined && (canRefresh(itinerary, now) || +now - at < ESTIMATES_LAST)) return;
   estimatedAt.set(itinerary, +now);
+  const had = itinerary.legs.some((leg) => leg.estimate);
   void estimateDelays([itinerary], 'all', now).then((found) => {
-    if (found && result?.itineraries.includes(itinerary)) showEstimates();
+    // Also where none is left, so that the old ones go.
+    if ((found || had) && result?.itineraries.includes(itinerary)) showEstimates();
   });
 }
 
-/** The estimates of a journey about to be shown with newer times, if they come soon. */
+/** The estimates of a journey about to be shown with newer times: with them, or late. */
 async function estimateNext(next: Itinerary): Promise<void> {
   estimatedAt.set(next, Date.now());
   const patience = new Promise<false>((resolve) =>
     window.setTimeout(() => resolve(false), ESTIMATE_PATIENCE),
   );
-  if (await Promise.race([estimateDelays([next], 'all'), patience])) host.onEstimatesUsed();
+  const coming = estimateDelays([next], 'all');
+  if (await Promise.race([coming.then(() => true), patience])) {
+    if (await coming) host.onEstimatesUsed();
+    return;
+  }
+  void coming.then((found) => {
+    if (found && result?.itineraries.includes(next)) showEstimates();
+  });
 }
 
 /** Put newer times in a journey's place in the list; false if it is gone from there. */

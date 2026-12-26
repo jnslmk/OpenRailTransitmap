@@ -111,7 +111,8 @@ export interface LatePrediction {
 }
 
 export const LATE_MINUTES = 5;
-const LEAD_RANGE = [5, 60] as const;
+/** The model knows this far ahead, in minutes. */
+export const LEAD_RANGE = [5, 60] as const;
 
 const DAYS: readonly LateDay[] = ['weekday', 'saturday', 'sunday'];
 

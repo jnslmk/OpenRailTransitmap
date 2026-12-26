@@ -154,7 +154,6 @@ describe('reading the feed', () => {
     assert.deepEqual(runOf('-7342652457950091174-2612250052-12'), {
       run: '-7342652457950091174-2612250052',
       start: '2612250052',
-      stop: 12,
     });
     assert.equal(runOf('x-1'), null);
   });

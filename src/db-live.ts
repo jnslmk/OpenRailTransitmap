@@ -72,7 +72,7 @@ const isLate = (scheduled: Date | null, actual: Date | null) =>
 
 // --- journeys ----------------------------------------------------------------
 
-export type Ends = Record<Side, Sighting | null>;
+type Ends = Record<Side, Sighting | null>;
 
 /** What DB says of a service where it is boarded and where it is left. */
 export async function sightLeg(leg: Leg): Promise<Ends | null> {

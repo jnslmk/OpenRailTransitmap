@@ -178,14 +178,15 @@ describe('the train it is formed from', () => {
   });
   const incoming = (others: Stop[], changes = '') => {
     const all = trains([START, ...others], changes);
-    return incomingTrain(all[0], all, NOW);
+    const { other, ...known } = incomingTrain(all[0], all, NOW) ?? {};
+    return other && known;
   };
 
   it('is the last to end at its platform, of any line', () => {
     const [before, last] = [ends('2', '17:35'), ends('3', '18:15', { line: 'RB7' })];
     const changes = now(before, { ar: '17:36' }) + now(last, { ar: '18:24' });
     assert.deepEqual(incoming([before, last], changes), { delay: 9, gap: 15, arrived: false });
-    assert.deepEqual(incoming([before], changes), { delay: 1, gap: 55, arrived: true, seen: 1 });
+    assert.deepEqual(incoming([before], changes), { delay: 1, gap: 55, arrived: true });
   });
 
   it('is none of another operator, platform or time', () => {
@@ -425,6 +426,48 @@ describe('estimating a journey', () => {
     const unseen = answer({ eva: base + 2, lead: 20, shown: null, ride: 50 });
     assert.notEqual(Math.round(want.expected), Math.round(unseen.expected));
     assert.equal(it.legs[0].estimate!.from!.minutes, Math.round(want.expected));
+  });
+
+  it('knows how late the train it is formed from has been so far', async (context) => {
+    // Eight minutes late when it left Bmitte, and still on its way.
+    const last = { run: '9', from: '17:30' };
+    const middle: Stop = {
+      ...last,
+      stop: 2,
+      ar: { at: '17:50', path: 'Astadt' },
+      dp: { at: '17:50', path: 'Cdorf' },
+    };
+    const ends: Stop = { ...last, stop: 3, ar: { at: '18:08', path: 'Astadt|Bmitte' } };
+    const starts: Stop = { run: '1', from: '18:15', dp: { at: '18:15', path: 'Dstadt' } };
+    serve(context, {
+      B: { plan: [middle], changes: now(middle, { ar: '17:58', dp: '17:58' }) },
+      C: { plan: [ends, starts], changes: now(ends, { ar: '18:16' }) },
+    });
+    const it = journey(ride(['C', '18:15'], ['D', '18:45']));
+    await estimateDelays([it], 'ends');
+    const formed = (seen?: number) =>
+      answer({
+        eva: base + 2,
+        lead: 15,
+        shown: null,
+        ride: 0,
+        incoming: { delay: 8, gap: 7, arrived: false, seen },
+      });
+    assert.notEqual(Math.round(formed(8).expected), Math.round(formed().expected));
+    assert.equal(it.legs[0].estimate!.from!.minutes, Math.round(formed(8).expected));
+  });
+
+  it('counts from the time on show where DB plans the train for another minute', async (context) => {
+    serve(context, { ...FEED, B: WAS_LATE, C: { plan: [NEAR] } });
+    const at07 = journey(ride(['C', '18:07'], ['D', '18:45']));
+    const at05 = journey(ride(['C', '18:05'], ['D', '18:45']));
+    const at09 = journey(ride(['C', '18:09'], ['D', '18:45']));
+    await estimateDelays([at07, at05, at09], 'ends');
+    const [same, before, after] = [at07, at05, at09].map((it) => it.legs[0].estimate!.from!);
+    assert.equal(before.minutes, same.minutes + 2);
+    assert.equal(after.minutes, same.minutes - 2);
+    // Sure of five minutes after DB's plan is not sure of five after a later one.
+    assert.deepEqual([same.warn, before.warn, after.warn], [true, true, false]);
   });
 
   it('asks only what a row shows for a list, and every end for an open journey', async (context) => {
