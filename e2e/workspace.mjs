@@ -1455,7 +1455,7 @@ async function run(page) {
 
   await testCase('the rail edge resizes, collapses and remembers its width', async () => {
     await goto(page, BERLIN, '?tab=plan', DESKTOP);
-    eq(await railWidth(page), 320, 'the rail starts at its default width');
+    eq(await railWidth(page), 288, 'the Plan card starts at its compact default width');
     eq(
       (await page.locator('#map').boundingBox()).width,
       DESKTOP.width,
@@ -1463,6 +1463,10 @@ async function run(page) {
     );
     check(!(await shown(page, '.map-search')), 'Explore search is hidden in Plan');
     check(await shown(page, '.plan-back'), 'Explore map remains available');
+    const card = await page.locator('#sidebar').boundingBox();
+    const grip = await page.locator('.rail-resizer').boundingBox();
+    check(card.height < DESKTOP.height - card.y - 12, 'the empty form uses its content height');
+    check(Math.abs(grip.height - card.height) < 1, 'the resize grip tracks the card height');
     await dragRail(page, 440);
     eq(await railWidth(page), 440, 'a drag sets the width');
     await dragRail(page, 1000);
@@ -1495,6 +1499,15 @@ async function run(page) {
     eq(await railWidth(page), 424, 'it fits a compact desktop');
     await dragRail(page, 700);
     eq(await railWidth(page), 461, 'where the map keeps 360px');
+    const layers = page.locator('details.filter-disclosure');
+    const closed = await layers.boundingBox();
+    const back = await page.locator('.plan-back').boundingBox();
+    eq(closed.y, back.y, 'Map layers aligns with Explore map');
+    await openFilters(page);
+    const opened = await layers.boundingBox();
+    const resized = await page.locator('#sidebar').boundingBox();
+    eq(opened.x + opened.width, closed.x + closed.width, 'the right edge stays anchored');
+    check(opened.x > resized.x + resized.width, 'Map layers clears the resized planner');
     await page.evaluate(() => localStorage.clear());
   });
 

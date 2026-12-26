@@ -718,7 +718,7 @@ const STRINGS: Strings = {
   panelPeek: 'Map controls',
   sheetPlan: 'Journey planner',
   back: 'Back',
-  filters: 'Layers & legend',
+  filters: 'Map layers',
   allFilters: 'All modes & operators, works on',
   modesOff: (names) => `${names} off`,
   operatorsOff: (n) => `${n} operator${n === 1 ? '' : 's'} off`,

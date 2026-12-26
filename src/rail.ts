@@ -74,6 +74,13 @@ export function mountRail(
   const panels = [...app.querySelectorAll<HTMLElement>('#sidebar, #detail')];
   const root = document.documentElement.style;
 
+  // The floating card grows with its contents. Keep the handle on its edge.
+  const panelSize = new ResizeObserver(() => {
+    const height = Math.max(...panels.map((panel) => panel.offsetHeight));
+    handle.style.setProperty('--rail-panel-height', `${height}px`);
+  });
+  for (const panel of panels) panelSize.observe(panel);
+
   /** The width the reader chose, which a narrow window may not have room for. */
   let preferred = readWidth();
 
