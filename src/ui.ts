@@ -1,11 +1,12 @@
 /** Sidebar, legend, filters, search and the line detail panel. */
 
+import { el } from './dom.ts';
 import { isBusMode, MODES, MODE_SPECS, textOn, type Mode } from '../shared/lnvg.ts';
 import { matchingLines, refKey } from './search.ts';
 import { withOperatorAliases } from './logos.ts';
 import { t } from './strings.ts';
 import { icon } from './icons.ts';
-import type { LineRecord, Registry } from './main.ts';
+import { stationToPlace, type LineRecord, type Registry, type StationRecord } from './registry.ts';
 import {
   stationScoreName,
   worstFirst,
@@ -107,23 +108,6 @@ export interface ChromeOptions {
 }
 
 /**
- * A station as both the map's hit test and the search can describe it: what it
- * is called, how to write a link to it, where it is, and the lines that call.
- * Built in main.ts from the tiles, rendered here, so the inspector never has to
- * look a line up in the registry itself.
- */
-export interface StationRecord {
-  id: string;
-  name: string;
-  uicRef: string;
-  stopId: string;
-  at: [number, number];
-  lines: LineRecord[];
-  /** A search result made before the station ids arrived; it cannot be opened as it is. */
-  partial?: boolean;
-}
-
-/**
  * Ordering for the line index.
  *
  * A plain localeCompare on `ref` puts oddities like `661A` and `8358` above
@@ -170,27 +154,6 @@ function compareLines(a: LineRecord, b: LineRecord): number {
     ka[3].localeCompare(kb[3], 'de')
   );
 }
-
-/**
- * Build an element.
- *
- * The third argument is text, never markup. Almost every label in this file
- * comes from a tile or a feed - a station name, an operator name, a line ref,
- * a UIC - and a shared boundary that escapes by default is the only kind that
- * stays escaped as callers change. The two places that genuinely need markup
- * (the legend keys and the footer credits) set `innerHTML` themselves, on
- * strings this file owns.
- */
-const el = <K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  cls?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] => {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text !== undefined) n.textContent = text;
-  return n;
-};
 
 let opts: ChromeOptions;
 
@@ -2024,17 +1987,6 @@ function cancelPlaceSearch() {
   placeSearchTimer = undefined;
   placeSearchAbort?.abort();
   placeSearchAbort = null;
-}
-
-function stationToPlace(st: StationRecord): Place {
-  return {
-    name: st.name,
-    lat: st.at[1],
-    lon: st.at[0],
-    stopId: st.stopId || null,
-    area: '',
-    kind: st.stopId ? 'STOP' : 'PLACE',
-  };
 }
 
 function sameSearchSpot(

@@ -14,6 +14,7 @@
 
 import longDistanceStations from '../data/long-distance-stations.json' with { type: 'json' };
 import type { Itinerary, Leg, LegPlace } from './routing.ts';
+import { punctualityPeriod } from '../shared/punctuality.ts';
 import { journeyView } from './itinerary.ts';
 import {
   stationScoreName,
@@ -119,54 +120,6 @@ export interface JourneyReliability {
   totalTransitLegs: number;
   scoredTransfers: number;
   totalTransfers: number;
-}
-
-// ---------------------------------------------------------------------------
-// Berlin-local temporal helpers
-// ---------------------------------------------------------------------------
-
-const BERLIN_TEMPORAL_FMT = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Berlin',
-  weekday: 'short',
-  hour: '2-digit',
-  hourCycle: 'h23',
-});
-
-const WEEKDAY_INDEX: Record<string, number> = {
-  Mon: 0,
-  Tue: 1,
-  Wed: 2,
-  Thu: 3,
-  Fri: 4,
-  Sat: 5,
-  Sun: 6,
-};
-
-function berlinTemporalParts(date: Date): { hour: number; dow: number } {
-  if (Number.isNaN(date.getTime())) return { hour: 12, dow: 0 };
-  const parts = BERLIN_TEMPORAL_FMT.formatToParts(date);
-  let hour = 0;
-  let dow = 0;
-  for (const part of parts) {
-    if (part.type === 'hour') hour = Number(part.value) % 24;
-    else if (part.type === 'weekday') dow = WEEKDAY_INDEX[part.value] ?? 0;
-  }
-  return { hour, dow };
-}
-
-/** Berlin-local time-of-day band for a timestamp. */
-export function timeOfDayBand(date: Date): TimeOfDayBand {
-  const { hour } = berlinTemporalParts(date);
-  if (hour < 6) return 'night';
-  if (hour < 10) return 'morning';
-  if (hour < 15) return 'midday';
-  if (hour < 20) return 'afternoon';
-  return 'evening';
-}
-
-/** Berlin-local day of week where 0 = Mon, ..., 6 = Sun. */
-export function berlinDayOfWeek(date: Date): number {
-  return berlinTemporalParts(date).dow;
 }
 
 // ---------------------------------------------------------------------------
@@ -776,8 +729,9 @@ export function assessItineraryReliability(
     if (!jLeg.leg.transit || jLeg.number === null) continue;
     const leg = jLeg.leg;
     const depTime = leg.from.scheduled ?? leg.from.actual ?? itinerary.start;
-    const tod = timeOfDayBand(depTime);
-    const dow = berlinDayOfWeek(depTime);
+    const { tod, dow } = Number.isNaN(depTime.getTime())
+      ? { tod: 'midday' as const, dow: 0 }
+      : punctualityPeriod(depTime);
 
     const matched = matchLeg(leg, entries, edges, threshold);
     if (!matched) {
@@ -871,20 +825,17 @@ export function assessItineraryReliability(
     const walkMinutes = change.walkingSeconds > 0 ? change.walkingSeconds / 60 : 1;
     const slackMinutes = Math.max(0, transferMinutes - walkMinutes);
 
+    const transfer = {
+      number: change.number,
+      arrivalLegIndex: change.arrivalIndex,
+      departureLegIndex: change.departureIndex,
+      station: change.label,
+      transferMinutes: round(transferMinutes, 1),
+      walkMinutes: round(walkMinutes, 1),
+      slackMinutes: round(slackMinutes, 1),
+    };
     const arriving = scoredByIndex.get(change.arrivalIndex);
-    if (!arriving) {
-      return {
-        number: change.number,
-        arrivalLegIndex: change.arrivalIndex,
-        departureLegIndex: change.departureIndex,
-        station: change.label,
-        transferMinutes: round(transferMinutes, 1),
-        walkMinutes: round(walkMinutes, 1),
-        slackMinutes: round(slackMinutes, 1),
-        catchProbability: null,
-        risk: 'unknown',
-      };
-    }
+    if (!arriving) return { ...transfer, catchProbability: null, risk: 'unknown' };
 
     // Prefer the arrival station's own punctuality score at the transfer hub when available.
     const { score, toStation } = arriving.matched;
@@ -906,13 +857,7 @@ export function assessItineraryReliability(
       catchProb >= 0.85 ? 'comfortable' : catchProb >= 0.65 ? 'tight' : 'risky';
 
     return {
-      number: change.number,
-      arrivalLegIndex: change.arrivalIndex,
-      departureLegIndex: change.departureIndex,
-      station: change.label,
-      transferMinutes: round(transferMinutes, 1),
-      walkMinutes: round(walkMinutes, 1),
-      slackMinutes: round(slackMinutes, 1),
+      ...transfer,
       catchProbability: catchProb,
       risk,
     };

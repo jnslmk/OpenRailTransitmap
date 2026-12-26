@@ -1,3 +1,4 @@
+import { punctualityPeriod } from '../shared/punctuality.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -5,8 +6,6 @@ import {
   assessItineraryReliability,
   scoresMissing,
   scoresNeeded,
-  timeOfDayBand,
-  berlinDayOfWeek,
   longDistanceStationAt,
 } from './journey-reliability.ts';
 import { reliabilityNotes } from './planner.ts';
@@ -113,18 +112,18 @@ function makePunctuality(
 // Berlin-local temporal helpers
 // ---------------------------------------------------------------------------
 
-test('timeOfDayBand and berlinDayOfWeek respect Europe/Berlin DST and Mon=0..Sun=6', () => {
+test('punctualityPeriod respect Europe/Berlin DST and Mon=0..Sun=6', () => {
   // 2026-01-12 is Monday (CET = UTC+1)
-  assert.equal(timeOfDayBand(new Date('2026-01-12T04:59:00Z')), 'night'); // 05:59 Berlin
-  assert.equal(timeOfDayBand(new Date('2026-01-12T05:00:00Z')), 'morning'); // 06:00 Berlin
-  assert.equal(timeOfDayBand(new Date('2026-01-12T09:00:00Z')), 'midday'); // 10:00 Berlin
-  assert.equal(timeOfDayBand(new Date('2026-01-12T14:00:00Z')), 'afternoon'); // 15:00 Berlin
-  assert.equal(timeOfDayBand(new Date('2026-01-12T19:00:00Z')), 'evening'); // 20:00 Berlin
-  assert.equal(berlinDayOfWeek(new Date('2026-01-12T09:00:00Z')), 0); // Mon
-  assert.equal(berlinDayOfWeek(new Date('2026-01-18T09:00:00Z')), 6); // Sun
+  assert.equal(punctualityPeriod(new Date('2026-01-12T04:59:00Z')).tod, 'night'); // 05:59 Berlin
+  assert.equal(punctualityPeriod(new Date('2026-01-12T05:00:00Z')).tod, 'morning'); // 06:00 Berlin
+  assert.equal(punctualityPeriod(new Date('2026-01-12T09:00:00Z')).tod, 'midday'); // 10:00 Berlin
+  assert.equal(punctualityPeriod(new Date('2026-01-12T14:00:00Z')).tod, 'afternoon'); // 15:00 Berlin
+  assert.equal(punctualityPeriod(new Date('2026-01-12T19:00:00Z')).tod, 'evening'); // 20:00 Berlin
+  assert.equal(punctualityPeriod(new Date('2026-01-12T09:00:00Z')).dow, 0); // Mon
+  assert.equal(punctualityPeriod(new Date('2026-01-18T09:00:00Z')).dow, 6); // Sun
   // 2026-07-17 is Friday (CEST = UTC+2): 22:15 UTC = 00:15 Saturday Berlin
-  assert.equal(timeOfDayBand(new Date('2026-07-17T22:15:00Z')), 'night');
-  assert.equal(berlinDayOfWeek(new Date('2026-07-17T22:15:00Z')), 5); // Sat
+  assert.equal(punctualityPeriod(new Date('2026-07-17T22:15:00Z')).tod, 'night');
+  assert.equal(punctualityPeriod(new Date('2026-07-17T22:15:00Z')).dow, 5); // Sat
 });
 
 // ---------------------------------------------------------------------------

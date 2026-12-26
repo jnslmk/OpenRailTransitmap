@@ -13,9 +13,9 @@
  * The rest is for `npm run resolve:stop-ids` to look up again.
  */
 
+import { splitCsvLine } from './lib/gtfs-csv.ts';
 import { pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
-import { splitCsvLine } from './coach.ts';
 
 const FEEDS = 'https://api.transitous.org/gtfs';
 const STOP_TIMES = 'https://api.transitous.org/api/v1/stoptimes';

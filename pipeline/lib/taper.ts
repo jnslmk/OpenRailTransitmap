@@ -1,20 +1,6 @@
 /**
- * Smoothing a slot change where two bundle segments meet.
- *
- * `offset` is assigned per bundle segment from local membership, so the same
- * logical line commonly lands on a different slot in the segment on each side
- * of a junction, and the two chains just butt together - the line appears to
- * jump sideways. MapLibre's `line-offset` is constant along a feature and the
- * rendered displacement is zoom-dependent (see `bandOffset` in src/style.ts),
- * so the jump cannot be smoothed by baking a diagonal into the coordinates:
- * geometry baked at one zoom would sit at the wrong place at every other zoom.
- * Instead the jump is approximated as a STAIRCASE of short sub-features, each
- * an ordinary constant-`offset` feature, stepping from the upstream slot to
- * the downstream slot. Every sub-feature scales through the same zoom
- * expression as everything else, so the staircase stays correct at all zooms.
- *
- * `slotOffset` also lives here, rather than inline in build.ts, because the
- * taper has to interpolate between the same slot values it produces.
+ * Resolve slot changes into trimmed centrelines and endpoint slots. The map
+ * renders smooth curves from those slots at the current zoom.
  */
 
 import type { Mode } from '../../shared/lnvg.ts';
@@ -64,7 +50,7 @@ export function slotOffset(i: number, n: number): number {
 
 /**
  * How much of a line's chain is sacrificed to the taper on each side of a
- * slot-changing junction - the staircase spans `L` metres in total, half from
+ * slot-changing junction. The taper spans `L` metres in total, half from
  * each side. Trams run tight, low-speed corridors where junctions come every
  * block, so a wide taper would visibly eat into the next one; every other
  * mode moves fast enough, and its junctions sit far enough apart, to afford
@@ -120,7 +106,7 @@ const MIN_TAPER_M = 4;
  * Returns 0 when even that is too short to draw, and the caller should leave
  * the hard step alone.
  *
- * Fitting rather than refusing is the point. `buildTaper` used to want both
+ * Fitting rather than refusing is the point. The staircase used to want both
  * chains at least a full `L` long and gave up otherwise, which cost a ramp at
  * thousands of junctions - and a skipped ramp is precisely the sideways jump
  * this module exists to remove. A short chain does not need the full 80 m to
@@ -203,26 +189,11 @@ export function taperMinzoom(lengthM: number): number {
   );
 }
 
-/**
- * Minimum steps per taper ramp. Six steps with round caps keep every riser
- * well under a quarter of a band width on 1-pitch moves so consecutive round
- * caps overlap cleanly into a smooth diagonal even at z14.
- */
-export const TAPER_STEPS = 6;
-
-/**
- * Widest sideways move one step may make, in pitches.
- * At <= 0.25 pitch per step, consecutive round-capped segments overlap by
- * ~75% of their width instead of reading as discrete stair-step teeth.
- */
+const TAPER_STEPS = 6;
 const MAX_STEP_PITCH = 0.25;
-
-/**
- * Hard cap on the step count to keep vector tile sizes bounded on wide merges.
- */
 const MAX_TAPER_STEPS = 16;
 
-/** How many steps a `slotDelta`-pitch move gets. */
+/** Subdivision count for the sampled centreline, bounded for large slot changes. */
 export function taperSteps(slotDelta: number): number {
   const wanted = Math.ceil(Math.abs(slotDelta) / MAX_STEP_PITCH);
   return Math.min(MAX_TAPER_STEPS, Math.max(TAPER_STEPS, wanted));
@@ -281,7 +252,7 @@ export function trimEnd(chain: Coord[], m: number, fromStart: boolean): Trim | n
 /**
  * Split a path into `parts` pieces of roughly equal length, cutting new
  * vertices in where a split falls mid-segment so consecutive pieces still
- * share an endpoint and the staircase has no visible gap.
+ * share an endpoint.
  */
 export function splitByLength(path: Coord[], parts: number): Coord[][] {
   if (parts <= 1 || path.length < 2) return [path];
@@ -312,39 +283,8 @@ export function splitByLength(path: Coord[], parts: number): Coord[][] {
   return out;
 }
 
-export interface TaperStep {
-  coords: Coord[];
-  offset: number;
-}
-
-/**
- * How far a step is pushed off an occupied slot, in pitches.
- *
- * Fixed in pitches rather than as a fraction of one step, which is what makes
- * it safe: a whole number of pitches is exactly what "occupied" means, and the
- * two lattices in play are one pitch apart and offset from each other by 0 or
- * half a pitch, so 0.2 can never itself land on either. A fraction of a step
- * could - with three steps and a fifteen-slot jump, a fifth of a step is
- * exactly one pitch, and the nudge would move the step onto the next occupied
- * slot instead of off one.
- */
-const NUDGE_PITCH = 0.08;
-
-/**
- * Whether `v` sits exactly on a slot another line rests at, strictly between
- * the two ends of the ramp.
- *
- * A bundle's slots are its line ranking centred, so they lie one pitch apart
- * and every one of them shares the fractional part of any other. That makes
- * "is this an occupied slot" a question about the distance to an endpoint
- * being a whole number, not about the value being a whole number - the two
- * only coincide when the lattice happens to be integral. Both ends are
- * checked because a taper fires precisely where two segments disagree, and
- * two bundles of different size sit on lattices half a pitch apart: the
- * everyday case now that slots are compacted per segment, since a line
- * joining or leaving changes the count the lattice is centred on.
- */
-export function onOccupiedSlot(v: number, slotUp: number, slotDown: number): boolean {
+// The midpoint of a zero-trim bridge can coincide with a neighbouring slot.
+function onOccupiedSlot(v: number, slotUp: number, slotDown: number): boolean {
   const lo = Math.min(slotUp, slotDown);
   const hi = Math.max(slotUp, slotDown);
   if (!(v > lo && v < hi)) return false;
@@ -355,87 +295,18 @@ export function onOccupiedSlot(v: number, slotUp: number, slotDown: number): boo
   return onLattice(slotUp) || onLattice(slotDown);
 }
 
-/**
- * Build the staircase that replaces a hard slot jump at a junction.
- *
- * `upChain` must end at the junction and `downChain` must start there - i.e.
- * the caller has already worked out which segment is upstream, rather than
- * this function guessing from geometry. `slotUp`/`slotDown` are that line's
- * `slotOffset` in each segment.
- *
- * `lengthM` is expected to have been through `fitTaperLength` already, which
- * is what decides how much of these two chains the ramp may spend. The check
- * below is a backstop for a caller that did not: it returns null - leave the
- * hard jump alone - when either chain is shorter than `lengthM`, since there
- * is then not enough of the line's own chain to trim without eating into
- * whatever lies beyond it, e.g. another junction close by. A fitted length
- * clears it with room to spare, by construction.
- */
-export function buildTaper(
+function trimmedTaperPath(
   upChain: Coord[],
   downChain: Coord[],
-  slotUp: number,
-  slotDown: number,
-  lengthM: number,
-  steps: number = TAPER_STEPS,
-): TaperStep[] | null {
-  if (chainLengthM(upChain) < lengthM || chainLengthM(downChain) < lengthM) return null;
-  const half = lengthM / 2;
-  return buildTaperAsymmetric(upChain, downChain, slotUp, slotDown, half, half, steps);
-}
-
-/**
- * Build a taper staircase with independent upstream (`upHalf`) and downstream
- * (`downHalf`) trim lengths. Either side may be `0` (zero-trim bridge on that
- * side) as long as `upHalf + downHalf > 0`.
- */
-export function buildTaperAsymmetric(
-  upChain: Coord[],
-  downChain: Coord[],
-  slotUp: number,
-  slotDown: number,
   upHalf: number,
   downHalf: number,
-  steps: number = TAPER_STEPS,
-): TaperStep[] | null {
+): Coord[] | null {
   if (upChain.length < 2 || downChain.length < 2 || upHalf + downHalf <= 0) return null;
-
-  let upPart: Coord[];
-  if (upHalf > 0) {
-    const cutUp = trimEnd(upChain, upHalf, false);
-    if (!cutUp) return null;
-    upPart = cutUp.cut;
-  } else {
-    upPart = [upChain[upChain.length - 1]];
-  }
-
-  let downPart: Coord[];
-  if (downHalf > 0) {
-    const cutDown = trimEnd(downChain, downHalf, true);
-    if (!cutDown) return null;
-    downPart = cutDown.cut;
-  } else {
-    downPart = [downChain[0]];
-  }
-
-  const upEnd = upPart[upPart.length - 1];
-  const downStart = downPart[0];
-  const sameJunction = metres(upEnd, downStart) < 0.5;
-  const path = sameJunction ? upPart.concat(downPart.slice(1)) : upPart.concat(downPart);
-  if (path.length < 2 || hasSharpTurn(path)) return null;
-  const pieces = splitByLength(path, steps);
-
-  const step = (slotDown - slotUp) / pieces.length; // one step's span, signed
-
-  return pieces.map((coords, k) => {
-    // Midpoint of each step's span, so the staircase is centred on the
-    // straight-line ramp from slotUp to slotDown rather than trailing it.
-    let offset = slotUp + step * (k + 0.5);
-
-    if (onOccupiedSlot(offset, slotUp, slotDown)) offset += NUDGE_PITCH * Math.sign(step);
-
-    return { coords, offset };
-  });
+  const up = upHalf ? trimEnd(upChain, upHalf, false)?.cut : [upChain[upChain.length - 1]];
+  const down = downHalf ? trimEnd(downChain, downHalf, true)?.cut : [downChain[0]];
+  if (!up || !down) return null;
+  const path = up.concat(down.slice(metres(up[up.length - 1], down[0]) < 0.5 ? 1 : 0));
+  return path.length >= 2 ? path : null;
 }
 
 /** A reversal cannot carry a consistent offset normal through the junction. */
@@ -476,13 +347,6 @@ export function dampedSegmentFlags(
   });
 }
 
-export interface ResolvedTaperStep {
-  lineId: string;
-  bundle: number;
-  minzoom: number;
-  step: TaperStep;
-}
-
 export interface ResolvedSmoothTaper {
   lineId: string;
   bundle: number;
@@ -514,7 +378,6 @@ export interface TaperDiagnostics {
 }
 
 export interface TaperResolution {
-  staircases: ResolvedTaperStep[];
   curves: ResolvedSmoothTaper[];
   trims: Map<number, Map<number, Map<string, TaperTrim>>>;
   diagnostics: TaperDiagnostics;
@@ -547,7 +410,6 @@ interface Candidate {
   lineId: string;
   decision?: JunctionDecision;
   bundle: number;
-  steps: TaperStep[];
   path: Coord[];
   minzoom: number;
   up: number;
@@ -1196,7 +1058,6 @@ export function resolveTapers(
           lineId,
           decision,
           bundle: segmentA.lineIds.length,
-          steps: [{ coords: directPath, offset: (upSlot + downSlot) / 2 }],
           path: directPath,
           minzoom: taperMinzoom(chainLengthM(directPath)),
           up: upSlot,
@@ -1230,42 +1091,20 @@ export function resolveTapers(
 
     const totalLen = fit.upHalf + fit.downHalf;
     if (totalLen < wantM) shortened++;
-    const steps = buildTaperAsymmetric(
-      upChain,
-      downChain,
-      upSlot,
-      downSlot,
-      fit.upHalf,
-      fit.downHalf,
-      taperSteps(delta),
-    );
-    if (!steps) {
-      const upCut = fit.upHalf
-        ? trimEnd(upChain, fit.upHalf, false)?.cut
-        : [upChain[upChain.length - 1]];
-      const downCut = fit.downHalf ? trimEnd(downChain, fit.downHalf, true)?.cut : [downChain[0]];
-      if (
-        upChain.length >= 2 &&
-        downChain.length >= 2 &&
-        upCut &&
-        downCut &&
-        hasSharpTurn([
-          ...upCut,
-          ...downCut.slice(metres(upCut[upCut.length - 1], downCut[0]) < 0.5 ? 1 : 0),
-        ])
-      ) {
-        skippedSharp++;
-        if (decision) decision.outcome = 'sharp';
-      } else {
-        skippedShort++;
-        if (decision) decision.outcome = 'short';
-      }
+    const trimmed = trimmedTaperPath(upChain, downChain, fit.upHalf, fit.downHalf);
+    if (!trimmed) {
+      skippedShort++;
+      if (decision) decision.outcome = 'short';
       return;
     }
-    const path: Coord[] = [...steps[0].coords];
-    for (let k = 1; k < steps.length; k++) {
-      path.push(...steps[k].coords.slice(1));
+    if (hasSharpTurn(trimmed)) {
+      skippedSharp++;
+      if (decision) decision.outcome = 'sharp';
+      return;
     }
+    // Preserve the intermediate vertices used by the tile and screen-space curve.
+    const [first, ...rest] = splitByLength(trimmed, taperSteps(delta));
+    const path = first.concat(...rest.map((piece) => piece.slice(1)));
 
     if (!branch) {
       halfAt.set(endTag(lineId, refA), fit.upHalf);
@@ -1275,7 +1114,6 @@ export function resolveTapers(
       lineId,
       decision,
       bundle: segmentA.lineIds.length,
-      steps,
       path,
       minzoom: taperMinzoom(chainLengthM(path)),
       up: upSlot,
@@ -1359,7 +1197,7 @@ export function resolveTapers(
       // on from most nearly. Once the straight-through pair is paired, this leg
       // has no other way to meet the line at the junction: refusing it because
       // the turn is wider than a switch angle leaves its band ending in a round
-      // cap beside the trunk. `buildTaperAsymmetric` / `hasSharpTurn` still
+      // cap beside the trunk. `hasSharpTurn` still
       // reject a reversing hook outright.
       const outward = (ref: EndRef): [number, number] => {
         const d = endDirection(segments[ref.segIdx].chains[ref.chainIdx], ref.atStart);
@@ -1506,7 +1344,6 @@ export function resolveTapers(
     byLine.set(lineId, trim);
   };
 
-  const staircases: ResolvedTaperStep[] = [];
   const curves: ResolvedSmoothTaper[] = [];
   let tapered = 0;
   let skippedCollision = 0;
@@ -1559,20 +1396,17 @@ export function resolveTapers(
         (segments[candidate.bIdx].slotsC ?? segments[candidate.bIdx].slots).get(candidate.lineId)!,
       ...(modes.get(candidate.lineId) === 'longdistance' && ldCount >= 3 ? { ldCount } : {}),
     });
-    for (const step of candidate.steps) {
-      if (onOccupiedSlot(step.offset, candidate.up, candidate.down)) occupiedLanding++;
-      staircases.push({
-        lineId: candidate.lineId,
-        bundle: candidate.bundle,
-        minzoom: candidate.minzoom,
-        step,
-      });
+    if (
+      candidate.aHalf === 0 &&
+      candidate.bHalf === 0 &&
+      onOccupiedSlot((candidate.up + candidate.down) / 2, candidate.up, candidate.down)
+    ) {
+      occupiedLanding++;
     }
     tapered++;
   }
 
   return {
-    staircases,
     curves,
     trims,
     diagnostics: {

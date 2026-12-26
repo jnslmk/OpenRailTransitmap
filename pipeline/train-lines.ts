@@ -18,10 +18,11 @@
  * `PUNCTUALITY_CACHE=<dir>` reads the monthly delay files from disk.
  */
 
+import { splitCsvLine } from './lib/gtfs-csv.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parquetMetadataAsync, parquetReadObjects } from 'hyparquet';
 import { compressors } from 'hyparquet-compressors';
-import { readZipMembers, splitCsvLine } from './coach.ts';
+import { readZipMembers } from './coach.ts';
 import { openMonth, politeFetch, punctualityName, type TrainLines } from './punctuality.ts';
 
 /** The timetable year the snapshots describe, inclusive. */

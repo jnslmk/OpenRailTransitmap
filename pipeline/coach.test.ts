@@ -11,11 +11,11 @@
  *
  * Run with `npm test`.
  */
+import { splitCsvLine } from './lib/gtfs-csv.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import {
-  splitCsvLine,
   clipToBbox,
   splitOnGaps,
   readZipMembers,

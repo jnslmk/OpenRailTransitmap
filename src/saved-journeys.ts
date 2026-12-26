@@ -6,6 +6,7 @@
  * parameters and journey identity needed to reopen or live-recheck them.
  */
 
+import { defaultStorage, isStoredPlace } from './planner-storage.ts';
 import {
   journeyIdentity,
   MODE_GROUPS,
@@ -52,16 +53,6 @@ export interface SavedJourney {
 
 const VALID_GROUP_KEYS = new Set(MODE_GROUPS.map((g) => g.key));
 const VALID_FARES = new Set<string>(['any', 'regional', 'ticket']);
-
-function defaultStorage(): Storage | null {
-  try {
-    return typeof globalThis !== 'undefined' && 'localStorage' in globalThis
-      ? globalThis.localStorage
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 export function savedJourneyId(identity: string, from: Place, to: Place): string {
   // Round like the shared URL does, so a reload still recognises the journey.
@@ -117,21 +108,6 @@ export function buildSavedJourney(
   };
 }
 
-function isPlace(value: unknown): value is Place {
-  if (!value || typeof value !== 'object') return false;
-  const p = value as Record<string, unknown>;
-  return (
-    typeof p.name === 'string' &&
-    typeof p.lat === 'number' &&
-    Number.isFinite(p.lat) &&
-    typeof p.lon === 'number' &&
-    Number.isFinite(p.lon) &&
-    (p.stopId === null || typeof p.stopId === 'string') &&
-    typeof p.area === 'string' &&
-    (p.kind === 'STOP' || p.kind === 'PLACE' || p.kind === 'ADDRESS')
-  );
-}
-
 function isValidIso(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
 }
@@ -154,8 +130,8 @@ function parseSavedJourney(value: unknown): SavedJourney | null {
     typeof v.id !== 'string' ||
     !v.id ||
     !isValidIso(v.savedAt) ||
-    !isPlace(v.from) ||
-    !isPlace(v.to) ||
+    !isStoredPlace(v.from) ||
+    !isStoredPlace(v.to) ||
     !isValidIso(v.queryTime) ||
     typeof v.identity !== 'string' ||
     !v.identity ||

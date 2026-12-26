@@ -1,3 +1,4 @@
+import { el } from './dom.ts';
 import { berlinDate, berlinInstant, formatClock, noticeInstant } from './timetable.ts';
 /**
  * The Plan panel: two places, a time, some chips, a bike slider, and a list of
@@ -308,17 +309,6 @@ const onPhone = () => window.matchMedia(PHONE).matches;
  * committed `Place` is the fallback, not the source of truth for the field.
  */
 const fieldText: Record<'from' | 'to', string | null> = { from: null, to: null };
-
-const el = <K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  cls?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] => {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text !== undefined) n.textContent = text;
-  return n;
-};
 
 // ---------------------------------------------------------------------------
 // Formatting
@@ -3714,17 +3704,6 @@ export function setPlannerPlace(which: 'from' | 'to', place: Place): void {
 /** Re-show whatever the URL restored, once the planner is on screen. */
 export function restorePlannerResult(): void {
   if (host?.state.from && host?.state.to) runPlan(undefined, { restore: true, collapse: true });
-}
-
-/** Drop the drawn itinerary without touching the form. */
-export function clearPlannerSelection(): void {
-  if (!host) return;
-  host.state.selected = null;
-  expanded = null;
-  syncSharedJourney();
-  host.persist();
-  showSelected();
-  redraw();
 }
 
 /** Select an itinerary by index (e.g. clicking an alternative route on the map). */

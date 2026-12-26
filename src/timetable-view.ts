@@ -7,6 +7,7 @@
  * one: stops, waits and run times differ between the 05:49 and the 23:18.
  */
 
+import { el } from './dom.ts';
 import { LiveDataError } from './live.ts';
 import { noteTexts, t } from './strings.ts';
 import { icon } from './icons.ts';
@@ -55,17 +56,6 @@ export interface TimetableHost {
   /** The same for Deutsche Bahn's live data. */
   onDbLiveUsed: () => void;
 }
-
-const el = <K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  cls?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] => {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text !== undefined) n.textContent = text;
-  return n;
-};
 
 const dayFormat = (options: Intl.DateTimeFormatOptions) => {
   const format = new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' });
