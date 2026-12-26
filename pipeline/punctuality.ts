@@ -52,7 +52,16 @@ import {
 } from 'hyparquet';
 import { compressors } from 'hyparquet-compressors';
 
+import {
+  punctualityPeriod,
+  type LineScore,
+  type PunctualityFile,
+  type StationScore,
+  type TimeOfDayBand,
+} from '../shared/punctuality.ts';
 import { namesEqual, namesMatch, normaliseName } from './stop-ids.ts';
+
+export type { LineScore, PunctualityFile } from '../shared/punctuality.ts';
 
 // Alternative geographic descriptions for the same town.
 const QUALIFIER_ALIASES = [{ base: 'muenster', qualifiers: ['b dieburg', 'hessen'] }];
@@ -802,88 +811,38 @@ const zero = (): Counters => ({
   hist: new Array<number>(BUCKET_EDGES.length).fill(0),
 });
 
-export type TimeOfDayBand = 'night' | 'morning' | 'midday' | 'afternoon' | 'evening';
+interface TemporalCounters {
+  byTimeOfDay: Map<TimeOfDayBand, Counters>;
+  byDayOfWeek: Map<number, Counters>;
+}
 
-export const TIME_OF_DAY_BANDS: readonly TimeOfDayBand[] = [
+interface LineCounters extends TemporalCounters {
+  total: Counters;
+  stations: Map<string, Counters>;
+}
+
+const temporalCounters = (): TemporalCounters => ({
+  byTimeOfDay: new Map(),
+  byDayOfWeek: new Map(),
+});
+
+function counterAt<K>(map: Map<K, Counters>, key: K): Counters {
+  let counter = map.get(key);
+  if (!counter) {
+    counter = zero();
+    map.set(key, counter);
+  }
+  return counter;
+}
+
+const WEEKDAYS: readonly number[] = [0, 1, 2, 3, 4, 5, 6];
+const TIME_OF_DAY_BANDS: readonly TimeOfDayBand[] = [
   'night',
   'morning',
   'midday',
   'afternoon',
   'evening',
 ];
-
-const BERLIN_TEMPORAL_FMT = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Berlin',
-  weekday: 'short',
-  hour: '2-digit',
-  hourCycle: 'h23',
-});
-
-const WEEKDAY_INDEX: Record<string, number> = {
-  Mon: 0,
-  Tue: 1,
-  Wed: 2,
-  Thu: 3,
-  Fri: 4,
-  Sat: 5,
-  Sun: 6,
-};
-
-function berlinTemporalParts(date: Date): { hour: number; dow: number } {
-  const parts = BERLIN_TEMPORAL_FMT.formatToParts(date);
-  let hour = 0;
-  let dow = 0;
-  for (const part of parts) {
-    if (part.type === 'hour') hour = Number(part.value) % 24;
-    else if (part.type === 'weekday') dow = WEEKDAY_INDEX[part.value] ?? 0;
-  }
-  return { hour, dow };
-}
-
-/** Berlin-local time-of-day band for a departure timestamp. */
-export function timeOfDayBand(date: Date): TimeOfDayBand {
-  const { hour } = berlinTemporalParts(date);
-  if (hour < 6) return 'night';
-  if (hour < 10) return 'morning';
-  if (hour < 15) return 'midday';
-  if (hour < 20) return 'afternoon';
-  return 'evening';
-}
-
-/** Berlin-local day of week where 0 = Mon, ..., 6 = Sun. */
-export function berlinDayOfWeek(date: Date): number {
-  return berlinTemporalParts(date).dow;
-}
-
-/** What a rider is actually asking: the ordinary trip, and the bad one. */
-export interface StationScore {
-  onTime: number;
-  /** Median delay in whole minutes - the "typical" figure. */
-  median: number;
-  /** 90th percentile: one departure in ten is at least this late. */
-  p90: number;
-  /** Scheduled departures observed, cancellations included. */
-  n: number;
-}
-export interface LineScore {
-  aggregate: StationScore & { cancelRate: number };
-  /** Counts per BUCKET_EDGES bucket, over the departures that ran. */
-  hist: number[];
-  stations: Record<string, StationScore>;
-  byTimeOfDay?: Partial<Record<TimeOfDayBand, StationScore>>;
-  byDayOfWeek?: Record<string, StationScore>;
-}
-export interface PunctualityFile {
-  generated: string;
-  source: string;
-  attribution: string;
-  window: { from: string; to: string; months: number };
-  onTimeThresholdMin: number;
-  bucketEdges: number[];
-  lines: Record<string, LineScore>;
-  byTimeOfDay?: Partial<Record<TimeOfDayBand, StationScore>>;
-  byDayOfWeek?: Record<string, StationScore>;
-}
 
 /**
  * Running counters per line and per `(line, station)`.
@@ -895,12 +854,8 @@ export interface PunctualityFile {
  * ran, which is also how DB reports its own.
  */
 export class Aggregator {
-  private readonly lines = new Map<string, Counters>();
-  private readonly stations = new Map<string, Map<string, Counters>>();
-  private readonly lineByTod = new Map<string, Map<TimeOfDayBand, Counters>>();
-  private readonly lineByDow = new Map<string, Map<number, Counters>>();
-  private readonly networkByTod = new Map<TimeOfDayBand, Counters>();
-  private readonly networkByDow = new Map<number, Counters>();
+  private readonly lines = new Map<string, LineCounters>();
+  private readonly network = temporalCounters();
 
   private static bump(c: Counters, bucket: number, cancelled: boolean) {
     c.n++;
@@ -908,78 +863,32 @@ export class Aggregator {
     else c.hist[bucket]++;
   }
 
+  private static bumpTemporal(
+    scope: TemporalCounters,
+    tod: TimeOfDayBand,
+    dow: number,
+    bucket: number,
+    cancelled: boolean,
+  ) {
+    Aggregator.bump(counterAt(scope.byTimeOfDay, tod), bucket, cancelled);
+    Aggregator.bump(counterAt(scope.byDayOfWeek, dow), bucket, cancelled);
+  }
+
   add(lineId: string, station: string, delayMin: number, cancelled: boolean, plannedTime?: Date) {
     let line = this.lines.get(lineId);
     if (!line) {
-      line = zero();
+      line = { total: zero(), stations: new Map(), ...temporalCounters() };
       this.lines.set(lineId, line);
     }
 
-    let perStation = this.stations.get(lineId);
-    if (!perStation) {
-      perStation = new Map();
-      this.stations.set(lineId, perStation);
-    }
-    let atStation = perStation.get(station);
-    if (!atStation) {
-      atStation = zero();
-      perStation.set(station, atStation);
-    }
-
     const bucket = cancelled ? -1 : bucketOf(delayMin);
-    Aggregator.bump(line, bucket, cancelled);
-    Aggregator.bump(atStation, bucket, cancelled);
+    Aggregator.bump(line.total, bucket, cancelled);
+    Aggregator.bump(counterAt(line.stations, station), bucket, cancelled);
 
     if (plannedTime && !Number.isNaN(plannedTime.getTime())) {
-      const { hour, dow } = berlinTemporalParts(plannedTime);
-      const tod: TimeOfDayBand =
-        hour < 6
-          ? 'night'
-          : hour < 10
-            ? 'morning'
-            : hour < 15
-              ? 'midday'
-              : hour < 20
-                ? 'afternoon'
-                : 'evening';
-
-      let lTod = this.lineByTod.get(lineId);
-      if (!lTod) {
-        lTod = new Map();
-        this.lineByTod.set(lineId, lTod);
-      }
-      let lt = lTod.get(tod);
-      if (!lt) {
-        lt = zero();
-        lTod.set(tod, lt);
-      }
-      Aggregator.bump(lt, bucket, cancelled);
-
-      let lDow = this.lineByDow.get(lineId);
-      if (!lDow) {
-        lDow = new Map();
-        this.lineByDow.set(lineId, lDow);
-      }
-      let ld = lDow.get(dow);
-      if (!ld) {
-        ld = zero();
-        lDow.set(dow, ld);
-      }
-      Aggregator.bump(ld, bucket, cancelled);
-
-      let nt = this.networkByTod.get(tod);
-      if (!nt) {
-        nt = zero();
-        this.networkByTod.set(tod, nt);
-      }
-      Aggregator.bump(nt, bucket, cancelled);
-
-      let nd = this.networkByDow.get(dow);
-      if (!nd) {
-        nd = zero();
-        this.networkByDow.set(dow, nd);
-      }
-      Aggregator.bump(nd, bucket, cancelled);
+      const { tod, dow } = punctualityPeriod(plannedTime);
+      Aggregator.bumpTemporal(line, tod, dow, bucket, cancelled);
+      Aggregator.bumpTemporal(this.network, tod, dow, bucket, cancelled);
     }
   }
 
@@ -1051,59 +960,44 @@ export class Aggregator {
     };
   }
 
-  private static scoreTimeOfDay(
-    map: Map<TimeOfDayBand, Counters> | undefined,
-  ): Partial<Record<TimeOfDayBand, StationScore>> | undefined {
-    if (!map) return undefined;
-    const out: Partial<Record<TimeOfDayBand, StationScore>> = {};
-    let count = 0;
-    for (const band of TIME_OF_DAY_BANDS) {
-      const c = map.get(band);
-      if (!c || c.n < Aggregator.MIN_TEMPORAL_SAMPLES) continue;
-      if (c.n - c.cancelled <= 0 || !Aggregator.hasRealtime(c)) continue;
-      out[band] = Aggregator.score(c);
-      count++;
-    }
-    return count > 0 ? out : undefined;
-  }
-
-  private static scoreDayOfWeek(
-    map: Map<number, Counters> | undefined,
+  private static scorePeriods<K extends string | number>(
+    map: Map<K, Counters>,
+    periods: readonly K[],
   ): Record<string, StationScore> | undefined {
-    if (!map) return undefined;
-    const out: Record<string, StationScore> = {};
-    let count = 0;
-    for (let dow = 0; dow < 7; dow++) {
-      const c = map.get(dow);
-      if (!c || c.n < Aggregator.MIN_TEMPORAL_SAMPLES) continue;
-      if (c.n - c.cancelled <= 0 || !Aggregator.hasRealtime(c)) continue;
-      out[String(dow)] = Aggregator.score(c);
-      count++;
+    const scores: [K, StationScore][] = [];
+    for (const period of periods) {
+      const c = map.get(period);
+      if (!c || c.n < Aggregator.MIN_TEMPORAL_SAMPLES || !Aggregator.hasRealtime(c)) continue;
+      scores.push([period, Aggregator.score(c)]);
     }
-    return count > 0 ? out : undefined;
+    return scores.length ? Object.fromEntries(scores) : undefined;
   }
 
-  networkTemporal(): {
-    byTimeOfDay?: Partial<Record<TimeOfDayBand, StationScore>>;
-    byDayOfWeek?: Record<string, StationScore>;
-  } {
-    const byTimeOfDay = Aggregator.scoreTimeOfDay(this.networkByTod);
-    const byDayOfWeek = Aggregator.scoreDayOfWeek(this.networkByDow);
+  private static scoreTemporal(
+    scope: TemporalCounters,
+  ): Pick<PunctualityFile, 'byTimeOfDay' | 'byDayOfWeek'> {
+    const byTimeOfDay = Aggregator.scorePeriods(scope.byTimeOfDay, TIME_OF_DAY_BANDS);
+    const byDayOfWeek = Aggregator.scorePeriods(scope.byDayOfWeek, WEEKDAYS);
     return {
       ...(byTimeOfDay ? { byTimeOfDay } : {}),
       ...(byDayOfWeek ? { byDayOfWeek } : {}),
     };
   }
 
+  networkTemporal() {
+    return Aggregator.scoreTemporal(this.network);
+  }
+
   result(): Record<string, LineScore> {
     const out: Record<string, LineScore> = {};
-    for (const [id, line] of [...this.lines].sort(([a], [b]) => a.localeCompare(b))) {
+    for (const [id, scope] of [...this.lines].sort(([a], [b]) => a.localeCompare(b))) {
+      const line = scope.total;
       if (line.n < Aggregator.MIN_LINE_SAMPLES) continue;
       const ran = line.n - line.cancelled;
       if (!ran || !Aggregator.hasRealtime(line)) continue;
 
       const stations: Record<string, StationScore> = {};
-      const perStation = this.stations.get(id)!;
+      const perStation = scope.stations;
       const reportable = [...perStation.entries()].filter(
         ([, c]) => c.n - c.cancelled > 0 && Aggregator.hasRealtime(c),
       );
@@ -1116,15 +1010,11 @@ export class Aggregator {
         stations[name] = Aggregator.score(c);
       }
 
-      const byTimeOfDay = Aggregator.scoreTimeOfDay(this.lineByTod.get(id));
-      const byDayOfWeek = Aggregator.scoreDayOfWeek(this.lineByDow.get(id));
-
       out[id] = {
         aggregate: { ...Aggregator.score(line), cancelRate: round(line.cancelled / line.n, 4) },
         hist: line.hist,
         stations,
-        ...(byTimeOfDay ? { byTimeOfDay } : {}),
-        ...(byDayOfWeek ? { byDayOfWeek } : {}),
+        ...Aggregator.scoreTemporal(scope),
       };
     }
     return out;

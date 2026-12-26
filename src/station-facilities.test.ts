@@ -2,11 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { StationFacilities } from '../shared/station-facilities.ts';
 import { LiveDataError, requestDbTimetable } from './live.ts';
-import {
-  clearStationFacilitiesCache,
-  fetchStationFacilities,
-  fetchStationsFacilities,
-} from './station-facilities.ts';
+import { clearStationFacilitiesCache, fetchStationFacilities } from './station-facilities.ts';
 
 const sampleFacilities: StationFacilities = {
   eva: '8000152',
@@ -67,26 +63,6 @@ test('fetchStationFacilities returns data, caches it, and degrades gracefully on
     await fetchStationFacilities('invalid', AbortSignal.timeout(5000), 'https://api.test', okFetch),
     null,
   );
-});
-
-test('fetchStationsFacilities batches uncached EVAs and returns empty object on error', async () => {
-  clearStationFacilitiesCache();
-  let lastUrl = '';
-  const batchFetch: typeof fetch = (input) => {
-    lastUrl = urlOf(input);
-    return Promise.resolve(
-      new Response(JSON.stringify({ stations: { '8000152': sampleFacilities } }), { status: 200 }),
-    );
-  };
-  const res = await fetchStationsFacilities(
-    ['8000152', '8000169'],
-    AbortSignal.timeout(5000),
-    'https://api.test',
-    batchFetch,
-  );
-  assert.match(lastUrl, /\/stations\?evas=8000152%2C8000169/);
-  assert.equal(res['8000152']?.name, 'Hannover Hbf');
-  assert.equal(res['8000169'], undefined);
 });
 
 test('requestDbTimetable falls back to rail-api /timetables when IRIS fails', async () => {

@@ -6,6 +6,7 @@
  * disabled storage (private mode, quota errors, or corrupted entries).
  */
 
+import { defaultStorage, isStoredPlace } from './planner-storage.ts';
 import type { Place } from './routing.ts';
 
 export interface RecentPlace {
@@ -26,28 +27,8 @@ export const RECENT_TRIPS_KEY = 'openrail.recent-trips.v1';
 const MAX_PLACES = 6;
 const MAX_TRIPS = 5;
 
-function storage(): Storage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
-}
-
 function isValidPlace(value: unknown): value is Place {
-  if (!value || typeof value !== 'object') return false;
-  const p = value as Record<string, unknown>;
-  return (
-    typeof p.name === 'string' &&
-    p.name.trim().length > 0 &&
-    typeof p.lat === 'number' &&
-    Number.isFinite(p.lat) &&
-    typeof p.lon === 'number' &&
-    Number.isFinite(p.lon) &&
-    (p.stopId === null || typeof p.stopId === 'string') &&
-    typeof p.area === 'string' &&
-    (p.kind === 'STOP' || p.kind === 'PLACE' || p.kind === 'ADDRESS')
-  );
+  return isStoredPlace(value) && value.name.trim().length > 0;
 }
 
 export function sameRecentPlace(a: Place, b: Place): boolean {
@@ -58,7 +39,7 @@ export function sameRecentPlace(a: Place, b: Place): boolean {
   return distM <= 150;
 }
 
-export function loadRecentPlaces(store: Storage | null = storage()): RecentPlace[] {
+export function loadRecentPlaces(store: Storage | null = defaultStorage()): RecentPlace[] {
   if (!store) return [];
   try {
     const raw = store.getItem(RECENT_PLACES_KEY);
@@ -83,7 +64,7 @@ export function loadRecentPlaces(store: Storage | null = storage()): RecentPlace
 export function recordRecentPlace(
   place: Place,
   now = Date.now(),
-  store: Storage | null = storage(),
+  store: Storage | null = defaultStorage(),
 ): RecentPlace[] {
   if (!isValidPlace(place)) return loadRecentPlaces(store);
   const existing = loadRecentPlaces(store).filter((entry) => !sameRecentPlace(entry.place, place));
@@ -98,7 +79,7 @@ export function recordRecentPlace(
   return next;
 }
 
-export function loadRecentTrips(store: Storage | null = storage()): RecentTrip[] {
+export function loadRecentTrips(store: Storage | null = defaultStorage()): RecentTrip[] {
   if (!store) return [];
   try {
     const raw = store.getItem(RECENT_TRIPS_KEY);
@@ -129,7 +110,7 @@ export function loadRecentTrips(store: Storage | null = storage()): RecentTrip[]
 export function recordRecentTrip(
   trip: Omit<RecentTrip, 'at'>,
   now = Date.now(),
-  store: Storage | null = storage(),
+  store: Storage | null = defaultStorage(),
 ): RecentTrip[] {
   if (!isValidPlace(trip.from) || !isValidPlace(trip.to)) return loadRecentTrips(store);
   const existing = loadRecentTrips(store).filter(
@@ -152,7 +133,7 @@ export function recordRecentTrip(
   return next;
 }
 
-export function clearRecents(store: Storage | null = storage()): void {
+export function clearRecents(store: Storage | null = defaultStorage()): void {
   if (!store) return;
   try {
     store.removeItem(RECENT_PLACES_KEY);

@@ -19,17 +19,13 @@
  * stopped; PUNCTUALITY_LOCAL_BATCH=n extracts at most n missing days a run.
  */
 
-import { spawn } from 'node:child_process';
-import { createReadStream, createWriteStream, existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { createInterface } from 'node:readline';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { downloadArchive, zipTables, zipRows } from './lib/prediction-archive.ts';
+import { createReadStream, existsSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import type { ReadableStream } from 'node:stream/web';
 import { createBrotliDecompress } from 'node:zlib';
 
-import { splitCsvLine } from './coach.ts';
+import { splitCsvLine } from './lib/gtfs-csv.ts';
 import { lineFile } from '../shared/line-file.ts';
 import { readTripUpdates, tarEntries, type StopTimeUpdate } from './lib/gtfs-rt.ts';
 import {
@@ -297,47 +293,6 @@ export function agrees(
   return checked > 0;
 }
 
-async function zipRows(zip: string, member: string, row: (line: string) => void): Promise<void> {
-  const unzip = spawn('unzip', ['-p', zip, member], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const done = new Promise<number | null>((resolve) => unzip.on('close', resolve));
-  for await (const line of createInterface({ input: unzip.stdout, crlfDelay: Infinity })) row(line);
-  const code = await done;
-  if (code !== 0) throw new Error(`unzip ${member} from ${zip} exited ${code}`);
-}
-
-async function zipTable(
-  zip: string,
-  member: string,
-  row: (get: (column: string) => string) => void,
-): Promise<void> {
-  let head: string[] | null = null;
-  await zipRows(zip, member, (line) => {
-    const fields = splitCsvLine(line);
-    if (!head) head = fields.map((h) => h.replace(/^\uFEFF/, ''));
-    else row((column) => fields[head!.indexOf(column)] ?? '');
-  });
-}
-
-async function download(url: string, path: string): Promise<void> {
-  if (existsSync(path)) return;
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const res = await fetch(url, { headers: { 'user-agent': 'everyline-maps-pipeline' } });
-      if (!res.ok || !res.body) throw new Error(`${res.status} ${url}`);
-      await pipeline(
-        Readable.fromWeb(res.body as ReadableStream),
-        createWriteStream(`${path}.part`),
-      );
-      await rename(`${path}.part`, path);
-      return;
-    } catch (err) {
-      if (attempt >= 4) throw err;
-      console.warn(`  retrying ${url}: ${(err as Error).message}`);
-      await new Promise((r) => setTimeout(r, attempt * 15_000));
-    }
-  }
-}
-
 const seconds = (clock: string) => {
   const [h, m, s] = clock.split(':').map(Number);
   return h * 3600 + m * 60 + s;
@@ -345,12 +300,13 @@ const seconds = (clock: string) => {
 
 async function loadTimetable(dir: string): Promise<Timetable> {
   const zip = `${WORK}/timetable-${dir}.zip`;
-  await download(`${ARCHIVE}/german-gtfs/${dir}/latest.zip`, zip);
+  await downloadArchive(`${ARCHIVE}/german-gtfs/${dir}/latest.zip`, zip, 15_000);
+  const readTable = zipTables(zip);
   const agencies = new Map<string, string>();
-  await zipTable(zip, 'agency.txt', (get) => agencies.set(get('agency_id'), get('agency_name')));
+  await readTable('agency.txt', (get) => agencies.set(get('agency_id'), get('agency_name')));
   const table: Timetable = { dir, routes: [], stops: [], trips: new Map() };
   const routeIndex = new Map<string, number>();
-  await zipTable(zip, 'routes.txt', (get) => {
+  await readTable('routes.txt', (get) => {
     const type = Number(get('route_type'));
     if (!isTramType(type) && !isRailType(type) && !isBusType(type)) return;
     routeIndex.set(get('route_id'), table.routes.length);
@@ -360,7 +316,7 @@ async function loadTimetable(dir: string): Promise<Timetable> {
       type,
     });
   });
-  await zipTable(zip, 'trips.txt', (get) => {
+  await readTable('trips.txt', (get) => {
     const route = routeIndex.get(get('route_id'));
     if (route !== undefined) {
       table.trips.set(get('trip_id'), { route, seq: [], stop: [], stopId: [], dep: [] });
@@ -368,7 +324,7 @@ async function loadTimetable(dir: string): Promise<Timetable> {
   });
   const stopIndex = new Map<string, number>();
   const nameIndex = new Map<string, number>();
-  await zipTable(zip, 'stops.txt', (get) => {
+  await readTable('stops.txt', (get) => {
     const name = get('stop_name');
     let index = nameIndex.get(name);
     if (index === undefined) {
@@ -407,7 +363,7 @@ interface TripState {
 
 async function extractDay(day: string, table: Timetable): Promise<DayMeta | null> {
   const archive = `${WORK}/rt-${day}.tar.br`;
-  await download(`${ARCHIVE}/german-gtfs-rt/${day}.tar.br`, archive);
+  await downloadArchive(`${ARCHIVE}/german-gtfs-rt/${day}.tar.br`, archive, 15_000);
   const compact = day.replaceAll('-', '');
   const states = new Map<string, TripState>();
   let offset = '';

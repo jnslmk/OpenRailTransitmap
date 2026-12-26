@@ -578,5 +578,22 @@ test('DB API endpoints degrade gracefully when unconfigured and serve data when 
   assert.equal(tt2.status, 200);
   assert.equal(timetableHits, 1, 'second timetable request should hit in-memory cache');
 
+  for (const [path, contentType, maxAge] of [
+    ['/stations/8000152', 'application/json', 60],
+    ['/timetables/fchg/8000152', 'application/xml', 30],
+  ] as const) {
+    const head = await fetch(`${base}${path}`, {
+      method: 'HEAD',
+      headers: { origin, 'accept-encoding': 'gzip' },
+    });
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get('content-type'), `${contentType}; charset=utf-8`);
+    assert.equal(head.headers.get('content-encoding'), 'gzip');
+    assert.equal(head.headers.get('cache-control'), `public, max-age=${maxAge}`);
+    assert.equal(head.headers.get('vary'), 'Origin, Accept-Encoding');
+    assert.equal(head.headers.get('access-control-allow-origin'), origin);
+    assert.equal(await head.text(), '');
+  }
+
   assert.equal((await fetch(`${base}/timetables/bad/path`)).status, 400);
 });

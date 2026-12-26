@@ -1,7 +1,8 @@
 /** Compare a day's German rail timetables with mapped line alignments.
  * A different path is evidence of a timetable difference, not its cause. */
+import { splitCsvLine } from './lib/gtfs-csv.ts';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { readZipMembers, splitCsvLine } from './coach.ts';
+import { readZipMembers } from './coach.ts';
 import { clockSpans, type Closure } from './closures.ts';
 import {
   buildRailGraph,

@@ -18,6 +18,7 @@
  * and lean metadata ship.
  */
 
+import { splitCsvLine } from './lib/gtfs-csv.ts';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -37,7 +38,7 @@ import type { ReadableStream } from 'node:stream/web';
 import { pathToFileURL } from 'node:url';
 
 import { fallbackColour, normaliseColour, textOn } from '../shared/lnvg.ts';
-import { clipToBbox, splitCsvLine, splitOnGaps, type Bbox } from './coach.ts';
+import { clipToBbox, splitOnGaps, type Bbox } from './coach.ts';
 import type { Coord } from './lib/track.ts';
 
 const WORK = process.env.WORK_DIR ?? '.work';

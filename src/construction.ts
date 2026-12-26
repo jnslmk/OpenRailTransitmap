@@ -1,5 +1,5 @@
 import maplibregl, { type Marker, type Map as RailMap, type GeoJSONSource } from 'maplibre-gl';
-import type { LineRecord } from './main.ts';
+import type { LineRecord } from './registry.ts';
 import type { Position, TrainNotice } from '../shared/construction.ts';
 import type { Diversion } from './service-plans.ts';
 import { FONT_BOLD, cityLabelFilter } from './style.ts';

@@ -27,18 +27,14 @@
  *   FLIXBUS_SNAPSHOT_MIN=2    snapshot sampling interval in minutes (default 2)
  */
 
-import { spawn } from 'node:child_process';
-import { createReadStream, createWriteStream, existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { createInterface } from 'node:readline';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { downloadArchive, zipTables } from './lib/prediction-archive.ts';
+import { createReadStream, existsSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import type { ReadableStream } from 'node:stream/web';
 import { createBrotliDecompress } from 'node:zlib';
 
 import type { DepartureSample } from '../src/punctuality.ts';
-import { COACH_SOURCES, splitCsvLine } from './coach.ts';
+import { COACH_SOURCES } from './coach.ts';
 import { readTripUpdates, tarEntries } from './lib/gtfs-rt.ts';
 import { ON_TIME_THRESHOLD_MIN } from './punctuality.ts';
 
@@ -272,45 +268,6 @@ export function mergeDepartureSamples(
 
 /* ----------------------------------------------------------- I/O & stage 1 */
 
-async function download(url: string, path: string): Promise<void> {
-  if (existsSync(path)) return;
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const res = await fetch(url, { headers: { 'user-agent': 'everyline-maps-pipeline' } });
-      if (!res.ok || !res.body) throw new Error(`${res.status} ${url}`);
-      await pipeline(
-        Readable.fromWeb(res.body as ReadableStream),
-        createWriteStream(`${path}.part`),
-      );
-      await rename(`${path}.part`, path);
-      return;
-    } catch (err) {
-      if (attempt >= 4) throw err;
-      console.warn(`  retrying ${url}: ${(err as Error).message}`);
-      await new Promise((r) => setTimeout(r, attempt * 10_000));
-    }
-  }
-}
-
-async function zipTable(
-  zip: string,
-  member: string,
-  row: (get: (column: string) => string) => void,
-): Promise<void> {
-  const unzip = spawn('unzip', ['-p', zip, member], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const done = new Promise<number | null>((resolve) => unzip.on('close', resolve));
-  let head: string[] | null = null;
-  for await (const raw of createInterface({ input: unzip.stdout, crlfDelay: Infinity })) {
-    const line = raw.replace(/\r$/, '');
-    if (!line) continue;
-    const fields = splitCsvLine(line);
-    if (!head) head = fields.map((h) => h.replace(/^\uFEFF/, ''));
-    else row((column) => fields[head!.indexOf(column)] ?? '');
-  }
-  const code = await done;
-  if (code !== 0) throw new Error(`unzip ${member} from ${zip} exited ${code}`);
-}
-
 const clockToSec = (clock: string): number => {
   const parts = clock.split(':');
   if (parts.length !== 3) return Number.NaN;
@@ -320,18 +277,19 @@ const clockToSec = (clock: string): number => {
 
 async function loadTimetable(dir: string, coachIds: ReadonlySet<string>): Promise<FlixTimetable> {
   const zip = `${WORK}/eu_flixbus-${dir}.zip`;
-  await download(`${ARCHIVE}/transitous-gtfs/${dir}/eu_flixbus.gtfs.zip`, zip);
+  await downloadArchive(`${ARCHIVE}/transitous-gtfs/${dir}/eu_flixbus.gtfs.zip`, zip, 10_000);
+  const readTable = zipTables(zip, { skipEmpty: true });
 
   const keepAgency = new Set(FLIXBUS_SOURCE.agencies);
   const routeToLine = new Map<string, string>();
-  await zipTable(zip, 'routes.txt', (get) => {
+  await readTable('routes.txt', (get) => {
     if (!keepAgency.has(get('agency_id'))) return;
     const lineId = flixLineId(get('route_short_name'));
     if (coachIds.has(lineId)) routeToLine.set(get('route_id'), lineId);
   });
 
   const calendars: FlixTimetable['calendars'] = new Map();
-  await zipTable(zip, 'calendar.txt', (get) => {
+  await readTable('calendar.txt', (get) => {
     calendars.set(get('service_id'), {
       start: get('start_date'),
       end: get('end_date'),
@@ -348,7 +306,7 @@ async function loadTimetable(dir: string, coachIds: ReadonlySet<string>): Promis
   });
 
   const exceptions: FlixTimetable['exceptions'] = new Map();
-  await zipTable(zip, 'calendar_dates.txt', (get) => {
+  await readTable('calendar_dates.txt', (get) => {
     const date = get('date');
     const type = get('exception_type');
     if (type !== '1' && type !== '2') return;
@@ -362,7 +320,7 @@ async function loadTimetable(dir: string, coachIds: ReadonlySet<string>): Promis
   });
 
   const trips = new Map<string, FlixTrip>();
-  await zipTable(zip, 'trips.txt', (get) => {
+  await readTable('trips.txt', (get) => {
     const lineId = routeToLine.get(get('route_id'));
     if (!lineId) return;
     trips.set(get('trip_id'), {
@@ -373,7 +331,7 @@ async function loadTimetable(dir: string, coachIds: ReadonlySet<string>): Promis
     });
   });
 
-  await zipTable(zip, 'stop_times.txt', (get) => {
+  await readTable('stop_times.txt', (get) => {
     const trip = trips.get(get('trip_id'));
     if (!trip) return;
     const seq = Number(get('stop_sequence'));
@@ -489,7 +447,7 @@ async function extractRtDay(
   }
 
   const archive = `${WORK}/rt-${rtDay}.tar.br`;
-  await download(`${ARCHIVE}/flixbus-gtfs-rt/${rtDay}.tar.br`, archive);
+  await downloadArchive(`${ARCHIVE}/flixbus-gtfs-rt/${rtDay}.tar.br`, archive, 10_000);
 
   const best = new Map<string, PredictionHit>();
   let snapshots = 0;

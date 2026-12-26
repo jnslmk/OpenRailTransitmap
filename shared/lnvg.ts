@@ -252,13 +252,12 @@ export const LINE_WEIGHT_STOPS: readonly [number, number][] = [
 ];
 
 /**
- * Where the long-distance lines of a shared corridor come apart. Up to the
- * start they run as one stripe with a count; by the end each has its own slot.
+ * Zoom by which the long-distance lines of a shared corridor have split from
+ * one stripe into individual slots.
  * The split is late because from z14 on a corridor with 20-46 lines (Frankfurt,
  * Cologne) draws that many parallel stripes, and they cross every junction and
  * station throat in a different place, which reads as knots and steps.
  */
-export const LD_COLLAPSE_START = 15.5;
 export const LD_COLLAPSE_END = 16;
 
 export const BUNDLE_SPREAD_STOPS: readonly [number, number][] = [

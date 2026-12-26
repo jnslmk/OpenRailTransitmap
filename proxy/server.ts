@@ -116,31 +116,25 @@ export function createApp(
   dbApi: DbApiService = createDbApi(null),
 ): Server {
   return createServer((req, res) => {
-    const send = (status: number, body: unknown, headers: Record<string, string> = {}) => {
-      const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
-      const json = Buffer.from(JSON.stringify(body));
+    const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
+    const sendBody = (
+      status: number,
+      contentType: string,
+      body: string,
+      headers: Record<string, string>,
+    ) => {
       res.writeHead(status, {
-        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Type': `application/${contentType}; charset=utf-8`,
         'Cache-Control': 'no-store',
         Vary: 'Origin, Accept-Encoding',
         ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
         ...headers,
       });
-      res.end(req.method === 'HEAD' ? undefined : gzip ? gzipSync(json) : json);
+      const bytes = Buffer.from(body);
+      res.end(req.method === 'HEAD' ? undefined : gzip ? gzipSync(bytes) : bytes);
     };
-
-    const sendXml = (status: number, xml: string, headers: Record<string, string> = {}) => {
-      const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
-      const buf = Buffer.from(xml);
-      res.writeHead(status, {
-        'Content-Type': 'application/xml; charset=utf-8',
-        'Cache-Control': 'no-store',
-        Vary: 'Origin, Accept-Encoding',
-        ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
-        ...headers,
-      });
-      res.end(req.method === 'HEAD' ? undefined : gzip ? gzipSync(buf) : buf);
-    };
+    const send = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+      sendBody(status, 'json', JSON.stringify(body), headers);
 
     const origin = req.headers.origin;
     const cors: Record<string, string> =
@@ -155,18 +149,24 @@ export function createApp(
     if (path === '/healthz') {
       return send(200, { ok: true, dbApiConfigured: dbApi.configured });
     }
-    const serve = (reading: Promise<unknown>, missing: string) =>
+    const serve = <T>(
+      reading: Promise<T | null>,
+      missing: string,
+      success: (value: T) => void,
+      missingStatus = 503,
+    ) =>
       reading.then(
-        (body) =>
-          body
-            ? send(200, body, { ...cors, 'Cache-Control': 'public, max-age=30' })
-            : send(503, { error: missing }, cors),
+        (body) => (body ? success(body) : send(missingStatus, { error: missing }, cors)),
         (err) => {
           console.error(err);
           send(500, { error: 'internal error' }, cors);
         },
       );
-    if (path === '/disruptions') return void serve(feed(), 'no reading from strecken.info yet');
+    const cachedJson = (body: unknown, seconds: number) =>
+      send(200, body, { ...cors, 'Cache-Control': `public, max-age=${seconds}` });
+    const feedJson = (body: unknown) => cachedJson(body, 30);
+    if (path === '/disruptions')
+      return void serve(feed(), 'no reading from strecken.info yet', feedJson);
     if (path === '/disruptions/bypasses') {
       const id = url.searchParams.get('id');
       return void serve(
@@ -180,6 +180,7 @@ export function createApp(
           return { fetchedAt: body.fetchedAt, bypasses };
         }),
         'no reading from strecken.info yet',
+        feedJson,
       );
     }
     if (path === '/trip-updates' && vbn) {
@@ -187,7 +188,7 @@ export function createApp(
       if (!ids.length || ids.length > VBN_MAX_TRIPS) {
         return send(400, { error: `name 1 to ${VBN_MAX_TRIPS} trips` }, cors);
       }
-      return void serve(vbn(ids), 'no reading from VBN yet');
+      return void serve(vbn(ids), 'no reading from VBN yet', feedJson);
     }
     if (path === '/stations') {
       if (!dbApi.configured) {
@@ -203,17 +204,9 @@ export function createApp(
         ),
       ].slice(0, 20);
       if (!evas.length) return send(400, { error: 'invalid or missing evas parameter' }, cors);
-      dbApi.getStations(evas).then(
-        (stations) =>
-          stations
-            ? send(200, { stations }, { ...cors, 'Cache-Control': 'public, max-age=60' })
-            : send(503, { error: 'DB station data unavailable' }, cors),
-        (err) => {
-          console.error(err);
-          send(500, { error: 'internal error' }, cors);
-        },
+      return void serve(dbApi.getStations(evas), 'DB station data unavailable', (stations) =>
+        cachedJson({ stations }, 60),
       );
-      return;
     }
     const stationMatch = /^\/stations\/([^/]+)$/.exec(path);
     if (stationMatch) {
@@ -222,17 +215,12 @@ export function createApp(
       }
       const eva = stationMatch[1];
       if (!EVA_RE.test(eva)) return send(400, { error: 'invalid EVA station number' }, cors);
-      dbApi.getStation(eva).then(
-        (station) =>
-          station
-            ? send(200, station, { ...cors, 'Cache-Control': 'public, max-age=60' })
-            : send(404, { error: 'station not found' }, cors),
-        (err) => {
-          console.error(err);
-          send(500, { error: 'internal error' }, cors);
-        },
+      return void serve(
+        dbApi.getStation(eva),
+        'station not found',
+        (station) => cachedJson(station, 60),
+        404,
       );
-      return;
     }
     if (path.startsWith('/timetables/')) {
       if (!dbApi.configured) {
@@ -242,20 +230,12 @@ export function createApp(
       if (!parseTimetablePath(subpath)) {
         return send(400, { error: 'invalid timetable path' }, cors);
       }
-      dbApi.getTimetable(subpath).then(
-        (result) =>
-          result
-            ? sendXml(result.status, result.body, {
-                ...cors,
-                'Cache-Control': result.status === 200 ? 'public, max-age=30' : 'no-store',
-              })
-            : send(503, { error: 'DB Timetables unavailable' }, cors),
-        (err) => {
-          console.error(err);
-          send(500, { error: 'internal error' }, cors);
-        },
+      return void serve(dbApi.getTimetable(subpath), 'DB Timetables unavailable', (result) =>
+        sendBody(result.status, 'xml', result.body, {
+          ...cors,
+          'Cache-Control': result.status === 200 ? 'public, max-age=30' : 'no-store',
+        }),
       );
-      return;
     }
     send(404, { error: 'not found' });
   });

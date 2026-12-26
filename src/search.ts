@@ -1,4 +1,4 @@
-import type { LineRecord } from './main.ts';
+import type { LineRecord } from './registry.ts';
 
 export const refKey = (ref: string) => ref.toLowerCase().replace(/\s+/g, '');
 

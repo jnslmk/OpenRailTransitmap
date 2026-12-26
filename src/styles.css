@@ -1423,9 +1423,6 @@ h2 {
 
 /* --- timetable ------------------------------------------------------------ */
 
-.evidence-tabs {
-  margin: 10px 0 14px;
-}
 .tt {
   font-variant-numeric: tabular-nums;
 }
@@ -2434,9 +2431,6 @@ body.chrome-hidden .rail-resizer {
 
 /* --- live departures ------------------------------------------------------ */
 
-.station-tabs {
-  margin: 10px 0 4px;
-}
 .station-lines > .pop-lines-label {
   margin-top: 10px;
 }

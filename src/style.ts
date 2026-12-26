@@ -15,6 +15,7 @@
 import type {
   StyleSpecification,
   LayerSpecification,
+  LineLayerSpecification,
   ExpressionSpecification,
   SymbolLayerSpecification,
 } from 'maplibre-gl';
@@ -109,7 +110,12 @@ const expandedBandOffset = offsetStops('expanded');
  * badges at every fractional zoom.
  */
 export const LD_EXPANDED_SUFFIX = '-x';
-export const hasExpandedCopy = (_mode: Mode): boolean => true;
+export const ROUTE_FRAMES = ['compact', 'expanded'] as const;
+type RouteFrame = (typeof ROUTE_FRAMES)[number];
+
+export function routeLayerId(source: 'route' | 'taper', mode: Mode, frame: RouteFrame) {
+  return `${source}-${mode}${frame === 'expanded' ? LD_EXPANDED_SUFFIX : ''}`;
+}
 
 /**
  * Selection emphasis expressed as paint expressions rather than feature-state:
@@ -153,9 +159,8 @@ const INSTANT_LINE_PAINT = {
 const NOT_TAPER: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
 
 /** Match the taper geometry to the route layer's slot frame. */
-export function taperFrame(mode: Mode, frame: 'compact' | 'expanded'): ExpressionSpecification {
+export function taperFrame(mode: Mode, frame: RouteFrame): ExpressionSpecification {
   const match: ExpressionSpecification = ['==', ['get', 'mode'], mode];
-  if (!hasExpandedCopy(mode)) return match;
   return ['all', match, ['in', ['get', 'frame'], ['literal', [frame, 'both']]]];
 }
 
@@ -222,154 +227,89 @@ const ROUTE_PAINT_ORDER: Record<Mode, number> = {
 
 export const casingFactor = (mode: Mode) => (mode === 'longdistance' ? 1.28 : 1.34);
 
-function routeLayers(hoverCapable: boolean): LayerSpecification[] {
-  // Higher-order modes are appended last and paint on top.
-  const ordered = [...MODES].sort((a, b) => ROUTE_PAINT_ORDER[a] - ROUTE_PAINT_ORDER[b]);
+type RoutePaint = NonNullable<LineLayerSpecification['paint']>;
 
-  // Draw each mode's casing just beneath its bands, in mode order.
-  const casings: LayerSpecification[][] = ordered.map((mode: Mode): LayerSpecification[] => {
+function routePair(
+  mode: Mode,
+  frame: RouteFrame,
+  minzoom: number,
+  suffix: string,
+  paint: RoutePaint,
+  layout: LineLayerSpecification['layout'],
+  focused = false,
+): [LineLayerSpecification, LineLayerSpecification] {
+  const compact = frame === 'compact';
+  const geometry = {
+    type: 'line' as const,
+    minzoom: compact ? minzoom : Math.max(minzoom, LD_COLLAPSE_END),
+    ...(compact ? { maxzoom: LD_COLLAPSE_END } : {}),
+  };
+  const none: ExpressionSpecification = ['==', ['get', 'line'], ''];
+  return [
+    {
+      id: routeLayerId('route', mode, frame) + suffix,
+      ...geometry,
+      source: routeSource(mode),
+      'source-layer': 'routes',
+      filter: focused ? none : ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
+      // Miter joins avoid MapLibre's line-offset extrusion at tight switches.
+      layout: { ...layout, 'line-join': 'miter', 'line-miter-limit': 2 },
+      paint: { ...paint, 'line-offset': compact ? collapsedBandOffset : expandedBandOffset },
+    },
+    {
+      id: routeLayerId('taper', mode, frame) + suffix,
+      ...geometry,
+      source: 'smooth-tapers',
+      filter: focused ? none : taperFrame(mode, frame),
+      layout,
+      paint,
+    },
+  ];
+}
+
+function routeLayers(hoverCapable: boolean): LayerSpecification[] {
+  // Higher-order modes paint on top. Put both route frames beneath their tapers.
+  const ordered = [...MODES].sort((a, b) => ROUTE_PAINT_ORDER[a] - ROUTE_PAINT_ORDER[b]);
+  const mainLayers = ordered.flatMap((mode) => {
     const spec = MODE_SPECS[mode];
-    const basePaint = {
+    const layout = { 'line-cap': 'round', 'line-join': 'round' } as const;
+    const casing: RoutePaint = {
       'line-color':
         mode === 'regional'
-          ? ([
-              'case',
-              ['==', ['get', 'textColour'], '#000000'],
-              '#777777',
-              LNVG.white,
-            ] as ExpressionSpecification)
+          ? ['case', ['==', ['get', 'textColour'], '#000000'], '#777777', LNVG.white]
           : LNVG.white,
       'line-width': scaled(spec.weightPt, casingFactor(mode)),
       'line-opacity': selectionOpacity(null, 0.85, 0.08),
       ...INSTANT_LINE_PAINT,
     };
-    const minzoom = mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2);
-    const layout = { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 } as const;
-    const split = hasExpandedCopy(mode);
-    const src = routeSource(mode);
-    return [
-      {
-        id: `route-${mode}-casing`,
-        type: 'line',
-        source: src,
-        'source-layer': 'routes',
-        minzoom,
-        ...(split ? { maxzoom: LD_COLLAPSE_END } : {}),
-        filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-        // Miter joins avoid MapLibre's round/bevel line-offset extrusion blobs
-        // at tight switch kinks and cut vertex triangulation work on wide bundles.
-        layout,
-        paint: { ...basePaint, 'line-offset': collapsedBandOffset },
-      },
-      ...(split
-        ? [
-            {
-              id: `route-${mode}${LD_EXPANDED_SUFFIX}-casing`,
-              type: 'line',
-              source: src,
-              'source-layer': 'routes',
-              minzoom: Math.max(minzoom, LD_COLLAPSE_END),
-              filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-              layout,
-              paint: {
-                ...basePaint,
-                'line-offset': expandedBandOffset,
-              },
-            } satisfies LayerSpecification,
-          ]
-        : []),
-      {
-        id: `taper-${mode}-casing`,
-        type: 'line',
-        source: 'smooth-tapers',
-        minzoom,
-        ...(split ? { maxzoom: LD_COLLAPSE_END } : {}),
-        filter: taperFrame(mode, 'compact'),
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: basePaint,
-      },
-      ...(split
-        ? [
-            {
-              id: `taper-${mode}${LD_EXPANDED_SUFFIX}-casing`,
-              type: 'line',
-              source: 'smooth-tapers',
-              minzoom: Math.max(minzoom, LD_COLLAPSE_END),
-              filter: taperFrame(mode, 'expanded'),
-              layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: basePaint,
-            } satisfies LayerSpecification,
-          ]
-        : []),
-    ];
-  });
-
-  const bands: LayerSpecification[][] = ordered.map((mode: Mode): LayerSpecification[] => {
-    const spec = MODE_SPECS[mode];
-    const strokePaint = {
-      'line-color': ['get', 'colour'] as ExpressionSpecification,
+    const stroke: RoutePaint = {
+      'line-color': ['get', 'colour'],
       'line-width': scaled(spec.weightPt),
       'line-opacity': selectionOpacity(null),
       ...INSTANT_LINE_PAINT,
-      // Only a mode that does not run on rails carries one; see MODE_SPECS.
       ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
     };
-    const layout = { 'line-cap': 'round', 'line-join': 'miter', 'line-miter-limit': 2 } as const;
-    const split = hasExpandedCopy(mode);
-    const src = routeSource(mode);
-    return [
-      {
-        id: `route-${mode}`,
-        type: 'line',
-        source: src,
-        'source-layer': 'routes',
-        minzoom: spec.minzoom,
-        ...(split ? { maxzoom: LD_COLLAPSE_END } : {}),
-        filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
+    const casingZoom = mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2);
+    const layers = (minzoom: number, suffix: string, paint: RoutePaint) => {
+      const [routeCompact, taperCompact] = routePair(
+        mode,
+        'compact',
+        minzoom,
+        suffix,
+        paint,
         layout,
-        paint: { ...strokePaint, 'line-offset': collapsedBandOffset },
-      },
-      ...(split
-        ? [
-            {
-              id: `route-${mode}${LD_EXPANDED_SUFFIX}`,
-              type: 'line',
-              source: src,
-              'source-layer': 'routes',
-              minzoom: Math.max(spec.minzoom, LD_COLLAPSE_END),
-              filter: ['all', ['==', ['get', 'mode'], mode], NOT_TAPER],
-              layout,
-              paint: {
-                ...strokePaint,
-                'line-offset': expandedBandOffset,
-              },
-            } satisfies LayerSpecification,
-          ]
-        : []),
-      {
-        id: `taper-${mode}`,
-        type: 'line',
-        source: 'smooth-tapers',
-        minzoom: spec.minzoom,
-        ...(split ? { maxzoom: LD_COLLAPSE_END } : {}),
-        filter: taperFrame(mode, 'compact'),
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: strokePaint,
-      },
-      ...(split
-        ? [
-            {
-              id: `taper-${mode}${LD_EXPANDED_SUFFIX}`,
-              type: 'line',
-              source: 'smooth-tapers',
-              minzoom: Math.max(spec.minzoom, LD_COLLAPSE_END),
-              filter: taperFrame(mode, 'expanded'),
-              layout: { 'line-cap': 'round', 'line-join': 'round' },
-              paint: strokePaint,
-            } satisfies LayerSpecification,
-          ]
-        : []),
-    ];
+      );
+      const [routeExpanded, taperExpanded] = routePair(
+        mode,
+        'expanded',
+        minzoom,
+        suffix,
+        paint,
+        layout,
+      );
+      return [routeCompact, routeExpanded, taperCompact, taperExpanded];
+    };
+    return [...layers(casingZoom, '-casing', casing), ...layers(spec.minzoom, '', stroke)];
   });
 
   // Round-capped copies of the highlight and stroke, shown only for the selected
@@ -390,12 +330,6 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
       'line-join': 'round',
       visibility: hover ? 'visible' : 'none',
     } as const;
-    // The offset copies need the same miter joins as the layers they redraw.
-    const offsetLayout = { ...layout, 'line-join': 'miter', 'line-miter-limit': 2 } as const;
-    const none: ExpressionSpecification = ['==', ['get', 'line'], ''];
-    const routeFilter: ExpressionSpecification = hover
-      ? ['all', ['==', ['get', 'mode'], mode], NOT_TAPER]
-      : none;
     const opacity: number | ExpressionSpecification = hover
       ? ['case', ['boolean', ['feature-state', 'hover'], false], 1, 0]
       : 0;
@@ -419,61 +353,28 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
       'line-opacity': opacity,
       ...(spec.dash ? { 'line-dasharray': [...spec.dash] } : {}),
     };
-    const baseMinzoom = hover ? Math.max(spec.minzoom, HOVER_OVERLAY_MINZOOM) : spec.minzoom;
-    const src = routeSource(mode);
-    const frameOverlay = (frame: 'compact' | 'expanded') => {
-      const compact = frame === 'compact';
-      const suffix = compact ? '' : LD_EXPANDED_SUFFIX;
-      const minzoom = compact ? baseMinzoom : Math.max(baseMinzoom, LD_COLLAPSE_END);
-      const zoomBounds = compact ? { maxzoom: LD_COLLAPSE_END } : {};
-      const offset = compact ? collapsedBandOffset : expandedBandOffset;
-      const taperFilter = hover ? taperFrame(mode, frame) : none;
-      return {
-        routeHighlight: {
-          id: `route-${mode}${suffix}-${kind}-highlight`,
-          type: 'line',
-          source: src,
-          'source-layer': 'routes',
-          minzoom,
-          ...zoomBounds,
-          filter: routeFilter,
-          layout: offsetLayout,
-          paint: { ...highlightPaint, 'line-offset': offset },
-        },
-        taperHighlight: {
-          id: `taper-${mode}${suffix}-${kind}-highlight`,
-          type: 'line',
-          source: 'smooth-tapers',
-          minzoom,
-          ...zoomBounds,
-          filter: taperFilter,
-          layout,
-          paint: highlightPaint,
-        },
-        routeStroke: {
-          id: `route-${mode}${suffix}-${kind}`,
-          type: 'line',
-          source: src,
-          'source-layer': 'routes',
-          minzoom,
-          ...zoomBounds,
-          filter: routeFilter,
-          layout: offsetLayout,
-          paint: { ...strokePaint, 'line-offset': offset },
-        },
-        taperStroke: {
-          id: `taper-${mode}${suffix}-${kind}`,
-          type: 'line',
-          source: 'smooth-tapers',
-          minzoom,
-          ...zoomBounds,
-          filter: taperFilter,
-          layout,
-          paint: strokePaint,
-        },
-      } satisfies Record<string, LayerSpecification>;
-    };
-    return [frameOverlay('compact'), frameOverlay('expanded')];
+    const minzoom = hover ? Math.max(spec.minzoom, HOVER_OVERLAY_MINZOOM) : spec.minzoom;
+    return ROUTE_FRAMES.map((frame) => {
+      const [routeHighlight, taperHighlight] = routePair(
+        mode,
+        frame,
+        minzoom,
+        `-${kind}-highlight`,
+        highlightPaint,
+        layout,
+        !hover,
+      );
+      const [routeStroke, taperStroke] = routePair(
+        mode,
+        frame,
+        minzoom,
+        `-${kind}`,
+        strokePaint,
+        layout,
+        !hover,
+      );
+      return { routeHighlight, taperHighlight, routeStroke, taperStroke };
+    });
   };
 
   // MapLibre rebuilds tile clipping masks on each source switch, even for
@@ -494,7 +395,7 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
   }
 
   return [
-    ...ordered.flatMap((_, i) => [...casings[i], ...bands[i]]),
+    ...mainLayers,
     ...countLayer(),
     ...overlays('focus'),
     ...(hoverCapable ? overlays('hover') : []),
@@ -1171,6 +1072,30 @@ function stationLayers(): LayerSpecification[] {
     const muted = tier.rank >= 3;
     const stopSource = tier.rank === 4 ? 'bus' : 'rail';
     const mutedScale = tier.rank === 4 ? 0.78 : 0.85;
+    const stopLayout: SymbolLayerSpecification['layout'] = muted
+      ? {
+          ...barLayout,
+          'icon-image': pillImage(MUTED_PILL_IMAGE_PREFIX),
+          'icon-size': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * mutedScale]),
+          ],
+          'icon-offset': [
+            'step',
+            ['zoom'],
+            centreTable(1 / mutedScale, true),
+            LD_COLLAPSE_END,
+            centreTable(1 / mutedScale),
+          ] as unknown as ExpressionSpecification,
+        }
+      : barLayout;
+    const stopPaint: SymbolLayerSpecification['paint'] = {
+      ...barPaint,
+      ...(muted ? { 'icon-halo-color': MUTED_INK } : {}),
+      'icon-opacity': fadeIn(tier.rank),
+    };
     const addBarLayers = (compact: boolean) => {
       const markId = compact ? markLayer(tier.rank) : expandedMarkLayer(tier.rank);
       const labelId = (eastWest: boolean) =>
@@ -1188,30 +1113,8 @@ function stationLayers(): LayerSpecification[] {
         minzoom,
         ...zoomBounds,
         filter: STATION_FILTERS[markId],
-        layout: muted
-          ? {
-              ...barLayout,
-              'icon-image': pillImage(MUTED_PILL_IMAGE_PREFIX),
-              'icon-size': [
-                'interpolate',
-                ['linear'],
-                ['zoom'],
-                ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * mutedScale]),
-              ],
-              'icon-offset': [
-                'step',
-                ['zoom'],
-                centreTable(1 / mutedScale, true),
-                LD_COLLAPSE_END,
-                centreTable(1 / mutedScale),
-              ] as unknown as ExpressionSpecification,
-            }
-          : barLayout,
-        paint: {
-          ...barPaint,
-          ...(muted ? { 'icon-halo-color': MUTED_INK } : {}),
-          'icon-opacity': fadeIn(tier.rank),
-        },
+        layout: stopLayout,
+        paint: stopPaint,
       });
 
       // ...and, over the top of one of them, that same bar again with its name
@@ -1229,25 +1132,7 @@ function stationLayers(): LayerSpecification[] {
           ...zoomBounds,
           filter: STATION_FILTERS[layerId],
           layout: {
-            ...barLayout,
-            ...(muted
-              ? {
-                  'icon-image': pillImage(MUTED_PILL_IMAGE_PREFIX),
-                  'icon-size': [
-                    'interpolate',
-                    ['linear'],
-                    ['zoom'],
-                    ...PILL_SIZE_STOPS.flatMap(([z, f]) => [z, f * mutedScale]),
-                  ] as ExpressionSpecification,
-                  'icon-offset': [
-                    'step',
-                    ['zoom'],
-                    centreTable(1 / mutedScale, true),
-                    LD_COLLAPSE_END,
-                    centreTable(1 / mutedScale),
-                  ] as unknown as ExpressionSpecification,
-                }
-              : {}),
+            ...stopLayout,
             'text-field': ['get', 'name'],
             'text-font': muted ? FONT_REGULAR : FONT_MEDIUM,
             'text-size': muted
@@ -1266,9 +1151,7 @@ function stationLayers(): LayerSpecification[] {
             'text-optional': true,
           },
           paint: {
-            ...barPaint,
-            ...(muted ? { 'icon-halo-color': MUTED_INK } : {}),
-            'icon-opacity': fadeIn(tier.rank),
+            ...stopPaint,
             // Trams get the quieter colour by tier; a coach bay of its own gets it
             // by being one, wherever it has been ranked. It is not a railway
             // station and is not named as loudly as one.
@@ -1943,7 +1826,7 @@ export function buildStyle({ base, hover = true }: StyleOptions): StyleSpecifica
 export const ROUTE_LAYER_IDS = [
   ...MODES.map((m) => `route-${m}`),
   ...MODES.map((m) => `route-${m}-casing`),
-  ...MODES.filter(hasExpandedCopy).flatMap((m) => [
+  ...MODES.flatMap((m) => [
     `route-${m}${LD_EXPANDED_SUFFIX}`,
     `route-${m}${LD_EXPANDED_SUFFIX}-casing`,
     `taper-${m}${LD_EXPANDED_SUFFIX}`,

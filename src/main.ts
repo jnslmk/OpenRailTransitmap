@@ -1,9 +1,11 @@
+import { stationToPlace, type LineRecord, type Registry, type StationRecord } from './registry.ts';
 import { icon } from './icons.ts';
 import maplibregl, {
   Map as MLMap,
   type GeoJSONSource,
   type MapGeoJSONFeature,
   type ExpressionSpecification,
+  type LineLayerSpecification,
   type VectorTileSource,
 } from 'maplibre-gl';
 import { railTilePrefetch } from './rail-tile-prefetch.ts';
@@ -24,7 +26,8 @@ import {
   buildStyle,
   selectionOpacity,
   collapsedOpacity,
-  hasExpandedCopy,
+  ROUTE_FRAMES,
+  routeLayerId,
   taperFrame,
   LD_EXPANDED_SUFFIX,
   highlightOpacity,
@@ -72,7 +75,6 @@ import {
   updateDepartureScores,
   stationServicePosition,
   restoreStationServicePosition,
-  type StationRecord,
   type StationServicePosition,
   setStatus,
   compareLines,
@@ -203,26 +205,6 @@ const BASE = import.meta.env.BASE_URL;
  * names a thousand stations or operators it is the larger part of a toggle.
  */
 const NO_VALIDATE = { validate: false } as const;
-
-export interface LineRecord {
-  id: string;
-  ref: string;
-  name: string;
-  mode: Mode;
-  colour: string;
-  colourSource: string;
-  operator: string;
-  network: string;
-  stops: number;
-  ways: number;
-}
-export interface Registry {
-  region: string;
-  regionName: string;
-  counts: { lines: number; stations: number; byMode: Record<string, number> };
-  colourCoverage: { osmTagged: number; total: number };
-  lines: LineRecord[];
-}
 
 async function main() {
   const railTiles = railTilePrefetch(`pmtiles://${BASE}tiles/rail.pmtiles`, [
@@ -659,7 +641,7 @@ async function main() {
       } else if (dimmed) {
         casingValue = 0.85 * HOVER_DIM;
       }
-      for (const prefix of ['route', 'taper']) {
+      for (const prefix of ['route', 'taper'] as const) {
         const id = `${prefix}-${mode}`;
         // A merged stripe is many strokes in one place: correct their compositing.
         const stroked = collapsed ? collapsedOpacity(strokeValue) : strokeValue;
@@ -667,13 +649,9 @@ async function main() {
         if (map.getLayer(id)) setPaint(id, 'line-opacity', stroked);
         if (map.getLayer(`${id}-casing`)) setPaint(`${id}-casing`, 'line-opacity', cased);
         // The expanded copy has one stroke per line, so no correction applies.
-        if (hasExpandedCopy(mode)) {
-          const copy = `${id}${LD_EXPANDED_SUFFIX}`;
-          if (map.getLayer(copy)) setPaint(copy, 'line-opacity', strokeValue);
-          if (map.getLayer(`${copy}-casing`)) {
-            setPaint(`${copy}-casing`, 'line-opacity', casingValue);
-          }
-        }
+        const copy = routeLayerId(prefix, mode, 'expanded');
+        if (map.getLayer(copy)) setPaint(copy, 'line-opacity', strokeValue);
+        if (map.getLayer(`${copy}-casing`)) setPaint(`${copy}-casing`, 'line-opacity', casingValue);
       }
     }
   }
@@ -687,7 +665,7 @@ async function main() {
         ? ['*', highlightOpacity(state.selected), 0.14]
         : highlightOpacity(state.selected);
     for (const mode of MODES) {
-      for (const prefix of ['route', 'taper']) {
+      for (const prefix of ['route', 'taper'] as const) {
         const cap = state.selected || quiet < 1 ? 'butt' : 'round';
         for (const suffix of ['', '-casing']) {
           const id = `${prefix}-${mode}${suffix}`;
@@ -811,9 +789,9 @@ async function main() {
     const notTaper: ExpressionSpecification = ['!=', ['coalesce', ['get', 'taper'], 0], 1];
     for (const mode of MODES) {
       const visible = enabled && ids.length > 0 && state.modes.has(mode);
-      for (const prefix of ['route', 'taper']) {
-        for (const frame of ['compact', 'expanded'] as const) {
-          const base = `${prefix}-${mode}${frame === 'expanded' ? LD_EXPANDED_SUFFIX : ''}`;
+      for (const prefix of ['route', 'taper'] as const) {
+        for (const frame of ROUTE_FRAMES) {
+          const base = routeLayerId(prefix, mode, frame);
           const filter: ExpressionSpecification =
             prefix === 'route'
               ? ['all', ['==', ['get', 'mode'], mode], notTaper, focused]
@@ -867,7 +845,7 @@ async function main() {
     if (on === hoverWidthsOn) return;
     hoverWidthsOn = on;
     for (const mode of MODES) {
-      for (const prefix of ['route', 'taper']) {
+      for (const prefix of ['route', 'taper'] as const) {
         for (const frameSuffix of ['', LD_EXPANDED_SUFFIX]) {
           for (const suffix of ['-highlight', '']) {
             const hover = `${prefix}-${mode}${frameSuffix}-hover${suffix}`;
@@ -1326,25 +1304,14 @@ async function main() {
     else syncLineControls();
     for (const mode of MODES) {
       const on = state.modes.has(mode);
-      for (const id of [
-        `route-${mode}`,
-        `route-${mode}-casing`,
-        `route-${mode}${LD_EXPANDED_SUFFIX}`,
-        `route-${mode}${LD_EXPANDED_SUFFIX}-casing`,
-        `taper-${mode}`,
-        `taper-${mode}-casing`,
-        `taper-${mode}${LD_EXPANDED_SUFFIX}`,
-        `taper-${mode}${LD_EXPANDED_SUFFIX}-casing`,
-        `route-${mode}-hover`,
-        `route-${mode}-hover-highlight`,
-        `route-${mode}${LD_EXPANDED_SUFFIX}-hover`,
-        `route-${mode}${LD_EXPANDED_SUFFIX}-hover-highlight`,
-        `taper-${mode}-hover`,
-        `taper-${mode}-hover-highlight`,
-        `taper-${mode}${LD_EXPANDED_SUFFIX}-hover`,
-        `taper-${mode}${LD_EXPANDED_SUFFIX}-hover-highlight`,
-      ]) {
-        if (map.getLayer(id)) setLayout(id, 'visibility', on ? 'visible' : 'none');
+      for (const prefix of ['route', 'taper'] as const) {
+        for (const frame of ROUTE_FRAMES) {
+          const base = routeLayerId(prefix, mode, frame);
+          for (const suffix of ['', '-casing', '-hover', '-hover-highlight']) {
+            const id = base + suffix;
+            if (map.getLayer(id)) setLayout(id, 'visibility', on ? 'visible' : 'none');
+          }
+        }
       }
     }
     applyRouteEmphasis();
@@ -1396,18 +1363,14 @@ async function main() {
       if (map.getLayer(`route-${mode}-casing`)) {
         map.setFilter(`route-${mode}-casing`, routeFilter, NO_VALIDATE);
       }
-      if (hasExpandedCopy(mode)) {
-        for (const id of [
-          `route-${mode}${LD_EXPANDED_SUFFIX}`,
-          `route-${mode}${LD_EXPANDED_SUFFIX}-casing`,
-        ]) {
-          if (map.getLayer(id)) map.setFilter(id, routeFilter, NO_VALIDATE);
-        }
+      const expanded = routeLayerId('route', mode, 'expanded');
+      for (const id of [expanded, `${expanded}-casing`]) {
+        if (map.getLayer(id)) map.setFilter(id, routeFilter, NO_VALIDATE);
       }
-      for (const frame of ['compact', 'expanded'] as const) {
+      for (const frame of ROUTE_FRAMES) {
         const match = taperFrame(mode, frame);
         const filter: ExpressionSpecification = byOperator ? ['all', match, byOperator] : match;
-        const id = `taper-${mode}${frame === 'expanded' ? LD_EXPANDED_SUFFIX : ''}`;
+        const id = routeLayerId('taper', mode, frame);
         for (const layer of [id, `${id}-casing`]) {
           if (map.getLayer(layer)) map.setFilter(layer, filter, NO_VALIDATE);
         }
@@ -2159,157 +2122,112 @@ async function main() {
     }
     if (map.getLayer('itinerary-casing')) return;
 
-    // Selectable ghosted alternative itineraries underneath the active route.
-    map.addLayer({
-      id: 'itinerary-alt-casing',
-      type: 'line',
-      source: ITINERARY_ALT_SOURCE,
-      filter: ['==', ['get', 'kind'], 'alt-line'],
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: {
-        'line-color': LNVG.white,
-        'line-width': itineraryWidth(1.65),
-        'line-opacity': 0.78,
-      },
-    });
-    map.addLayer({
-      id: 'itinerary-alt-line',
-      type: 'line',
-      source: ITINERARY_ALT_SOURCE,
-      filter: ['==', ['get', 'kind'], 'alt-line'],
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: {
-        'line-color': '#6b6b6b',
-        'line-width': itineraryWidth(0.85),
-        'line-opacity': 0.45,
-      },
-    });
-    map.addLayer({
-      id: 'itinerary-casing',
-      type: 'line',
-      source: ITINERARY_SOURCE,
-      filter: ['==', ['geometry-type'], 'LineString'],
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: {
-        'line-color': LNVG.white,
-        'line-width': itineraryWidth(2.05),
+    const kind = (value: string): ExpressionSpecification => ['==', ['get', 'kind'], value];
+    const colour: ExpressionSpecification = ['get', 'colour'];
+    const line = (
+      id: string,
+      source: string,
+      colour: string | ExpressionSpecification,
+      width: number,
+      paint: LineLayerSpecification['paint'] = {},
+      filter?: ExpressionSpecification,
+      cap: 'round' | 'butt' = 'round',
+    ) =>
+      map.addLayer({
+        id,
+        source,
+        type: 'line',
+        ...(filter ? { filter } : {}),
+        layout: { 'line-cap': cap, 'line-join': 'round' },
+        paint: { 'line-color': colour, 'line-width': itineraryWidth(width), ...paint },
+      });
+
+    line(
+      'itinerary-alt-casing',
+      ITINERARY_ALT_SOURCE,
+      LNVG.white,
+      1.65,
+      { 'line-opacity': 0.78 },
+      kind('alt-line'),
+    );
+    line(
+      'itinerary-alt-line',
+      ITINERARY_ALT_SOURCE,
+      '#6b6b6b',
+      0.85,
+      { 'line-opacity': 0.45 },
+      kind('alt-line'),
+    );
+    line(
+      'itinerary-casing',
+      ITINERARY_SOURCE,
+      LNVG.white,
+      2.05,
+      {
         'line-offset': itineraryOffset,
         'line-opacity': 0.98,
       },
-    });
-    // Walking legs: fine dotted ink, immediately distinct from cycling.
-    map.addLayer({
-      id: 'itinerary-walk',
-      type: 'line',
-      source: ITINERARY_SOURCE,
-      filter: ['==', ['get', 'kind'], 'walk'],
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: {
-        'line-color': '#1a1a1a',
-        'line-width': itineraryWidth(0.72),
-        'line-dasharray': [0.35, 1.45],
-      },
-    });
-    // Cycling legs use a dashed, muted blue-grey stroke.
-    map.addLayer({
-      id: 'itinerary-bike',
-      type: 'line',
-      source: ITINERARY_SOURCE,
-      filter: ['==', ['get', 'kind'], 'bike'],
-      layout: { 'line-cap': 'butt', 'line-join': 'round' },
-      paint: {
-        'line-color': BIKE_LEG_COLOUR,
-        'line-width': itineraryWidth(0.84),
-        'line-dasharray': [2.2, 1.2],
-      },
-    });
-    map.addLayer({
-      id: 'itinerary-transit',
-      type: 'line',
-      source: ITINERARY_SOURCE,
-      filter: ['==', ['get', 'kind'], 'transit'],
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: {
-        'line-color': ['get', 'colour'] as ExpressionSpecification,
-        'line-width': itineraryWidth(1),
-        'line-offset': itineraryOffset,
-      },
-    });
-    // The journey a list row or an alternative label is pointing at. A source of
-    // its own, so that pointing never re-parses the itinerary's tiles.
+      ['==', ['geometry-type'], 'LineString'],
+    );
+    line(
+      'itinerary-walk',
+      ITINERARY_SOURCE,
+      '#1a1a1a',
+      0.72,
+      { 'line-dasharray': [0.35, 1.45] },
+      kind('walk'),
+    );
+    line(
+      'itinerary-bike',
+      ITINERARY_SOURCE,
+      BIKE_LEG_COLOUR,
+      0.84,
+      { 'line-dasharray': [2.2, 1.2] },
+      kind('bike'),
+      'butt',
+    );
+    line(
+      'itinerary-transit',
+      ITINERARY_SOURCE,
+      colour,
+      1,
+      { 'line-offset': itineraryOffset },
+      kind('transit'),
+    );
+
+    // Hover has a separate source so pointing never re-parses the active itinerary.
     map.addSource(HOVER_SOURCE, { type: 'geojson', data: NO_ITINERARY });
-    for (const [id, colour, scale] of [
-      ['itinerary-hover-casing', LNVG.white, 1.9],
-      ['itinerary-hover', '#1a1a1a', 0.9],
-    ] as const) {
+    line('itinerary-hover-casing', HOVER_SOURCE, LNVG.white, 1.9);
+    line('itinerary-hover', HOVER_SOURCE, '#1a1a1a', 0.9);
+
+    const mark = (
+      id: string,
+      featureKind: string,
+      radii: number[],
+      fill: string,
+      stroke?: [string | ExpressionSpecification, number],
+    ) =>
       map.addLayer({
-        id,
-        type: 'line',
-        source: HOVER_SOURCE,
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': colour, 'line-width': itineraryWidth(scale) },
+        id: `itinerary-${id}`,
+        type: 'circle',
+        source: ITINERARY_SOURCE,
+        filter: kind(featureKind),
+        paint: {
+          'circle-radius': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            ...radii,
+          ] as ExpressionSpecification,
+          'circle-color': fill,
+          ...(stroke ? { 'circle-stroke-color': stroke[0], 'circle-stroke-width': stroke[1] } : {}),
+        },
       });
-    }
-    map.addLayer({
-      id: 'itinerary-joints',
-      type: 'circle',
-      source: ITINERARY_SOURCE,
-      filter: ['==', ['get', 'kind'], 'joint'],
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 3, 11, 4.5, 15, 6],
-        'circle-color': LNVG.white,
-        'circle-stroke-color': ['get', 'colour'] as ExpressionSpecification,
-        'circle-stroke-width': 2,
-      },
-    });
-    map.addLayer({
-      id: 'itinerary-changes',
-      type: 'circle',
-      source: ITINERARY_SOURCE,
-      filter: ['==', ['get', 'kind'], 'change'],
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 7.5, 11, 9.5, 15, 11],
-        'circle-color': LNVG.white,
-        'circle-stroke-color': '#1a1a1a',
-        'circle-stroke-width': 2.2,
-      },
-    });
-    // Origin: hollow ring with railway-blue centre dot (start).
-    map.addLayer({
-      id: 'itinerary-origin-ring',
-      type: 'circle',
-      source: ITINERARY_SOURCE,
-      filter: ['==', ['get', 'kind'], 'origin'],
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 5.5, 11, 7, 15, 8.5],
-        'circle-color': LNVG.white,
-        'circle-stroke-color': '#1a1a1a',
-        'circle-stroke-width': 2.4,
-      },
-    });
-    map.addLayer({
-      id: 'itinerary-origin-dot',
-      type: 'circle',
-      source: ITINERARY_SOURCE,
-      filter: ['==', ['get', 'kind'], 'origin'],
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 2, 11, 2.8, 15, 3.4],
-        'circle-color': LNVG.darkBlue,
-      },
-    });
-    // Destination: solid dark ink dot with white outer halo (finish).
-    map.addLayer({
-      id: 'itinerary-dest',
-      type: 'circle',
-      source: ITINERARY_SOURCE,
-      filter: ['==', ['get', 'kind'], 'dest'],
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 5.5, 11, 7, 15, 8.5],
-        'circle-color': '#1a1a1a',
-        'circle-stroke-color': LNVG.white,
-        'circle-stroke-width': 2.2,
-      },
-    });
+    mark('joints', 'joint', [5, 3, 11, 4.5, 15, 6], LNVG.white, [colour, 2]);
+    mark('changes', 'change', [5, 7.5, 11, 9.5, 15, 11], LNVG.white, ['#1a1a1a', 2.2]);
+    mark('origin-ring', 'origin', [5, 5.5, 11, 7, 15, 8.5], LNVG.white, ['#1a1a1a', 2.4]);
+    mark('origin-dot', 'origin', [5, 2, 11, 2.8, 15, 3.4], LNVG.darkBlue);
+    mark('dest', 'dest', [5, 5.5, 11, 7, 15, 8.5], '#1a1a1a', [LNVG.white, 2.2]);
     map.addLayer({
       id: 'itinerary-change-numbers',
       type: 'symbol',
@@ -2346,18 +2264,7 @@ async function main() {
         'text-halo-width': 2.6,
       },
     });
-    map.addLayer({
-      id: 'itinerary-stops',
-      type: 'circle',
-      source: ITINERARY_SOURCE,
-      filter: ['==', ['get', 'kind'], 'stop'],
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 2.2, 8, 3, 11, 3.8, 15, 4.8],
-        'circle-color': LNVG.white,
-        'circle-stroke-color': ['get', 'colour'] as ExpressionSpecification,
-        'circle-stroke-width': 1.6,
-      },
-    });
+    mark('stops', 'stop', [5, 2.2, 8, 3, 11, 3.8, 15, 4.8], LNVG.white, [colour, 1.6]);
     map.addLayer({
       id: 'itinerary-stop-labels',
       type: 'symbol',
@@ -2594,9 +2501,9 @@ async function main() {
 
   const routeLayers = [
     ...MODES.map((m) => `route-${m}`),
-    ...MODES.filter(hasExpandedCopy).map((m) => `route-${m}${LD_EXPANDED_SUFFIX}`),
+    ...MODES.map((m) => `route-${m}${LD_EXPANDED_SUFFIX}`),
     ...MODES.map((m) => `taper-${m}`),
-    ...MODES.filter(hasExpandedCopy).map((m) => `taper-${m}${LD_EXPANDED_SUFFIX}`),
+    ...MODES.map((m) => `taper-${m}${LD_EXPANDED_SUFFIX}`),
   ];
   const STATION_LAYERS = [...STOP_MARK_LAYERS, 'station-positions'];
 
@@ -4113,17 +4020,7 @@ async function main() {
   }
 
   function planFrom(station: StationRecord, dir: 'from' | 'to') {
-    const place: Place = {
-      name: station.name,
-      lat: station.at[1],
-      lon: station.at[0],
-      // The resolved MOTIS id where the pipeline found one, so the router plans
-      // from the stop itself rather than from a point near it.
-      stopId: station.stopId || null,
-      area: '',
-      kind: station.stopId ? 'STOP' : 'PLACE',
-    };
-    planFromPlace(place, dir);
+    planFromPlace(stationToPlace(station), dir);
   }
 
   /** Fetches and renders the departure board into an already-open inspector. */

@@ -8,6 +8,7 @@
  * the live booking link.
  */
 
+import { defaultStorage } from './planner-storage.ts';
 import type { Itinerary, Leg } from './routing.ts';
 
 export type BahnCard = 'none' | 'bc25' | 'bc50' | 'bc100';
@@ -18,16 +19,6 @@ const VALID_BAHNCARDS = new Set<string>(['none', 'bc25', 'bc50', 'bc100']);
 
 function isBahnCard(value: unknown): value is BahnCard {
   return typeof value === 'string' && VALID_BAHNCARDS.has(value);
-}
-
-function defaultStorage(): Storage | null {
-  try {
-    return typeof globalThis !== 'undefined' && 'localStorage' in globalThis
-      ? globalThis.localStorage
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 export function loadBahnCard(storage?: Pick<Storage, 'getItem'> | null): BahnCard {

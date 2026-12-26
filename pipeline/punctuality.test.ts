@@ -11,6 +11,7 @@
  *
  * Run with `npm test`.
  */
+import { punctualityPeriod } from '../shared/punctuality.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -29,8 +30,6 @@ import {
   BUCKET_EDGES,
   bucketOf,
   quantile,
-  timeOfDayBand,
-  berlinDayOfWeek,
 } from './punctuality.ts';
 
 // ---------------------------------------------------------------------------
@@ -451,28 +450,28 @@ test('a station with no realtime is dropped, not published as perfect', () => {
 
 test('classifies Berlin-local time-of-day bands across CET and CEST', () => {
   // Winter (CET = UTC+1): 05:30 Berlin = 04:30 UTC
-  assert.equal(timeOfDayBand(at('2026-01-15T04:30:00Z')), 'night');
-  assert.equal(timeOfDayBand(at('2026-01-15T05:00:00Z')), 'morning'); // 06:00 Berlin
-  assert.equal(timeOfDayBand(at('2026-01-15T08:59:00Z')), 'morning'); // 09:59 Berlin
-  assert.equal(timeOfDayBand(at('2026-01-15T09:00:00Z')), 'midday'); // 10:00 Berlin
-  assert.equal(timeOfDayBand(at('2026-01-15T14:00:00Z')), 'afternoon'); // 15:00 Berlin
-  assert.equal(timeOfDayBand(at('2026-01-15T19:00:00Z')), 'evening'); // 20:00 Berlin
-  assert.equal(timeOfDayBand(at('2026-01-15T22:59:00Z')), 'evening'); // 23:59 Berlin
-  assert.equal(timeOfDayBand(at('2026-01-15T23:00:00Z')), 'night'); // 00:00 Berlin next day
+  assert.equal(punctualityPeriod(at('2026-01-15T04:30:00Z')).tod, 'night');
+  assert.equal(punctualityPeriod(at('2026-01-15T05:00:00Z')).tod, 'morning'); // 06:00 Berlin
+  assert.equal(punctualityPeriod(at('2026-01-15T08:59:00Z')).tod, 'morning'); // 09:59 Berlin
+  assert.equal(punctualityPeriod(at('2026-01-15T09:00:00Z')).tod, 'midday'); // 10:00 Berlin
+  assert.equal(punctualityPeriod(at('2026-01-15T14:00:00Z')).tod, 'afternoon'); // 15:00 Berlin
+  assert.equal(punctualityPeriod(at('2026-01-15T19:00:00Z')).tod, 'evening'); // 20:00 Berlin
+  assert.equal(punctualityPeriod(at('2026-01-15T22:59:00Z')).tod, 'evening'); // 23:59 Berlin
+  assert.equal(punctualityPeriod(at('2026-01-15T23:00:00Z')).tod, 'night'); // 00:00 Berlin next day
 
   // Summer (CEST = UTC+2): 08:00 UTC = 10:00 Berlin (midday), 22:30 UTC = 00:30 Berlin (night)
-  assert.equal(timeOfDayBand(at('2026-07-15T08:00:00Z')), 'midday');
-  assert.equal(timeOfDayBand(at('2026-07-15T22:30:00Z')), 'night');
+  assert.equal(punctualityPeriod(at('2026-07-15T08:00:00Z')).tod, 'midday');
+  assert.equal(punctualityPeriod(at('2026-07-15T22:30:00Z')).tod, 'night');
 });
 
 test('computes Berlin-local day of week with 0=Mon..6=Sun', () => {
   // 2026-01-12 is a Monday
-  assert.equal(berlinDayOfWeek(at('2026-01-12T12:00:00Z')), 0); // Mon
-  assert.equal(berlinDayOfWeek(at('2026-01-16T12:00:00Z')), 4); // Fri
-  assert.equal(berlinDayOfWeek(at('2026-01-17T12:00:00Z')), 5); // Sat
-  assert.equal(berlinDayOfWeek(at('2026-01-18T12:00:00Z')), 6); // Sun
+  assert.equal(punctualityPeriod(at('2026-01-12T12:00:00Z')).dow, 0); // Mon
+  assert.equal(punctualityPeriod(at('2026-01-16T12:00:00Z')).dow, 4); // Fri
+  assert.equal(punctualityPeriod(at('2026-01-17T12:00:00Z')).dow, 5); // Sat
+  assert.equal(punctualityPeriod(at('2026-01-18T12:00:00Z')).dow, 6); // Sun
   // 23:30 UTC on Sunday in CET is 00:30 Monday in Berlin
-  assert.equal(berlinDayOfWeek(at('2026-01-18T23:30:00Z')), 0);
+  assert.equal(punctualityPeriod(at('2026-01-18T23:30:00Z')).dow, 0);
 });
 
 test('aggregates byTimeOfDay and byDayOfWeek per line and network-wide with reporting floor', () => {

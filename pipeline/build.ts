@@ -61,7 +61,11 @@ import {
 import { coorientChains } from './lib/orient.ts';
 import { orderJunctionLanes } from './lib/junction-order.ts';
 import { geometrySnapshot } from './geometry-snapshot.ts';
-import { mergeOverlappingLines, splitDistantRelations } from './lib/lines.ts';
+import {
+  type MergeableLine as Line,
+  mergeOverlappingLines,
+  splitDistantRelations,
+} from './lib/lines.ts';
 import {
   buildStopMarks,
   dedupePrimaryLabels,
@@ -197,19 +201,17 @@ export function classify(tags: Record<string, string>): Mode | null {
 // Lines: collapse directional variants into a single logical line
 // ---------------------------------------------------------------------------
 
-interface Line {
-  id: string;
-  ref: string;
-  name: string;
-  mode: Mode;
-  colour: string;
-  /** `feed` is a colour the operator published with the data, as coach does. */
-  colourSource: 'osm' | 'override' | 'feed' | 'fallback';
-  operator: string;
-  network: string;
-  wayIds: string[];
-  stopIds: Set<string>;
-  relations: string[];
+function routeProperties(line: Line) {
+  return {
+    line: line.id,
+    ref: line.ref,
+    name: line.name,
+    mode: line.mode,
+    colour: line.colour,
+    textColour: textOn(line.colour),
+    operator: line.operator,
+    network: line.network,
+  };
 }
 
 function lineKey(tags: Record<string, string>, mode: Mode): string {
@@ -1006,9 +1008,7 @@ async function main() {
   );
   // A shortened ramp is still preferable to the hard step it replaces.
   console.log(`==> ${shortened} tapers ramped shorter than asked, to fit the chain they had`);
-  console.log(
-    `==> ${occupiedLanding} taper steps land exactly on an occupied slot (see taper.ts:buildTaper)`,
-  );
+  console.log(`==> ${occupiedLanding} zero-trim taper midpoints land on an occupied slot`);
 
   // --- emit route features --------------------------------------------------
   const features: RouteFeature[] = [];
@@ -1044,14 +1044,7 @@ async function main() {
               geometry: { type: 'LineString' as const, coordinates: cut.cut },
               tippecanoe: { minzoom: modeMinzoom, maxzoom: minzoom - 1 },
               properties: {
-                line: line.id,
-                ref: line.ref,
-                name: line.name,
-                mode: line.mode,
-                colour: line.colour,
-                textColour: textOn(line.colour),
-                operator: line.operator,
-                network: line.network,
+                ...routeProperties(line),
                 offset: slotFor(segIdx, lineId),
                 offsetC: collapsedFor(segIdx, lineId),
                 ...(line.mode === 'longdistance' && ldCounts[segIdx] >= 3
@@ -1075,14 +1068,7 @@ async function main() {
             ? { type: 'LineString', coordinates: parts[0] }
             : { type: 'MultiLineString', coordinates: parts },
         properties: {
-          line: line.id,
-          ref: line.ref,
-          name: line.name,
-          mode: line.mode,
-          colour: line.colour,
-          textColour: textOn(line.colour),
-          operator: line.operator,
-          network: line.network,
+          ...routeProperties(line),
           offset: slotFor(segIdx, lineId),
           offsetC: collapsedFor(segIdx, lineId),
           ...(line.mode === 'longdistance' && ldCounts[segIdx] >= 3
@@ -1110,14 +1096,7 @@ async function main() {
       tippecanoe: { minzoom: Math.max(minzoom, MODE_SPECS[line.mode].minzoom) },
       geometry: { type: 'LineString', coordinates: path },
       properties: {
-        line: line.id,
-        ref: line.ref,
-        name: line.name,
-        mode: line.mode,
-        colour: line.colour,
-        textColour: textOn(line.colour),
-        operator: line.operator,
-        network: line.network,
+        ...routeProperties(line),
         offset: (up + down) / 2,
         offsetC: (upC + downC) / 2,
         offsetUpC: upC,
@@ -1189,14 +1168,7 @@ async function main() {
             ? { type: 'LineString', coordinates: cl.parts[0] }
             : { type: 'MultiLineString', coordinates: cl.parts },
         properties: {
-          line: line.id,
-          ref: line.ref,
-          name: line.name,
-          mode: line.mode,
-          colour: line.colour,
-          textColour: textOn(line.colour),
-          operator: line.operator,
-          network: line.network,
+          ...routeProperties(line),
           offset: 0,
           bundle: 1,
         },
