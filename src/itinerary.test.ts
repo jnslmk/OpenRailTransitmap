@@ -5,7 +5,6 @@ import {
   snappedLegPaths,
   legOverlapOffsets,
   pathMidpoint,
-  divergingAltPoint,
   distinctCorridorStretch,
   pathLength,
   resolvePlaceName,
@@ -216,7 +215,12 @@ test('labels, bike colour, contrast and curved transfer geometry share journey s
   assert.equal(resolvePlaceName('Central'), 'Central');
 });
 
-test('alternative anchor follows the diverging route, or uses its midpoint when shared', () => {
+function alternativeAnchor(path: [number, number][], others: [number, number][][]) {
+  const stretch = distinctCorridorStretch(path, others);
+  return stretch && pathMidpoint(stretch);
+}
+
+test('alternative anchor follows the diverging route, and skips shared routes', () => {
   const main: [number, number][] = [
     [9.7, 52.37],
     [9.8, 52.37],
@@ -227,10 +231,10 @@ test('alternative anchor follows the diverging route, or uses its midpoint when 
     [9.77, 52.38],
     [9.8, 52.37],
   ];
-  const anchor = divergingAltPoint(alt, [main]);
+  const anchor = alternativeAnchor(alt, [main]);
   assert.ok(anchor && anchor[1] > 52.379);
-  assert.deepEqual(divergingAltPoint(main, [main]), pathMidpoint(main));
-  assert.equal(divergingAltPoint([], [main]), null);
+  assert.equal(alternativeAnchor(main, [main]), null);
+  assert.equal(alternativeAnchor([], [main]), null);
 });
 
 test('alternative proximity index includes crossing and distant long segments', () => {
@@ -243,21 +247,21 @@ test('alternative proximity index includes crossing and distant long segments', 
     [0.05, -2],
     [0.05, 2],
   ];
-  const baseline = divergingAltPoint(alt, [crossing]);
+  const baseline = alternativeAnchor(alt, [crossing]);
   assert.ok(baseline && Math.abs(baseline[0] - 0.05) > 0.02);
   const remote: [number, number][] = [
     [10, 10],
     [20, 20],
   ];
-  assert.deepEqual(divergingAltPoint(alt, [remote, crossing]), baseline);
+  assert.deepEqual(alternativeAnchor(alt, [remote, crossing]), baseline);
   assert.deepEqual(
-    divergingAltPoint(alt, [
+    alternativeAnchor(alt, [
       [
         [0, 0],
         [0.1, 0],
       ],
     ]),
-    pathMidpoint(alt),
+    null,
   );
 });
 

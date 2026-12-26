@@ -1821,20 +1821,3 @@ export function buildStyle({ base, hover = true }: StyleOptions): StyleSpecifica
   );
   return style;
 }
-
-/** Layer ids that carry per-line features, for filtering and feature-state. */
-export const ROUTE_LAYER_IDS = [
-  ...MODES.map((m) => `route-${m}`),
-  ...MODES.map((m) => `route-${m}-casing`),
-  ...MODES.flatMap((m) => [
-    `route-${m}${LD_EXPANDED_SUFFIX}`,
-    `route-${m}${LD_EXPANDED_SUFFIX}-casing`,
-    `taper-${m}${LD_EXPANDED_SUFFIX}`,
-    `taper-${m}${LD_EXPANDED_SUFFIX}-casing`,
-  ]),
-  ...MODES.map((m) => `taper-${m}`),
-  ...MODES.map((m) => `taper-${m}-casing`),
-  'bus-route-badges',
-  'route-badges',
-  'ld-count-badges',
-];

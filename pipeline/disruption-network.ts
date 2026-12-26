@@ -48,10 +48,6 @@ const isCityStop = (tags: Record<string, string>) =>
   tags.train !== 'yes' &&
   tags.light_rail !== 'yes';
 
-export function operatingPoints(features: Iterable<PointFeature>): Record<string, Coord> {
-  return operatingPointData(features).points;
-}
-
 export function operatingPointData(features: Iterable<PointFeature>): {
   points: Record<string, Coord>;
   names: Record<string, string>;

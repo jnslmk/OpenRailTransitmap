@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 import { packWay, type PackedNetwork } from '../shared/disruption-network.ts';
-import { operatingPoints, simplify } from '../pipeline/disruption-network.ts';
+import { operatingPointData, simplify } from '../pipeline/disruption-network.ts';
 import type { DisruptionBypassesResponse, DisruptionFeed } from '../shared/disruptions.ts';
 import type { StationFacilities, StationFacilitiesBatch } from '../shared/station-facilities.ts';
 import { cached } from './cache.ts';
@@ -159,11 +159,11 @@ test('a station outranks a stop position carrying the same code', () => {
     properties: { railway, 'railway:ref': code },
   });
   assert.deepEqual(
-    operatingPoints([
+    operatingPointData([
       feature([1, 1], 'stop', 'AA'),
       feature([2, 2], 'station', 'AA; BWP  G'),
       feature([3, 3], 'stop', 'AA'),
-    ]),
+    ]).points,
     { AA: [2, 2], 'BWP G': [2, 2] },
   );
 });
@@ -174,11 +174,11 @@ test('a U-Bahn station does not stand for a DB code', () => {
     properties: { railway: 'station', ...tags },
   });
   assert.deepEqual(
-    operatingPoints([
+    operatingPointData([
       at(11, { 'railway:ref': 'HB', station: 'subway', subway: 'yes' }),
       at(9, { 'railway:ref': 'HB', train: 'yes' }),
       at(13, { 'railway:ref': 'BPAF', station: 'light_rail', light_rail: 'yes', subway: 'yes' }),
-    ]),
+    ]).points,
     { HB: [9, 50], BPAF: [13, 50] },
   );
 });
