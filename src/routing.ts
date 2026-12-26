@@ -870,10 +870,14 @@ const endParam = (p: Place) =>
   p.stopId && deadStops.has(p.stopId) ? `${p.lat},${p.lon}` : placeParam(p);
 
 /** `/plan`, asked again by position for each end whose stop id MOTIS does not know. */
-async function requestPlan(q: PlanQuery, signal: AbortSignal): Promise<RawPlanResponse> {
+async function requestPlan(
+  q: PlanQuery,
+  signal: AbortSignal,
+  minTransferMinutes = 4,
+): Promise<RawPlanResponse> {
   for (;;) {
     try {
-      return await request<RawPlanResponse>('/plan', planParams(q), signal);
+      return await request<RawPlanResponse>('/plan', planParams(q, minTransferMinutes), signal);
     } catch (err) {
       if (!(err instanceof LiveDataError && err.unknownStop)) throw err;
       // It names the stop, or for a whole feed that is gone only the feed.
@@ -890,14 +894,14 @@ async function requestPlan(q: PlanQuery, signal: AbortSignal): Promise<RawPlanRe
   }
 }
 
-function planParams(q: PlanQuery): Record<string, string> {
+function planParams(q: PlanQuery, minTransferMinutes: number): Record<string, string> {
   const params: Record<string, string> = {
     fromPlace: endParam(q.from),
     toPlace: endParam(q.to),
     time: q.time.toISOString(),
     arriveBy: String(q.arriveBy),
     numItineraries: '10',
-    minTransferTime: '4',
+    minTransferTime: String(minTransferMinutes),
     withFares: 'true',
     transitModes: [...q.modes].join(','),
   };
@@ -915,6 +919,78 @@ function planParams(q: PlanQuery): Record<string, string> {
 
   if (q.pageCursor) params.pageCursor = q.pageCursor;
   return params;
+}
+
+function hasTightTransfer(itinerary: Itinerary): boolean {
+  let arrival: Date | null = null;
+  let walkSeconds = 0;
+  for (const leg of itinerary.legs) {
+    if (!leg.transit) {
+      if (leg.mode === 'WALK') walkSeconds += leg.seconds;
+      continue;
+    }
+
+    const departure = leg.from.actual ?? leg.from.scheduled;
+    if (
+      arrival &&
+      departure &&
+      departure.getTime() - arrival.getTime() < (walkSeconds + 120) * 1000
+    )
+      return true;
+    arrival = leg.to.actual ?? leg.to.scheduled;
+    walkSeconds = 0;
+  }
+  return false;
+}
+
+/**
+ * An earlier departure to catch the same onward train can be absent from an
+ * arrive-by page when MOTIS finds a later departure with a fragile change.
+ * Ask for one alternative while keeping the original journeys and cursors.
+ */
+async function bufferedAlternative(
+  q: PlanQuery,
+  signal: AbortSignal,
+  itineraries: Itinerary[],
+  nextIndex: number,
+): Promise<Itinerary | undefined> {
+  if (!q.arriveBy || q.pageCursor) return;
+  const transit = itineraries.filter((itinerary) => !itinerary.direct);
+  if (!transit.length) return;
+  const latest = transit.reduce((a, b) => (a.start >= b.start ? a : b));
+  if (!hasTightTransfer(latest)) return;
+
+  const earliest = Math.min(...transit.map((itinerary) => itinerary.start.getTime()));
+  const seen = new Set(transit.map(journeyIdentity));
+  // Keep the safer option usable with the same ticket when the later journey
+  // is regional. A long-distance train can hide the regional option again.
+  const modes = isDeutschlandTicketEligible(latest)
+    ? new Set(FARE_MODES.ticket.filter((mode) => q.modes.has(mode)))
+    : q.modes;
+  if (!modes.size) return;
+  let data: RawPlanResponse;
+  try {
+    const lookupSignal = AbortSignal.any([signal, AbortSignal.timeout(5_000)]);
+    data = await requestPlan({ ...q, modes }, lookupSignal, 8);
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!(error instanceof LiveDataError)) throw error;
+    return;
+  }
+  signal.throwIfAborted();
+
+  return (data.itineraries ?? [])
+    .map((raw) => toItinerary(raw, nextIndex))
+    .filter(
+      (itinerary): itinerary is Itinerary =>
+        !!itinerary &&
+        !itinerary.direct &&
+        itinerary.start.getTime() >= earliest &&
+        itinerary.end <= q.time &&
+        !hasTightTransfer(itinerary) &&
+        !seen.has(journeyIdentity(itinerary)),
+    )
+    .sort((a, b) => b.start.getTime() - a.start.getTime())[0];
 }
 
 /**
@@ -970,7 +1046,10 @@ export async function plan(
   signal.throwIfAborted();
   const completedAt = Date.now();
 
-  const itineraries = (data.itineraries ?? []).map(toItinerary).filter((i): i is Itinerary => !!i);
+  const rawItineraries = data.itineraries ?? [];
+  const itineraries = rawItineraries.map(toItinerary).filter((i): i is Itinerary => !!i);
+  const alternative = await bufferedAlternative(q, signal, itineraries, rawItineraries.length);
+  signal.throwIfAborted();
 
   // MOTIS returns the cycle-the-whole-way options in a separate array. They are
   // real answers to "how do I get there" and belong in the same list - but at
@@ -978,11 +1057,11 @@ export async function plan(
   // timetable to be early or late for, so it always "leaves now" and would
   // otherwise sit above every train regardless of how much slower it is.
   const direct = (data.direct ?? [])
-    .map((raw, i) => toItinerary(raw, itineraries.length + i))
+    .map((raw, i) => toItinerary(raw, rawItineraries.length + Number(!!alternative) + i))
     .filter((i): i is Itinerary => !!i);
 
   const result: PlanResult = {
-    itineraries: [...itineraries, ...direct].sort(
+    itineraries: [...itineraries, ...(alternative ? [alternative] : []), ...direct].sort(
       (a, b) => Number(a.direct) - Number(b.direct) || a.start.getTime() - b.start.getTime(),
     ),
     earlierCursor: data.previousPageCursor ?? null,

@@ -609,6 +609,90 @@ test('plan requests minTransferTime=4 and numItineraries=10', async (t) => {
   assert.equal(params.get('numItineraries'), '10');
 });
 
+test('arrive-by adds a safer alternative when the latest journey has no transfer slack', async (t) => {
+  const time = (hhmm: string) => `2026-12-27T${hhmm}:00+01:00`;
+  const connection = (departure: string, line: string, bremen: string, walkMinutes: number) => ({
+    startTime: time(departure),
+    endTime: time('13:11'),
+    transfers: 1,
+    legs: [
+      {
+        mode: 'REGIONAL_RAIL',
+        routeShortName: line,
+        from: { departure: time(departure) },
+        to: { arrival: time(bremen) },
+      },
+      { mode: 'WALK', duration: walkMinutes * 60 },
+      {
+        mode: 'REGIONAL_RAIL',
+        routeShortName: 'RE4',
+        from: { departure: time('11:33') },
+        to: { arrival: time('13:11') },
+      },
+    ],
+  });
+  const early = routeResponse('Early').itineraries[0];
+  const tight = connection('10:11', 'RS3', '11:28', 5);
+  const buffered = connection('10:00', 'RE1', '11:05', 8);
+  const minima: string[] = [];
+  const timeout = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => timeout.signal);
+  let stallSupplemental = false;
+  t.mock.method(globalThis, 'fetch', (input: string | URL, init?: RequestInit) => {
+    const params = new URL(input).searchParams;
+    const min = params.get('minTransferTime')!;
+    minima.push(min);
+    if (min === '8') {
+      assert.equal(params.get('transitModes'), 'REGIONAL_RAIL');
+      if (stallSupplemental) {
+        const error = new DOMException('The operation timed out', 'TimeoutError');
+        return new Promise<Response>((_resolve, reject) => {
+          init!.signal!.addEventListener('abort', () => reject(error), { once: true });
+          timeout.abort(error);
+        });
+      }
+      return Promise.resolve(
+        Response.json({
+          itineraries: [early, buffered, tight],
+          previousPageCursor: 'buffered-earlier',
+        }),
+      );
+    }
+    return Promise.resolve(
+      Response.json({
+        itineraries: [early, tight],
+        previousPageCursor: 'earlier',
+        nextPageCursor: 'later',
+      }),
+    );
+  });
+  const q: PlanQuery = {
+    ...routeQuery('Bremen'),
+    arriveBy: true,
+    time: new Date(time('13:30')),
+    modes: new Set(['REGIONAL_RAIL', 'HIGHSPEED_RAIL']),
+  };
+  const signal = new AbortController().signal;
+  const lines = (itineraries: Itinerary[]) => itineraries.map((i) => i.legs[0].line);
+  const result = await plan(q, signal, true);
+  assert.deepEqual(minima, ['4', '8']);
+  assert.deepEqual(lines(result.itineraries), ['Early', 'RE1', 'RS3']);
+  assert.equal(result.earlierCursor, 'earlier');
+  assert.equal(result.laterCursor, 'later');
+
+  await plan(q, signal);
+  assert.deepEqual(minima, ['4', '8'], 'the cache includes the additional journey');
+  assert.deepEqual(lines((await plan({ ...q, pageCursor: 'earlier' }, signal)).itineraries), [
+    'Early',
+    'RS3',
+  ]);
+  assert.deepEqual(minima, ['4', '8', '4']);
+
+  stallSupplemental = true;
+  assert.deepEqual(lines((await plan(q, signal, true)).itineraries), ['Early', 'RS3']);
+  assert.deepEqual(minima, ['4', '8', '4', '4', '8']);
+});
+
 test('an end whose stop id is gone is planned from its position', async (t) => {
   const asked: [string | null, string | null][] = [];
   t.mock.method(globalThis, 'fetch', (input: string | URL) => {
