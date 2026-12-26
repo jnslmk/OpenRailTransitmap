@@ -490,9 +490,10 @@ does the sum. The result sits beside DB's time in `Leg.estimate` and changes no 
   at most, because the model learned from departures.
 - *What it asks for.* The last hour and a half of the rider's station, and one more
   station: where the train should have been about 3 minutes ago (if it is not there yet,
-  10 minutes ago), or where it sets off. The same rules as above for keeping and
+  10 minutes ago), or where it sets off. If the train it is formed from is still on its way,
+  that one is looked for in the same manner. The same rules as above for keeping and
   repeating answers apply. On three lists at night this was 8 to 16 documents more than the 21 to 33
-  without it.
+  without it, before the search for the incoming train was added.
 - *The model* is a file of its own (257 kB, 93 kB compressed), fetched for the first train
   it is needed for. `build.yml` takes the newest one from the branch `delay-model` and
   checks that it fits the app (`pipeline/take-late-model.ts`); if not, or if

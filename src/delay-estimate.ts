@@ -8,7 +8,7 @@
  *
  * What it asks for beyond what `db-live.ts` has already loaded, for each train: the last hour and
  * a half of the rider's station, and one more station, where the train was last seen or where it
- * sets off. docs/research/delay-propagation.md says what each of them is worth.
+ * sets off. If the train it is formed from is still on its way, that one is looked for as well. docs/research/delay-propagation.md says what each of them is worth.
  */
 
 import { sightLeg } from './db-live.ts';
@@ -340,9 +340,9 @@ async function estimateAt(
   const { train, event } = sighting;
   const planned = dbInstant(event.planned ?? '', now);
   if (event.cancelled || !planned) return null;
-  if (side === 'ar' && event.planned && train.dp?.planned) {
-    const [comes, goes] = [event.planned, train.dp.planned].map((time) => dbInstant(time, now));
-    if (!comes || !goes || minutesBetween(comes, goes) > LONGEST_STOP) return null;
+  if (side === 'ar' && train.dp?.planned) {
+    const goes = dbInstant(train.dp.planned, now);
+    if (!goes || minutesBetween(planned, goes) > LONGEST_STOP) return null;
   }
   const input = await inputAt(sighting, whereabouts, now);
   const said = input && predictLate(await loadModel(), input);
