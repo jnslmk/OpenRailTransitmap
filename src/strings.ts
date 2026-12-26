@@ -388,6 +388,18 @@ export interface Strings {
   planOnTime: string;
   planLeaves: (how: string) => string;
   planArrives: (how: string) => string;
+  /** How late a train is expected, in our estimate and never as if it were DB's word. */
+  planEstimated: (mins: number) => string;
+  planEstimateLeaves: (how: string) => string;
+  planEstimateArrives: (how: string) => string;
+  planEstimate: (how: string) => string;
+  planEstimateLikelyLate: (estimate: string) => string;
+  planEstimateAbout: string;
+  /** What it is, how far to trust it, and what it covers. */
+  planEstimateNotes: string[];
+  planEstimateLearned: (day: string) => string;
+  planEstimateSource: string;
+  planEstimateLater: string;
   planPlannedTimes: string;
   planPlannedSpoken: string;
   planExpectedSpoken: string;
@@ -783,7 +795,7 @@ const STRINGS: Strings = {
   stationSwatchKey: 'Swatch: green ≥95%, amber ~75%, red ≤50%',
   noPunctuality: 'No punctuality record for this line',
   punctualityAttribution:
-    'Punctuality: <a href="https://huggingface.co/datasets/piebro/deutsche-bahn-data">Deutsche Bahn open data</a> (CC BY 4.0), long-distance lines: <a href="https://gtfs.de/">DELFI e.V. via gtfs.de</a> (CC BY 4.0), estimates: <a href="https://gtfs.de/de/realtime/">gtfs.de live data</a> (CC BY-SA 4.0) via <a href="https://mirror.traines.eu/">mirror.traines.eu</a>',
+    'Punctuality and delay estimates: <a href="https://huggingface.co/datasets/piebro/deutsche-bahn-data">Deutsche Bahn open data</a> (CC BY 4.0), long-distance lines: <a href="https://gtfs.de/">DELFI e.V. via gtfs.de</a> (CC BY 4.0), estimates: <a href="https://gtfs.de/de/realtime/">gtfs.de live data</a> (CC BY-SA 4.0) via <a href="https://mirror.traines.eu/">mirror.traines.eu</a>',
   punctualityWindow: (months, to) => `${months} month${months === 1 ? '' : 's'} to ${to}`,
   punctualityRange: (from, to) => (from === to ? to : `${from} – ${to}`),
   punctualityMetaLine: (range, n, sampled) =>
@@ -1122,6 +1134,20 @@ const STRINGS: Strings = {
   planOnTime: 'On time',
   planLeaves: (how) => `Leaves ${how}`,
   planArrives: (how) => `Arrives ${how}`,
+  planEstimated: (mins) => (mins ? `about ${mins} min late` : 'about on time'),
+  planEstimateLeaves: (how) => `leaves ${how}`,
+  planEstimateArrives: (how) => `arrives ${how}`,
+  planEstimate: (how) => `Our estimate: ${how}`,
+  planEstimateLikelyLate: (estimate) => `Likely late. ${estimate}`,
+  planEstimateAbout: 'About our delay estimate',
+  planEstimateNotes: [
+    'This is our own estimate. The times shown are Deutsche Bahn’s, so go by those: a train can make up time.',
+    'We work it out from how late the train and those before it are running, and from a year of delays on its line. It is off by about 2 minutes on average, and about half the trains run later than we say.',
+    'It covers regional and S-Bahn trains, from an hour to 5 minutes before they are due.',
+  ],
+  planEstimateLearned: (day) => `Delays up to ${dayMonthYear(day)}, from`,
+  planEstimateSource: 'Deutsche Bahn open data (CC BY 4.0)',
+  planEstimateLater: 'We estimate the delay of regional and S-Bahn trains from an hour ahead.',
   planPlannedTimes: 'planned times',
   planPlannedSpoken: 'planned ',
   planExpectedSpoken: ', now expected ',

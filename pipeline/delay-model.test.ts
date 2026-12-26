@@ -88,7 +88,7 @@ function sandbox() {
         cwd,
         cache,
         run: (verb: string, more = {}) =>
-          spawnSync('bash', [script, verb], {
+          spawnSync('bash', [script, ...verb.split(' ')], {
             cwd,
             env: { ...env, DELAY_CACHE: cache, ...more },
             encoding: 'utf8',
@@ -138,6 +138,31 @@ test('the first run starts from the committed model, and the next from its own',
     assert.equal(s.git(s.origin, 'show', `delay-model:${LOG}`), '1\n2\n');
     assert.equal(s.git(s.origin, 'rev-list', '--count', 'delay-model').trim(), '2');
     assert.equal(s.git(s.origin, 'rev-parse', 'main'), main);
+  } finally {
+    s.done();
+  }
+});
+
+test('the site takes the model alone, and does without a branch', () => {
+  const s = sandbox();
+  try {
+    const run = s.start();
+    const none = run.run('model .work/model.json');
+    assert.equal(none.status, 0, none.stderr);
+    assert.ok(!existsSync(join(run.cwd, '.work/model.json')));
+
+    run.publish('"one"\n', '1\n');
+    run.run('push');
+    const site = s.start();
+    // GitHub's releases have no part in it.
+    const taken = site.run('model .work/model.json', { GH_DOWN: '1' });
+    assert.equal(taken.status, 0, taken.stderr);
+    assert.equal(readFileSync(join(site.cwd, '.work/model.json'), 'utf8'), '"one"\n');
+    assert.equal(readFileSync(join(site.cwd, MODEL), 'utf8'), '"seed"\n');
+
+    s.git(site.cwd, 'remote', 'set-url', 'origin', `file://${s.origin}-gone`);
+    assert.notEqual(site.run('model .work/other.json').status, 0);
+    assert.ok(!existsSync(join(site.cwd, '.work/other.json')));
   } finally {
     s.done();
   }

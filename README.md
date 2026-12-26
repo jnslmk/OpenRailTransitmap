@@ -132,7 +132,9 @@ GitHub Pages and rebuilt nightly.
   miss it**, on a change, asks for the next connection from there, naming the
   stop when it boards elsewhere; it is one request, sent only when pressed. No
   catch chance is shown once live times differ from the planned ones it is
-  worked out on.
+  worked out on. For regional and S-Bahn trains in the next hour, a journey also
+  says how late we expect them to be, marked as our own estimate and never in place of
+  Deutsche Bahn's times ([how it is worked out](docs/research/delay-propagation.md)).
   Ordinary searches reuse identical queries for two minutes after a successful
   response, with at most 24 cached results. **Refresh routes** explicitly asks
   for new journeys even within that window, including after empty results or an
@@ -230,6 +232,7 @@ pipeline/
   closures.ts              DB InfraGO possessions + the history log
   delay-propagation/       how delays spread, and the late-train model (Python)
   delay-model.sh           that model's own branch and data, read and written
+  take-late-model.ts       the newest such model into the site, if the app can read it
   coach.ts                 long-distance coach from the operators' GTFS
   logos.ts                 operator marks from Wikidata / Wikimedia Commons
   lib/railpath.ts          route a closure onto the track it closes
@@ -245,6 +248,7 @@ src/                       MapLibre app (style, state, UI, controls, strings)
   live.ts                  every live request, to Transitous and to Deutsche Bahn
   routing.ts               journeys from Transitous
   iris.ts / db-live.ts     DB's station timetables, and laying them over the rest
+  delay-estimate.ts        how late a journey's trains will be, by likely-late.ts
   planner.ts               the Plan tab
 ```
 
@@ -548,8 +552,8 @@ the diff.
 Two jobs in CI may write, each to a branch of its own; the copy on `main` is
 what that branch started from. `data/likely-late.json`, which says how likely a
 train is to be late, is trained again twice a week on the `delay-model` branch
-([`pipeline/delay-propagation/`](pipeline/delay-propagation/README.md)). Nothing
-in the app uses it yet.
+([`pipeline/delay-propagation/`](pipeline/delay-propagation/README.md)). Every
+build of the site takes the newest one from there.
 
 `data/closure-log/` is the other, on the `closure-log` branch. It is append-only and it is the archive: 4.6 MB seeded in
 August 2026, 39 MB by December, one file per month. The closures the map *draws* are not committed at all —

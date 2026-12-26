@@ -1415,7 +1415,8 @@ async function openJourney(browser, clock, body, options = {}) {
     reducedMotion: 'reduce',
     timezoneId: options.timezone ?? 'Europe/Berlin',
   });
-  const asked = { plan: [], trip: [] };
+  const asked = { plan: [], trip: [], files: [] };
+  context.on('request', (request) => asked.files.push(request.url()));
   const seen = { trips: body, fail: false, hold: null, disruptions: [] };
   await context.route('**/api/v*/plan?**', (route) => {
     const params = new URL(route.request().url()).searchParams;
@@ -1443,6 +1444,11 @@ async function openJourney(browser, clock, body, options = {}) {
   await context.route('https://iris.noncd.db.de/**', (route) => {
     if (!options.db) return route.abort();
     const url = route.request().url();
+    if (options.iris)
+      return route.fulfill({
+        body: options.iris(url),
+        headers: { 'access-control-allow-origin': '*' },
+      });
     const body = url.includes('/station/')
       ? '<stations><station name="Braunschweig Hbf" eva="8000049"/></stations>'
       : url.includes('/plan/')
@@ -2073,6 +2079,125 @@ async function liveJourney(browser) {
   );
 }
 
+/**
+ * Deutsche Bahn's feed for the later RE60, which set off from Magdeburg at 18:20. At `late`
+ * minutes it left Helmstedt, and `shown` is what is forecast for Braunschweig.
+ */
+const EVAS = { 'Magdeburg Hbf': 8010224, Helmstedt: 8000158, 'Braunschweig Hbf': 8000049 };
+const lateRe60 =
+  (late, shown = '') =>
+  (raw) => {
+    const url = decodeURIComponent(raw);
+    const [, kind, key, hour] = /timetable\/(\w+)\/([^/]+)(?:\/\d+\/(\d+))?/.exec(url);
+    if (kind === 'station') {
+      const [name, eva] = Object.entries(EVAS).find(([n, e]) => n === key || `${e}` === key) ?? [];
+      return `<stations>${name ? `<station name="${name}" eva="${eva}"/>` : ''}</stations>`;
+    }
+    const label = '<tl f="N" c="RE" o="WFB" n="95786"/>';
+    const stops = {
+      8000158: {
+        hour: '18',
+        plan: `<s id="-7-2611181820-2">${label}<ar pt="2611181844" pp="1" l="RE60" ppth="Magdeburg Hbf"/><dp pt="2611181845" pp="1" l="RE60" ppth="Braunschweig Hbf|Hannover Hbf"/></s>`,
+        changes: `<s id="-7-2611181820-2"><dp ct="26111818${45 + late}"/></s>`,
+      },
+      8000049: {
+        hour: '19',
+        plan: `<s id="-7-2611181820-3">${label}<ar pt="2611181916" pp="5" l="RE60" ppth="Magdeburg Hbf|Helmstedt"/><dp pt="2611181917" pp="5" l="RE60" ppth="Hannover Hbf|Rheine"/></s>`,
+        changes: shown && `<s id="-7-2611181820-3"><dp ct="26111819${shown}"/></s>`,
+      },
+    };
+    const stop = stops[key];
+    if (!stop) return '<timetable/>';
+    return `<timetable>${kind === 'fchg' ? stop.changes : hour === stop.hour ? stop.plan : ''}</timetable>`;
+  };
+
+async function delayEstimates(browser) {
+  const estimateCase = (name, clock, iris, fn) =>
+    testCase(name, async () => {
+      const options = { db: true, iris, closed: true };
+      const opened = await openJourney(browser, clock, plan(), options);
+      try {
+        await fn(opened);
+      } finally {
+        await opened.context.close();
+      }
+    });
+  const model = (asked) => asked.files.filter((url) => url.includes('late-model')).length;
+  const row = '.itin >> nth=1';
+
+  await estimateCase(
+    'delay estimate: a train shown on time says how late we expect it, beside the time',
+    '18:58',
+    lateRe60(9, '17'),
+    async ({ page, text, asked }) => {
+      const said = page.locator(row).locator('.leg-estimate');
+      await said.waitFor();
+      const list = await said.innerText();
+      check(/^Our estimate: leaves about \d+ min late$/.test(list), 'in the list', list);
+      eq(
+        await page.locator('.leg-estimate').count(),
+        1,
+        'the bus and the train far ahead have none',
+      );
+      check(/19:17/.test(await text('.itin >> nth=1')), "the row keeps DB's time");
+      eq(model(asked), 1, 'the model is fetched once');
+
+      await page.locator(row).click();
+      const stop = await text(`${LEG(0)} .leg-stop`);
+      check(/On time/.test(stop), 'the stop says what DB says', stop);
+      check(/Our estimate: about \d+ min late/.test(stop), 'and what we expect', stop);
+      check(/^19:17/.test(await text(`${LEG(0)} .leg-time`)), "the time is DB's");
+      const about = page.locator('.journey-instructions', { hasText: 'About our delay estimate' });
+      await about.locator('summary').click();
+      const notes = await about.innerText();
+      check(/go by those/.test(notes), 'DB has the last word', notes);
+      eq(
+        await about.locator('a').getAttribute('href'),
+        'https://huggingface.co/datasets/piebro/deutsche-bahn-data',
+        'the source is linked',
+      );
+      check(/CC BY 4\.0/.test(notes), 'with its licence', notes);
+      const wide = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      eq(wide, 0, 'nothing is wider than the phone');
+
+      // Four minutes before, Deutsche Bahn knows better.
+      await page.clock.fastForward(16 * 60_000);
+      await page.clock.runFor(10_000);
+      await page.locator('.leg-estimate').first().waitFor({ state: 'detached' });
+    },
+  );
+
+  await estimateCase(
+    'delay estimate: a train we are nearly sure of is likely late',
+    '19:00',
+    lateRe60(14),
+    async ({ page, text }) => {
+      await page.locator(row).locator('.leg-estimate.is-likely').waitFor();
+      const said = await text('.leg-estimate');
+      check(
+        /^Likely late\. Our estimate: leaves about \d+ min late$/.test(said),
+        'so it says',
+        said,
+      );
+    },
+  );
+
+  await estimateCase(
+    'delay estimate: more than an hour ahead there is none, and nothing is fetched for it',
+    '17:40',
+    lateRe60(9, '17'),
+    async ({ page, asked }) => {
+      await page.locator(row).click();
+      const note = page.locator('.itin-evidence', { hasText: 'from an hour ahead' });
+      await note.waitFor();
+      eq(await page.locator('.leg-estimate').count(), 0, 'no estimate');
+      eq(model(asked), 0, 'the model is not fetched');
+    },
+  );
+}
+
 async function run(page) {
   let navigatorLanguage = '';
 
@@ -2287,6 +2412,7 @@ if (!JOURNEY_ONLY) await autocomplete(page);
 if (!AUTOCOMPLETE_ONLY) await journeyLegibility(page);
 if (!AUTOCOMPLETE_ONLY) await phone(browser);
 if (!AUTOCOMPLETE_ONLY) await liveJourney(browser);
+if (!AUTOCOMPLETE_ONLY) await delayEstimates(browser);
 if (!AUTOCOMPLETE_ONLY && !JOURNEY_ONLY) await run(page);
 if (!AUTOCOMPLETE_ONLY && !JOURNEY_ONLY) await stationBoard(page);
 await browser.close();

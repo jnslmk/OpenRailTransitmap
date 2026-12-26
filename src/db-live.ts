@@ -72,9 +72,10 @@ const isLate = (scheduled: Date | null, actual: Date | null) =>
 
 // --- journeys ----------------------------------------------------------------
 
-type Ends = Record<Side, Sighting | null>;
+export type Ends = Record<Side, Sighting | null>;
 
-async function sightLeg(leg: Leg): Promise<Ends | null> {
+/** What DB says of a service where it is boarded and where it is left. */
+export async function sightLeg(leg: Leg): Promise<Ends | null> {
   if (!RAIL_MODES.has(leg.mode)) return null;
   const sight = async (side: Side) => {
     const place = side === 'dp' ? leg.from : leg.to;

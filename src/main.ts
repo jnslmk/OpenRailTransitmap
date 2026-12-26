@@ -4274,6 +4274,7 @@ async function main() {
       void scoreJourneys(itineraries);
     },
     onDbLiveUsed: () => markDbLiveUsed(),
+    onEstimatesUsed: () => markPunctualityUsed(),
     onDisruptionsUsed: () => credit('disruptions'),
     onRetimed: () => {
       // The labels are made anew; keep the keyboard on the same journey's.

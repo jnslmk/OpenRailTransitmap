@@ -4,6 +4,7 @@
 #
 #   delay-model.sh pull   the branch's model and log to data/, the release's tables to $DELAY_CACHE
 #   delay-model.sh store  $DELAY_CACHE's tables to the release
+#   delay-model.sh model FILE   only the branch's model, to FILE; nothing if there is no branch yet
 #   delay-model.sh push   commit data/likely-late.json and its log to the branch
 #
 # `main` takes changes through pull requests only, so the model has a branch of its own,
@@ -92,6 +93,17 @@ case "${1:-}" in
     fi
     echo "==> $(wc -l <<< "$there") files from the release"
     ;;
+  model)
+    file="${2:?usage: $0 model FILE}"
+    if fetch_branch; then
+      mkdir -p "$(dirname "$file")"
+      git show "$REF:$MODEL" > "$file.part"
+      mv "$file.part" "$file"
+      echo "==> model as of $(git log -1 --format=%cs "$REF")"
+    else
+      echo "==> no '$BRANCH' branch yet"
+    fi
+    ;;
   store)
     files=("$CACHE"/tables/{moments,usual,fetches}-*.parquet)
     if [[ ${#files[@]} -eq 0 ]]; then
@@ -166,7 +178,7 @@ case "${1:-}" in
     exit 1
     ;;
   *)
-    echo "usage: $0 pull|store|push" >&2
+    echo "usage: $0 pull|model FILE|store|push" >&2
     exit 2
     ;;
 esac

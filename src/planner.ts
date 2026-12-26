@@ -55,6 +55,13 @@ import {
 } from './routing.ts';
 import type { Disruption, DisruptionFeed } from '../shared/disruptions.ts';
 import { applyLive } from './db-live.ts';
+import {
+  currentEstimate,
+  estimateDelays,
+  estimateLater,
+  learnedUntil,
+  type DelayEstimate,
+} from './delay-estimate.ts';
 import { departureUnconfirmed } from './live.ts';
 import { disruptionCause, formatWallClock, readDisruptions, readingAge } from './disruptions.ts';
 import { disruptionsOnLeg, effectsOn } from './journey-disruptions.ts';
@@ -215,6 +222,8 @@ export interface PlannerHost {
   onRoutingUsed: (itineraries: Itinerary[]) => void;
   /** Deutsche Bahn's live data is on show: credit the source. */
   onDbLiveUsed: () => void;
+  /** Our delay estimates are on show: credit the record they learned from. */
+  onEstimatesUsed: () => void;
   /** Disruptions from DB InfraGO's register are on show: credit the source. */
   onDisruptionsUsed: () => void;
   /** The journeys on show have other times now: say them again on the map. */
@@ -601,7 +610,13 @@ function runPlan(
       redraw();
       showDisruptions();
       // Afterwards, so that a slow second source never holds up the journeys.
-      void applyLive(r.itineraries).then((changed) => {
+      const live = applyLive(r.itineraries);
+      void live
+        .then(() => (ac.signal.aborted ? false : estimateDelays(r.itineraries, 'ends')))
+        .then((found) => {
+          if (found && !ac.signal.aborted) showEstimates();
+        });
+      void live.then((changed) => {
         // Not `result !== r`: an update of the open journey also makes a new list.
         if (!changed || ac.signal.aborted) return;
         host.onDbLiveUsed();
@@ -1740,6 +1755,63 @@ function rowStatus({ from, to }: JourneyTiming): HTMLElement | null {
   return line.childElementCount ? line : null;
 }
 
+/** Our estimate in words, which say that it is one. */
+function estimateLine(estimates: { how: string; warn: boolean }[]): HTMLElement | null {
+  const s = t();
+  if (!estimates.length) return null;
+  const warn = estimates.some((estimate) => estimate.warn);
+  const said = s.planEstimate(estimates.map(({ how }) => how).join(', '));
+  return el(
+    'span',
+    `leg-estimate${warn ? ' is-likely' : ''}`,
+    warn ? s.planEstimateLikelyLate(said) : said,
+  );
+}
+
+/** How late we expect the journey to leave and to arrive, as far as the estimates reach. */
+function rowEstimate(itinerary: Itinerary, broken: boolean): HTMLElement | null {
+  const s = t();
+  const now = new Date();
+  const services = itinerary.legs.filter((leg) => leg.transit);
+  if (!services.length || services.some((leg) => leg.cancelled)) return null;
+  const say = (estimate: DelayEstimate | null, words: (how: string) => string) =>
+    estimate ? [{ how: words(s.planEstimated(estimate.minutes)), warn: estimate.warn }] : [];
+  return estimateLine([
+    ...say(currentEstimate(services[0], 'from', now), s.planEstimateLeaves),
+    // Nobody arrives by a change that no longer works.
+    ...(broken
+      ? []
+      : say(currentEstimate(services[services.length - 1], 'to', now), s.planEstimateArrives)),
+  ]);
+}
+
+/** What the estimates are and are not, or when to expect one. */
+function estimateNotes(itinerary: Itinerary): HTMLElement | null {
+  const s = t();
+  const now = new Date();
+  const any = itinerary.legs.some(
+    (leg) => currentEstimate(leg, 'from', now) ?? currentEstimate(leg, 'to', now),
+  );
+  if (!any)
+    return estimateLater(itinerary, now) ? el('p', 'itin-evidence', s.planEstimateLater) : null;
+  const fold = el('details', 'journey-instructions');
+  keepFold(fold, foldKey(itinerary, 'estimate'));
+  const summary = el('summary', '', s.planEstimateAbout);
+  summary.dataset.keep = 'estimate';
+  fold.append(summary, ...s.planEstimateNotes.map((note) => el('p', 'journey-colour-note', note)));
+  const until = learnedUntil();
+  if (until) {
+    const source = el('p', 'journey-colour-note', `${s.planEstimateLearned(until)} `);
+    const link = el('a', '', s.planEstimateSource);
+    link.href = 'https://huggingface.co/datasets/piebro/deutsche-bahn-data';
+    link.target = '_blank';
+    link.rel = 'noopener';
+    source.append(link);
+    fold.append(source);
+  }
+  return fold;
+}
+
 /** The planned time, and the live one under it when they differ. */
 function timeCell(place: LegPlace, live: boolean): HTMLElement {
   const s = t();
@@ -1775,7 +1847,13 @@ function platformPill(place: LegPlace): HTMLElement | null {
  * A stop of the journey: its name, its platform, and how the live time compares.
  * `leg` is the service calling there, or null where none does.
  */
-function stopLine(name: string, place: LegPlace, live: boolean, leg: Leg | null): HTMLElement {
+function stopLine(
+  name: string,
+  place: LegPlace,
+  live: boolean,
+  leg: Leg | null,
+  estimate: DelayEstimate | null = null,
+): HTMLElement {
   const s = t();
   const line = el('div', 'leg-stop');
   const label = el('span', 'leg-place', name);
@@ -1801,6 +1879,9 @@ function stopLine(name: string, place: LegPlace, live: boolean, leg: Leg | null)
             : s.planEarly(minutes),
       ),
     );
+  const expected =
+    estimate && estimateLine([{ how: s.planEstimated(estimate.minutes), warn: estimate.warn }]);
+  if (expected) line.appendChild(expected);
   return line;
 }
 
@@ -1913,7 +1994,15 @@ function legDetail(
     );
   }
   if (leg.from.name && !named)
-    body.appendChild(stopLine(placeName(leg.from.name), leg.from, live, leg.transit ? leg : null));
+    body.appendChild(
+      stopLine(
+        placeName(leg.from.name),
+        leg.from,
+        live,
+        leg.transit ? leg : null,
+        currentEstimate(leg, 'from', new Date()),
+      ),
+    );
   body.appendChild(title);
 
   // The facts a rider with a bike actually needs, and the one the API
@@ -1970,7 +2059,8 @@ function legDetail(
   if (leg.transit && arrival) {
     li.classList.add('has-arrival');
     const arrives = el('div', 'leg-body leg-arrival');
-    arrives.appendChild(stopLine(placeName(leg.to.name), leg.to, live, leg));
+    const estimate = currentEstimate(leg, 'to', new Date());
+    arrives.appendChild(stopLine(placeName(leg.to.name), leg.to, live, leg, estimate));
     li.append(timeCell(leg.to, live), arrives);
   }
   return li;
@@ -2549,7 +2639,10 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   chevron.classList.add('itin-chevron');
   head.appendChild(chevron);
   row.appendChild(head);
-  const running = timing && rowStatus(timing);
+  const state = itinerary.direct ? null : changesState(journeyView(itinerary).interchanges);
+  const estimate = rowEstimate(itinerary, state?.kind === 'gone');
+  const running = (timing && rowStatus(timing)) ?? (estimate && el('div', 'itin-running'));
+  if (running && estimate) running.appendChild(estimate);
   if (running) row.appendChild(running);
   row.appendChild(modeStrip(itinerary));
 
@@ -2559,7 +2652,6 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   const pending = !cancelled && itinerary.legs.some((leg) => pendingDeparture(leg, now));
   const reliability = cancelled || pending ? null : reliabilityOf(itinerary);
   const foot = el('div', 'itin-foot');
-  const state = itinerary.direct ? null : changesState(journeyView(itinerary).interchanges);
   const broken = state?.kind === 'gone' || state?.kind === 'short';
   foot.appendChild(el('span', `itin-transfers${broken ? ' is-bad' : ''}`, changesText(itinerary)));
   const verdict = reliability ? rowVerdict(reliability, journeyView(itinerary).interchanges) : null;
@@ -2689,11 +2781,14 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
         (last.transit || stopTiming(last.to, true).state !== 'onTime');
       const name = resolvePlaceName(last.to.name, host.state.to?.name);
       const body = el('div', 'leg-body');
-      body.appendChild(stopLine(name, last.to, live, last.transit ? last : null));
+      const estimate = currentEstimate(last, 'to', new Date());
+      body.appendChild(stopLine(name, last.to, live, last.transit ? last : null, estimate));
       end.append(timeCell(last.to, live), el('span', 'leg-mark leg-mark-end'), body);
       list.appendChild(end);
     }
     wrap.appendChild(list);
+    const estimates = estimateNotes(itinerary);
+    if (estimates) wrap.appendChild(estimates);
     if (!itinerary.direct) {
       const instructions = el('details', 'journey-instructions');
       keepFold(instructions, foldKey(itinerary, 'colours'));
@@ -3213,6 +3308,7 @@ function syncNow(ticking = false): void {
     saidStep = '';
     return;
   }
+  estimateOpen();
   const s = t();
   const now = new Date();
   const age = wrap.querySelector('.journey-age');
@@ -3397,6 +3493,10 @@ function refreshOpen(asked = false): void {
   const timeout = window.setTimeout(() => ac.abort(), REFRESH_LIMIT);
   syncNow();
   refreshJourney(itinerary, now, ac.signal)
+    .then(async (next) => {
+      await estimateNext(next);
+      return next;
+    })
     .then((next) => {
       if (refreshing !== current) return;
       refreshing = null;
@@ -3419,6 +3519,45 @@ function refreshOpen(asked = false): void {
       if (asked) say(t().planUpdateFailed);
     })
     .finally(() => window.clearTimeout(timeout));
+}
+
+/** When a journey was last asked about in full, for the one that is open. */
+const estimatedAt = new WeakMap<Itinerary, number>();
+/** How old the estimates of a journey that is not updated may get before they are worked out again. */
+const ESTIMATES_LAST = 2 * 60_000;
+/** Newer times wait this long for the estimates that go with them. */
+const ESTIMATE_PATIENCE = 5000;
+
+/** The estimates have come in: into the list as it stands. */
+function showEstimates(): void {
+  host.onDbLiveUsed();
+  host.onEstimatesUsed();
+  keepingPlace(redrawInPlace);
+}
+
+/**
+ * Estimate every stop of the open journey. The list only has its two ends. An update brings
+ * new ones along, so this is for a journey just opened, or one that cannot be updated.
+ */
+function estimateOpen(): void {
+  const itinerary = openItinerary();
+  const now = new Date();
+  if (!itinerary || !isCurrent(itinerary, now)) return;
+  const at = estimatedAt.get(itinerary);
+  if (at !== undefined && (canRefresh(itinerary, now) || +now - at < ESTIMATES_LAST)) return;
+  estimatedAt.set(itinerary, +now);
+  void estimateDelays([itinerary], 'all', now).then((found) => {
+    if (found && result?.itineraries.includes(itinerary)) showEstimates();
+  });
+}
+
+/** The estimates of a journey about to be shown with newer times, if they come soon. */
+async function estimateNext(next: Itinerary): Promise<void> {
+  estimatedAt.set(next, Date.now());
+  const patience = new Promise<false>((resolve) =>
+    window.setTimeout(() => resolve(false), ESTIMATE_PATIENCE),
+  );
+  if (await Promise.race([estimateDelays([next], 'all'), patience])) host.onEstimatesUsed();
 }
 
 /** Put newer times in a journey's place in the list; false if it is gone from there. */

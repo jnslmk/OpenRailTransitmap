@@ -285,6 +285,16 @@ jobs:
       - name: Publish committed data to the site
         run: npm run publish:data
 
+      # Trained twice a week on a branch of its own (delay-model.yml), and bundled
+      # with the app. Allowed to fail: the copy on main is an older one, and
+      # older is better than no site.
+      - name: Take the newest model of late trains
+        continue-on-error: true
+        run: |
+          bash pipeline/delay-model.sh model .work/likely-late.json ||
+            echo "::warning::Could not read the branch delay-model"
+          npx tsx pipeline/take-late-model.ts .work/likely-late.json
+
       - name: Free disk before the site build
         run: rm -rf .work/extract .work/build
 

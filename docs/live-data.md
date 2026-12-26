@@ -477,6 +477,27 @@ a board, a timetable or a tapped train, is asked for again, once a minute.
 **Risk.** IRIS is undocumented and comes without terms or guarantees. If it goes
 away the app falls back to Transitous; `npm run test:db` tells.
 
+### Our delay estimate
+
+For regional and S-Bahn trains 5 to 60 minutes ahead, the planner also says how late
+*we* expect a train to be ([how it works and how good it is](research/delay-propagation.md)).
+`src/delay-estimate.ts` gathers the inputs from the feeds above and `src/likely-late.ts`
+does the sum. The result sits beside DB's time in `Leg.estimate` and changes no time.
+
+- *When.* After DB's live data is in the list: for the departure of the first service and the
+  arrival of the last. An open journey gets every stop where the rider boards or
+  leaves, again with each update. Arrivals only where the train ends or waits 2 minutes
+  at most, because the model learned from departures.
+- *What it asks for.* The last hour and a half of the rider's station, and one more
+  station: where the train should have been about 3 minutes ago (if it is not there yet,
+  10 minutes ago), or where it sets off. The same rules as above for keeping and
+  repeating answers apply. On three lists at night this was 8 to 16 documents more than the 21 to 33
+  without it.
+- *The model* is a file of its own (257 kB, 93 kB compressed), fetched for the first train
+  it is needed for. `build.yml` takes the newest one from the branch `delay-model` and
+  checks that it fits the app (`pipeline/take-late-model.ts`); if not, or if
+  there is none, the copy in `data/` is used.
+
 ## 8. Braunschweig trams: VBN's delays
 
 Transitous returns Braunschweig's trams as planned only
