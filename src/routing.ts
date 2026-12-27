@@ -38,6 +38,7 @@
 import type { DelayEstimate } from './delay-estimate.ts';
 import { deadStops, request, trainNumber, LiveDataError } from './live.ts';
 import { normaliseColour } from '../shared/lnvg.ts';
+import { decodeDepartureTimes, toDate, type RawDepartureTimes } from './transitous-times.ts';
 
 export { LiveDataError };
 
@@ -564,14 +565,11 @@ interface RawGeometry {
   precision?: number;
 }
 
-export interface RawLegPlace {
+export interface RawLegPlace extends RawDepartureTimes {
   name?: string;
   stopId?: string;
   lat?: number;
   lon?: number;
-  scheduledDeparture?: string;
-  departure?: string;
-  departureTimestampReason?: string;
   scheduledArrival?: string;
   arrival?: string;
   track?: string;
@@ -630,12 +628,6 @@ interface RawPlanResponse {
   nextPageCursor?: string;
 }
 
-function toDate(iso: string | undefined): Date | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
-
 function cleanTrack(raw: string | undefined): string | null {
   const trimmed = raw?.trim();
   return trimmed ? trimmed : null;
@@ -647,8 +639,10 @@ function toLegPlace(
   scheduledTime?: string,
 ): LegPlace {
   const r = raw ?? {};
-  const scheduled =
-    toDate(side === 'from' ? r.scheduledDeparture : r.scheduledArrival) ?? toDate(scheduledTime);
+  const departure = side === 'from' ? decodeDepartureTimes(r, scheduledTime) : null;
+  const scheduled = departure
+    ? departure.scheduled
+    : (toDate(r.scheduledArrival) ?? toDate(scheduledTime));
   const scheduledTrack = cleanTrack(r.scheduledTrack);
   const track = cleanTrack(r.track) ?? scheduledTrack;
   return {
@@ -657,10 +651,8 @@ function toLegPlace(
     lon: r.lon ?? 0,
     lat: r.lat ?? 0,
     scheduled,
-    actual: toDate(side === 'from' ? r.departure : r.arrival) ?? scheduled,
-    ...(side === 'from' && r.departureTimestampReason === 'OBSERVED' && toDate(r.departure)
-      ? { departureObserved: true }
-      : {}),
+    actual: departure ? departure.actual : (toDate(r.arrival) ?? scheduled),
+    ...(departure?.departureObserved ? { departureObserved: true } : {}),
     track,
     scheduledTrack,
     tz: r.tz ?? null,

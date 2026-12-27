@@ -160,6 +160,7 @@ import {
 } from './punctuality.ts';
 import { scoresNeeded } from './journey-reliability.ts';
 import { lineFile } from '../shared/line-file.ts';
+import { normaliseLineRef } from '../shared/line-ref.ts';
 import { loadLogos } from './logos.ts';
 import { readDiversions } from '../shared/construction.ts';
 import { servicePlan } from './service-plans.ts';
@@ -4030,7 +4031,9 @@ async function main() {
     // numbered by train, not by line, and are never matched this way.
     const scoreOf = (d: Departure) => {
       const matches = station.lines.filter(
-        (line) => d.lineModes.includes(line.mode) && lineKey(line.ref) === lineKey(d.line),
+        (line) =>
+          d.lineModes.includes(line.mode) &&
+          normaliseLineRef(line.ref) === normaliseLineRef(d.line),
       );
       return matches.length === 1 ? matches[0].id : null;
     };
@@ -4050,8 +4053,8 @@ async function main() {
     // board under the "lines serving this station" row uses the same colour for
     // the same line - the feed's own colour is only a fallback for services the
     // map does not draw (see Departure.colour).
-    const stationColours = new Map(station.lines.map((l) => [lineKey(l.ref), l.colour]));
-    const colourOf = (d: Departure) => stationColours.get(lineKey(d.line)) ?? d.colour;
+    const stationColours = new Map(station.lines.map((l) => [normaliseLineRef(l.ref), l.colour]));
+    const colourOf = (d: Departure) => stationColours.get(normaliseLineRef(d.line)) ?? d.colour;
 
     const busOnly = station.lines.length > 0 && station.lines.every((l) => isBusMode(l.mode));
     const hasTrains = station.lines.some(
@@ -4509,23 +4512,6 @@ function formatTime(date: Date, tz: string | null): string {
     hourCycle: 'h23',
     timeZone: tz ?? undefined,
   }).format(date);
-}
-
-/**
- * Key a line label so the registry and the feed agree on it, across the two
- * ways they disagree in practice: feeds append the train number of the
- * individual run (`RB45 (14253)` is the line OSM knows as `RB 45`), and
- * spacing inside a ref is tagged inconsistently even within one network -
- * the Braunschweig registry carries both `RB44` and `RB 45`.
- *
- * Note this deliberately does *not* strip trailing digits: `ICE 276` is a
- * train number rather than a line, and must not collapse onto `ICE 12`.
- */
-function lineKey(ref: string): string {
-  return ref
-    .replace(/\s*\([^()]*\)\s*$/, '')
-    .replace(/\s+/g, '')
-    .toLowerCase();
 }
 
 function departureRow(

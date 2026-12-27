@@ -14,7 +14,8 @@
 
 import longDistanceStations from '../data/long-distance-stations.json' with { type: 'json' };
 import type { Itinerary, Leg, LegPlace } from './routing.ts';
-import { punctualityPeriod } from '../shared/punctuality.ts';
+import { histogramQuantile, punctualityPeriod } from '../shared/punctuality.ts';
+import { normaliseLineRef } from '../shared/line-ref.ts';
 import { journeyView } from './itinerary.ts';
 import {
   stationScoreName,
@@ -160,13 +161,6 @@ const REGIONAL_ELIGIBLE_MODES = new Set([
   'TRANSIT',
 ]);
 
-function normaliseRef(raw: string): string {
-  return raw
-    .replace(/\s*\([^()]*\)\s*$/, '')
-    .replace(/\s+/g, '')
-    .toLowerCase();
-}
-
 /** Platforms lie this close to their station; neighbouring stations lie further. */
 const STATION_RADIUS_KM = 0.5;
 
@@ -217,7 +211,7 @@ export function scoresNeeded(
   const refs = new Set(
     legs
       .filter((leg) => REGIONAL_ELIGIBLE_MODES.has(leg.mode))
-      .map((leg) => normaliseRef(leg.line)),
+      .map((leg) => normaliseLineRef(leg.line)),
   );
   return {
     lines: scoredLines(punctuality)
@@ -252,7 +246,7 @@ interface MatchedLine {
 function scoredLines(punctuality: PunctualityFile): ScoredLine[] {
   return Object.keys(punctuality.counts ?? punctuality.lines).map((id) => {
     const parts = id.split('|');
-    return { id, mode: parts[0] ?? '', ref: normaliseRef(parts[2] ?? '') };
+    return { id, mode: parts[0] ?? '', ref: normaliseLineRef(parts[2] ?? '') };
   });
 }
 
@@ -341,8 +335,8 @@ function buildCompositeLongDistance(
   const composite: LineScore = {
     aggregate: {
       onTime: ran > 0 ? round(onTimeCount / ran, 3) : 0,
-      median: quantile(hist, 0.5, edges),
-      p90: quantile(hist, 0.9, edges),
+      median: histogramQuantile(hist, 0.5, edges),
+      p90: histogramQuantile(hist, 0.9, edges),
       n: totalN,
       cancelRate: totalN > 0 ? round(cancelled / totalN, 4) : 0,
     },
@@ -415,7 +409,7 @@ function matchLeg(
   edges: number[],
   threshold: number,
 ): MatchedLine | null {
-  const normRef = normaliseRef(leg.line);
+  const normRef = normaliseLineRef(leg.line);
   let fromName = leg.from.name.trim();
   let toName = leg.to.name.trim();
 
@@ -467,29 +461,6 @@ function clamp(value: number, lo: number, hi: number): number {
 function round(value: number, digits: number): number {
   const f = 10 ** digits;
   return Math.round(value * f) / f;
-}
-
-/**
- * Percentile of a bucketed delay histogram, in whole minutes.
- * Mirrors `pipeline/punctuality.ts:quantile`, supporting fractional adjusted counts.
- */
-function quantile(hist: readonly number[], p: number, edges: readonly number[]): number {
-  const total = hist.reduce((a, b) => a + b, 0);
-  if (total <= 0) return 0;
-  const target = p * total;
-  let cum = 0;
-  const len = Math.min(hist.length, edges.length);
-  for (let i = 0; i < len; i++) {
-    const next = cum + hist[i];
-    if (next >= target && hist[i] > 0) {
-      const lo = edges[i];
-      const hi = i + 1 < edges.length ? edges[i + 1] - 1 : lo;
-      if (hi <= lo) return lo;
-      return Math.round(lo + ((target - cum) / hist[i]) * (hi - lo));
-    }
-    cum = next;
-  }
-  return edges[edges.length - 1] ?? 0;
 }
 
 /**
@@ -795,8 +766,8 @@ export function assessItineraryReliability(
       toStation,
       scored: true,
       onTime: round(targetOnTime, 3),
-      median: quantile(adjustedHist, 0.5, edges),
-      p90: quantile(adjustedHist, 0.9, edges),
+      median: histogramQuantile(adjustedHist, 0.5, edges),
+      p90: histogramQuantile(adjustedHist, 0.9, edges),
       cancelRate,
       n: score.aggregate.n,
       bands: bandsFromHistogram(adjustedHist, edges, threshold, cancelRate),
@@ -949,8 +920,8 @@ export function assessItineraryReliability(
       onTime: overallOnTime,
       allTransfersCatchProbability,
       bands: overallBands,
-      median: quantile(combinedHist, 0.5, edges),
-      p90: quantile(combinedHist, 0.9, edges),
+      median: histogramQuantile(combinedHist, 0.5, edges),
+      p90: histogramQuantile(combinedHist, 0.9, edges),
       cancelRate: round(clamp(1 - noCancelProb, 0, 1), 4),
     };
   }

@@ -40,6 +40,7 @@ test('normalises a ref the same way the app does', () => {
   assert.equal(normaliseRef('RB 45'), 'rb45');
   assert.equal(normaliseRef('RB44'), 'rb44');
   assert.equal(normaliseRef('S 1 (Nord)'), 's1');
+  assert.equal(normaliseRef(' ICE\t276 '), 'ice276');
 });
 
 test('takes a prefixed line_number as the ref', () => {
@@ -318,6 +319,7 @@ test('interpolates across a wide tail bucket rather than pretending precision', 
   // percentile is halfway into that bucket's mass, so halfway across its span.
   const h = hist([0, 90], [40, 10]);
   assert.equal(quantile(h, 0.95), 38);
+  assert.equal(quantile(hist([0, 0.8], [40, 0.2]), 0.9), 38);
 });
 
 test('the open-ended top bucket reports its own floor', () => {
