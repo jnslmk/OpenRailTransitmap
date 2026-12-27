@@ -135,7 +135,7 @@ test('a shared service survives changed live time and bike access geometry', asy
     tripId: 'ICE686',
     scheduledStartTime: start,
     scheduledEndTime: end,
-    from: { ...station, departure: start },
+    from: { ...station, departure: 'invalid', departureTimestampReason: 'OBSERVED' },
     to: { ...to, arrival: end },
   };
   const ride = { mode: 'BIKE', from, to: station };
@@ -152,12 +152,17 @@ test('a shared service survives changed live time and bike access geometry', asy
     bike: { maxRideSeconds: 1800, carriage: false },
   };
   const read = async () => (await plan(query, new AbortController().signal, true)).itineraries[0];
-  const original = journeyIdentity(await read());
+  const initial = await read();
+  assert.deepEqual(initial.legs[1].from.actual, new Date(start));
+  assert.equal(initial.legs[1].from.departureObserved, undefined);
+  const original = journeyIdentity(initial);
   legs = [
     { ...ride, from: { ...from, lat: 52.3769 } },
-    { ...trip, from: { ...station, departure: '2026-12-20T08:41:00Z' } },
+    { ...trip, from: { ...trip.from, departure: '2026-12-20T08:41:00Z' } },
   ];
-  assert.equal(journeyIdentity(await read()), original);
+  const updated = await read();
+  assert.equal(updated.legs[1].from.departureObserved, true);
+  assert.equal(journeyIdentity(updated), original);
   legs = [ride, { ...trip, tripId: 'ICE688' }];
   assert.notEqual(journeyIdentity(await read()), original);
 });

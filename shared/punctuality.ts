@@ -91,3 +91,31 @@ export function punctualityPeriod(date: Date): { tod: TimeOfDayBand; dow: number
   if (hour < 20) return { tod: 'afternoon', dow };
   return { tod: 'evening', dow };
 }
+
+/**
+ * Whole-minute percentile of a delay histogram, including fractional counts.
+ * Interpolate uniformly between the first and last minute of a bucket.
+ * The open-ended final bucket returns its lower bound.
+ */
+export function histogramQuantile(
+  hist: readonly number[],
+  p: number,
+  edges: readonly number[],
+): number {
+  const total = hist.reduce((a, b) => a + b, 0);
+  if (total <= 0) return 0;
+  const target = p * total;
+  let cum = 0;
+  const len = Math.min(hist.length, edges.length);
+  for (let i = 0; i < len; i++) {
+    const next = cum + hist[i];
+    if (next >= target) {
+      const lo = edges[i];
+      const hi = i + 1 < edges.length ? edges[i + 1] - 1 : lo;
+      if (hi <= lo) return lo;
+      return Math.round(lo + ((target - cum) / hist[i]) * (hi - lo));
+    }
+    cum = next;
+  }
+  return edges[edges.length - 1] ?? 0;
+}

@@ -16,19 +16,28 @@ const gone = () =>
 test('a station whose stop id is gone is asked for by position, then only so', async (t) => {
   t.after(() => deadStops.clear());
   const asked: URLSearchParams[] = [];
+  const place = {
+    scheduledDeparture: '2026-12-20T08:36:00Z',
+    departure: 'invalid',
+    departureTimestampReason: 'OBSERVED',
+    track: ' 4 ',
+  };
   t.mock.method(globalThis, 'fetch', (input: string | URL) => {
     const params = new URL(input).searchParams;
     asked.push(params);
     return Promise.resolve(
       params.has('stopId')
         ? gone()
-        : Response.json({ stopTimes: [{ mode: 'TRAM', routeShortName: '1', place: {} }] }),
+        : Response.json({ stopTimes: [{ mode: 'TRAM', routeShortName: '1', place }] }),
     );
   });
 
   for (let i = 0; i < 2; i++) {
     const [departure] = await fetchDepartures('de-DELFI_old', signal, 6, false, at);
     assert.equal(departure.line, '1');
+    assert.deepEqual(departure.actual, new Date(place.scheduledDeparture));
+    assert.equal(departure.departureObserved, undefined);
+    assert.equal(departure.track, place.track);
   }
   assert.deepEqual(
     asked.map((p) => [p.get('stopId'), p.get('center'), p.get('radius')]),

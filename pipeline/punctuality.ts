@@ -53,12 +53,14 @@ import {
 import { compressors } from 'hyparquet-compressors';
 
 import {
+  histogramQuantile,
   punctualityPeriod,
   type LineScore,
   type PunctualityFile,
   type StationScore,
   type TimeOfDayBand,
 } from '../shared/punctuality.ts';
+import { normaliseLineRef } from '../shared/line-ref.ts';
 import { namesEqual, namesMatch, normaliseName } from './stop-ids.ts';
 
 export type { LineScore, PunctualityFile } from '../shared/punctuality.ts';
@@ -326,19 +328,7 @@ const MAX_PLAUSIBLE_DELAY_MIN = 24 * 60;
 // Ref matching
 // ---------------------------------------------------------------------------
 
-/**
- * Line refs to a comparable form. Deliberately the same reduction the app
- * applies in src/main.ts `lineKey` - drop a trailing parenthetical, drop
- * spaces, lowercase - because a ref's spacing is tagged inconsistently even
- * within one network ("RB44" and "RB 45" in the same registry) and the feed
- * has its own spelling again.
- */
-export function normaliseRef(raw: string): string {
-  return raw
-    .replace(/\s*\([^()]*\)\s*$/, '')
-    .replace(/\s+/g, '')
-    .toLowerCase();
-}
+export { normaliseLineRef as normaliseRef };
 
 /**
  * Mode prefixes that may be recovered from `train_type` when `line_number` is
@@ -359,10 +349,10 @@ const MODE_PREFIXES = new Set(['re', 'rb', 's', 'rs', 'mex', 'r']);
  * long-distance, which is out of scope.
  */
 export function rowRef(lineNumber: string | null, trainType: string | null): string {
-  const line = normaliseRef(lineNumber ?? '');
+  const line = normaliseLineRef(lineNumber ?? '');
   if (!line) return '';
   if (!/^\d+[a-z]?$/.test(line)) return line;
-  const type = normaliseRef(trainType ?? '');
+  const type = normaliseLineRef(trainType ?? '');
   return MODE_PREFIXES.has(type) ? type + line : '';
 }
 
@@ -415,7 +405,7 @@ export function buildIndex(
   for (const [id, names] of Object.entries(lineStations)) {
     const mode = modeOf(id);
     if (!mode || !SCORED_MODES.has(mode)) continue;
-    const ref = normaliseRef(refOf(id) ?? '');
+    const ref = normaliseLineRef(refOf(id) ?? '');
     if (!ref) continue;
     const allNames = [...names, ...(LINE_STATION_ALIASES[id] ?? [])];
     const candidate: Candidate = {
@@ -768,33 +758,9 @@ export function bucketOf(delayMin: number): number {
   return 25;
 }
 
-/**
- * The p-th percentile of a bucketed delay histogram, in whole minutes.
- *
- * Below 21 minutes every bucket is one minute wide, so the answer is exact -
- * which covers the median and, for all but the worst lines, the 90th
- * percentile too. Above that a bucket's departures are assumed spread evenly
- * across the minutes it spans, which is the standard reading of a histogram
- * and errs by at most half a bucket. The open-ended top bucket has no upper
- * edge to interpolate towards, so it reports its own lower bound and the UI
- * renders that as "91+".
- */
+/** Whole-minute delay percentile using the pipeline's bucket edges. */
 export function quantile(hist: readonly number[], p: number): number {
-  const total = hist.reduce((a, b) => a + b, 0);
-  if (!total) return 0;
-  const target = p * total;
-  let cum = 0;
-  for (let i = 0; i < hist.length; i++) {
-    const next = cum + hist[i];
-    if (next >= target) {
-      const lo = BUCKET_EDGES[i];
-      const hi = i + 1 < BUCKET_EDGES.length ? BUCKET_EDGES[i + 1] - 1 : lo;
-      if (hi <= lo) return lo;
-      return Math.round(lo + ((target - cum) / hist[i]) * (hi - lo));
-    }
-    cum = next;
-  }
-  return BUCKET_EDGES[BUCKET_EDGES.length - 1];
+  return histogramQuantile(hist, p, BUCKET_EDGES);
 }
 
 interface Counters {

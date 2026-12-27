@@ -25,6 +25,7 @@
  */
 
 import { normaliseColour, type Mode } from '../shared/lnvg.ts';
+import { decodeDepartureTimes, type RawDepartureTimes } from './transitous-times.ts';
 
 const BASE_URL = 'https://api.transitous.org/api';
 
@@ -229,10 +230,7 @@ export async function requestDbTimetable(
 // `trips[]` is deliberately not modelled here - it comes back empty on this
 // endpoint, the badge is read from `routeShortName` on the entry itself.
 
-interface RawPlace {
-  scheduledDeparture?: string;
-  departure?: string;
-  departureTimestampReason?: string;
+interface RawPlace extends RawDepartureTimes {
   scheduledTrack?: string;
   track?: string;
   tz?: string;
@@ -291,12 +289,6 @@ export interface Departure {
   lineModes: Mode[];
 }
 
-function toDate(iso: string | undefined): Date | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
-
 /**
  * The number a train runs under, `586` for `ICE 586` and `82831` for `082831`.
  * Older entries only have it behind the line, `RE2 (82831)`.
@@ -312,9 +304,8 @@ export function trainNumber(raw: {
 
 function toDeparture(raw: RawStopTime): Departure {
   const place = raw.place ?? {};
-  const scheduled = toDate(place.scheduledDeparture);
-  const reported = toDate(place.departure);
-  const actual = reported ?? scheduled;
+  const times = decodeDepartureTimes(place);
+  const { scheduled, actual } = times;
   const delayMinutes =
     scheduled && actual ? Math.round((actual.getTime() - scheduled.getTime()) / 60000) : null;
 
@@ -328,11 +319,7 @@ function toDeparture(raw: RawStopTime): Departure {
     headsign: raw.headsign ?? '',
     cancelled: !!(raw.cancelled || raw.tripCancelled),
     realTime: !!raw.realTime,
-    ...(reported && place.departureTimestampReason === 'OBSERVED'
-      ? { departureObserved: true }
-      : {}),
-    scheduled,
-    actual,
+    ...times,
     delayMinutes,
     track: place.track ?? place.scheduledTrack ?? null,
     tz: place.tz ?? null,
