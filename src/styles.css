@@ -2396,6 +2396,18 @@ body.chrome-hidden .rail-resizer {
   background-color: rgba(1, 72, 149, 0.15);
 }
 
+.location-heading {
+  position: absolute;
+  top: calc(50% - 44px);
+  left: calc(50% - 44px);
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  clip-path: polygon(50% 50%, 18% 0, 82% 0);
+  background-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  pointer-events: none;
+}
+
 /* --- station evidence, reused in the inspector ---------------------------- */
 
 .pop-lines-label {

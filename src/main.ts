@@ -1,4 +1,5 @@
 import { stationToPlace, type LineRecord, type Registry, type StationRecord } from './registry.ts';
+import { mountLocationHeading } from './location-heading.ts';
 import { icon } from './icons.ts';
 import maplibregl, {
   Map as MLMap,
@@ -448,6 +449,7 @@ async function main() {
     },
   );
   map.addControl(geolocate, 'bottom-right');
+  mountLocationHeading(map, geolocate);
   geolocate.on('error', (e: GeolocationPositionError) => {
     setStatus(e?.code === 1 ? t().locateDenied : t().locateError);
   });
