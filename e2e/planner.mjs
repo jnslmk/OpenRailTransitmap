@@ -1582,6 +1582,38 @@ async function liveJourney(browser) {
     });
 
   await journeyCase(
+    'phone: scrolling journey details leaves the map canvas alone',
+    '17:40',
+    plan(LIVE),
+    async ({ page }) => {
+      const observed = await page.locator('.workspace-body').evaluate(async (panel) => {
+        const map = window.__map;
+        const scrollTop = panel.scrollTop;
+        let resizes = 0;
+        const onResize = () => resizes++;
+        map.on('resize', onResize);
+        try {
+          panel.scrollTop = scrollTop === 0 ? 100 : 0;
+          // Mobile browser chrome can move the visual viewport without
+          // changing its dimensions. Desktop emulation has no address bar.
+          window.visualViewport.dispatchEvent(new Event('scroll'));
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          return {
+            scrolled: panel.scrollTop !== scrollTop,
+            overscroll: getComputedStyle(panel).overscrollBehaviorY,
+            resizes,
+          };
+        } finally {
+          map.off('resize', onResize);
+        }
+      });
+      eq(observed.scrolled, true, 'the journey details can scroll');
+      eq(observed.overscroll, 'contain', 'scroll stays inside the panel at its edges');
+      eq(observed.resizes, 0, 'scrolling does not resize the map');
+    },
+  );
+
+  await journeyCase(
     'live A: an unscored tight change warns, and a comfortable one stays small',
     '17:40',
     plan({ busTimes: ['18:01', '18:12'], walkEnd: '18:17', re60Track: null }),

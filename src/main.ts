@@ -316,6 +316,7 @@ async function main() {
   const coarsePointer = window.matchMedia('(hover: none)').matches;
   const map = new MLMap({
     container: 'map',
+    trackResize: false, // The workspace observes the map box directly below.
     style: buildStyle({ base: BASE, hover: !coarsePointer }),
     center: state.center,
     zoom: state.zoom,
@@ -396,23 +397,19 @@ async function main() {
     },
   });
 
-  /**
-   * Re-measure the canvas whenever its box moves, not only when the window
-   * does: opening the inspector takes a desktop grid column, and the sheet
-   * takes a phone row. `--app-height` follows the visual viewport so an open
-   * keyboard shrinks the workspace instead of hiding the map behind it.
-   */
-  function syncGeometry() {
+  // Keep the workspace above the keyboard. A visual viewport scroll can change
+  // its offset without changing its size, so leave the canvas alone on scroll.
+  function syncViewportHeight() {
     const height = window.visualViewport?.height;
     if (height) document.documentElement.style.setProperty('--app-height', `${height}px`);
     syncSheetHandle(state.chrome);
-    map.resize();
   }
-  new ResizeObserver(() => map.resize()).observe(map.getContainer());
-  window.visualViewport?.addEventListener('resize', syncGeometry);
-  window.visualViewport?.addEventListener('scroll', syncGeometry);
-  window.addEventListener('resize', syncGeometry);
-  syncGeometry();
+  // Sheet and rail resizing can change the map box independently of the
+  // viewport. Resize clears the canvas, so redraw it before the browser paints.
+  new ResizeObserver(() => map.resize().redraw()).observe(map.getContainer());
+  window.visualViewport?.addEventListener('resize', syncViewportHeight);
+  window.addEventListener('resize', syncViewportHeight);
+  syncViewportHeight();
 
   const geolocate = new maplibregl.GeolocateControl({
     positionOptions: { enableHighAccuracy: true },
