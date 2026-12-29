@@ -3,6 +3,7 @@ import { test, type TestContext } from 'node:test';
 import { at, evening, leg, walk } from './journey-fixture.test-util.ts';
 import {
   canRefresh,
+  fetchTripStops,
   isCurrent,
   overlayTrip,
   refreshJourney,
@@ -57,6 +58,34 @@ test('a trip is laid over the stretch of it that is ridden', () => {
 test('another run of the same line is not mistaken for this one', () => {
   assert.equal(overlayTrip(leg('B', '18:21', 'D', '19:01'), run()), null);
   assert.equal(overlayTrip(train, { legs: [] }), null);
+});
+
+test('trip stops use the selected run and exclude the ridden stretch', async (context) => {
+  const asked: string[] = [];
+  let delay = 7;
+  context.mock.method(globalThis, 'fetch', (input: string) => {
+    const url = new URL(input);
+    assert.equal(url.pathname, '/api/v6/trip');
+    asked.push(url.searchParams.get('tripId')!);
+    return Promise.resolve(Response.json(run(delay)));
+  });
+  const signal = new AbortController().signal;
+  const stops = await fetchTripStops(train, signal);
+  assert.deepEqual(
+    stops?.before.map((stop) => stop.name),
+    ['A'],
+  );
+  assert.deepEqual(
+    stops?.after.map((stop) => stop.name),
+    ['E'],
+  );
+  assert.equal(stops?.after[0].actual?.getTime(), at('19:37').getTime());
+  assert.equal(stops?.after[0].realTime, true);
+  delay = 0;
+  assert.equal((await fetchTripStops(train, signal))?.after[0].realTime, false);
+  assert.equal(await fetchTripStops(leg('B', '18:21', 'D', '19:01'), signal), null);
+  assert.equal(await fetchTripStops({ ...train, tripId: undefined }, signal), null);
+  assert.deepEqual(asked, ['B-D', 'B-D', 'B-D']);
 });
 
 test('a platform that differs from the one published before has changed', () => {
