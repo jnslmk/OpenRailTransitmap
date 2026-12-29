@@ -124,8 +124,7 @@ function updatedPlace(place: LegPlace, call: RawLegPlace, time: string | undefin
   };
 }
 
-/** The leg as the trip says it is running, or null if the trip is not its own. */
-export function overlayTrip(leg: Leg, trip: RawJourneyTrip): Leg | null {
+function matchTrip(leg: Leg, trip: RawJourneyTrip) {
   const parts = trip.legs ?? [];
   const calls: RawLegPlace[] = [];
   /** The last call of each part, to tell which parts are ridden. */
@@ -146,6 +145,44 @@ export function overlayTrip(leg: Leg, trip: RawJourneyTrip): Leg | null {
   if (fromIndex < 0) return null;
   const toIndex = findCall(calls, leg.to, 'scheduledArrival', fromIndex + 1);
   if (toIndex < 0) return null;
+  return { calls, ends, parts, fromIndex, toIndex };
+}
+
+function requestTrip(tripId: string, signal: AbortSignal): Promise<RawJourneyTrip> {
+  return request('/trip', { tripId, detailedLegs: 'false' }, signal, 'v6');
+}
+
+export type TripStop = LegPlace & { realTime: boolean };
+
+export interface TripStops {
+  before: TripStop[];
+  after: TripStop[];
+}
+
+/** Stops outside the ridden stretch, from the exact run used by the connection. */
+export async function fetchTripStops(leg: Leg, signal: AbortSignal): Promise<TripStops | null> {
+  if (!leg.tripId) return null;
+  const match = matchTrip(leg, await requestTrip(leg.tripId, signal));
+  if (!match) return null;
+  const { calls, parts, ends, fromIndex, toIndex } = match;
+  const stop = (call: RawLegPlace, index: number) => {
+    const part = parts[ends.findIndex((end) => end >= index)];
+    return {
+      ...toStopOnTheWay({ ...call, cancelled: call.cancelled || part?.cancelled }),
+      realTime: part?.realTime === true,
+    };
+  };
+  return {
+    before: calls.slice(0, fromIndex).map(stop),
+    after: calls.slice(toIndex + 1).map((call, index) => stop(call, toIndex + 1 + index)),
+  };
+}
+
+/** The leg as the trip says it is running, or null if the trip is not its own. */
+export function overlayTrip(leg: Leg, trip: RawJourneyTrip): Leg | null {
+  const match = matchTrip(leg, trip);
+  if (!match) return null;
+  const { calls, ends, parts, fromIndex, toIndex } = match;
   // What happens to the train before boarding or after getting off is not ours.
   const ridden = parts.filter((_, i) => (ends[i - 1] ?? 0) < toIndex && ends[i] > fromIndex);
   const from = updatedPlace(leg.from, calls[fromIndex], calls[fromIndex].departure);
@@ -213,12 +250,7 @@ export async function refreshJourney(
   await Promise.all(
     openLegs(itinerary, now).map(async (index) => {
       const leg = itinerary.legs[index];
-      const trip = await request<RawJourneyTrip>(
-        '/trip',
-        { tripId: leg.tripId ?? '', detailedLegs: 'false' },
-        signal,
-        'v6',
-      );
+      const trip = await requestTrip(leg.tripId ?? '', signal);
       const next = overlayTrip(leg, trip);
       if (!next) throw new LiveDataError('/trip answered with another run');
       updated.set(index, next);

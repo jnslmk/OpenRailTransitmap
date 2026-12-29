@@ -3696,6 +3696,9 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   border-style: solid;
 }
 .plan-trip-summary > .plan-edit {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
   grid-column: 2;
 }
 .plan-trip-summary > .plan-refresh {
@@ -3715,6 +3718,49 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.plan-view-trip {
+  margin-block: 4px;
+}
+.plan-trip-stops {
+  display: grid;
+  gap: 8px;
+}
+.plan-trip-stops :is(h2, p) {
+  margin: 0;
+}
+.plan-trip-back {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+}
+.plan-trip-title {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.plan-trip-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.plan-trip-tabs [aria-pressed='true'] {
+  border-style: solid;
+  border-color: var(--accent);
+  font-weight: 700;
+}
+.plan-trip-stops .leg-stops .plan-trip-stop-list {
+  --trip-colour: var(--muted);
+}
+.plan-trip-stop-list .platform {
+  display: inline-block;
+  margin-block-start: 2px;
+}
+@media (pointer: coarse) {
+  .plan-view-trip,
+  .plan-trip-stops :is(button, summary) {
+    min-height: var(--target-touch);
+  }
 }
 .plan-shared-notice {
   margin: 0 0 10px;
@@ -3746,6 +3792,18 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   border-color: var(--accent);
 }
 
+.plan-refresh {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+}
+@media (pointer: coarse) {
+  .plan-refresh {
+    min-width: var(--target-touch);
+    min-height: var(--target-touch);
+  }
+}
 .plan-refresh[aria-disabled='true'] {
   color: var(--muted);
   border-color: var(--grey);
@@ -4129,6 +4187,45 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 .is-cancelled > .leg-stop-name {
   text-decoration: line-through;
   color: var(--muted);
+}
+
+.plan-trip-stop-list > li {
+  display: grid;
+  grid-template-columns: max(38px, 5ch) 13px minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
+  padding-block: 5px;
+}
+.plan-trip-stop-list .leg-stop-name {
+  overflow-wrap: anywhere;
+}
+.plan-trip-stop-marker {
+  position: relative;
+  align-self: stretch;
+}
+.plan-trip-stop-marker::before,
+.plan-trip-stop-marker::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  margin-inline: auto;
+}
+.plan-trip-stop-marker::before {
+  inset-block: -5px;
+  width: 3px;
+  background: var(--trip-colour);
+}
+.plan-trip-stop-marker::after {
+  box-sizing: border-box;
+  inset-block-start: 5px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--trip-colour);
+  border-radius: 50%;
+  background: var(--panel);
+}
+.plan-trip-stop-marker.is-endpoint::after {
+  background: var(--trip-colour);
 }
 
 /* --- the journey as it runs ----------------------------------------------- */

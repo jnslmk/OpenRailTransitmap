@@ -142,11 +142,14 @@ import { planFailure } from './plan-failure.ts';
 import { journeyNow, type JourneyNow } from './journey-now.ts';
 import {
   canRefresh,
+  fetchTripStops,
   isCurrent,
   LIVE_BEHIND,
   refreshJourney,
   RETRY_AFTER,
   staleAfter,
+  type TripStop,
+  type TripStops,
 } from './journey-live.ts';
 
 // ---------------------------------------------------------------------------
@@ -264,6 +267,22 @@ let punctualityPending = false;
  */
 let expanded: number | null = null;
 
+type TripView = {
+  index: number;
+  opener: string;
+  scrollTop: number;
+  previousFocus: JourneyFocus;
+  openDetails: boolean[];
+  request: AbortController | null;
+  stops: Map<number, TripStops | null>;
+};
+let tripView: TripView | null = null;
+
+function clearTripView(): void {
+  tripView?.request?.abort();
+  tripView = null;
+}
+
 type Missed = {
   /** The earliest departure it was asked for; other times make it another question. */
   after: number;
@@ -353,6 +372,7 @@ const failureText = (err: unknown) => t().planFailure(planFailure(err, navigator
 
 /** Stops whatever was asked for: its answer is for a time no longer wanted. */
 function dropSearch(): void {
+  clearTripView();
   cancelLookup();
   inFlight?.abort();
   refreshing?.ac.abort();
@@ -527,6 +547,7 @@ function runPlan(
   refreshing?.ac.abort();
   refreshing = null;
   failedRefresh = null;
+  clearTripView();
   openFolds.clear();
   const ac = new AbortController();
   inFlight = ac;
@@ -733,6 +754,7 @@ function syncSharedJourney(): void {
 }
 
 function showSelected(): void {
+  clearTripView();
   focusedPart = null;
   const i = host.state.selected;
   const selected = i !== null ? (result?.itineraries[i] ?? null) : null;
@@ -2047,6 +2069,11 @@ function legDetail(
     }
     if (flags.childElementCount) facts.appendChild(flags);
     body.appendChild(facts);
+    const trip = el('button', 'plan-page plan-view-trip', s.planViewTripStops);
+    trip.type = 'button';
+    trip.dataset.keep = `trip-open:${index}`;
+    trip.onclick = () => openTripStops(index, trip.dataset.keep!);
+    body.appendChild(trip);
     const notes = noteTexts(leg.notes);
     if (notes.length) body.appendChild(el('div', 'leg-note', notes.join(' · ')));
     for (const d of onLeg(leg)) body.append(disruptionFold(leg, d, `${stopsKey}:${d.id}`));
@@ -2869,9 +2896,180 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   return wrap;
 }
 
+function openTripStops(index: number, opener: string): void {
+  const itinerary = openItinerary();
+  if (!itinerary?.legs[index]?.transit) return;
+  tripView = {
+    index,
+    opener,
+    scrollTop: plannerScroller()?.scrollTop ?? 0,
+    previousFocus: focusedPart,
+    openDetails: unkeyedResultDetails().map((details) => details.open),
+    request: null,
+    stops: new Map(),
+  };
+  showTripLeg(tripView, itinerary, index);
+  const back = findKept('trip-back');
+  back?.focus({ preventScroll: true });
+  back?.scrollIntoView({ block: 'start' });
+}
+
+function showTripLeg(view: TripView, itinerary: Itinerary, index: number): void {
+  view.request?.abort();
+  view.request = null;
+  view.index = index;
+  focusedPart = { kind: 'leg', index };
+  host.onFocus(focusedPart);
+  const leg = itinerary.legs[index];
+  if (!leg.tripId) view.stops.set(index, null);
+  if (!view.stops.has(index)) {
+    const request = new AbortController();
+    view.request = request;
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(REFRESH_LIMIT)]);
+    const done = (stops: TripStops | null) => {
+      if (tripView !== view || view.request !== request || request.signal.aborted) return;
+      view.request = null;
+      view.stops.set(index, stops);
+      keepingPlace(redrawInPlace);
+    };
+    void fetchTripStops(leg, signal).then(done, () => done(null));
+  }
+  redrawInPlace();
+}
+
+function tripStopList(
+  places: (LegPlace & { realTime?: boolean })[],
+  live?: boolean,
+  roles?: [string, string],
+): HTMLOListElement {
+  const list = el('ol', 'leg-stop-list plan-trip-stop-list');
+  places.forEach((place, index) => {
+    const role = roles && (index === 0 ? roles[0] : index === places.length - 1 ? roles[1] : '');
+    const skipped = place.cancelled;
+    const row = el('li', skipped ? 'is-cancelled' : '');
+    const name = el('div', 'leg-stop-name');
+    name.append(el(role ? 'strong' : 'span', '', placeName(place.name)));
+    if (role) name.append(el('div', 'leg-sub', role));
+    if (skipped) name.append(el('span', 'flag flag-bad', t().planCancelled));
+    const platform = role && !skipped ? platformPill(place) : null;
+    if (platform) name.append(platform);
+    const marker = el('span', role ? 'plan-trip-stop-marker is-endpoint' : 'plan-trip-stop-marker');
+    marker.setAttribute('aria-hidden', 'true');
+    row.append(timeCell(place, (live ?? place.realTime ?? false) && !skipped), marker, name);
+    list.append(row);
+  });
+  return list;
+}
+
+function tripStopFold(places: TripStop[], label: string, key: string): HTMLElement {
+  const fold = el('details', 'leg-stops');
+  keepFold(fold, key);
+  const summary = el('summary', '', `${label} (${places.length})`);
+  summary.dataset.keep = key;
+  const chevron = icon('chevron-down', 16);
+  chevron.classList.add('plan-disclosure-chevron');
+  summary.append(chevron);
+  fold.append(summary, tripStopList(places));
+  return fold;
+}
+
+function buildTripStops(itinerary: Itinerary, view: TripView): HTMLElement {
+  const s = t();
+  const panel = el('section', 'plan-trip-stops');
+  const journey = journeyView(itinerary);
+  const legs = journey.legs.filter(({ leg }) => leg.transit);
+  const active = journey.legs[view.index];
+  const { leg, colour, textColour } = active;
+  panel.style.setProperty('--trip-colour', colour);
+  const back = el('button', 'plan-page plan-trip-back');
+  back.type = 'button';
+  back.dataset.keep = 'trip-back';
+  back.append(icon('chevron-left', 16), s.planBackToConnection);
+  back.onclick = () => {
+    clearTripView();
+    focusedPart = view.previousFocus;
+    host.onFocus(focusedPart);
+    redrawInPlace();
+    unkeyedResultDetails().forEach(
+      (details, index) => (details.open = view.openDetails[index] ?? false),
+    );
+    focusKept(view.opener);
+    plannerScroller()?.scrollTo({ top: view.scrollTop, behavior: 'instant' });
+  };
+  const title = el('h2', 'plan-trip-title');
+  const badge = el('span', 'badge', lineName(leg));
+  badge.style.background = colour;
+  badge.style.color = textColour;
+  title.append(badge);
+  if (leg.headsign) title.append(` → ${placeName(leg.headsign)}`);
+  panel.append(back, title);
+  if (legs.length > 1) {
+    const tabs = el('div', 'plan-trip-tabs');
+    tabs.setAttribute('role', 'group');
+    tabs.setAttribute('aria-label', s.planTripLegs);
+    for (const { index, number, leg: option } of legs) {
+      const tab = el('button', 'plan-page', s.planTripLeg(number!, lineName(option)));
+      tab.type = 'button';
+      tab.dataset.keep = `trip-tab:${index}`;
+      tab.setAttribute('aria-pressed', String(index === view.index));
+      tab.onclick = () => {
+        if (index !== view.index) showTripLeg(view, itinerary, index);
+      };
+      tabs.append(tab);
+    }
+    panel.append(tabs);
+  }
+  if (leg.cancelled) panel.append(el('p', 'flag flag-bad', s.planCancelled));
+  const stops = view.stops.get(view.index);
+  if (!stops) {
+    const note = el(
+      'p',
+      'muted',
+      stops === undefined ? s.planTripStopsLoading : s.planTripStopsUnavailable,
+    );
+    note.setAttribute('role', 'status');
+    panel.append(note);
+  }
+  const key = foldKey(itinerary, `trip:${view.index}`);
+  if (stops?.before.length)
+    panel.append(tripStopFold(stops.before, s.planTripStopsBefore, `${key}:before`));
+  const change = journey.interchanges.some(({ arrivalIndex }) => arrivalIndex === view.index);
+  panel.append(
+    tripStopList(
+      [leg.from, ...leg.intermediateStops, leg.to],
+      leg.realTime && !leg.cancelled,
+      leg.cancelled
+        ? [s.planTripBoardingStop, s.planTripAlightingStop]
+        : [s.planTripBoard, change ? s.planTripChange : s.planTripGetOff],
+    ),
+  );
+  if (stops?.after.length)
+    panel.append(tripStopFold(stops.after, s.planTripStopsAfter, `${key}:after`));
+  return panel;
+}
+
+function routeRefreshButton(): HTMLButtonElement {
+  const button = el('button', 'plan-page plan-refresh');
+  const label = t().planRefresh;
+  button.type = 'button';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-disabled', String(status === 'loading'));
+  button.append(icon('refresh'));
+  button.onclick = () => {
+    if (status !== 'loading') runPlan(undefined, { refresh: true });
+  };
+  return button;
+}
+
 function buildResults(): HTMLElement {
   const s = t();
   const box = el('div', 'panel plan-results');
+  const itinerary = openItinerary();
+  if (tripView && itinerary) {
+    box.append(buildTripStops(itinerary, tripView));
+    return box;
+  }
 
   if (status === 'loading') {
     box.appendChild(el('p', 'muted', s.planLoading));
@@ -2923,10 +3121,7 @@ function buildResults(): HTMLElement {
       };
       actions.appendChild(change);
     }
-    const refresh = el('button', 'plan-page plan-refresh', s.planRefresh);
-    refresh.type = 'button';
-    refresh.onclick = () => runPlan(undefined, { refresh: true });
-    actions.appendChild(refresh);
+    actions.appendChild(routeRefreshButton());
     box.appendChild(actions);
     return box;
   }
@@ -3140,25 +3335,18 @@ function redraw(): void {
       ? s.planBikeSummary(host.state.bikeMinutes)
       : s.planBikeNone;
     summary.appendChild(el('p', 'muted', `${when} · ${bike}`));
-    const edit = el('button', 'plan-page plan-edit', t().planEdit);
+    const edit = el('button', 'plan-page plan-edit');
     edit.type = 'button';
-    edit.setAttribute('aria-label', t().planEditTrip);
+    edit.title = s.planEditTrip;
+    edit.setAttribute('aria-label', s.planEditTrip);
+    edit.append(icon('pencil'));
     edit.onclick = () => {
       formCollapsed = false;
       redraw();
       mount?.querySelector<HTMLInputElement>('.plan-field input')?.focus();
     };
     summary.appendChild(edit);
-    if (status !== 'error' && status !== 'empty') {
-      const refresh = el('button', 'plan-page plan-refresh', t().planRefreshShort);
-      refresh.type = 'button';
-      refresh.setAttribute('aria-label', t().planRefresh);
-      refresh.setAttribute('aria-disabled', String(status === 'loading'));
-      refresh.onclick = () => {
-        if (status !== 'loading') runPlan(undefined, { refresh: true });
-      };
-      summary.appendChild(refresh);
-    }
+    if (status !== 'error' && status !== 'empty') summary.appendChild(routeRefreshButton());
     mount.append(summary, results);
   } else mount.append(buildForm(), results);
   const savedSection = buildSavedJourneys();
@@ -3233,11 +3421,16 @@ function focusKept(key: string): void {
   else target?.focus({ preventScroll: true });
 }
 
-/** Run something that changes the list without what is being read moving away. */
-function keepingPlace(change: () => void): void {
+function plannerScroller(): HTMLElement | null {
   let scroller = mount?.parentElement ?? null;
   while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
     scroller = scroller.parentElement;
+  return scroller;
+}
+
+/** Run something that changes the list without what is being read moving away. */
+function keepingPlace(change: () => void): void {
+  const scroller = plannerScroller();
   const view = scroller?.getBoundingClientRect();
   const inView = (node: HTMLElement) => {
     const { top, height } = node.getBoundingClientRect();
@@ -3620,6 +3813,13 @@ function watchClock(): void {
   });
 }
 
+function unkeyedResultDetails(): HTMLDetailsElement[] {
+  return [
+    ...(mount?.querySelectorAll<HTMLDetailsElement>('.plan-results details:not([data-fold])') ??
+      []),
+  ];
+}
+
 /**
  * For news that arrives on its own: only the list is drawn anew, so a field in
  * use, its suggestions and its picker are left alone, and focus and open
@@ -3635,7 +3835,6 @@ function redrawInPlace(): void {
       (control) => !control.closest('.missed'),
     );
   // A keyed fold is `buildResults`'s to restore: news can add one and move the rest.
-  const sections = () => [...list.querySelectorAll<HTMLDetailsElement>('details:not([data-fold])')];
   const active = list.contains(document.activeElement)
     ? (document.activeElement as HTMLElement)
     : null;
@@ -3643,9 +3842,9 @@ function redrawInPlace(): void {
   const kept = keptKey(active);
   const focused = active ? controls().indexOf(active) : -1;
   const asked = active?.closest<HTMLElement>('.missed')?.dataset.missed;
-  const open = sections().map((d) => d.open);
+  const open = unkeyedResultDetails().map((d) => d.open);
   list.replaceChildren(...buildResults().childNodes);
-  sections().forEach((d, i) => (d.open = open[i] ?? false));
+  unkeyedResultDetails().forEach((d, i) => (d.open = open[i] ?? false));
   syncFocusedPart();
   // A journey's row and its save button.
   if (row !== undefined)
