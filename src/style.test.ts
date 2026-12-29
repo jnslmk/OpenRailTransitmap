@@ -548,30 +548,33 @@ test('the two axes stay apart: no minor restriction outweighs a closure', () => 
   }
 });
 
-test('the vector basemap shows rail tracks under routes without duplicating place or station labels', () => {
+test('the vector basemap keeps streets and mainline tracks quiet below the route bands', () => {
   const basemapSource = style.sources.basemap as { type?: string; url?: string } | undefined;
   assert.equal(basemapSource?.type, 'vector');
   assert.equal(basemapSource?.url, 'https://tiles.openfreemap.org/planet');
 
   const basemapLayers = style.layers.filter((l) => 'source' in l && l.source === 'basemap');
-  assert.ok(basemapLayers.length > 0, 'basemap has layers');
-
-  const forbidden = new Set(['place', 'poi', 'aerodrome_label']);
-  for (const l of basemapLayers) {
-    const srcLayer = 'source-layer' in l ? l['source-layer'] : undefined;
-    assert.ok(
-      !srcLayer || !forbidden.has(srcLayer),
-      `basemap layer ${l.id} reads ${srcLayer}, which would duplicate overlay labels`,
-    );
-  }
+  assert.deepEqual(
+    basemapLayers.map((l) => l.id),
+    [
+      'basemap-water',
+      'basemap-waterway',
+      'basemap-roads-minor',
+      'basemap-roads-major-casing',
+      'basemap-roads-motorway',
+      'basemap-boundaries',
+      'basemap-rail-main-base',
+      'basemap-street-names',
+    ],
+  );
 
   const firstRouteIndex = style.layers.findIndex((l) => l.id.startsWith('route-'));
-  const railDashIndex = style.layers.findIndex((l) => l.id === 'basemap-rail-main-dash');
-  assert.ok(
-    railDashIndex > 0 && railDashIndex < firstRouteIndex,
-    'rail tracks sit below route bands',
-  );
-  assert.deepEqual(layer('basemap-street-names').layout?.['text-font'], ['IBM Plex Sans Regular']);
+  const railIndex = style.layers.findIndex((l) => l.id === 'basemap-rail-main-base');
+  assert.ok(railIndex > 0 && railIndex < firstRouteIndex, 'rail tracks sit below route bands');
+
+  const streetNames = layer('basemap-street-names');
+  assert.equal(streetNames.minzoom, 14.8);
+  assert.deepEqual(streetNames.layout?.['text-font'], ['IBM Plex Sans Regular']);
 });
 
 test('station labels partition bearings and stay in the runtime filter lists', () => {

@@ -1509,39 +1509,14 @@ function closureLayers(): LayerSpecification[] {
  * OpenFreeMap vector basemap (OpenMapTiles schema), styled to sit quietly
  * under the LNVG route bands.
  *
- * Place, POI, and aerodrome labels are omitted so the basemap never duplicates
- * our own `city-labels` or station names. Railway tracks (main lines, sidings,
- * and urban rail) are kept and drawn beneath the coloured route bands so the
- * network stays grounded in real track geometry; muted street names appear at
- * z13.8+ in the self-hosted IBM Plex Sans font for tram and journey-planner context.
+ * Water, borders, quiet streets, and mainline tracks provide geographic context.
+ * Everyline supplies city and station labels. Muted street names appear at
+ * z14.8+ for local orientation.
  */
 const BASEMAP_TILEJSON = 'https://tiles.openfreemap.org/planet';
 
 function basemapLayers(): LayerSpecification[] {
   return [
-    {
-      id: 'basemap-landuse-residential',
-      type: 'fill',
-      source: 'basemap',
-      'source-layer': 'landuse',
-      filter: ['in', ['get', 'class'], ['literal', ['residential', 'suburb', 'neighbourhood']]],
-      paint: { 'fill-color': '#eaeae8' },
-    },
-    {
-      id: 'basemap-landcover',
-      type: 'fill',
-      source: 'basemap',
-      'source-layer': 'landcover',
-      filter: ['in', ['get', 'class'], ['literal', ['wood', 'grass', 'farmland']]],
-      paint: { 'fill-color': '#e7ece5', 'fill-opacity': 0.55 },
-    },
-    {
-      id: 'basemap-park',
-      type: 'fill',
-      source: 'basemap',
-      'source-layer': 'park',
-      paint: { 'fill-color': '#e2ebe0', 'fill-opacity': 0.65 },
-    },
     {
       id: 'basemap-water',
       type: 'fill',
@@ -1557,14 +1532,6 @@ function basemapLayers(): LayerSpecification[] {
       paint: { 'line-color': '#cde0ec', 'line-width': 1.2 },
     },
     {
-      id: 'basemap-building',
-      type: 'fill',
-      source: 'basemap',
-      'source-layer': 'building',
-      minzoom: 13.5,
-      paint: { 'fill-color': '#e3e3e0', 'fill-outline-color': '#d6d6d3' },
-    },
-    {
       id: 'basemap-roads-minor',
       type: 'line',
       source: 'basemap',
@@ -1573,6 +1540,7 @@ function basemapLayers(): LayerSpecification[] {
       filter: ['in', ['get', 'class'], ['literal', ['minor', 'service', 'track', 'path']]],
       paint: {
         'line-color': '#dcdcd8',
+        'line-opacity': 0.55,
         'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.8, 15, 2.6],
       },
     },
@@ -1584,18 +1552,8 @@ function basemapLayers(): LayerSpecification[] {
       filter: ['in', ['get', 'class'], ['literal', ['primary', 'secondary', 'tertiary']]],
       paint: {
         'line-color': '#d2d2ce',
+        'line-opacity': 0.55,
         'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.0, 12, 3.0, 15, 6.5],
-      },
-    },
-    {
-      id: 'basemap-roads-major',
-      type: 'line',
-      source: 'basemap',
-      'source-layer': 'transportation',
-      filter: ['in', ['get', 'class'], ['literal', ['primary', 'secondary', 'tertiary']]],
-      paint: {
-        'line-color': LNVG.white,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.6, 12, 1.8, 15, 4.8],
       },
     },
     {
@@ -1606,6 +1564,7 @@ function basemapLayers(): LayerSpecification[] {
       filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk']]],
       paint: {
         'line-color': '#c8c8c4',
+        'line-opacity': 0.6,
         'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.9, 10, 2.0, 14, 4.2],
       },
     },
@@ -1622,32 +1581,6 @@ function basemapLayers(): LayerSpecification[] {
       },
     },
     {
-      id: 'basemap-rail-service',
-      type: 'line',
-      source: 'basemap',
-      'source-layer': 'transportation',
-      minzoom: 13,
-      filter: ['all', ['==', ['get', 'class'], 'rail'], ['has', 'service']],
-      paint: {
-        'line-color': '#b0b4ba',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 13, 0.7, 16, 1.4],
-      },
-    },
-    {
-      id: 'basemap-rail-transit',
-      type: 'line',
-      source: 'basemap',
-      'source-layer': 'transportation',
-      minzoom: 12,
-      filter: ['==', ['get', 'class'], 'transit'],
-      paint: {
-        'line-color': '#aeb3ba',
-        'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 15, 1.4],
-        'line-dasharray': [2, 2],
-        'line-opacity': ['case', ['==', ['get', 'brunnel'], 'tunnel'], 0.4, 0.85],
-      },
-    },
-    {
       id: 'basemap-rail-main-base',
       type: 'line',
       source: 'basemap',
@@ -1660,29 +1593,11 @@ function basemapLayers(): LayerSpecification[] {
       },
     },
     {
-      id: 'basemap-rail-main-dash',
-      type: 'line',
-      source: 'basemap',
-      'source-layer': 'transportation',
-      minzoom: 11,
-      filter: [
-        'all',
-        ['==', ['get', 'class'], 'rail'],
-        ['!', ['has', 'service']],
-        ['!=', ['get', 'brunnel'], 'tunnel'],
-      ],
-      paint: {
-        'line-color': LNVG.ground,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.8, 14, 1.4, 16, 1.8],
-        'line-dasharray': [3, 3],
-      },
-    },
-    {
       id: 'basemap-street-names',
       type: 'symbol',
       source: 'basemap',
       'source-layer': 'transportation_name',
-      minzoom: 13.8,
+      minzoom: 14.8,
       filter: [
         'all',
         ['!=', ['get', 'class'], 'rail'],
@@ -1708,7 +1623,7 @@ function basemapLayers(): LayerSpecification[] {
 export const cityLabelFilter = cityVisible(['get', 'population'], ['==', ['get', 'place'], 'city']);
 
 /** Default basemap main-rail colour (Explore); softened to neutral grey in Plan mode. */
-export const BASEMAP_RAIL_MAIN_COLOR = '#949aa3';
+export const BASEMAP_RAIL_MAIN_COLOR = '#acb1b8';
 export const PLAN_BASEMAP_RAIL_MAIN_COLOR = '#adb3bb';
 /** Default city-label paint (Explore); muted in Plan mode so journey stops lead. */
 export const CITY_LABEL_TEXT_COLOR = INK;
