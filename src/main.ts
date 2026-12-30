@@ -7,7 +7,6 @@ import maplibregl, {
   type MapGeoJSONFeature,
   type ExpressionSpecification,
   type LineLayerSpecification,
-  type VectorTileSource,
 } from 'maplibre-gl';
 import { railTilePrefetch } from './rail-tile-prefetch.ts';
 import type { StationIndexEntry } from '../shared/station-index.ts';
@@ -2544,8 +2543,8 @@ async function main() {
     return `${features.length}:${a >>> 0}:${b}`;
   }
 
-  // Read back tiles only after the view settles. While zooming, reproject the
-  // already decoded paths so their ends follow the screen-space route offsets.
+  // Reproject decoded paths while zooming so their ends follow the route
+  // offsets. Read newly visible paths when the zoom outgrows this coverage.
   type TaperPath = {
     coords: LngLat[];
     anchorA: LngLat | undefined;
@@ -2554,7 +2553,7 @@ async function main() {
     offsets: [number, number, number, number];
   };
   let taperPaths: TaperPath[] = [];
-  let densePreview: ZoomGeometry | undefined;
+  let densePreview: { features: Curve[]; geometry: ZoomGeometry } | undefined;
   let taperWrite: Promise<void> | undefined;
   let lastZoomUpdate = -Infinity;
   let lastZoomWork = 0;
@@ -2615,7 +2614,7 @@ async function main() {
   }
 
   function publishTapers(src: GeoJSONSource, features: Curve[], geometry?: ZoomGeometry) {
-    densePreview = geometry;
+    if (geometry) densePreview = { features, geometry };
     // When zooming out, show newly decoded connections as soon as we have
     // them, without waiting for GeoJSON indexing and tile replacement too.
     if (preview.active()) {
@@ -2631,7 +2630,10 @@ async function main() {
     taperWrite = write;
     // The source reports worker failures through MapLibre's error event.
     const clearWrite = () => {
-      if (taperWrite === write) taperWrite = undefined;
+      if (taperWrite === write) {
+        taperWrite = undefined;
+        flushZoomDraw();
+      }
     };
     void write.then(clearWrite, clearWrite);
   }
@@ -2640,59 +2642,98 @@ async function main() {
   // planar projection immediately if a gesture starts tilting or rotating.
   map.on('move', () => {
     if (!densePreview) return;
-    if (!canBuffer(map.getZoom(), densePreview.zoom)) {
+    if (!canBuffer(map.getZoom(), densePreview.geometry.zoom)) {
       if (preview.buffered()) preview.show(null);
     } else if (!map.isZooming() && map.isMoving() && !preview.active()) {
-      preview.show(cachedTapers, densePreview);
+      preview.show(densePreview.features, densePreview.geometry);
     }
   });
 
   let zoomDrawRunning = false;
-  map.on('zoom', () => {
+  let zoomDrawPending = false;
+  let zoomDrawTimer = 0;
+  let zoomed = false;
+
+  function needsLiveTapers() {
+    return map.isZooming() || (zoomed && !map.isMoving() && !map.isSourceLoaded('rail'));
+  }
+
+  function drawZoomPreview() {
     // Limit synchronous work by the visible paths, not the size of the
     // previous viewport. A zoom into a dense region quickly narrows the set.
     const zoom = map.getZoom();
-    if (densePreview && canBuffer(zoom, densePreview.zoom) && zoom < 10) {
-      preview.show(cachedTapers, densePreview);
-      return;
+    const buffered = densePreview && canBuffer(zoom, densePreview.geometry.zoom);
+    if (densePreview && buffered && zoom < 10) {
+      preview.show(densePreview.features, densePreview.geometry);
+      return true;
     }
-    if (preview.available() && taperPaths.length && zoom >= 10) {
+    if (preview.available() && liveCoverage) {
       const bounds = taperBounds(0.1);
       const visible: TaperPath[] = [];
       for (const path of taperPaths) {
         if (inBounds(path, bounds)) visible.push(path);
         if (visible.length > MAX_LIVE_PATHS) break;
       }
-      if (visible.length > MAX_LIVE_PATHS && densePreview && canBuffer(zoom, densePreview.zoom)) {
-        preview.show(cachedTapers, densePreview);
-        return;
+      if (visible.length > MAX_LIVE_PATHS && densePreview && buffered) {
+        preview.show(densePreview.features, densePreview.geometry);
+        return true;
       }
       if (visible.length <= MAX_LIVE_PATHS) {
         preview.show(visible.flatMap((path) => drawTaper(path, zoom)));
-        return;
+        return true;
       }
+    }
+    return false;
+  }
+
+  function drawDuringZoom() {
+    if (drawZoomPreview()) {
+      zoomDrawPending = false;
+      return;
     }
     preview.show(null);
     settledTapers = null;
+    zoomDrawPending = true;
+    flushZoomDraw();
+  }
+
+  function flushZoomDraw() {
     if (
-      !taperPaths.length ||
+      !zoomDrawPending ||
+      !needsLiveTapers() ||
+      !liveCoverage ||
       taperWrite ||
       zoomDrawRunning ||
-      // Dense views can take several slices and a worker write. Leave time
-      // between updates for map rendering instead of restarting immediately.
-      performance.now() - lastZoomUpdate <
-        Math.max(map.getZoom() < 11 ? 120 : 40, Math.min(300, lastZoomWork * 3))
+      zoomDrawTimer
     ) {
+      return;
+    }
+    // Keep the latest request when a dense view needs more time between
+    // worker writes. The last request can arrive after the final zoom event.
+    const interval = Math.max(map.getZoom() < 11 ? 120 : 40, Math.min(300, lastZoomWork * 3));
+    const delay = interval - (performance.now() - lastZoomUpdate);
+    if (delay > 0) {
+      zoomDrawTimer = window.setTimeout(() => {
+        zoomDrawTimer = 0;
+        flushZoomDraw();
+      }, delay);
       return;
     }
     const src = map.getSource<GeoJSONSource>('smooth-tapers');
     if (!src) return;
+    zoomDrawPending = false;
     zoomDrawRunning = true;
     lastZoomUpdate = performance.now();
     void refreshZoomTapers(src).finally(() => {
       lastZoomWork = performance.now() - lastZoomUpdate;
       zoomDrawRunning = false;
+      flushZoomDraw();
     });
+  }
+
+  map.on('zoom', () => {
+    zoomed = true;
+    drawDuringZoom();
   });
 
   function inBounds(path: TaperPath, [west, south, east, north]: number[]) {
@@ -2712,18 +2753,20 @@ async function main() {
     const zoom = map.getZoom();
     const bounds = taperBounds(taperPad(zoom));
     const features: Curve[] = [];
+    const wanted = () =>
+      run === taperRun && paths === taperPaths && needsLiveTapers() && !preview.active();
     let sliceStart = performance.now();
     let seen = 0;
     for (const path of paths) {
       if (++seen % 32 === 0 && performance.now() - sliceStart >= SLICE_MS) {
         await yieldToMain();
-        if (run !== taperRun || !map.isZooming() || preview.active()) return;
+        if (!wanted()) return;
         sliceStart = performance.now();
       }
       if (!inBounds(path, bounds)) continue;
       features.push(...drawTaper(path, zoom));
     }
-    publishTapers(src, features);
+    if (wanted()) publishTapers(src, features);
   }
 
   let taperTimer = 0;
@@ -2738,16 +2781,24 @@ async function main() {
    */
   let taperDirty = true;
   const tilesSeen = new Set<string>();
-  let settledTapers: { zoom: number; arrivals: number; tiles: string; bounds: number[] } | null =
-    null;
+  type TaperCoverage = { tiles: string; bounds: number[] };
+  let liveCoverage: TaperCoverage | undefined;
+  let liveReadRunning = false;
+  let liveReadTimer = 0;
+  let nextLiveRead = -Infinity;
+  let settledTapers: (TaperCoverage & { zoom: number }) | null = null;
 
-  function coveringRailTiles(): string {
-    const { tileSize, minzoom, maxzoom } = map.getSource<VectorTileSource>('rail')!;
-    return map
-      .coveringTiles({ tileSize, minzoom, maxzoom })
-      .map((tile) => tile.canonical.key)
-      .sort()
-      .join(',');
+  // Use the same renderable tiles as querySourceFeatures, including parent
+  // tiles MapLibre draws while their replacements arrive. Canonical keys ignore
+  // overscaling, which does not change the stored taper geometry.
+  function renderableRailTiles(): string {
+    const rail = map.style?.tileManagers.rail;
+    if (!rail) return '';
+    const keys = rail.getRenderableIds().flatMap((id) => {
+      const tile = rail.getTileByID(id);
+      return tile ? [tile.tileID.canonical.key] : [];
+    });
+    return [...new Set(keys)].sort().join(',');
   }
   /**
    * How far beyond the screen curves are built, as a fraction of its size. A
@@ -2766,6 +2817,43 @@ async function main() {
       bounds.getNorth() + lat,
     ];
   }
+
+  function coversView(coverage: TaperCoverage | undefined, tiles: string) {
+    if (coverage?.tiles !== tiles) return false;
+    const [west, south, east, north] = taperBounds(0);
+    const [minLon, minLat, maxLon, maxLat] = coverage.bounds;
+    return west >= minLon && south >= minLat && east <= maxLon && north <= maxLat;
+  }
+
+  // Check after the renderer has updated tile coverage, including tiles
+  // restored from cache without a sourcedata event. The preview and throttled
+  // GeoJSON fallback both use paths from the available tiles.
+  function refreshLiveTaperCoverage() {
+    if (liveReadRunning || liveReadTimer || !needsLiveTapers()) return;
+    const tiles = renderableRailTiles();
+    if (!tiles) return;
+    if (coversView(liveCoverage, tiles)) return;
+    const now = performance.now();
+    if (now < nextLiveRead) {
+      liveReadTimer = window.setTimeout(() => {
+        liveReadTimer = 0;
+        if (needsLiveTapers()) map.triggerRepaint();
+      }, nextLiveRead - now);
+      return;
+    }
+    liveReadRunning = true;
+    void refreshSmoothTapers('live', tiles).finally(() => {
+      liveReadRunning = false;
+      // Reading a wide view can be expensive even before geometry decoding
+      // yields. Let rendering catch up and coalesce more arrivals if it was.
+      const end = performance.now();
+      nextLiveRead = end + Math.min(100, Math.max(0, end - now - SLICE_MS));
+      // Another rail tile may have rendered while a read was yielding. Check
+      // again even when the camera stopped and a different tile is still late.
+      if (needsLiveTapers()) map.triggerRepaint();
+    });
+  }
+
   function scheduleSmoothTapers() {
     if (taperTimer) window.clearTimeout(taperTimer);
     const delay = preview.active() ? 0 : TAPER_SETTLE_MS;
@@ -2780,38 +2868,37 @@ async function main() {
       // Let a first pass finish: its curves are the sooner ones on screen.
       if (firstPassRunning) return scheduleSmoothTapers();
       taperDirty = false;
+      zoomed = false;
+      zoomDrawPending = false;
       coldLoad = false;
       // Small pans inside the padded area can keep the settled curves. A new
       // tile can supply a missing piece even if the camera stays inside it.
       if (
         settledTapers &&
-        settledTapers.arrivals === tilesSeen.size &&
-        settledTapers.tiles === coveringRailTiles()
+        liveCoverage === settledTapers &&
+        coversView(settledTapers, renderableRailTiles())
       ) {
-        const [west, south, east, north] = taperBounds(0);
-        const [minLon, minLat, maxLon, maxLat] = settledTapers.bounds;
-        if (west >= minLon && south >= minLat && east <= maxLon && north <= maxLat) {
-          const zoom = map.getZoom();
-          if (Math.abs(settledTapers.zoom - zoom) < 1e-9) {
-            // A pan or a wheel gesture back to its starting zoom already
-            // has the right worker tiles. Let the render handler hand off.
-            if (preview.active()) map.triggerRepaint();
-            settledTapers.zoom = zoom;
-            return;
-          }
-          // Zooming within the same tiles only changes displacement. Reuse
-          // their decoded paths, including the margin for zooming back out.
-          if (preview.active() && taperPaths.length <= MAX_LIVE_PATHS) {
-            settledTapers.zoom = zoom;
-            const src = map.getSource<GeoJSONSource>('smooth-tapers')!;
-            publishTapers(
-              src,
-              taperPaths.flatMap((path) => drawTaper(path, zoom)),
-            );
-            return;
-          }
+        const zoom = map.getZoom();
+        if (Math.abs(settledTapers.zoom - zoom) < 1e-9) {
+          // A pan or a wheel gesture back to its starting zoom already
+          // has the right worker tiles. Let the render handler hand off.
+          if (preview.active()) map.triggerRepaint();
+          settledTapers.zoom = zoom;
+          return;
+        }
+        // Zooming within the same tiles only changes displacement. Reuse
+        // their decoded paths, including the margin for zooming back out.
+        if (preview.active() && taperPaths.length <= MAX_LIVE_PATHS) {
+          settledTapers.zoom = zoom;
+          const src = map.getSource<GeoJSONSource>('smooth-tapers')!;
+          publishTapers(
+            src,
+            taperPaths.flatMap((path) => drawTaper(path, zoom)),
+          );
+          return;
         }
       }
+      settledTapers = null;
       void refreshSmoothTapers();
     }, delay);
   }
@@ -2837,7 +2924,7 @@ async function main() {
       // A loaded source is the settled pass's job, and it is already scheduled.
       if (!coldLoad || map.isMoving() || map.isSourceLoaded('rail')) return;
       firstPassRunning = true;
-      void refreshSmoothTapers(true).finally(() => {
+      void refreshSmoothTapers('first').finally(() => {
         firstPassRunning = false;
       });
     }, 0);
@@ -2855,25 +2942,32 @@ async function main() {
    * `first` is the pass that runs while tiles are still landing. It is in a
    * hurry: only what is on screen, one tile's copy of each taper instead of
    * merging them all (the buffer is wide enough that a copy is nearly always
-   * whole). The settled pass redoes all of it properly.
+   * whole). The live pass supplies merged paths to the zoom preview. The
+   * settled pass also builds and publishes curves to the GeoJSON source.
    */
-  async function refreshSmoothTapers(first = false) {
+  async function refreshSmoothTapers(
+    pass: 'first' | 'settled' | 'live' = 'settled',
+    tiles = renderableRailTiles(),
+  ) {
     const src = map.getSource<GeoJSONSource>('smooth-tapers');
     if (!src) return;
-    const run = ++taperRun;
+    const first = pass === 'first';
+    const live = pass === 'live';
+    const run = live ? taperRun : ++taperRun;
+    const wanted = () =>
+      run === taperRun && (live ? needsLiveTapers() : !map.isMoving() && (!first || coldLoad));
     /** Give the main thread back when a slice has run long; false if abandoned. */
     let sliceStart = performance.now();
     const stillWanted = async () => {
       if (performance.now() - sliceStart < SLICE_MS) return true;
       await yieldToMain();
       sliceStart = performance.now();
-      if (run === taperRun && !map.isMoving() && (!first || coldLoad)) return true;
+      if (wanted()) return true;
       // Whatever replaced this run, or moved the view, will want curves again.
-      taperDirty = true;
+      if (!live) taperDirty = true;
       return false;
     };
     const zoom = map.getZoom();
-    const tileCount = tilesSeen.size;
     // Tapers have a source layer of their own, which no style layer names, so
     // the workers never parse it for drawing (pipeline/tiles.sh). An archive
     // built without that layer draws no curves: rebuild the tiles.
@@ -2882,6 +2976,7 @@ async function main() {
     // the loaded city tiles are small enough. Never request additional tiles.
     const pad = zoom >= 13 && raw.length <= MAX_LIVE_PATHS ? 0.55 : taperPad(zoom);
     const bounds = taperBounds(first ? 0 : pad);
+    const coverage = { bounds, tiles };
     const [minLon, minLat, maxLon, maxLat] = bounds;
 
     const piecesByTaperId = new Map<string, { pieces: LngLat[][]; p: Record<string, unknown> }>();
@@ -2977,6 +3072,7 @@ async function main() {
       };
       if (coords.length < 2) continue;
       paths.push(path);
+      if (live && !geometry) continue;
       for (const curve of drawTaper(path, zoom)) {
         features.push(curve);
         if (geometry && curve.properties?.frame !== 'expanded') {
@@ -2985,13 +3081,33 @@ async function main() {
         }
       }
     }
-    if (run !== taperRun || map.isMoving() || (first && !coldLoad)) {
-      taperDirty = true;
+    if (!wanted()) {
+      if (!live) taperDirty = true;
       return;
     }
 
-    if (!first && map.isSourceLoaded('rail') && tileCount === tilesSeen.size) {
-      settledTapers = { zoom, arrivals: tileCount, tiles: coveringRailTiles(), bounds };
+    // Keep connector stacking consistent between the preview and settled pass.
+    const idOf = (f: { properties: Record<string, unknown> | null }) =>
+      String(f.properties?.taperId);
+    const byId = (a: Parameters<typeof idOf>[0], b: Parameters<typeof idOf>[0]) =>
+      idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0;
+    paths.sort(byId);
+
+    if (live) {
+      if (!coversView(coverage, renderableRailTiles())) return;
+      liveCoverage = coverage;
+      taperPaths = paths;
+      features.sort(byId);
+      densePreview = geometry ? { features, geometry } : undefined;
+      drawDuringZoom();
+      return;
+    }
+
+    if (!first && map.isSourceLoaded('rail') && tiles === renderableRailTiles()) {
+      settledTapers = { zoom, ...coverage };
+      liveCoverage = settledTapers;
+    } else {
+      liveCoverage = coverage;
     }
 
     // A partial pass may carry over old curves whose tracks are unavailable.
@@ -3010,24 +3126,23 @@ async function main() {
           features.push(old);
       }
     }
+    taperPaths = paths;
+    densePreview = undefined;
     // Nothing found and nothing shown: not worth a job for the workers.
-    if (!paths.length && !taperDataKey) return;
+    if (!paths.length && !taperDataKey) {
+      if (preview.active()) map.triggerRepaint();
+      return;
+    }
     // Code-point order: this only has to be the same every time, and a locale
     // collation of thousands of ids is not free.
-    const idOf = (f: GeoJSON.Feature) => String(f.properties?.taperId);
-    features.sort((a, b) => (idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0));
-    paths.sort((a, b) => {
-      const first = String(a.properties.taperId);
-      const second = String(b.properties.taperId);
-      return first < second ? -1 : first > second ? 1 : 0;
-    });
-    taperPaths = paths;
+    features.sort(byId);
     publishTapers(src, features, features.length === freshCount ? geometry : undefined);
   }
 
   // A setData promise covers indexing, not the subsequent tile reloads.
   // Never expose a mixture of old and new displacement on either side of a tile.
   map.on('render', () => {
+    refreshLiveTaperCoverage();
     if (
       preview.active() &&
       !map.isMoving() &&
