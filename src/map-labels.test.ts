@@ -1,9 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { placeLabels, suppressedCityNames } from './map-labels.ts';
+import { placeLabels, spacedJourneyStops, suppressedCityNames } from './map-labels.ts';
 
 const view = { width: 400, height: 300 };
 const at = (x: number, y: number) => ({ points: [{ x, y }], width: 100, height: 40 });
+
+test('journey stops yield to anchors and earlier stops until there is room on screen', () => {
+  const anchor = { x: 0, y: 0 };
+  const besideAnchor = { x: 20, y: 0 };
+  const first = { x: 35, y: 0 };
+  const besideFirst = { x: 45, y: 4 };
+  const clear = { x: 70, y: 0 };
+  const stops = [besideAnchor, first, besideFirst, clear];
+  assert.deepEqual([...spacedJourneyStops(stops, [anchor])], [first, clear]);
+
+  const zoomedIn = stops.map(({ x, y }) => ({ x: x * 3, y: y * 3 }));
+  assert.deepEqual([...spacedJourneyStops(zoomedIn, [anchor])], zoomedIn);
+});
 
 test('a label sits beside its point, and the next at the same point takes the other side', () => {
   assert.deepEqual(placeLabels([at(200, 150), at(200, 150)], view, []), [

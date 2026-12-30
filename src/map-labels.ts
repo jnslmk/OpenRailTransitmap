@@ -1,4 +1,4 @@
-/** Where the boxed labels of the alternative journeys go on the map. No DOM here. */
+/** Screen-space placement for journey map markers and labels. */
 
 import { approxMetres } from './itinerary.ts';
 
@@ -25,6 +25,27 @@ export interface LabelSpot {
 export interface NamedPoint {
   name: string;
   at: [number, number];
+}
+
+type ScreenPoint = { x: number; y: number };
+
+/**
+ * Keep intermediate stops a readable distance apart in CSS pixels. The caller
+ * supplies stops in priority order, with endpoints and transfers reserved first.
+ */
+export function spacedJourneyStops(
+  stops: readonly ScreenPoint[],
+  anchors: readonly ScreenPoint[],
+): Set<ScreenPoint> {
+  const kept: ScreenPoint[] = [];
+  const within = (a: ScreenPoint, b: ScreenPoint, distance: number) =>
+    (a.x - b.x) ** 2 + (a.y - b.y) ** 2 < distance ** 2;
+  for (const stop of stops) {
+    if (anchors.some((anchor) => within(stop, anchor, 28))) continue;
+    if (kept.some((other) => within(stop, other, 24))) continue;
+    kept.push(stop);
+  }
+  return new Set(kept);
 }
 
 const GAP = 8;
