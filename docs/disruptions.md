@@ -68,11 +68,8 @@ republishes a live copy of the current records.
 | `DB_API_KEY`      | *(optional)* DB API Marketplace API-Key    |
 | `DB_API_BASE`     | `https://apis.deutschebahn.com/db-api-marketplace/apis` |
 
-Optional DB API Marketplace endpoints (return `503` when credentials are unset):
-
-- `GET /stations/:eva` & `GET /stations?evas=...` — DB StaDa station metadata combined with live DB FaSta elevator/escalator outages. StaDa RIL100 coordinates also supplement OSM operating-point lookups for disruptions.
-- `GET /timetables/plan/:eva/:date/:hour`, `/timetables/fchg/:eva`, `/timetables/station/:pattern` — cached XML fallback proxy for DB Timetables v1 behind `iris.noncd.db.de`.
-
+- `GET /stations/:eva` and `GET /stations?evas=...` serve DB InfraGO [OpenStation](https://github.com/dbinfrago/openstation-docs) station accessibility and lift/escalator status without credentials. The proxy streams and indexes the public CC0 NeTEx delivery, refreshes the catalog at most every 12 hours on success, and shares a one-minute cache of the SIRI feed. Live status is omitted when the SIRI snapshot is unavailable or more than 20 minutes old. A missing equipment status in a fresh snapshot is reported as unknown. OpenStation does not populate the previous bike parking, lockers and Wi-Fi fields.
+- `GET /timetables/plan/:eva/:date/:hour`, `/timetables/fchg/:eva` and `/timetables/station/:pattern` serve the optional DB Timetables v1 fallback behind `iris.noncd.db.de`. They return `503` when DB Marketplace credentials are unset. When configured, StaDa RIL100 coordinates also supplement OSM operating-point lookups for disruptions.
 - `GET /disruptions` serves live unplanned disruptions routed onto the rail graph, including computed rail `bypasses` around severe/cancelled/diverted sections.
 - `GET /disruptions/bypasses` (optional `?id=<key>`) serves the computed rail bypasses and intermediate `via` stations.
 

@@ -11,6 +11,8 @@ on:
       - .github/workflows/proxy.yml
       - proxy/**
       - shared/**
+      - package.json
+      - package-lock.json
       - pipeline/lib/railpath.ts
       - pipeline/lib/mercator.ts
   pull_request:

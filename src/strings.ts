@@ -400,6 +400,8 @@ const STRINGS = {
       n === 1 ? '1 lift or escalator out of service' : `${n} lifts or escalators out of service`,
     elevator: 'Lift',
     escalator: 'Escalator',
+    equipmentStatus: 'Lift and escalator status',
+    outOfService: 'Out of service',
     statusUnknown: 'Status unknown',
     allLiftsWorking: (n: number) =>
       n === 1 ? '1 lift/escalator working' : `All ${n} lifts & escalators working`,
@@ -411,7 +413,7 @@ const STRINGS = {
     wifi: 'Wi-Fi',
   },
   stationFacilitiesAttribution:
-    'Station facilities: <a href="https://developers.deutschebahn.com/db-api-marketplace/">DB StaDa &amp; FaSta</a> (CC BY 4.0)',
+    'Station facilities: <a href="https://github.com/dbinfrago/openstation-docs">DB InfraGO OpenStation</a> (CC0)',
   closures: 'Works and disruptions',
   showClosures: 'Closures and works',
   closureCount: (n: number) => `${n} in view`,

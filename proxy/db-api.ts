@@ -1,7 +1,6 @@
 /**
  * Deutsche Bahn API Marketplace client and cache for rail-api.lemke.dev:
  *   - StaDa v2 (station metadata, EVA <-> RIL100 <-> coordinates, cached daily)
- *   - FaSta v2 (live elevator & escalator outages, cached every 2 minutes)
  *   - Timetables v1 (XML fallback behind iris.noncd.db.de, short TTL cache)
  *
  * Gracefully degrades when DB_CLIENT_ID / DB_API_KEY are unset.
@@ -9,12 +8,7 @@
  */
 import type { Coord } from '../pipeline/lib/railpath.ts';
 import { operatingPointKey } from '../shared/disruption-network.ts';
-import type {
-  FacilityOutage,
-  StationFacilities,
-  StationLiveFacilities,
-  SteplessAccess,
-} from '../shared/station-facilities.ts';
+import type { SteplessAccess } from '../shared/station-facilities.ts';
 import { cached } from './cache.ts';
 
 export const DEFAULT_DB_API_BASE = 'https://apis.deutschebahn.com/db-api-marketplace/apis';
@@ -47,16 +41,6 @@ export interface StadaIndex {
   ril100Names: Record<string, string>;
 }
 
-export interface FastaStationSummary {
-  elevatorsTotal: number;
-  escalatorsTotal: number;
-  outages: FacilityOutage[];
-}
-
-export interface FastaIndex {
-  byStationNumber: Map<number, FastaStationSummary>;
-}
-
 interface RawStadaEva {
   number?: number;
   isMain?: boolean;
@@ -79,15 +63,6 @@ export interface RawStadaStation {
   hasBicycleParking?: boolean;
   hasLockerSystem?: boolean;
   hasWiFi?: boolean;
-}
-
-export interface RawFastaFacility {
-  equipmentnumber: number;
-  type?: string;
-  description?: string;
-  state?: string;
-  stateExplanation?: string;
-  stationnumber?: number;
 }
 
 function parseStepless(value: string | boolean | undefined): SteplessAccess {
@@ -171,48 +146,6 @@ export function buildStadaIndex(rawStations: readonly RawStadaStation[]): StadaI
   return { byEva, byStationNumber, byRil100, ril100Coords, ril100Names };
 }
 
-/** Build per-station lift/escalator totals and outages from a FaSta v2 list. */
-export function buildFastaIndex(rawFacilities: readonly RawFastaFacility[]): FastaIndex {
-  const byStationNumber = new Map<number, FastaStationSummary>();
-
-  for (const raw of rawFacilities) {
-    if (!Number.isFinite(raw.stationnumber)) continue;
-    const type =
-      raw.type === 'ELEVATOR' ? 'elevator' : raw.type === 'ESCALATOR' ? 'escalator' : null;
-    if (!type) continue;
-
-    let entry = byStationNumber.get(raw.stationnumber!);
-    if (!entry) {
-      entry = { elevatorsTotal: 0, escalatorsTotal: 0, outages: [] };
-      byStationNumber.set(raw.stationnumber!, entry);
-    }
-    if (type === 'elevator') entry.elevatorsTotal++;
-    else entry.escalatorsTotal++;
-
-    const state =
-      raw.state === 'INACTIVE' ? 'inactive' : raw.state === 'UNKNOWN' ? 'unknown' : null;
-    if (state) {
-      entry.outages.push({
-        id: raw.equipmentnumber,
-        type,
-        description: raw.description?.trim() || '',
-        state,
-        ...(raw.stateExplanation?.trim() ? { explanation: raw.stateExplanation.trim() } : {}),
-      });
-    }
-  }
-
-  for (const entry of byStationNumber.values()) {
-    entry.outages.sort((a, b) => {
-      if (a.state !== b.state) return a.state === 'inactive' ? -1 : 1;
-      if (a.type !== b.type) return a.type === 'elevator' ? -1 : 1;
-      return a.description.localeCompare(b.description, 'de');
-    });
-  }
-
-  return { byStationNumber };
-}
-
 /** Validate and map a `/timetables/...` subpath to an upstream DB Timetables v1 path. */
 export function parseTimetablePath(
   subpath: string,
@@ -253,8 +186,6 @@ export function parseTimetablePath(
 export interface DbApiService {
   readonly configured: boolean;
   getStadaIndex(): Promise<StadaIndex | null>;
-  getStation(eva: string): Promise<StationFacilities | null>;
-  getStations(evas: readonly string[]): Promise<Record<string, StationFacilities> | null>;
   getTimetable(subpath: string): Promise<{ status: number; body: string } | null>;
 }
 
@@ -264,7 +195,6 @@ export function createDbApi(
   config: DbApiConfig | null,
   options: {
     stadaTtlMs?: number;
-    fastaTtlMs?: number;
     now?: () => number;
     onError?: (err: unknown) => void;
   } = {},
@@ -274,8 +204,6 @@ export function createDbApi(
     return {
       configured: false,
       getStadaIndex: () => Promise.resolve(null),
-      getStation: () => Promise.resolve(null),
-      getStations: () => Promise.resolve(null),
       getTimetable: () => Promise.resolve(null),
     };
   }
@@ -305,52 +233,8 @@ export function createDbApi(
     { ttlMs: options.stadaTtlMs ?? 24 * 3_600_000, patienceMs: 5000, now, onError },
   );
 
-  const fastaReading = cached<FastaIndex>(
-    async () => {
-      const res = await fetchFn(`${base}/fasta/v2/facilities?type=ELEVATOR,ESCALATOR`, {
-        headers: headers('application/json'),
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (!res.ok) throw new Error(`FaSta responded ${res.status}`);
-      const json = (await res.json()) as RawFastaFacility[] | { facilities?: RawFastaFacility[] };
-      const list = Array.isArray(json) ? json : (json.facilities ?? []);
-      return buildFastaIndex(list);
-    },
-    { ttlMs: options.fastaTtlMs ?? 120_000, patienceMs: 5000, now, onError },
-  );
-
   const timetableCache = new Map<string, { status: number; body: string; expiresAt: number }>();
   const timetableInflight = new Map<string, Promise<{ status: number; body: string }>>();
-
-  function toStationFacilities(
-    eva: string,
-    station: StadaStation,
-    stadaAt: Date,
-    fasta: { value: FastaIndex; fetchedAt: Date } | null,
-  ): StationFacilities {
-    let facilities: StationLiveFacilities | null = null;
-    if (fasta) {
-      const summary = fasta.value.byStationNumber.get(station.stationNumber);
-      facilities = {
-        fetchedAt: fasta.fetchedAt.toISOString(),
-        elevatorsTotal: summary?.elevatorsTotal ?? 0,
-        escalatorsTotal: summary?.escalatorsTotal ?? 0,
-        outages: summary?.outages ?? [],
-      };
-    }
-    return {
-      eva,
-      stationNumber: station.stationNumber,
-      name: station.name,
-      ...(station.category !== undefined ? { category: station.category } : {}),
-      steplessAccess: station.steplessAccess,
-      bicycleParking: station.bicycleParking,
-      lockers: station.lockers,
-      wifi: station.wifi,
-      facilities,
-      fetchedAt: stadaAt.toISOString(),
-    };
-  }
 
   return {
     configured: true,
@@ -358,25 +242,6 @@ export function createDbApi(
     async getStadaIndex() {
       const r = await stadaReading();
       return r?.value ?? null;
-    },
-
-    async getStation(eva: string) {
-      const [stada, fasta] = await Promise.all([stadaReading(), fastaReading()]);
-      if (!stada) return null;
-      const station = stada.value.byEva.get(eva);
-      if (!station) return null;
-      return toStationFacilities(eva, station, stada.fetchedAt, fasta);
-    },
-
-    async getStations(evas: readonly string[]) {
-      const [stada, fasta] = await Promise.all([stadaReading(), fastaReading()]);
-      if (!stada) return null;
-      const out: Record<string, StationFacilities> = {};
-      for (const eva of evas) {
-        const station = stada.value.byEva.get(eva);
-        if (station) out[eva] = toStationFacilities(eva, station, stada.fetchedAt, fasta);
-      }
-      return out;
     },
 
     async getTimetable(subpath: string) {

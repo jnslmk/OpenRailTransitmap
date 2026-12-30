@@ -1680,8 +1680,7 @@ export function setBusAttributionUsed() {
 }
 
 /**
- * Station metadata (DB StaDa) and live lift/escalator status (DB FaSta) are
- * CC BY 4.0; credit them in Data sources once a station actually shows them.
+ * Show the OpenStation source credit once the inspector displays facility data.
  */
 let facilitiesAttribEl: HTMLElement | null = null;
 let facilitiesUsed = false;
@@ -3426,7 +3425,7 @@ export interface StationHandlers {
    * it.
    */
   loadDepartures: (container: HTMLElement) => void;
-  /** Optional DB StaDa/FaSta station metadata and live lift/escalator outages. */
+  /** Optional OpenStation accessibility and live equipment status. */
   loadFacilities?: (container: HTMLElement) => void;
 }
 
@@ -3438,7 +3437,13 @@ export function renderStationFacilities(container: HTMLElement, data: StationFac
   const outages = data.facilities?.outages ?? [];
   if (outages.length) {
     const box = el('details', 'facility-outages');
-    const summary = el('summary', 'facility-outages-summary', s.outageHeading(outages.length));
+    const summary = el(
+      'summary',
+      'facility-outages-summary',
+      outages.some((outage) => outage.state === 'unknown')
+        ? s.equipmentStatus
+        : s.outageHeading(outages.length),
+    );
     box.appendChild(summary);
 
     const list = el('ul', 'facility-outage-list');
@@ -3455,12 +3460,12 @@ export function renderStationFacilities(container: HTMLElement, data: StationFac
         desc.lang = 'de';
         li.appendChild(desc);
       }
-      if (o.state === 'unknown') {
-        li.appendChild(el('span', 'muted small', ` (${s.statusUnknown})`));
-      }
+      li.appendChild(
+        el('span', 'muted small', ` (${o.state === 'unknown' ? s.statusUnknown : s.outOfService})`),
+      );
       if (o.explanation) {
         const exp = el('span', 'facility-outage-note muted small', o.explanation);
-        exp.lang = 'de';
+        exp.lang = o.explanationLang ?? 'de';
         li.appendChild(exp);
       }
       list.appendChild(li);
