@@ -131,14 +131,19 @@ import {
   distinctCorridorStretch,
   pathMidpoint,
   pathLength,
-  approxMetres,
   stationKey,
   resolvePlaceName,
   BIKE_LEG_COLOUR,
   type JourneyFocus,
   type Interchange,
 } from './itinerary.ts';
-import { placeLabels, suppressedCityNames, type Box, type NamedPoint } from './map-labels.ts';
+import {
+  placeLabels,
+  spacedJourneyStops,
+  suppressedCityNames,
+  type Box,
+  type NamedPoint,
+} from './map-labels.ts';
 import { changeMinutes, shorterThanWalk } from './journey-compare.ts';
 import { walkMinutes } from './journey-status.ts';
 import { labelControls, ZoomReadoutControl, DEBUG } from './controls.ts';
@@ -702,10 +707,9 @@ async function main() {
    * Collect the labeled stops of the shown journey so Plan mode can suppress
    * colliding basemap city labels underneath them.
    */
-  function shownJourneyStopPoints(it: Itinerary | null): NamedPoint[] {
-    if (!it) return [];
+  function shownJourneyStopPoints(): NamedPoint[] {
     const points: NamedPoint[] = [];
-    for (const f of itineraryData(it).features) {
+    for (const f of visibleItineraryData.features) {
       if (f.geometry.type !== 'Point') continue;
       const kind = String(f.properties?.kind ?? '');
       if (kind !== 'origin' && kind !== 'dest' && kind !== 'change' && kind !== 'stop') continue;
@@ -764,7 +768,7 @@ async function main() {
                 : [],
             )
         : [];
-      const hidden = suppressedCityNames(shownJourneyStopPoints(shownItinerary), places);
+      const hidden = suppressedCityNames(shownJourneyStopPoints(), places);
       nextKey = `plan:${hidden.join('\0')}`;
       if (hidden.length) {
         nextFilter = ['all', cityLabelFilter, ['!', ['in', ['get', 'name'], ['literal', hidden]]]];
@@ -1715,6 +1719,8 @@ async function main() {
   const ITINERARY_SOURCE = 'itinerary';
   const ITINERARY_ALT_SOURCE = 'itinerary-alts';
   const NO_ITINERARY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+  let fullItineraryData = NO_ITINERARY;
+  let visibleItineraryData = NO_ITINERARY;
   let shownItinerary: Itinerary | null = null;
   let shownAlternatives: AlternativeItinerary[] = [];
 
@@ -1784,11 +1790,11 @@ async function main() {
     }
     const first = it.legs[0];
     const last = it.legs[it.legs.length - 1];
-    const primaryPoints: { key: string; at: [number, number] }[] = [];
+    const primaryNames = new Set<string>();
     if (first?.from) {
       const label = resolvePlaceName(first.from.name, state.plan.from?.name);
       const at: [number, number] = [first.from.lon, first.from.lat];
-      primaryPoints.push({ key: stationKey(label), at });
+      primaryNames.add(stationKey(label));
       features.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: at },
@@ -1798,7 +1804,7 @@ async function main() {
     if (last?.to) {
       const label = resolvePlaceName(last.to.name, state.plan.to?.name);
       const at: [number, number] = [last.to.lon, last.to.lat];
-      primaryPoints.push({ key: stationKey(label), at });
+      primaryNames.add(stationKey(label));
       features.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: at },
@@ -1806,8 +1812,8 @@ async function main() {
       });
     }
     for (const change of view.interchanges) {
-      primaryPoints.push({ key: stationKey(change.arrival.name), at: change.at });
-      primaryPoints.push({ key: stationKey(change.departure.name), at: change.at });
+      primaryNames.add(stationKey(change.arrival.name));
+      primaryNames.add(stationKey(change.departure.name));
     }
     // Promote intermediate transit stops along the route, deduplicated against
     // origin, destination, and interchange stations.
@@ -1819,9 +1825,8 @@ async function main() {
         const name = stop.name.trim();
         if (!name) continue;
         const key = stationKey(name);
-        if (seenStops.has(key)) continue;
+        if (seenStops.has(key) || primaryNames.has(key)) continue;
         const at: [number, number] = [stop.lon, stop.lat];
-        if (primaryPoints.some((p) => p.key === key || approxMetres(p.at, at) < 500)) continue;
         seenStops.add(key);
         features.push({
           type: 'Feature',
@@ -1838,6 +1843,41 @@ async function main() {
     }
     return { type: 'FeatureCollection', features };
   }
+
+  function refreshJourneyStopSpacing() {
+    const source = map.getSource<GeoJSONSource>(ITINERARY_SOURCE);
+    if (!source) return;
+    const anchors = [];
+    const stops = [];
+    for (const feature of fullItineraryData.features) {
+      if (feature.geometry.type !== 'Point') continue;
+      const point = map.project(feature.geometry.coordinates as [number, number]);
+      if (feature.properties?.kind === 'stop') {
+        stops.push({ feature, point, major: Number(feature.properties.major) });
+      } else {
+        anchors.push(point);
+      }
+    }
+    stops.sort((a, b) => b.major - a.major);
+    const kept = spacedJourneyStops(
+      stops.map(({ point }) => point),
+      anchors,
+    );
+    const hidden = new Set(
+      stops.filter(({ point }) => !kept.has(point)).map(({ feature }) => feature),
+    );
+    const features = fullItineraryData.features.filter((feature) => !hidden.has(feature));
+    const previous = visibleItineraryData.features;
+    if (
+      features.length === previous.length &&
+      features.every((feature, i) => feature === previous[i])
+    )
+      return;
+    visibleItineraryData = { type: 'FeatureCollection', features };
+    source.setData(visibleItineraryData);
+  }
+
+  map.on('moveend', refreshJourneyStopSpacing);
 
   /** The change point's name, and under it the time and platforms where known. */
   function changeMapLabel(change: Interchange): string {
@@ -2026,7 +2066,7 @@ async function main() {
     }
     // Start, finish and each change keep room for their mark and the name under
     // it, and no label lies across the selected route.
-    for (const f of itineraryData(shownItinerary).features) {
+    for (const f of visibleItineraryData.features) {
       if (f.geometry.type === 'Point' && f.properties?.kind !== 'joint') {
         const { x, y } = map.project(f.geometry.coordinates as [number, number]);
         obstacles.push({ left: x - 70, top: y - 14, right: x + 70, bottom: y + 46 });
@@ -2116,7 +2156,7 @@ async function main() {
     if (!map.getSource(ITINERARY_SOURCE)) {
       map.addSource(ITINERARY_SOURCE, {
         type: 'geojson',
-        data: itineraryData(shownItinerary),
+        data: visibleItineraryData,
       });
     }
     if (map.getLayer('itinerary-casing')) return;
@@ -2328,7 +2368,8 @@ async function main() {
     focusedJourneyPart = null;
     ensureItineraryLayers();
     showHoverRoute(null);
-    map.getSource<GeoJSONSource>(ITINERARY_SOURCE)?.setData(itineraryData(it));
+    fullItineraryData = itineraryData(it);
+    refreshJourneyStopSpacing();
     map
       .getSource<GeoJSONSource>(ITINERARY_ALT_SOURCE)
       ?.setData(alternativesData(shownAlternatives));
@@ -2346,8 +2387,10 @@ async function main() {
     if (!shownItinerary) return;
     shownItinerary = it;
     const draw = () => {
-      if (shownItinerary === it)
-        map.getSource<GeoJSONSource>(ITINERARY_SOURCE)?.setData(itineraryData(it));
+      if (shownItinerary !== it) return;
+      fullItineraryData = itineraryData(it);
+      refreshJourneyStopSpacing();
+      applyPlanMapHierarchy();
     };
     // A phone takes the map's context from a page in the background. Until it
     // gives it back there is no style to draw into, and MapLibre throws.
