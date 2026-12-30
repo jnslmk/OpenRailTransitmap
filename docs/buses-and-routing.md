@@ -569,16 +569,15 @@ and nothing failed. It was caught by opening the page and reading the label,
 which is the argument for driving the real thing rather than only the types.
 `e2e/planner.mjs` now pins it.
 
-**Load and freshness.** `plan()` is called only on a deliberate act — submit, a
-slider release, a mode chip, Earlier/Later, Refresh routes, **If you miss it**
-on one change — never on a pan, never on a keystroke and never for a journey
-merely listed. That last one is cached for the exact minute, not the quarter
-hour, since an earlier departure is a different answer; the geocoder is debounced at 350 ms. Identical queries are
-answered from a 24-entry client-side cache keyed on the query rounded to the
-quarter hour, including modes, bike profile and page cursor. Each successful
-response (including an empty result) is reusable for two minutes from body
-completion; reading it does not extend that lifetime. Expiry alone never requests
-new data or changes the displayed journey.
+**Load and freshness.** Route requests follow explicit searches or opening a
+journey. The open journey can preview one replacement at its tightest change.
+The other changes keep their manual lookup. Replacement requests use an exact
+cutoff because a departure before that time would be unusable. The geocoder
+is debounced at 350 ms. A 24-entry cache includes modes, bike profile and page
+cursor in its query key. Ordinary searches use a quarter-hour time key. Each
+successful response, including an empty one, is reusable for two minutes from
+body completion. Cache expiry triggers no requests. When a displayed replacement
+has left, the planner restores its manual lookup button.
 
 **Refresh routes** is a separate keyboard- and touch-accessible action, available
 with valid endpoints after successful, empty or failed searches. It bypasses and

@@ -282,6 +282,52 @@ in `pipeline/train-lines.ts` then; the current table covers 2025-12-14 to
 }
 ```
 
+## Journey catch estimates
+
+Each change uses the scheduled time between the incoming arrival and onward
+departure, less the routed walk. The published history supplies departure
+distributions, so the incoming service's departure record at the interchange
+stands in for its arrival. The estimate combines the two station-adjusted delay
+distributions and both lines' cancellation rates, assuming independence within
+the change. A positive onward delay helps only in the scenarios where the walk
+then fits. Each side needs at least 100 station records and 200 line records.
+Sampled prediction files are excluded from this calculation.
+
+Recent endpoint-specific live times can show the estimated spare time after
+walking. These estimates are a timing scenario. The historical probability
+continues to describe the scheduled change. For multiple changes, complete
+coverage is required to show a journey-wide range. With estimates `p₁ … pₙ`,
+the range runs from `max(0, Σpᵢ − (n − 1))` to `min(pᵢ)`. It allows adjacent
+changes to share a train or disruption. The bounds depend on the quality of the
+individual estimates.
+
+### Held-out historical check
+
+The comparison rebuilt departure summaries from October 2026 DB archive
+records with the existing line and station matcher. November records supplied
+the outcomes at Hannover, Köln, Dortmund and München Hbf. At each hub it paired
+an incoming train with the first scheduled departure per other regional or
+S-Bahn line within 5–25 minutes. The test allowed a fixed five-minute walk and
+counted cancellations as misses. For calls that ran, the archive had to include
+a snapshot at or after the recorded arrival or departure time. The baseline
+used an assumed boarding time 30 minutes before the planned incoming arrival
+to supply its time-of-day context.
+
+| Held-out pairs scored by both versions | Pairs | Brier before | Brier after |
+| --- | ---: | ---: | ---: |
+| All four hubs | 352,668 | 0.1925 | 0.1848 |
+| Less than five minutes of scheduled spare time | 96,583 | 0.2551 | 0.2343 |
+| Köln Hbf | 227,167 | 0.1941 | 0.1804 |
+| Dortmund Hbf | 72,520 | 0.2017 | 0.2039 |
+| Hannover Hbf | 48,194 | 0.1723 | 0.1751 |
+| München Hbf | 4,787 | 0.1800 | 0.2062 |
+
+Lower Brier scores are better. The baseline scored 358,580 of 363,904
+eligible pairs. Both versions scored 352,668. Several pairs share a train,
+Köln contributes most of the pairs, and the walk and boarding time are modelled.
+These are archive-based connection outcomes. The check measures the historical
+estimate and provides no calibration for live forecasts or passenger behaviour.
+
 ## Sampled estimates — trams, U-Bahn and other operators
 
 DB's record only covers its own stations, so it has no tram or U-Bahn line at

@@ -129,7 +129,8 @@ function applyTimes(leg: Leg, dp: StationEvent | null, ar: StationEvent | null):
   const leaves = dp && !from.departureObserved ? expectedAt(dp, from.scheduled) : null;
   let arrives = ar && expectedAt(ar, to.scheduled);
   if (!leaves && !arrives) return false;
-  if (!arrives || (leaves && arrives < leaves)) {
+  const arrivalReported = !!arrives && (!leaves || arrives >= leaves);
+  if (!arrives || !arrivalReported) {
     const moved = +to.actual + (+leaves! - +from.actual);
     // Early is not catching up further than the timetable.
     arrives = new Date(Math.max(moved, Math.min(+to.actual, +to.scheduled)));
@@ -144,8 +145,12 @@ function applyTimes(leg: Leg, dp: StationEvent | null, ar: StationEvent | null):
     const at = Math.min(latest, Math.max(+stop.actual + by, early));
     return { ...stop, actual: new Date(at) };
   });
-  from.actual = leaves ?? from.actual;
+  if (leaves) {
+    from.actual = leaves;
+    from.timeReported = true;
+  }
   to.actual = arrives;
+  to.timeReported = arrivalReported;
   leg.realTime = true;
   return true;
 }

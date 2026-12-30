@@ -3,7 +3,7 @@
  * bar, the time there is at each change, the one score worth a row, the day a
  * journey leaves on, and what to take when a change is missed. No DOM here.
  */
-import type { Interchange } from './itinerary.ts';
+import { journeyView, type Interchange } from './itinerary.ts';
 import type { JourneyReliability, TransferRisk } from './journey-reliability.ts';
 import type { Itinerary, Leg } from './routing.ts';
 
@@ -43,24 +43,41 @@ export function changeMinutes(change: Interchange): number | null {
   return arrives && departs ? Math.round((departs.getTime() - arrives.getTime()) / 60000) : null;
 }
 
-/** Whether the walk takes longer than the whole change, in minutes as shown. */
+/** Whether the supplied connection times leave too little time for the walk. */
 export function shorterThanWalk(change: Interchange): boolean {
-  const minutes = changeMinutes(change);
-  return minutes !== null && minutes >= 0 && minutes < Math.round(change.walkingSeconds / 60);
+  const spare = spareSeconds(change);
+  return spare !== null && spare < 0 && spare + change.walkingSeconds >= 0;
 }
 
-/**
- * Whether live times have moved the change. The catch estimate is worked out on
- * the planned times, so beside other times it would claim what nothing supports.
- */
+/** Whether the supplied connection window differs from the scheduled window. */
 export function retimed(change: Interchange): boolean {
   const { arrival, departure } = change;
-  const planned =
-    arrival.scheduled && departure.scheduled
-      ? Math.round((departure.scheduled.getTime() - arrival.scheduled.getTime()) / 60000)
-      : null;
-  const now = changeMinutes(change);
-  return now !== null && planned !== null && (now < 0 || now !== planned);
+  const spare = spareSeconds(change);
+  if (spare === null || !arrival.scheduled || !departure.scheduled) return false;
+  return spare + change.walkingSeconds !== (+departure.scheduled - +arrival.scheduled) / 1000;
+}
+
+/** Seconds left after the routed walk, using the supplied arrival and departure times. */
+function spareSeconds(change: Interchange): number | null {
+  const arrives = change.arrival.actual ?? change.arrival.scheduled;
+  const departs = change.departure.actual ?? change.departure.scheduled;
+  if (!arrives || !departs) return null;
+  const spare = (+departs - +arrives) / 1000 - change.walkingSeconds;
+  return Number.isFinite(spare) ? spare : null;
+}
+
+/** One change to look up, with ties going to the first change in the journey. */
+export function tightestChange(changes: readonly Interchange[]): Interchange | null {
+  let tightest: Interchange | null = null;
+  let least = Infinity;
+  for (const change of changes) {
+    const spare = spareSeconds(change);
+    if (spare !== null && spare < least) {
+      tightest = change;
+      least = spare;
+    }
+  }
+  return tightest;
 }
 
 /**
@@ -69,13 +86,10 @@ export function retimed(change: Interchange): boolean {
  */
 export function earliestAfterMissed(change: Interchange): Date | null {
   const due = change.departure.actual ?? change.departure.scheduled;
-  if (!due) return null;
   const arrives = change.arrival.actual ?? change.arrival.scheduled;
+  if (!due || !Number.isFinite(+due) || (arrives && !Number.isFinite(+arrives))) return null;
   return new Date(
-    Math.max(
-      due.getTime() + 60_000,
-      arrives ? arrives.getTime() + change.walkingSeconds * 1000 : 0,
-    ),
+    Math.max(due.getTime() + 1000, arrives ? arrives.getTime() + change.walkingSeconds * 1000 : 0),
   );
 }
 
@@ -160,13 +174,11 @@ export function nextAfterMissed(
     return (
       !!first &&
       !!leaves &&
+      itinerary.start >= after &&
       leaves >= after &&
-      !legs.some((l) => l.cancelled) &&
-      // Live times may have broken a change further on.
-      !legs.some((l, i) => {
-        const [comes, goes] = [legs[i - 1]?.to.actual, l.from.actual];
-        return !!comes && !!goes && goes < comes;
-      }) &&
+      !legs.some((l) => l.cancelled || l.from.cancelled || l.to.cancelled) &&
+      // A replacement still has to fit each of its own walks.
+      journeyView(itinerary).interchanges.every((change) => (spareSeconds(change) ?? -1) >= 0) &&
       !(gone?.tripId && first.tripId === gone.tripId)
     );
   });

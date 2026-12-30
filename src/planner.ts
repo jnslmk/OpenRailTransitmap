@@ -25,8 +25,8 @@ import { berlinDate, berlinInstant, formatClock, noticeInstant } from './timetab
  *
  * ## Load
  *
- * `plan()` is called only on a deliberate act: submit, a slider release, a
- * mode chip, Earlier/Later, Refresh routes, **If you miss it** on one change.
+ * `plan()` runs for deliberate searches and for the tightest change of the
+ * one journey the rider opens.
  * Never on a pan, never on a keystroke, never for a journey merely listed.
  * The open journey is brought up to date without searching: see `refreshOpen`.
  * The geocoder is debounced here, because only this module knows what a keystroke is.
@@ -110,6 +110,7 @@ import {
 import { formatMinutes, type PunctualityFile } from './punctuality.ts';
 import {
   assessItineraryReliability,
+  forecastTransferMargin,
   scoresMissing,
   type JourneyReliability,
   type LegReliability,
@@ -120,6 +121,7 @@ import {
   dayLabel,
   daysAfter,
   earliestAfterMissed,
+  tightestChange,
   retimed,
   shorterThanWalk,
   nextAfterMissed,
@@ -302,10 +304,13 @@ const missed = new Map<string, Missed>();
 
 /** Runs whose answer may still change, also after a first one is on show. */
 const asking = new Set<AbortController>();
+let missedPreview: { key: string; after: number; ac: AbortController; update: () => void } | null =
+  null;
 
 function forgetMissed(): void {
   for (const ac of asking) ac.abort();
   asking.clear();
+  missedPreview = null;
   missed.clear();
 }
 
@@ -698,8 +703,6 @@ function runPlan(
         const shown =
           host.state.selected === null ? null : result?.itineraries[host.state.selected];
         if (shown) host.onItineraryTimes(shown);
-        // Worked out from the times before.
-        forgetMissed();
         keepingPlace(redrawInPlace);
       });
     })
@@ -1850,7 +1853,7 @@ function verdictText(verdict: RowVerdict, past: boolean): string {
     verdict.kind === 'catch'
       ? s.planRowCatch(verdict.percents)
       : s.planLegOnTime(verdict.percents[0]);
-  return past ? s.planUsually(record) : record;
+  return past && verdict.kind === 'onTime' ? s.planUsually(record) : record;
 }
 
 /** One end of a journey in the list: the planned time struck through beside the live one. */
@@ -2329,14 +2332,12 @@ function interchangeDetail(
     else {
       const past = itinerary.legs.some(offTimetable);
       const chance = s.planCatchIt(Math.round(transfer.catchProbability * 100));
-      meta.appendChild(
-        el(
-          'span',
-          `interchange-catch is-${past ? 'past' : transfer.risk}`,
-          past ? s.planUsually(chance) : chance,
-        ),
-      );
+      meta.appendChild(el('span', `interchange-catch is-${past ? 'past' : transfer.risk}`, chance));
     }
+  }
+  const margin = cancelled ? null : forecastTransferMargin(change, ageOf(itinerary), new Date());
+  if (margin !== null) {
+    meta.appendChild(el('span', 'interchange-forecast', s.planCatchForecast(margin)));
   }
   if (meta.childElementCount) button.appendChild(meta);
 
@@ -2410,7 +2411,7 @@ function lookupForChange(itinerary: Itinerary, change: Interchange): MissedLooku
       : earliestAfterMissed(change);
   if (!after) return null;
   return {
-    key: `${journeyIdentity(itinerary)}#${change.number}`,
+    key: `${journeyIdentity(itinerary)}#${change.number}#${change.departure.stopId ?? ''}`,
     from: change.departure,
     after,
     gone,
@@ -2443,17 +2444,29 @@ function lookupForProblem(itinerary: Itinerary, problem: JourneyProblem): Missed
   );
 }
 
-/**
- * What the rider would take instead. It costs a routing request, so it is asked
- * for by hand, one change at a time, and never for a journey merely listed.
- */
+/** On a journey under way the replacement still has to be catchable now. */
+function missedDepartureFloor(itinerary: Itinerary, requested: number): number {
+  const now = new Date();
+  return isCurrent(itinerary, now) ? Math.max(requested, +now) : requested;
+}
+
+function expiredMissed(entry: Missed | undefined, itinerary: Itinerary): boolean {
+  return (
+    entry?.status === 'done' &&
+    !!entry.next &&
+    +entry.next.start < missedDepartureFloor(itinerary, entry.after)
+  );
+}
+
+/** The replacement service for this change, with a manual lookup on other changes. */
 function missedBlock(itinerary: Itinerary, lookup: MissedLookup): HTMLElement {
   const block = el('div', 'missed');
   block.dataset.missed = lookup.key;
   block.dataset.keep = `missed:${lookup.key}`;
   const entry = missed.get(lookup.key);
-  // New times ask a new question; an answer to the old one would mislead.
-  if (entry && entry.after !== lookup.after.getTime()) {
+  const requested = +lookup.after;
+  // Retiming changes the question. A replacement already under way is unusable.
+  if (entry && (entry.after !== requested || expiredMissed(entry, itinerary))) {
     if (entry.status === 'loading') entry.ac.abort();
     missed.delete(lookup.key);
   }
@@ -2481,10 +2494,7 @@ function fillMissed(block: HTMLElement, itinerary: Itinerary, lookup: MissedLook
     ask.onclick = () => askMissed(itinerary, lookup);
     block.appendChild(ask);
   } else if (entry.status === 'loading') out.textContent = s.planLoading;
-  else {
-    if (lookup.ask === s.planIfMissed) out.appendChild(el('strong', '', s.planIfMissed));
-    out.appendChild(el('span', '', missedText(itinerary, lookup, entry.next)));
-  }
+  else out.textContent = missedText(itinerary, lookup, entry.next);
 }
 
 function missedText(itinerary: Itinerary, lookup: MissedLookup, next: Itinerary | null): string {
@@ -2495,17 +2505,18 @@ function missedText(itinerary: Itinerary, lookup: MissedLookup, next: Itinerary 
   const leaves = first.from.actual ?? first.from.scheduled ?? next.start;
   const day = dayLabel(leaves, itinerary.start, first.from.tz);
   const later = Math.round((next.end.getTime() - itinerary.end.getTime()) / 60000);
-  const last = next.legs[next.legs.length - 1];
   // The router may send the rider elsewhere to board: then say where, and how.
   const elsewhere = first.from.name && stationKey(first.from.name) !== stationKey(lookup.from.name);
   const access = next.legs.slice(0, next.legs.indexOf(first));
   const reach = access.reduce((sum, leg) => sum + leg.seconds, 0);
+  const service = s.planMissedNext(
+    first.line || first.mode,
+    [day, clockAt(leaves, first.from.tz)].filter(Boolean).join(' '),
+    first.from.track && platformText(first.from.track, first.from),
+    later,
+  );
   return [
-    s.planMissedNext(
-      first.line || first.mode,
-      [day, clockAt(leaves, first.from.tz)].filter(Boolean).join(' '),
-      first.from.track && platformText(first.from.track, first.from),
-    ),
+    lookup.ask === s.planIfMissed ? s.planMissedLead(service) : service,
     elsewhere
       ? s.planMissedFrom(
           first.from.name,
@@ -2513,22 +2524,51 @@ function missedText(itinerary: Itinerary, lookup: MissedLookup, next: Itinerary 
           access.some((leg) => isBike(leg)),
         )
       : '',
-    s.planMissedArrives(clockAt(next.end, last.to.tz), later),
     legs.length > 1 ? s.planMissedChanges(legs.length - 1) : '',
   ]
     .filter(Boolean)
     .join(' ');
 }
 
-function askMissed(itinerary: Itinerary, lookup: MissedLookup): void {
+/** Prefetch only the tightest change of the open journey. */
+function syncMissedPreview(): void {
+  const itinerary = openItinerary();
+  const changes = itinerary ? journeyView(itinerary).interchanges : [];
+  const change = tightestChange(changes);
+  const earlierProblem =
+    itinerary &&
+    change &&
+    journeyProblems(itinerary, changes).some((problem) =>
+      problem.kind === 'cancelled'
+        ? problem.legIndex <= change.departureIndex
+        : problem.legIndex < change.departureIndex,
+    );
+  const lookup =
+    itinerary && change && !tripView && !earlierProblem && itinerary.end.getTime() >= Date.now()
+      ? lookupForChange(itinerary, change)
+      : null;
+  if (
+    missedPreview &&
+    (missedPreview.key !== lookup?.key || missedPreview.after !== lookup.after.getTime())
+  ) {
+    const { key, ac, update } = missedPreview;
+    ac.abort();
+    const entry = missed.get(key);
+    if (entry?.status === 'loading' && entry.ac === ac) {
+      missed.delete(key);
+      update();
+    }
+    missedPreview = null;
+  }
+  if (itinerary && lookup && !missed.has(lookup.key)) askMissed(itinerary, lookup, true);
+}
+
+function askMissed(itinerary: Itinerary, lookup: MissedLookup, automatic = false): void {
   const state = host.state;
   const { key, from, gone } = lookup;
-  if (!state.to) return;
+  if (!state.to || missed.get(key)?.status === 'loading') return;
   const asked = lookup.after.getTime();
-  // On a journey under way, what left before this minute is gone as well.
-  const now = new Date();
-  const minute = Math.floor(now.getTime() / 60_000) * 60_000;
-  const after = new Date(isCurrent(itinerary, now) ? Math.max(asked, minute) : asked);
+  const after = new Date(missedDepartureFloor(itinerary, asked));
   const ac = new AbortController();
   asking.add(ac);
   missed.set(key, { status: 'loading', ac, after: asked });
@@ -2536,11 +2576,12 @@ function askMissed(itinerary: Itinerary, lookup: MissedLookup): void {
     for (const block of mount?.querySelectorAll<HTMLElement>('.missed') ?? []) {
       if (block.dataset.missed !== key) continue;
       const hadFocus = block.contains(document.activeElement);
-      fillMissed(block, itinerary, lookup);
+      fillMissed(block, openItinerary() ?? itinerary, lookup);
       // The button that had focus is gone; keep the keyboard where the answer is.
       if (hadFocus) focusMissed(block);
     }
   };
+  if (automatic) missedPreview = { key, after: asked, ac, update };
   update();
   plan(
     {
@@ -2559,7 +2600,7 @@ function askMissed(itinerary: Itinerary, lookup: MissedLookup): void {
       bike: { maxRideSeconds: state.bikeMinutes * 60, carriage: state.carriage },
       exactTime: true,
     },
-    ac.signal,
+    AbortSignal.any([ac.signal, AbortSignal.timeout(REFRESH_LIMIT)]),
   )
     .then(async (r) => {
       if (ac.signal.aborted) return;
@@ -2567,7 +2608,8 @@ function askMissed(itinerary: Itinerary, lookup: MissedLookup): void {
       // DB may know that the best answer is cancelled or late, which makes
       // another one the best, and that has to be looked up in turn.
       for (;;) {
-        const next = nextAfterMissed(r.itineraries, gone, after);
+        const cutoff = new Date(missedDepartureFloor(itinerary, +after));
+        const next = nextAfterMissed(r.itineraries, gone, cutoff);
         const answer: Missed = { status: 'done', next, after: asked };
         missed.set(key, answer);
         update();
@@ -2584,7 +2626,10 @@ function askMissed(itinerary: Itinerary, lookup: MissedLookup): void {
       missed.set(key, { status: 'error', after: asked, message: failureText(err) });
       update();
     })
-    .finally(() => asking.delete(ac));
+    .finally(() => {
+      asking.delete(ac);
+      if (missedPreview?.ac === ac) missedPreview = null;
+    });
 }
 
 function focusMissed(block: HTMLElement): void {
@@ -2621,35 +2666,47 @@ function reliabilityPanel(
   box.appendChild(head);
 
   const { overall } = reliability;
-  // The journey's own figures fold in the planned change times; once those have
-  // moved, or cannot fit the walk, only what each leg usually does still holds.
   const moved = changes.some(retimed);
-  if (moved || changes.some(shorterThanWalk)) {
-    box.appendChild(el('p', 'muted', moved ? s.planCatchRetimed : s.planCatchShort));
-    return box;
-  }
-  if (overall.onTime === null) {
-    box.appendChild(el('p', 'muted', s.planReliabilityUnavailable));
-    return box;
+  const short = changes.some(shorterThanWalk);
+  const range = moved || short ? null : overall.allTransfersCatchRange;
+  if (moved || short) {
+    box.appendChild(el('p', 'muted', short ? s.planCatchShort : s.planCatchRetimed));
+  } else if (range) {
+    const catchSummary = el('div', 'itin-rel-transfers');
+    if (reliability.totalTransfers === 1) {
+      catchSummary.textContent = s.planAllTransfersCatch(Math.round(range.upper * 100));
+    } else {
+      catchSummary.textContent = s.planAllTransfersRange(
+        Math.floor(range.lower * 100 + 1e-8),
+        Math.ceil(range.upper * 100 - 1e-8),
+      );
+    }
+    box.appendChild(catchSummary);
+    if (reliability.totalTransfers > 1) {
+      box.appendChild(el('p', 'itin-rel-note muted', s.planCatchDependenceNote));
+    }
+  } else if (reliability.totalTransfers) {
+    box.appendChild(
+      el(
+        'p',
+        'muted',
+        s.planCatchCoverage(reliability.scoredTransfers, reliability.totalTransfers),
+      ),
+    );
   }
 
   if (past) box.appendChild(el('p', 'muted', s.planReliabilityNotToday));
-  const pct = Math.round(overall.onTime * 100);
-  const headline = el('div', 'punct-headline');
-  headline.append(
-    el('span', 'punct-pct', `${pct}%`),
-    el('span', 'punct-unit', s.planReliabilityOnTime(meta.onTimeThresholdMin)),
-  );
-  box.appendChild(headline);
-
-  if (overall.allTransfersCatchProbability !== null) {
-    const catchPct = Math.round(overall.allTransfersCatchProbability * 100);
-    const catchSummary = el('div', 'itin-rel-transfers');
-    const dot = el('span', 'punct-swatch');
-    dot.style.backgroundColor = punctualityColour(overall.allTransfersCatchProbability);
-    if (!past) catchSummary.appendChild(dot);
-    catchSummary.appendChild(el('span', '', s.planAllTransfersCatch(catchPct)));
-    box.appendChild(catchSummary);
+  if (overall.onTime !== null) {
+    const headline = el('div', 'punct-headline');
+    headline.append(
+      el('span', 'punct-pct', `${Math.round(overall.onTime * 100)}%`),
+      el('span', 'punct-unit', s.planReliabilityOnTime(meta.onTimeThresholdMin)),
+    );
+    box.appendChild(headline);
+  } else if (overall.bands.length) {
+    box.appendChild(el('p', 'muted', s.planScoredDepartureHistory));
+  } else if (!reliability.totalTransfers) {
+    box.appendChild(el('p', 'muted', s.planReliabilityUnavailable));
   }
 
   if (overall.bands.length) {
@@ -2707,6 +2764,9 @@ export function reliabilityNotes(reliability: JourneyReliability): string[] {
   }
   if (metaNotes.length) {
     out.push(metaNotes.join(', '));
+  }
+  if (reliability.transfers.some((change) => (change.catchProbability ?? 0) > 0)) {
+    out.push(s.planCatchHistoryNote);
   }
   const corridorLegs = reliability.legs.filter((l) => l.scored && l.matchSource === 'corridor');
   if (corridorLegs.length) {
@@ -2792,7 +2852,9 @@ function itineraryRow(
   if (!itinerary.direct) row.appendChild(modeStrip(itinerary));
 
   // How often it runs on time says nothing of a day it does not run.
-  const cancelled = itinerary.legs.some((leg) => leg.cancelled);
+  const cancelled = itinerary.legs.some(
+    (leg) => leg.cancelled || leg.from.cancelled || leg.to.cancelled,
+  );
   const now = Date.now();
   const pending = !cancelled && itinerary.legs.some((leg) => pendingDeparture(leg, now));
   const reliability = cancelled || pending ? null : reliabilityOf(itinerary);
@@ -3629,6 +3691,7 @@ function redraw(): void {
     if (input) input.setSelectionRange(focused.selectionStart, focused.selectionEnd);
   }
   if (kept) focusKept(kept);
+  syncMissedPreview();
   syncNow();
 }
 
@@ -3748,6 +3811,30 @@ function syncNow(ticking = false): void {
   const now = new Date();
   const age = wrap.querySelector('.journey-age');
   if (age) syncAge(age, itinerary, now);
+  const changes = journeyView(itinerary).interchanges;
+  for (const block of wrap.querySelectorAll<HTMLElement>('.missed')) {
+    const key = block.dataset.missed;
+    if (!key || !expiredMissed(missed.get(key), itinerary)) continue;
+    const problem = journeyProblems(itinerary, changes)[0];
+    const change = changes.find(
+      (item) => item.number === Number(block.closest<HTMLElement>('.interchange')?.dataset.change),
+    );
+    const lookup = change
+      ? lookupForChange(itinerary, change)
+      : problem
+        ? lookupForProblem(itinerary, problem)
+        : null;
+    if (lookup?.key !== key) continue;
+    missed.delete(key);
+    fillMissed(block, itinerary, lookup);
+  }
+  for (const badge of wrap.querySelectorAll<HTMLElement>('.interchange-forecast')) {
+    const change = changes[Number(badge.closest<HTMLElement>('.interchange')?.dataset.change) - 1];
+    const margin = change ? forecastTransferMargin(change, ageOf(itinerary), now) : null;
+    const label = margin === null ? '' : s.planCatchForecast(margin);
+    if (badge.textContent !== label) badge.textContent = label;
+    badge.hidden = margin === null;
+  }
 
   const over = now.getTime() > itinerary.end.getTime() + LIVE_BEHIND;
   const alert = wrap.querySelector<HTMLElement>('.journey-alert');
@@ -4095,6 +4182,7 @@ function redrawInPlace(): void {
     list
       .querySelector<HTMLElement>(`.missed[data-missed="${CSS.escape(asked)}"] button`)
       ?.focus({ preventScroll: true });
+  syncMissedPreview();
   syncNow();
 }
 

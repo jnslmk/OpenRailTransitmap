@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 
 import {
   assessItineraryReliability,
+  forecastTransferMargin,
   scoresMissing,
   scoresNeeded,
   longDistanceStationAt,
 } from './journey-reliability.ts';
+import { journeyView } from './itinerary.ts';
 import { reliabilityNotes } from './planner.ts';
 import { t } from './strings.ts';
 import type { Itinerary, Leg, LegPlace } from './routing.ts';
@@ -360,7 +362,7 @@ test('uses measured byTimeOfDay and byDayOfWeek when present and falls back to e
 // Transfer catch probability and overall multi-leg reliability
 // ---------------------------------------------------------------------------
 
-test('computes transfer catch probability from empirical histogram, arrival station, walk buffer, and cancelRate', () => {
+test('uses both services’ station-adjusted delay and cancellation history to score a change', () => {
   // Leg 1 arrives at Hannover Hbf (worse than line average), Leg 2 departs from Hannover Hbf.
   const leg1Line: LineScore = {
     aggregate: { onTime: 0.8, median: 2, p90: 12, n: 1000, cancelRate: 0.05 },
@@ -429,15 +431,16 @@ test('computes transfer catch probability from empirical histogram, arrival stat
   assert.equal(tightRel.transfers[0].transferMinutes, 4);
   assert.equal(tightRel.transfers[0].walkMinutes, 1);
   assert.equal(tightRel.transfers[0].slackMinutes, 3);
-  // Arrival station Hannover Hbf has onTime = 0.70, all on-time mass is in buckets 0 and 3 (<= 3 min).
-  // So P(delay <= 3) = 0.70, times (1 - cancelRate=0.05) = 0.665 -> 'tight' (0.65..0.85)
-  assert.equal(tightRel.transfers[0].catchProbability, 0.665);
+  // The onward 8-minute delay sometimes lets the incoming 10-minute delay fit.
+  // Both cancellation rates still apply: (0.7 + 0.1 * 0.15) * 0.95 * 0.99.
+  assert.equal(tightRel.transfers[0].catchProbability, 0.672);
   assert.equal(tightRel.transfers[0].risk, 'tight');
-  assert.equal(tightRel.overall.allTransfersCatchProbability, 0.665);
-  // Overall onTime = 0.665 * 0.9 = 0.5985 -> 0.599
-  assert.equal(tightRel.overall.onTime, 0.599);
-  // Overall cancelRate = 1 - (1 - 0.05) * (1 - 0.01) = 0.0595
-  assert.equal(tightRel.overall.cancelRate, 0.0595);
+  assert.deepEqual(tightRel.overall.allTransfersCatchRange, {
+    lower: tightRel.transfers[0].catchProbability,
+    upper: tightRel.transfers[0].catchProbability,
+  });
+  assert.equal(tightRel.overall.onTime, null);
+  assert.equal(tightRel.overall.cancelRate, null);
 
   // Comfortable transfer with 5-min walk leg and 30-min window -> 25 min slack (midpoint of 21-30 bucket)
   const comfyItin = makeItinerary([
@@ -475,7 +478,7 @@ test('computes transfer catch probability from empirical histogram, arrival stat
   // Late mass = 0.30 split equally between bucket 10 (0.15) and bucket 21-30 (0.15).
   // At slack=25, 5/10 of bucket 21-30 is caught: P(delay <= 25) = 0.70 + 0.15 + 0.075 = 0.925.
   // Times (1 - 0.05) = 0.87875 -> 0.879 -> 'comfortable'
-  assert.equal(comfyRel.transfers[0].catchProbability, 0.879);
+  assert.equal(comfyRel.transfers[0].catchProbability, 0.885);
   assert.equal(comfyRel.transfers[0].risk, 'comfortable');
 
   // Risky transfer: 1 min window -> 0 min slack -> only bucket 0 caught
@@ -501,6 +504,112 @@ test('computes transfer catch probability from empirical histogram, arrival stat
   assert.equal(riskyRel.transfers[0].slackMinutes, 0);
   assert.equal(riskyRel.transfers[0].risk, 'risky');
   assert.ok(riskyRel.transfers[0].catchProbability! < 0.65);
+
+  const third = makeLeg({
+    mode: 'REGIONAL_RAIL',
+    line: 'RE 2',
+    from: 'Hannover Hbf',
+    to: 'Göttingen',
+    start: new Date('2026-01-14T11:10:00Z'),
+    end: new Date('2026-01-14T12:15:00Z'),
+  });
+  const back = {
+    ...tightItin.legs[1],
+    to: makePlace('Hannover Hbf', new Date('2026-01-14T11:06:00Z')),
+  };
+  const full = assessItineraryReliability(
+    makeItinerary([tightItin.legs[0], back, third]),
+    punctuality,
+  );
+  const [first, second] = full.transfers.map((change) => change.catchProbability!);
+  assert.equal(full.scoredTransfers, 2);
+  assert.deepEqual(full.overall.allTransfersCatchRange, {
+    lower: Math.round(Math.max(0, first + second - 1) * 1000) / 1000,
+    upper: Math.min(first, second),
+  });
+  const partial = assessItineraryReliability(
+    makeItinerary([tightItin.legs[0], back, { ...third, line: 'Unknown' }]),
+    punctuality,
+  );
+  assert.equal(partial.scoredTransfers, 1);
+  assert.equal(partial.overall.allTransfersCatchRange, null);
+
+  const cancelled = makeItinerary([tightItin.legs[0], { ...tightItin.legs[1], cancelled: true }]);
+  assert.equal(assessItineraryReliability(cancelled, punctuality).transfers[0].catchProbability, 0);
+  const noScheduledDeparture = makeItinerary([
+    tightItin.legs[0],
+    { ...tightItin.legs[1], from: { ...tightItin.legs[1].from, scheduled: null } },
+  ]);
+  assert.equal(
+    assessItineraryReliability(noScheduledDeparture, punctuality).transfers[0].catchProbability,
+    null,
+  );
+
+  const thin = makePunctuality({
+    ...punctuality.lines,
+    'regional|db|re 8': {
+      ...leg2Line,
+      stations: {
+        ...leg2Line.stations,
+        'Hannover Hbf': { ...leg2Line.stations['Hannover Hbf'], n: 9 },
+      },
+    },
+  });
+  assert.equal(assessItineraryReliability(tightItin, thin).transfers[0].catchProbability, null);
+  const sampled = makePunctuality({
+    ...punctuality.lines,
+    'regional|db|re 8': { ...leg2Line, sampled: punctuality.window },
+  });
+  assert.equal(assessItineraryReliability(tightItin, sampled).transfers[0].catchProbability, null);
+
+  const walk = {
+    ...makeLeg({
+      mode: 'WALK',
+      transit: false,
+      line: '',
+      from: 'Hannover Hbf',
+      to: 'Hannover Hbf',
+      start: new Date('2026-01-14T11:00:00Z'),
+      end: new Date('2026-01-14T11:04:01Z'),
+    }),
+  };
+  const short = makeItinerary([tightItin.legs[0], walk, tightItin.legs[1]]);
+  assert.equal(assessItineraryReliability(short, punctuality).transfers[0].catchProbability, 0);
+});
+
+test('fresh endpoint forecasts describe a timing scenario only when both report', () => {
+  const now = new Date('2026-01-14T11:00:00Z');
+  const arrives = new Date('2026-01-14T11:10:00Z');
+  const leaves = new Date('2026-01-14T11:13:00Z');
+  const incoming = makeLeg({
+    mode: 'REGIONAL_RAIL',
+    line: 'RE1',
+    from: 'A',
+    to: 'B',
+    start: now,
+    end: arrives,
+  });
+  const onward = makeLeg({
+    mode: 'REGIONAL_RAIL',
+    line: 'RE2',
+    from: 'B',
+    to: 'C',
+    start: leaves,
+    end: leaves,
+  });
+  incoming.to.actual = new Date('2026-01-14T11:12:30Z');
+  onward.from.actual = new Date('2026-01-14T11:15:30Z');
+  const change = journeyView(makeItinerary([incoming, onward])).interchanges[0];
+  assert.equal(forecastTransferMargin(change, now, now), null);
+  incoming.to.timeReported = true;
+  assert.equal(forecastTransferMargin(change, now, now), null);
+  onward.from.timeReported = true;
+  assert.equal(forecastTransferMargin(change, now, now), 2);
+  change.walkingSeconds = 181;
+  assert.equal(forecastTransferMargin(change, now, now), -1 / 60);
+  assert.equal(forecastTransferMargin(change, new Date(+now - 121_000), now), null);
+  onward.from.departureObserved = true;
+  assert.equal(forecastTransferMargin(change, now, now), null);
 });
 
 test('handles unscored final leg and direct non-transit itineraries gracefully', () => {
@@ -542,9 +651,10 @@ test('handles unscored final leg and direct non-transit itineraries gracefully',
   const mixedRel = assessItineraryReliability(mixedItin, punctuality);
   assert.equal(mixedRel.scoredLegs, 1);
   assert.equal(mixedRel.totalTransitLegs, 2);
-  assert.equal(mixedRel.scoredTransfers, 1);
+  assert.equal(mixedRel.scoredTransfers, 0);
   assert.equal(mixedRel.legs[1].scored, false);
-  assert.ok(mixedRel.overall.onTime !== null && mixedRel.overall.onTime > 0);
+  assert.equal(mixedRel.overall.onTime, null);
+  assert.equal(mixedRel.overall.allTransfersCatchRange, null);
 
   // Direct walk itinerary
   const walkItin = makeItinerary([
