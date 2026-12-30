@@ -16,7 +16,7 @@ import longDistanceStations from '../data/long-distance-stations.json' with { ty
 import type { Itinerary, Leg, LegPlace } from './routing.ts';
 import { histogramQuantile, punctualityPeriod } from '../shared/punctuality.ts';
 import { normaliseLineRef } from '../shared/line-ref.ts';
-import { journeyView } from './itinerary.ts';
+import { journeyView, type Interchange } from './itinerary.ts';
 import {
   stationScoreName,
   type Band,
@@ -93,7 +93,7 @@ export interface TransferReliability {
   walkMinutes: number;
   /** Effective slack available to absorb arriving-train delay, in minutes. */
   slackMinutes: number;
-  /** Probability of catching the connecting service, 0..1, or `null` if arriving leg is unscored. */
+  /** Historical estimate of catching the connecting service, or null without enough evidence. */
   catchProbability: number | null;
   risk: TransferRisk;
 }
@@ -101,15 +101,15 @@ export interface TransferReliability {
 export interface OverallReliability {
   /** Overall probability of arriving without significant delay, 0..1, or `null` if unscored. */
   onTime: number | null;
-  /** Product of all known transfer catch probabilities, or `null` if no scored transfers. */
-  allTransfersCatchProbability: number | null;
+  /** Bounds from the estimated marginals, available only when every change is scored. */
+  allTransfersCatchRange: { lower: number; upper: number } | null;
   /** Combined 5-band breakdown across scored legs for the summary bar. */
   bands: Band[];
   /** Combined median delay in whole minutes, or `null` if unscored. */
   median: number | null;
   /** Combined 90th-percentile delay in whole minutes, or `null` if unscored. */
   p90: number | null;
-  /** Probability that at least one scored leg is cancelled, or `null` if unscored. */
+  /** Single-service cancellation share, or null without a single scored service. */
   cancelRate: number | null;
 }
 
@@ -535,7 +535,7 @@ function empiricalCdf(
   const total = hist.reduce((a, b) => a + b, 0);
   if (total <= 0) return 0;
 
-  const slack = Math.max(0, slackMinutes);
+  const slack = Math.floor(slackMinutes);
   let cum = 0;
   const len = Math.min(hist.length, edges.length);
 
@@ -564,6 +564,106 @@ function empiricalCdf(
   }
 
   return clamp(cum / total, 0, 1);
+}
+
+const LIVE_TRANSFER_MAX_AGE = 2 * 60_000;
+const LIVE_TRANSFER_HORIZON = 60 * 60_000;
+
+/** Spare minutes implied by the two latest endpoint reports. This is a timing
+ * scenario, separate from the historical probability of making the change. */
+export function forecastTransferMargin(
+  change: Interchange,
+  readAt: Date,
+  now: Date,
+): number | null {
+  const age = +now - +readAt;
+  const { arrival, departure } = change;
+  if (
+    !Number.isFinite(age) ||
+    age < 0 ||
+    age > LIVE_TRANSFER_MAX_AGE ||
+    arrival.cancelled ||
+    departure.cancelled ||
+    departure.departureObserved ||
+    !arrival.timeReported ||
+    !departure.timeReported ||
+    !arrival.actual ||
+    !departure.actual
+  ) {
+    return null;
+  }
+  const arrives = +arrival.actual;
+  const departs = +departure.actual;
+  if (
+    arrives < +now - LIVE_TRANSFER_MAX_AGE ||
+    departs < +now ||
+    Math.max(arrives, departs) > +now + LIVE_TRANSFER_HORIZON
+  )
+    return null;
+  const margin = (departs - arrives - (change.walkingSeconds || 60) * 1000) / 60_000;
+  return Number.isFinite(margin) ? margin : null;
+}
+
+interface TransferTimingHistory {
+  hist: number[];
+  cancelRate: number;
+}
+
+const MIN_TRANSFER_STATION_SAMPLES = 100;
+const MIN_TRANSFER_LINE_SAMPLES = 200;
+
+function transferTimingHistory(
+  state: ScoredLegState | undefined,
+  side: 'from' | 'to',
+  punctuality: PunctualityFile,
+  scheduled: Date,
+): TransferTimingHistory | null {
+  if (!state) return null;
+  const { score, fromStation, toStation, lineIds } = state.matched;
+  const key = side === 'from' ? fromStation : toStation;
+  const station = key ? score.stations[key] : undefined;
+  const { hist, aggregate } = score;
+  if (
+    !station ||
+    station.n < MIN_TRANSFER_STATION_SAMPLES ||
+    aggregate.n < MIN_TRANSFER_LINE_SAMPLES ||
+    lineIds.some((id) => punctuality.lines[id]?.sampled) ||
+    hist.length !== punctuality.bucketEdges.length ||
+    hist.reduce((sum, count) => sum + count, 0) <= 0
+  )
+    return null;
+
+  // Published station scores are departures. At the incoming stop we use them
+  // as a proxy for arrival, with the line's delay distribution and cancellations.
+  const { tod, dow } = punctualityPeriod(scheduled);
+  const temporal = computeTemporalAdjustment(score, punctuality, tod, dow);
+  const onTime = computeTargetOnTime(station.onTime, temporal.todRatio * temporal.dowRatio);
+  return {
+    hist: adjustHistogram(hist, punctuality.bucketEdges, punctuality.onTimeThresholdMin, onTime),
+    cancelRate: aggregate.cancelRate,
+  };
+}
+
+/** Integrate over possible onward departure delays, conditional on both services running. */
+function catchFromHistory(
+  incoming: TransferTimingHistory,
+  onward: TransferTimingHistory,
+  edges: readonly number[],
+  slack: number,
+): number {
+  let catchMass = 0;
+  let departures = 0;
+  for (const [index, count] of onward.hist.entries()) {
+    if (count <= 0) continue;
+    const start = edges[index];
+    const end = edges[index + 1] ?? start + 60;
+    const perMinute = count / (end - start);
+    for (let delay = start; delay < end; delay++) {
+      catchMass += perMinute * empiricalCdf(incoming.hist, edges, slack + delay);
+    }
+    departures += count;
+  }
+  return ((1 - incoming.cancelRate) * (1 - onward.cancelRate) * catchMass) / departures;
 }
 
 const BAND_KEYS: readonly Band['key'][] = ['punctual', 'slight', 'late', 'severe', 'cancelled'];
@@ -677,10 +777,8 @@ function computeTargetOnTime(baseOnTime: number, ratio: number): number {
 // ---------------------------------------------------------------------------
 
 interface ScoredLegState {
-  legIndex: number;
   reliability: LegReliability;
   matched: MatchedLine;
-  temporal: TemporalAdjustment;
   adjustedHist: number[];
 }
 
@@ -779,51 +877,56 @@ export function assessItineraryReliability(
 
     legReliabilities.push(reliability);
     scoredByIndex.set(jLeg.index, {
-      legIndex: jLeg.index,
       reliability,
       matched,
-      temporal,
       adjustedHist,
     });
   }
 
   // Per-interchange transfer catch probabilities.
   const transfers: TransferReliability[] = view.interchanges.map((change) => {
-    const arrTime = change.arrival.scheduled ?? change.arrival.actual;
-    const depTime = change.departure.scheduled ?? change.departure.actual;
-    const transferMinutes =
-      arrTime && depTime ? Math.max(0, (depTime.getTime() - arrTime.getTime()) / 60000) : 0;
+    const arrTime = change.arrival.scheduled;
+    const depTime = change.departure.scheduled;
+    const window = arrTime && depTime ? (+depTime - +arrTime) / 60_000 : NaN;
     const walkMinutes = change.walkingSeconds > 0 ? change.walkingSeconds / 60 : 1;
-    const slackMinutes = Math.max(0, transferMinutes - walkMinutes);
-
+    const slack = window - walkMinutes;
     const transfer = {
       number: change.number,
       arrivalLegIndex: change.arrivalIndex,
       departureLegIndex: change.departureIndex,
       station: change.label,
-      transferMinutes: round(transferMinutes, 1),
+      transferMinutes: round(Math.max(0, window || 0), 1),
       walkMinutes: round(walkMinutes, 1),
-      slackMinutes: round(slackMinutes, 1),
+      slackMinutes: round(Math.max(0, slack || 0), 1),
     };
-    const arriving = scoredByIndex.get(change.arrivalIndex);
-    if (!arriving) return { ...transfer, catchProbability: null, risk: 'unknown' };
-
-    // Prefer the arrival station's own punctuality score at the transfer hub when available.
-    const { score, toStation } = arriving.matched;
-    const toScore = toStation ? score.stations[toStation] : undefined;
-    let arrivalHist = arriving.adjustedHist;
-    if (toScore && score.aggregate.onTime > 0) {
-      const arrivalRatio = toScore.onTime / score.aggregate.onTime;
-      const arrivalTargetOnTime = computeTargetOnTime(
-        score.aggregate.onTime,
-        arrivalRatio * arriving.temporal.todRatio * arriving.temporal.dowRatio,
-      );
-      arrivalHist = adjustHistogram(score.hist, edges, threshold, arrivalTargetOnTime);
+    if (
+      itinerary.legs[change.arrivalIndex].cancelled ||
+      itinerary.legs[change.departureIndex].cancelled ||
+      change.arrival.cancelled ||
+      change.departure.cancelled
+    ) {
+      return { ...transfer, catchProbability: 0, risk: 'risky' };
     }
+    if (!arrTime || !depTime || !Number.isFinite(slack)) {
+      return { ...transfer, catchProbability: null, risk: 'unknown' };
+    }
+    // A scheduled window shorter than the routed walk is already unusable.
+    if (slack < 0) return { ...transfer, catchProbability: 0, risk: 'risky' };
 
-    const cancelRate = score.aggregate.cancelRate;
-    const pDelayLeSlack = empiricalCdf(arrivalHist, edges, slackMinutes);
-    const catchProb = round(clamp((1 - cancelRate) * pDelayLeSlack, 0, 1), 3);
+    const incoming = transferTimingHistory(
+      scoredByIndex.get(change.arrivalIndex),
+      'to',
+      punctuality,
+      arrTime,
+    );
+    const onward = transferTimingHistory(
+      scoredByIndex.get(change.departureIndex),
+      'from',
+      punctuality,
+      depTime,
+    );
+    if (!incoming || !onward) return { ...transfer, catchProbability: null, risk: 'unknown' };
+    const catchProb = round(clamp(catchFromHistory(incoming, onward, edges, slack), 0, 1), 3);
     const risk: TransferRisk =
       catchProb >= 0.85 ? 'comfortable' : catchProb >= 0.65 ? 'tight' : 'risky';
 
@@ -844,19 +947,24 @@ export function assessItineraryReliability(
   const scoredTransfers = scoredTransferProbs.length;
   const totalTransfers = transfers.length;
 
-  const allTransfersCatchProbability =
-    scoredTransfers > 0
-      ? round(
-          scoredTransferProbs.reduce((prod, p) => prod * p, 1),
-          3,
-        )
+  // Adjacent connections share services, and disruptions can affect several legs.
+  // The intersection is bounded by the union bound and the smallest marginal.
+  const allTransfersCatchRange =
+    totalTransfers > 0 && scoredTransfers === totalTransfers
+      ? {
+          lower: round(
+            Math.max(0, scoredTransferProbs.reduce((sum, p) => sum + p, 0) - (totalTransfers - 1)),
+            3,
+          ),
+          upper: Math.min(...scoredTransferProbs),
+        }
       : null;
 
   let overall: OverallReliability;
   if (scoredLegs === 0) {
     overall = {
       onTime: null,
-      allTransfersCatchProbability,
+      allTransfersCatchRange,
       bands: [],
       median: null,
       p90: null,
@@ -866,30 +974,13 @@ export function assessItineraryReliability(
     const only = scoredStates[0].reliability;
     overall = {
       onTime: only.onTime,
-      allTransfersCatchProbability: null,
+      allTransfersCatchRange,
       bands: only.bands,
       median: only.median,
       p90: only.p90,
       cancelRate: only.cancelRate,
     };
   } else {
-    const transferFactor = allTransfersCatchProbability ?? 1;
-    const lastLeg = legReliabilities[legReliabilities.length - 1];
-    let overallOnTime: number;
-    if (lastLeg.scored && lastLeg.onTime !== null) {
-      overallOnTime = round(clamp(transferFactor * lastLeg.onTime, 0, 1), 3);
-    } else {
-      const totalN = scoredStates.reduce((sum, s) => sum + (s.reliability.n ?? 0), 0);
-      const weightedAvg =
-        totalN > 0
-          ? scoredStates.reduce(
-              (sum, s) => sum + (s.reliability.onTime ?? 0) * (s.reliability.n ?? 0),
-              0,
-            ) / totalN
-          : scoredStates.reduce((sum, s) => sum + (s.reliability.onTime ?? 0), 0) / scoredLegs;
-      overallOnTime = round(clamp(transferFactor * weightedAvg, 0, 1), 3);
-    }
-
     // Equal-weighted combination of normalised leg histograms and bands across scored legs.
     const combinedHist = new Array<number>(edges.length).fill(0);
     for (const s of scoredStates) {
@@ -911,18 +1002,13 @@ export function assessItineraryReliability(
       share: bandTotals.get(key) ?? 0,
     })).filter((b) => b.share > 0);
 
-    const noCancelProb = scoredStates.reduce(
-      (prod, s) => prod * (1 - (s.reliability.cancelRate ?? 0)),
-      1,
-    );
-
     overall = {
-      onTime: overallOnTime,
-      allTransfersCatchProbability,
+      onTime: null,
+      allTransfersCatchRange,
       bands: overallBands,
       median: histogramQuantile(combinedHist, 0.5, edges),
       p90: histogramQuantile(combinedHist, 0.9, edges),
-      cancelRate: round(clamp(1 - noCancelProb, 0, 1), 4),
+      cancelRate: null,
     };
   }
 

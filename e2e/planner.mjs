@@ -1495,16 +1495,12 @@ async function phone(browser) {
         await page.locator('.maplibregl-ctrl-zoom-in').isHidden(),
         'pinch replaces the zoom buttons',
       );
+      eq(plans, 1, 'listing journeys issues only the original plan request');
       await page.locator('.itin').tap();
-      eq(plans, 1, 'a missed change is not asked about unbidden');
-      const ask = page.getByRole('button', { name: 'If you miss it' });
-      const target = await ask.boundingBox();
-      check(!!target && target.height >= 44, 'the request is a 44 px target');
-      await ask.tap();
-      await page.locator('.missed-text strong').waitFor();
-      eq(plans, 2, 'one request for one tap');
+      await page.locator('.missed-text', { hasText: '+30 min' }).waitFor();
+      eq(plans, 2, 'opening the journey requests one replacement');
       check(
-        /RE9 at 10:30.*Arrives 11:30, 30 min later/.test(
+        /If missed, RE9 at 10:30.*\(\+30 min\)/.test(
           await page.locator('.missed-text').textContent(),
         ),
         'the next workable connection is named',
@@ -1581,11 +1577,14 @@ async function openJourney(browser, clock, body, options = {}) {
   });
   const asked = { plan: [], trip: [], files: [] };
   context.on('request', (request) => asked.files.push(request.url()));
-  const seen = { trips: body, fail: false, hold: null, disruptions: [] };
-  await context.route('**/api/v*/plan?**', (route) => {
+  const seen = { trips: body, fail: false, hold: null, disruptions: [], holdOnward: null };
+  await context.route('**/api/v*/plan?**', async (route) => {
     const params = new URL(route.request().url()).searchParams;
     asked.plan.push(params);
-    return route.fulfill({ json: params.get('fromPlace') === 'hannover' ? onward : body });
+    const from = params.get('fromPlace');
+    if (from === 'hannover' && seen.holdOnward) await seen.holdOnward;
+    const json = from === 'hannover' ? onward : from === 'bs' ? { itineraries: [] } : body;
+    await route.fulfill({ json }).catch(() => {});
   });
   await context.route('**/api/v*/trip?**', async (route) => {
     const id = new URL(route.request().url()).searchParams.get('tripId');
@@ -1726,9 +1725,9 @@ async function liveJourney(browser) {
         'every control is a 44 px target',
         heights.join(),
       );
-      // Reaching into the card's padding must not cost the button its upper edge.
+      // A manual fallback remains on the other change.
       check(
-        await page.locator(`${CHANGE(1)} .missed-ask`).evaluate((node) => {
+        await page.locator(`${CHANGE(2)} .missed-ask`).evaluate((node) => {
           node.scrollIntoView({ block: 'center' });
           const box = node.getBoundingClientRect();
           return [box.top + 2, box.bottom - 2].every(
@@ -1738,7 +1737,11 @@ async function liveJourney(browser) {
         'the way out takes a tap over its whole height',
       );
       check(/Platform not given/i.test(await text(LEG(3))), 'a missing train platform is said');
-      check(!/on time/i.test(await text(LEG(3))), 'a timetable time is not called on time');
+      eq(
+        await page.locator(`${LEG(3)} .leg-status.is-onTime`).count(),
+        0,
+        'a timetable time is not called on time',
+      );
       check(/Planned times/i.test(await text(LEG(3))), 'but is called planned');
       check(
         /Pl\. 8/.test(await text(`${LEG(5)} .leg-arrival`)),
@@ -1794,16 +1797,117 @@ async function liveJourney(browser) {
       );
       eq(await page.locator(`${CHANGE(2)} .missed-ask`).count(), 0, 'one button, not two');
       check(await page.locator(`${CHANGE(2)}.is-bad`).isVisible(), 'its card is marked');
-      const before = asked.plan.length;
-      await page.locator('.journey-alert button').tap();
       await page.locator('.journey-alert .missed-text', { hasText: 'IC 2032' }).waitFor();
-      eq(asked.plan.length, before + 1, 'one lookup');
+      eq(asked.plan.length, 2, 'one replacement lookup alongside the alert');
       eq(
         asked.plan.at(-1).get('time'),
         new Date(evening('19:26')).toISOString(),
         'from the live arrival plus the walk',
       );
     },
+  );
+
+  await journeyCase(
+    'phone: the open journey alone previews the tightest change and drops a superseded lookup',
+    '17:40',
+    plan({ re60Times: ['18:35', '19:02'] }),
+    async ({ page, asked, seen }) => {
+      eq(asked.plan.length, 1, 'the list asks for no replacements');
+      let release;
+      seen.holdOnward = new Promise((resolve) => (release = resolve));
+      const requested = page.waitForRequest((request) => {
+        const url = new URL(request.url());
+        return url.pathname.endsWith('/plan') && url.searchParams.get('fromPlace') === 'hannover';
+      });
+      await page.locator('.itin').first().tap();
+      await requested;
+      await page.locator(`${CHANGE(2)} .missed-text`, { hasText: 'Finding routes' }).waitFor();
+      eq(
+        asked.plan.at(-1).get('fromPlace'),
+        'hannover',
+        'the walk-adjusted tightest change is used',
+      );
+      check(
+        await page.locator(`${CHANGE(1)} .missed-ask`).isVisible(),
+        'other change can be checked manually',
+      );
+      await page.locator('.itin').nth(1).tap();
+      release();
+      await page.locator('.itin-wrap.open .leg-list').waitFor();
+      eq(await page.locator('.missed').count(), 0, 'a direct journey cannot inherit the preview');
+      seen.holdOnward = null;
+      await page.locator('.itin').first().tap();
+      await page.locator(`${CHANGE(2)} .missed-text`, { hasText: '+23 min' }).waitFor();
+      check(
+        (await page.locator(`${CHANGE(2)} .missed-text`).innerText()).includes('IC 2032'),
+        'the service and arrival penalty appear together',
+      );
+      const count = asked.plan.length;
+      await page.locator('.itin').first().tap();
+      await page.locator('.itin').first().tap();
+      await page.locator(`${CHANGE(2)} .missed-text`, { hasText: '+23 min' }).waitFor();
+      eq(asked.plan.length, count, 'an unchanged answer is reused');
+      seen.fail = true;
+      await page.clock.fastForward(131 * 60_000);
+      const change = page.locator(CHANGE(2));
+      await change.locator('.missed-ask', { hasText: 'If missed' }).waitFor({ state: 'attached' });
+      eq(await change.locator('.missed-text').textContent(), '', 'departed replacement is removed');
+      eq(asked.plan.length, count, 'expiry restores the button without another search');
+    },
+    { closed: true },
+  );
+
+  await journeyCase(
+    'live: a retimed tightest change restores the superseded manual lookup',
+    '17:40',
+    plan({ re60Times: ['18:35', '19:02'] }),
+    async ({ page, seen }) => {
+      let release;
+      seen.holdOnward = new Promise((resolve) => (release = resolve));
+      try {
+        await page.locator('.itin').first().tap();
+        await page.locator(`${CHANGE(2)} .missed-text`, { hasText: 'Finding routes' }).waitFor();
+        seen.trips = plan({
+          busTimes: ['18:01', ['18:10', '18:31']],
+          bus: { realTime: true },
+          re60Times: ['18:35', '19:02'],
+        });
+        await page.locator('.journey-update').tap();
+        await page.locator('.journey-alert').waitFor();
+        await page.locator(`${CHANGE(2)} .missed-ask`, { hasText: 'If missed' }).waitFor();
+      } finally {
+        release();
+      }
+    },
+    { closed: true },
+  );
+
+  await journeyCase(
+    'live catch timing uses both endpoint reports and expires when the refresh fails',
+    '18:40',
+    plan({
+      ...LIVE,
+      re60Times: ['18:17', ['19:02', '19:10']],
+      re1Times: [['19:20', '19:25'], '21:23'],
+    }),
+    async ({ page, seen, away, text }) => {
+      const badge = page.locator(`${CHANGE(2)} .interchange-forecast`);
+      await badge.waitFor();
+      eq(
+        await text(`${CHANGE(2)} .interchange-forecast`),
+        'Live estimates leave 11 min spare after the walk',
+        'both forecast times contribute',
+      );
+      eq(
+        await page.locator(`${CHANGE(1)} .interchange-forecast`).count(),
+        0,
+        'echoed schedules supply no forecast margin',
+      );
+      seen.fail = true;
+      await away(3);
+      await badge.waitFor({ state: 'hidden' });
+    },
+    { punctuality: true },
   );
 
   await journeyCase(
@@ -1829,6 +1933,7 @@ async function liveJourney(browser) {
     '17:50',
     plan(LIVE),
     async ({ page, asked, text }) => {
+      await page.locator(`${CHANGE(1)} .missed-text`, { hasText: 'No' }).waitFor();
       const searches = asked.plan.length;
       const steps = [
         [0, /Leave at 17:56/, null],
@@ -1876,7 +1981,9 @@ async function liveJourney(browser) {
       await focus.focus();
       await focus.evaluate((n) => n.scrollIntoView({ block: 'center' }));
       const top = (await focus.boundingBox()).y;
-      const plans = asked.plan.length;
+      const plans = asked.plan.filter(
+        (request) => request.get('fromPlace') === '52.268,10.546',
+      ).length;
       await away(4);
       await page.waitForFunction(() =>
         /Updating/.test(document.querySelector('.journey-age').textContent),
@@ -1888,7 +1995,11 @@ async function liveJourney(browser) {
       await page.locator('.journey-alert').waitFor();
       check(/Updated just now/.test(await text('.journey-age')), 'the age starts over');
       check(/19:22/.test(await text(LEG(3))), 'new times are shown');
-      eq(asked.plan.length, plans, 'no new search');
+      eq(
+        asked.plan.filter((request) => request.get('fromPlace') === '52.268,10.546').length,
+        plans,
+        'retiming does not search for a new journey',
+      );
       check(await focus.evaluate((n) => n === document.activeElement), 'focus stays');
       check(await page.locator(`${LEG(5)} .leg-stop-list`).isVisible(), 'open stops stay open');
       const moved = Math.abs((await focus.boundingBox()).y - top);
@@ -1996,11 +2107,17 @@ async function liveJourney(browser) {
       await page.goto(`${BASE}?tab=plan`);
       await ready(page);
       check(/Under way/.test(await text('.plan-saved-item, .plan-saved')), 'tagged in the list');
-      const plans = asked.plan.length;
+      const plans = asked.plan.filter(
+        (request) => request.get('fromPlace') === '52.268,10.546',
+      ).length;
       await page.locator('.plan-saved-route').first().tap();
       await page.locator('.journey-now:not([hidden])').waitFor();
       check(/Get off at Hannover Hbf/.test(await text('.journey-now')), 'the present step shows');
-      eq(asked.plan.length, plans + 1, 'one request to open it');
+      eq(
+        asked.plan.filter((request) => request.get('fromPlace') === '52.268,10.546').length,
+        plans + 1,
+        'one request for the original journey',
+      );
     },
   );
 
@@ -2083,7 +2200,11 @@ async function liveJourney(browser) {
       check(/17:56.*18:26 →/.test(await text('.itin')), 'the start moved, and says so');
       check(/Leaves 30 min late/.test(await text('.itin')), 'the new delay shows');
       check(/21:29.*21:45.*Arrives 16 min late/.test(await text('.itin')), 'and the new arrival');
-      eq(asked.plan.length, 1, 'without a new search');
+      eq(
+        asked.plan.filter((request) => request.get('fromPlace') === '52.268,10.546').length,
+        1,
+        'without a new search for the original journey',
+      );
       const updated = asked.trip.length;
       eq(updated, 3, 'once for each service');
       await page.evaluate(() => {
@@ -2271,7 +2392,7 @@ async function liveJourney(browser) {
       // The change keeps its length, so the estimate for it is still shown.
       await page.locator(`${CHANGE(2)} .interchange-catch.is-past`).waitFor();
       const change = await text(CHANGE(2));
-      check(/usually \d+% chance to catch it/.test(change), 'at the change', change);
+      check(/\d+% historical catch estimate/.test(change), 'at the change', change);
       const panel = await text('.itin-reliability');
       check(/Today’s delay is not counted/.test(panel), 'over the panel', panel);
       const row = (await page.locator('.itin').nth(1).innerText()).replace(/\s+/g, ' ');

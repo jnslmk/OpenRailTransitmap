@@ -12,6 +12,7 @@ import { applyLive } from './db-live.ts';
 import {
   copyJourney,
   toStopOnTheWay,
+  toLegPlace,
   type Itinerary,
   type Leg,
   type LegPlace,
@@ -105,14 +106,16 @@ function findCall(
   );
 }
 
-function updatedPlace(place: LegPlace, call: RawLegPlace, time: string | undefined): LegPlace {
-  const at = when(time);
+function updatedPlace(place: LegPlace, call: RawLegPlace, reported: LegPlace): LegPlace {
   const track = call.track?.trim() || call.scheduledTrack?.trim();
   // Another day's platform was never a plan for this one, so nothing changed from it.
   const before = place.trackUsual ? null : place.scheduledTrack || place.track;
+  const keepObserved = place.departureObserved && !reported.departureObserved;
   return {
     ...place,
-    actual: at === null ? place.scheduled : new Date(at),
+    actual: keepObserved ? place.actual : (reported.actual ?? place.scheduled),
+    departureObserved: keepObserved || reported.departureObserved,
+    timeReported: keepObserved || reported.timeReported,
     // Without one of its own the trip says nothing about the platform there was.
     ...(track && {
       track,
@@ -185,8 +188,20 @@ export function overlayTrip(leg: Leg, trip: RawJourneyTrip): Leg | null {
   const { calls, ends, parts, fromIndex, toIndex } = match;
   // What happens to the train before boarding or after getting off is not ours.
   const ridden = parts.filter((_, i) => (ends[i - 1] ?? 0) < toIndex && ends[i] > fromIndex);
-  const from = updatedPlace(leg.from, calls[fromIndex], calls[fromIndex].departure);
-  const to = updatedPlace(leg.to, calls[toIndex], calls[toIndex].arrival);
+  const fromCall = calls[fromIndex];
+  const toCall = calls[toIndex];
+  const fromPart = parts[ends.findIndex((end) => end > fromIndex)];
+  const toPart = parts[ends.findIndex((end) => end >= toIndex)];
+  const from = updatedPlace(
+    leg.from,
+    fromCall,
+    toLegPlace(fromCall, 'from', leg.from.scheduled?.toISOString(), fromPart?.realTime),
+  );
+  const to = updatedPlace(
+    leg.to,
+    toCall,
+    toLegPlace(toCall, 'to', leg.to.scheduled?.toISOString(), toPart?.realTime),
+  );
   return {
     ...leg,
     // Said of the times before.

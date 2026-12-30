@@ -767,10 +767,25 @@ const STRINGS = {
   },
   planReliability: 'Connection reliability',
   planReliabilityOnTime: (threshold: number) => `chance of arriving on time (<${threshold} min)`,
-  planAllTransfersCatch: (pct: number) => `Catching all connections: ${pct}%`,
-  planCatchIt: (pct: number) => `${pct}% chance to catch it`,
-  planCatchRetimed: 'Times have changed; no catch estimate',
-  planRowCatch: (pcts: number[]) => `${pcts.map((p) => `${p}%`).join(' and ')} catch`,
+  planAllTransfersCatch: (pct: number) => `Historical chance of making the change: ${pct}%`,
+  planAllTransfersRange: (lower: number, upper: number) =>
+    `Estimated range for making all changes: ${lower}–${upper}%`,
+  planCatchCoverage: (scored: number, total: number) =>
+    `Catch estimate available for ${scored} of ${total} changes.`,
+  planCatchIt: (pct: number) => `${pct}% historical catch estimate`,
+  planCatchRetimed: 'Historical catch estimates use the scheduled change times.',
+  planCatchHistoryNote:
+    'Catch estimates use past departures at both stops as evidence, including cancellations. Incoming departure delays approximate arrival delays, and the two services are modelled independently.',
+  planCatchDependenceNote:
+    'Changes can share a train or disruption. The range allows for dependence between the individual catch estimates.',
+  planScoredDepartureHistory: 'Departure history for scored services',
+  planCatchForecast: (margin: number) =>
+    margin < 0
+      ? 'Live estimates leave too little time for the walk'
+      : margin < 1
+        ? 'Live estimates leave less than 1 min spare'
+        : `Live estimates leave ${Math.floor(margin)} min spare after the walk`,
+  planRowCatch: (pcts: number[]) => `${pcts.map((p) => `${p}%`).join(' and ')} historical catch`,
   planDirect: 'Direct',
   planToChange: (mins: number, station: string) => `${mins} min to change at ${station}`,
   planToChangeEach: (mins: number[]) =>
@@ -780,12 +795,11 @@ const STRINGS = {
     `${mins} min to change at ${station}, but ${walk} min walk${others ? ` (+${others} more)` : ''}`,
   planMapChangeShort: (mins: number, walk: number) => `${mins} min, ${walk} min walk`,
   planCatchShort: 'A change is shorter than its walk; no catch estimate',
-  planIfMissed: 'If you miss it',
+  planIfMissed: 'If missed',
+  planMissedLead: (service: string) => `If missed, ${service}`,
   planMissedNone: 'No later connection found.',
-  planMissedNext: (line: string, time: string, platform: string | null) =>
-    `${line} at ${time}${platform ? `, ${platform}` : ''}.`,
-  planMissedArrives: (time: string, later: number) =>
-    later > 0 ? `Arrives ${time}, ${later} min later.` : `Arrives ${time}, no later.`,
+  planMissedNext: (line: string, time: string, platform: string | null, later: number) =>
+    `${line} at ${time}${platform ? `, ${platform}` : ''} (${later > 0 ? `+${later} min` : 'no later'})`,
   planMissedFrom: (station: string, reach: string, bike: boolean) =>
     `From ${station}${reach ? `, ${reach} ${bike ? 'by bike' : 'on foot'}` : ''}.`,
   planMissedChanges: (n: number) => (n === 1 ? '1 change.' : `${n} changes.`),

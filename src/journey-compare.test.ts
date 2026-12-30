@@ -10,6 +10,7 @@ import {
   nextAfterMissed,
   rowVerdict,
   shorterThanWalk,
+  tightestChange,
 } from './journey-compare.ts';
 import type { Interchange } from './itinerary.ts';
 import type { JourneyReliability } from './journey-reliability.ts';
@@ -21,8 +22,8 @@ const leg = (from: string, to: string, extra: Partial<Leg> = {}) =>
   ({
     transit: true,
     cancelled: false,
-    from: { actual: at(from), scheduled: at(from), tz },
-    to: { actual: at(to), scheduled: at(to), tz },
+    from: { name: from, actual: at(from), scheduled: at(from), tz },
+    to: { name: to, actual: at(to), scheduled: at(to), tz },
     ...extra,
   }) as Leg;
 
@@ -95,7 +96,7 @@ test('a change that live times have moved claims no catch chance', () => {
   } as unknown as JourneyReliability;
   assert.equal(retimed(change), false);
   assert.equal(rowVerdict(scored, [change])?.percents[0], 89);
-  assert.deepEqual(earliestAfterMissed(change), at('10:41'));
+  assert.deepEqual(earliestAfterMissed(change), new Date(+at('10:40') + 1000));
 
   change.arrival.actual = at('10:45');
   assert.equal(retimed(change), true);
@@ -144,5 +145,30 @@ test('the next connection leaves after the missed one and arrives soonest', () =
   const broken = journey('12:50', '14:10', {
     legs: [leg('12:50', '13:30'), leg('13:25', '14:10')],
   });
-  assert.equal(nextAfterMissed([broken, best], gone, after), best);
+  const shortWalk = journey('12:50', '14:10', {
+    legs: [
+      leg('12:50', '13:30'),
+      leg('13:30', '13:36', { transit: false, mode: 'WALK', path: [], seconds: 360 }),
+      leg('13:35', '14:10'),
+    ],
+  });
+  assert.equal(nextAfterMissed([broken, shortWalk, best], gone, after), best);
+  const startedTooEarly = journey('12:36', '13:40', { legs: [leg('12:45', '13:40')] });
+  assert.equal(nextAfterMissed([startedTooEarly, best], gone, after), best);
+});
+
+test('tightest change uses spare time after walking, and skips unknown times', () => {
+  const first = {
+    arrival: { actual: at('10:00') },
+    departure: { actual: at('10:05') },
+    walkingSeconds: 30,
+  } as Interchange;
+  const later = {
+    arrival: { actual: at('11:00') },
+    departure: { actual: at('11:08') },
+    walkingSeconds: 300,
+  } as Interchange;
+  const unknown = { ...later, departure: { ...later.departure, actual: null, scheduled: null } };
+  assert.equal(tightestChange([unknown, first, later]), later);
+  assert.equal(tightestChange([unknown]), null);
 });

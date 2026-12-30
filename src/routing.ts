@@ -414,6 +414,8 @@ export interface LegPlace {
   scheduled: Date | null;
   actual: Date | null;
   departureObserved?: boolean;
+  /** This endpoint has its own live time, separate from a timetable or inferred shift. */
+  timeReported?: boolean;
   track: string | null;
   scheduledTrack?: string | null;
   /** `track` is what another day's timetable shows, not yet announced for this one. */
@@ -572,6 +574,7 @@ export interface RawLegPlace extends RawDepartureTimes {
   lon?: number;
   scheduledArrival?: string;
   arrival?: string;
+  arrivalTimestampReason?: string;
   track?: string;
   scheduledTrack?: string;
   tz?: string;
@@ -633,16 +636,23 @@ function cleanTrack(raw: string | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
-function toLegPlace(
+export function toLegPlace(
   raw: RawLegPlace | undefined,
   side: 'from' | 'to',
   scheduledTime?: string,
+  realTime = false,
 ): LegPlace {
   const r = raw ?? {};
   const departure = side === 'from' ? decodeDepartureTimes(r, scheduledTime) : null;
   const scheduled = departure
     ? departure.scheduled
     : (toDate(r.scheduledArrival) ?? toDate(scheduledTime));
+  const reported = toDate(side === 'from' ? r.departure : r.arrival);
+  const reason = side === 'from' ? r.departureTimestampReason : r.arrivalTimestampReason;
+  const timeReported =
+    reported &&
+    (reason === 'OBSERVED' ||
+      (realTime && (reason === 'PREDICTED' || (scheduled && +reported !== +scheduled))));
   const scheduledTrack = cleanTrack(r.scheduledTrack);
   const track = cleanTrack(r.track) ?? scheduledTrack;
   return {
@@ -651,7 +661,8 @@ function toLegPlace(
     lon: r.lon ?? 0,
     lat: r.lat ?? 0,
     scheduled,
-    actual: departure ? departure.actual : (toDate(r.arrival) ?? scheduled),
+    actual: reported ?? scheduled,
+    ...(timeReported ? { timeReported: true } : {}),
     ...(departure?.departureObserved ? { departureObserved: true } : {}),
     track,
     scheduledTrack,
@@ -682,8 +693,8 @@ function toLeg(raw: RawLeg): Leg {
     headsign: raw.headsign ?? '',
     operator: raw.agencyName ?? '',
     colour: normaliseColour(raw.routeColor ? `#${raw.routeColor.replace(/^#/, '')}` : undefined),
-    from: toLegPlace(raw.from, 'from', raw.scheduledStartTime),
-    to: toLegPlace(raw.to, 'to', raw.scheduledEndTime),
+    from: toLegPlace(raw.from, 'from', raw.scheduledStartTime, raw.realTime),
+    to: toLegPlace(raw.to, 'to', raw.scheduledEndTime, raw.realTime),
     seconds: raw.duration ?? 0,
     metres: typeof raw.distance === 'number' ? raw.distance : null,
     realTime: !!raw.realTime,
