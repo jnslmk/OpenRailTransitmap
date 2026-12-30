@@ -7,7 +7,7 @@
  */
 
 import { defaultStorage, isStoredPlace } from './planner-storage.ts';
-import type { Place } from './routing.ts';
+import { readTravelMode, type Place, type TravelMode } from './routing.ts';
 
 export interface RecentPlace {
   place: Place;
@@ -19,6 +19,7 @@ export interface RecentTrip {
   to: Place;
   bikeMinutes: number;
   carriage: boolean;
+  travelMode?: TravelMode;
   at: number;
 }
 
@@ -101,7 +102,8 @@ export function loadRecentTrips(store: Storage | null = defaultStorage()): Recen
           Number.isFinite(e.at)
         );
       })
-      .slice(0, MAX_TRIPS);
+      .slice(0, MAX_TRIPS)
+      .map((trip) => ({ ...trip, travelMode: readTravelMode(trip.travelMode) }));
   } catch {
     return [];
   }

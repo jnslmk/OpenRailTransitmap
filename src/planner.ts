@@ -39,6 +39,7 @@ import {
   bookingLink,
   geocode,
   isDeutschlandTicketEligible,
+  itineraryTravelMode,
   journeyIdentity,
   placeFromLonLat,
   plan,
@@ -46,6 +47,7 @@ import {
   MODE_GROUPS,
   FARE_MODES,
   ALL_TRANSIT_MODES,
+  TRAVEL_MODES,
   type Place,
   type PlanResult,
   type Itinerary,
@@ -53,6 +55,7 @@ import {
   type LegPlace,
   type TransitMode,
   type FareFilter,
+  type TravelMode,
 } from './routing.ts';
 import type { Disruption, DisruptionFeed } from '../shared/disruptions.ts';
 import { applyLive } from './db-live.ts';
@@ -183,6 +186,7 @@ export interface PlannerState {
   groups: Set<string>;
   /** Fare preset; anything other than `any` overrides the chips entirely. */
   fare: FareFilter;
+  travelMode: TravelMode;
   bikeMinutes: number;
   carriage: boolean;
   /** Index into the current result. Local to this page of this response. */
@@ -198,6 +202,7 @@ export function defaultPlannerState(): PlannerState {
     arriveBy: false,
     groups: new Set(MODE_GROUPS.map((g) => g.key)),
     fare: 'any',
+    travelMode: 'transit',
     bikeMinutes: 0,
     carriage: false,
     selected: null,
@@ -245,6 +250,7 @@ let replayTime: Date | undefined;
 let retryCursor: string | undefined;
 let retryRestore = false;
 let sharedUnavailable = false;
+let refreshedJourneyUnavailable = false;
 let status: 'idle' | 'loading' | 'error' | 'empty' = 'idle';
 let statusDetail = '';
 let statusRetry = true;
@@ -384,6 +390,7 @@ function dropSearch(): void {
   expanded = null;
   formCollapsed = false;
   sharedUnavailable = false;
+  refreshedJourneyUnavailable = false;
   host.state.sharedJourney = null;
   host.persist();
   status = 'idle';
@@ -411,6 +418,48 @@ const platformText = (track: string, place: { trackUsual?: boolean }) =>
   place.trackUsual ? t().platformUsual(track) : t().planPlatform(track);
 
 const isBike = (leg: Leg) => BIKE_MODES.has(leg.mode);
+
+const matchesMode = (mode: TravelMode, itinerary: Itinerary) =>
+  mode === 'compare' || itineraryTravelMode(itinerary) === mode;
+
+function firstModeResult(mode: TravelMode, itineraries: Itinerary[]): number | null {
+  const index = itineraries.findIndex((itinerary) => matchesMode(mode, itinerary));
+  return index < 0 ? null : index;
+}
+
+function rememberTrip(state: PlannerState): void {
+  if (!state.from || !state.to) return;
+  recordRecentTrip({
+    from: state.from,
+    to: state.to,
+    bikeMinutes: state.bikeMinutes,
+    carriage: state.carriage,
+    travelMode: state.travelMode,
+  });
+}
+
+function selectTravelMode(mode: TravelMode): void {
+  const state = host.state;
+  if (state.travelMode === mode) return;
+  state.travelMode = mode;
+  const current = state.selected === null ? null : result?.itineraries[state.selected];
+  if (status === 'idle' && result) {
+    if (!current || !matchesMode(mode, current)) {
+      state.selected = firstModeResult(mode, result.itineraries);
+      expanded = null;
+    }
+    if (mode === 'bike' || mode === 'walk') expanded = state.selected;
+    syncSharedJourney();
+    showSelected();
+    if (state.selected !== null) rememberTrip(state);
+  } else if (!current || !matchesMode(mode, current)) {
+    state.selected = expanded = null;
+    syncSharedJourney();
+    showSelected();
+  }
+  host.persist();
+  redraw();
+}
 
 // ---------------------------------------------------------------------------
 // Searching
@@ -534,10 +583,15 @@ function runPlan(
   }
   const shared = restore ? s.sharedJourney : null;
   const saved = shared && shared !== 'legacy' ? shared : null;
+  const previous =
+    refresh && !restore && s.selected !== null ? result?.itineraries[s.selected] : undefined;
+  const wasOpen = previous !== undefined && expanded === s.selected;
+  const requestedMode = s.travelMode;
   const cursor = saved?.cursor ?? pageCursor;
   replayTime = saved?.time;
   sharedUnavailable = false;
-  if (!restore) {
+  refreshedJourneyUnavailable = false;
+  if (!restore && !previous) {
     s.sharedJourney = null;
     host.persist();
   }
@@ -579,31 +633,39 @@ function runPlan(
       result = r;
       resultCursor = cursor;
       status = r.itineraries.length ? 'idle' : 'empty';
-      const match = saved
-        ? r.itineraries.findIndex((itinerary) => journeyIdentity(itinerary) === saved.identity)
+      const keepPrevious = previous && matchesMode(s.travelMode, previous);
+      const restoreSelection =
+        shared && s.sharedJourney === shared && s.travelMode === requestedMode;
+      const identity =
+        (restoreSelection && saved?.identity) || (keepPrevious && journeyIdentity(previous));
+      const match = identity
+        ? r.itineraries.findIndex((itinerary) => journeyIdentity(itinerary) === identity)
         : -1;
-      sharedUnavailable = !!shared && match < 0;
-      s.selected = shared
-        ? match < 0
-          ? null
-          : match
-        : r.itineraries.length && cursor === undefined
-          ? 0
+      const matched = r.itineraries[match];
+      // Old links can name a whole-trip street route without a travel-mode parameter.
+      if (restoreSelection && matched && !matchesMode(s.travelMode, matched))
+        s.travelMode = itineraryTravelMode(matched);
+      sharedUnavailable = !!restoreSelection && match < 0;
+      s.selected =
+        restoreSelection || keepPrevious
+          ? match < 0
+            ? null
+            : match
+          : cursor === undefined || s.travelMode === 'bike' || s.travelMode === 'walk'
+            ? firstModeResult(s.travelMode, r.itineraries)
+            : null;
+      expanded =
+        restoreSelection ||
+        (keepPrevious && wasOpen) ||
+        s.travelMode === 'bike' ||
+        s.travelMode === 'walk'
+          ? s.selected
           : null;
-      // A link to one journey opens it, and a refresh keeps one open. Otherwise
-      // the list is the answer.
-      expanded = shared || (refresh && expanded !== null) ? s.selected : null;
       // Keep an unavailable link intact across reloads while offering fresh results.
       if (!sharedUnavailable) syncSharedJourney();
+      refreshedJourneyUnavailable = !!keepPrevious && match < 0;
       if (r.itineraries.length) {
-        if (!restore && s.from && s.to) {
-          recordRecentTrip({
-            from: s.from,
-            to: s.to,
-            bikeMinutes: s.bikeMinutes,
-            carriage: s.carriage,
-          });
-        }
+        if (!restore && firstModeResult(s.travelMode, r.itineraries) !== null) rememberTrip(s);
         if (
           collapse &&
           // A lookup still out, or its message, needs the form to be seen.
@@ -643,10 +705,12 @@ function runPlan(
     })
     .catch((err) => {
       if (ac.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
-      result = null;
-      host.state.selected = null;
-      expanded = null;
-      showSelected();
+      if (!previous || !matchesMode(s.travelMode, previous)) {
+        result = null;
+        host.state.selected = null;
+        expanded = null;
+        showSelected();
+      }
       status = 'error';
       // The planner says what went wrong and what to do next, as far as a rider
       // would act differently; see `plan-failure.ts`. The departure board keeps
@@ -751,6 +815,7 @@ function syncSharedJourney(): void {
       ? { time: result.queryTime, cursor: resultCursor, identity: journeyIdentity(itinerary) }
       : null;
   sharedUnavailable = false;
+  refreshedJourneyUnavailable = false;
 }
 
 function showSelected(): void {
@@ -762,7 +827,9 @@ function showSelected(): void {
     selected && result
       ? result.itineraries
           .map((itinerary, index) => ({ itinerary, index }))
-          .filter(({ index }) => index !== i)
+          .filter(
+            ({ index, itinerary }) => index !== i && matchesMode(host.state.travelMode, itinerary),
+          )
           .slice(0, 3)
       : [];
   host.onItinerary(selected, alternatives);
@@ -869,6 +936,7 @@ function placeField(
   function repeatTrip(trip: RecentTrip) {
     state.from = trip.from;
     state.to = trip.to;
+    state.travelMode = trip.travelMode ?? 'transit';
     state.bikeMinutes = trip.bikeMinutes;
     state.carriage = trip.carriage;
     fieldText.from = trip.from.name;
@@ -1007,7 +1075,12 @@ function placeField(
         btn.onmousedown = keepFocus;
         btn.appendChild(el('span', 'plan-suggestion-name', `${trip.from.name} → ${trip.to.name}`));
         const day = formatRecentDay(trip.at, { today: s.planToday, yesterday: s.planYesterday });
-        const meta = trip.bikeMinutes > 0 ? `${day}, ${s.planBikeSummary(trip.bikeMinutes)}` : day;
+        const mode = trip.travelMode ? s.planTravelModes[trip.travelMode] : '';
+        const bike =
+          trip.bikeMinutes > 0 && trip.travelMode !== 'bike' && trip.travelMode !== 'walk'
+            ? s.planBikeSummary(trip.bikeMinutes)
+            : '';
+        const meta = [day, mode, bike].filter(Boolean).join(', ');
         btn.appendChild(el('span', 'plan-suggestion-area', meta));
         const run = () => repeatTrip(trip);
         btn.onclick = run;
@@ -1183,6 +1256,45 @@ function placeField(
 // The form
 // ---------------------------------------------------------------------------
 
+function syncTravelDurations(picker: HTMLElement): void {
+  for (const mode of TRAVEL_MODES) {
+    const label = picker.querySelector<HTMLElement>(`[data-travel-duration="${mode}"]`);
+    if (!label) continue;
+    const index = status === 'idle' && result ? firstModeResult(mode, result.itineraries) : null;
+    const itinerary = index === null ? null : result?.itineraries[index];
+    const duration =
+      itinerary && !journeyTiming(itinerary)?.broken ? formatDuration(itinerary.seconds) : '';
+    label.textContent = duration;
+    label.hidden = !duration;
+  }
+}
+
+function buildTravelModes(): HTMLElement {
+  const s = t();
+  const picker = el('div', 'plan-travel-modes');
+  picker.setAttribute('role', 'group');
+  picker.setAttribute('aria-label', s.planTravelMode);
+  const glyphs = { transit: 'train', bike: 'bike', walk: 'walk' } as const;
+  for (const mode of TRAVEL_MODES) {
+    const button = el('button', 'plan-travel-mode');
+    button.type = 'button';
+    button.dataset.keep = `travel:${mode}`;
+    button.setAttribute('aria-pressed', String(mode === host.state.travelMode));
+    const label = el('span', 'plan-travel-label', s.planTravelModes[mode]);
+    if (mode !== 'compare') label.prepend(icon(glyphs[mode], 14));
+    button.append(label);
+    if (mode !== 'compare') {
+      const duration = el('span', 'plan-travel-duration');
+      duration.dataset.travelDuration = mode;
+      button.append(duration);
+    }
+    button.onclick = () => selectTravelMode(mode);
+    picker.append(button);
+  }
+  syncTravelDurations(picker);
+  return picker;
+}
+
 function buildForm(): HTMLElement {
   const s = t();
   const state = host.state;
@@ -1212,7 +1324,7 @@ function buildForm(): HTMLElement {
     else redraw();
   };
   places.appendChild(swap);
-  box.append(places, suggestionsHost);
+  box.append(places, suggestionsHost, buildTravelModes());
 
   // --- when ----------------------------------------------------------------
   const when = el('div', 'plan-when');
@@ -1601,7 +1713,8 @@ function buildForm(): HTMLElement {
   bike.appendChild(note);
   bikeDisclosure.appendChild(bike);
   disclosures.appendChild(bikeDisclosure);
-  box.appendChild(disclosures);
+  if (state.travelMode === 'transit' || state.travelMode === 'compare')
+    box.appendChild(disclosures);
 
   // --- go ------------------------------------------------------------------
   // Picking a place or changing an option already searches, so this is only the
@@ -1691,10 +1804,6 @@ const berlinOffset = (date: Date) =>
 /** How the journey goes together, in the words of the time there is to change. */
 function changesText(itinerary: Itinerary): string {
   const s = t();
-  if (itinerary.direct) {
-    const only = itinerary.legs[0];
-    return only && isBike(only) ? s.planWholeWayBike : s.planWholeWayWalk;
-  }
   const { interchanges } = journeyView(itinerary);
   const riding =
     itinerary.bikeSeconds > 0 ? s.planRiding(formatDuration(itinerary.bikeSeconds)) : '';
@@ -2607,55 +2716,54 @@ export function reliabilityNotes(reliability: JourneyReliability): string[] {
   return out;
 }
 
-function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
+function itineraryRow(
+  itinerary: Itinerary,
+  index: number,
+  streetDetail?: HTMLElement,
+): HTMLElement {
   const s = t();
   const open = expanded === index;
   const selected = host.state.selected === index;
   const wrap = el('div', `itin-wrap${open ? ' open' : ''}${selected ? ' selected' : ''}`);
 
-  const row = el('button', 'itin');
+  const row = el('button', itinerary.direct ? 'itin itin-direct' : 'itin');
   row.type = 'button';
   row.dataset.itinerary = String(index);
   row.setAttribute('aria-expanded', String(open));
   if (selected) row.setAttribute('aria-current', 'true');
+  if (open && streetDetail) row.setAttribute('aria-controls', streetDetail.id);
 
   const head = el('div', 'itin-head');
-  const from = itinerary.legs[0]?.from;
-  const to = itinerary.legs[itinerary.legs.length - 1]?.to;
   const timing = journeyTiming(itinerary);
-  // Count days from the struck planned time, so a delay past midnight does not move them.
-  const struck = timing?.from.state === 'late' || timing?.from.state === 'early';
-  const start = (struck && timing?.from.planned) || itinerary.start;
-  const day = dayLabel(start, result?.queryTime ?? start, from?.tz ?? null);
-  if (day) head.append(el('span', 'itin-day', day));
-  // A broken journey ends by the timetable, so its day is counted from that too.
-  const over = daysAfter(start, timing?.to.time ?? itinerary.end, to?.tz ?? null);
-  const span = el('span', 'itin-span');
-  span.append(
-    timing ? rowTime(timing.from, from?.tz ?? null) : clockAt(itinerary.start, from?.tz ?? null),
-    ' → ',
-    timing ? rowTime(timing.to, to?.tz ?? null) : clockAt(itinerary.end, to?.tz ?? null),
-    over ? ` +${over}` : '',
-  );
-  head.append(span);
+  const onMap = selected ? el('span', 'itin-on-map', s.planOnMap) : null;
+  if (itinerary.direct) {
+    const bike = itinerary.legs.some(isBike);
+    head.append(
+      icon(bike ? 'bike' : 'walk', 16),
+      el('span', '', bike ? s.planBikeLeg : s.planWalk),
+    );
+  } else {
+    const from = itinerary.legs[0]?.from;
+    const to = itinerary.legs[itinerary.legs.length - 1]?.to;
+    // Count days from the struck planned time, so a delay past midnight does not move them.
+    const struck = timing?.from.state === 'late' || timing?.from.state === 'early';
+    const start = (struck && timing?.from.planned) || itinerary.start;
+    const day = dayLabel(start, result?.queryTime ?? start, from?.tz ?? null);
+    if (day) head.append(el('span', 'itin-day', day));
+    // A broken journey ends by the timetable, so its day is counted from that too.
+    const over = daysAfter(start, timing?.to.time ?? itinerary.end, to?.tz ?? null);
+    const span = el('span', 'itin-span');
+    span.append(
+      timing ? rowTime(timing.from, from?.tz ?? null) : clockAt(itinerary.start, from?.tz ?? null),
+      ' → ',
+      timing ? rowTime(timing.to, to?.tz ?? null) : clockAt(itinerary.end, to?.tz ?? null),
+      over ? ` +${over}` : '',
+    );
+    head.append(span);
+    if (onMap) head.append(onMap);
+  }
   const dTicket = isDeutschlandTicketEligible(itinerary);
   const fareDisplay = resolveItineraryFare(itinerary, bahnCard);
-  const tags: HTMLElement[] = [];
-  if (fareDisplay) {
-    const badge = el(
-      'span',
-      `itin-fare${fareDisplay.kind === 'estimated' ? ' is-estimated' : ''}`,
-      fareBadgeText(fareDisplay),
-    );
-    if (fareDisplay.kind === 'estimated') {
-      const cardShort = s.planBahnCardShort[fareDisplay.card];
-      badge.title = cardShort
-        ? `${s.planPriceEst(formatFareAmount(fareDisplay.amount, fareDisplay.currency), cardShort)} — ${s.planPriceEstNote}`
-        : s.planPriceEstNote;
-    }
-    tags.push(badge);
-  }
-  if (dTicket) tags.push(el('span', 'itin-fare is-dticket', s.planDTicketBadge));
   // A broken journey's two ends are no longer one trip, so it has no length.
   const duration = timing?.broken ? '' : formatDuration(itinerary.seconds);
   head.append(el('span', 'itin-dur', duration));
@@ -2663,38 +2771,73 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   chevron.classList.add('itin-chevron');
   head.appendChild(chevron);
   row.appendChild(head);
+  if (itinerary.direct && (host.state.time || replayTime || onMap)) {
+    const meta = el('span', 'itin-direct-meta');
+    if (host.state.time || replayTime) {
+      const arrive = host.state.arriveBy;
+      const at = arrive ? itinerary.end : itinerary.start;
+      const tz = (arrive ? itinerary.legs.at(-1)?.to.tz : itinerary.legs[0]?.from.tz) ?? null;
+      const day = dayLabel(at, result?.queryTime ?? at, tz);
+      const time = (arrive ? s.planStreetArrive : s.planStreetDepart)(clockAt(at, tz));
+      meta.append(el('span', '', [day, time].filter(Boolean).join(', ')));
+    }
+    if (onMap) meta.append(onMap);
+    row.append(meta);
+  }
   const state = itinerary.direct ? null : changesState(journeyView(itinerary).interchanges);
   const estimate = rowEstimate(itinerary, state?.kind === 'gone');
   const running = (timing && rowStatus(timing)) ?? (estimate && el('div', 'itin-running'));
   if (running && estimate) running.appendChild(estimate);
   if (running) row.appendChild(running);
-  row.appendChild(modeStrip(itinerary));
+  if (!itinerary.direct) row.appendChild(modeStrip(itinerary));
 
   // How often it runs on time says nothing of a day it does not run.
   const cancelled = itinerary.legs.some((leg) => leg.cancelled);
   const now = Date.now();
   const pending = !cancelled && itinerary.legs.some((leg) => pendingDeparture(leg, now));
   const reliability = cancelled || pending ? null : reliabilityOf(itinerary);
-  const foot = el('div', 'itin-foot');
-  const broken = state?.kind === 'gone' || state?.kind === 'short';
-  foot.appendChild(el('span', `itin-transfers${broken ? ' is-bad' : ''}`, changesText(itinerary)));
-  const verdict = reliability ? rowVerdict(reliability, journeyView(itinerary).interchanges) : null;
-  if (verdict) {
-    const past = itinerary.legs.some(offTimetable);
-    tags.unshift(
-      el('span', `itin-verdict is-${past ? 'past' : verdict.tone}`, verdictText(verdict, past)),
+  if (!itinerary.direct) {
+    const tags: HTMLElement[] = [];
+    if (fareDisplay) {
+      const badge = el(
+        'span',
+        `itin-fare${fareDisplay.kind === 'estimated' ? ' is-estimated' : ''}`,
+        fareBadgeText(fareDisplay),
+      );
+      if (fareDisplay.kind === 'estimated') {
+        const cardShort = s.planBahnCardShort[fareDisplay.card];
+        badge.title = cardShort
+          ? `${s.planPriceEst(formatFareAmount(fareDisplay.amount, fareDisplay.currency), cardShort)} — ${s.planPriceEstNote}`
+          : s.planPriceEstNote;
+      }
+      tags.push(badge);
+    }
+    if (dTicket) tags.push(el('span', 'itin-fare is-dticket', s.planDTicketBadge));
+    const foot = el('div', 'itin-foot');
+    const broken = state?.kind === 'gone' || state?.kind === 'short';
+    foot.appendChild(
+      el('span', `itin-transfers${broken ? ' is-bad' : ''}`, changesText(itinerary)),
     );
+    const verdict = reliability
+      ? rowVerdict(reliability, journeyView(itinerary).interchanges)
+      : null;
+    if (verdict) {
+      const past = itinerary.legs.some(offTimetable);
+      tags.unshift(
+        el('span', `itin-verdict is-${past ? 'past' : verdict.tone}`, verdictText(verdict, past)),
+      );
+    }
+    if (cancelled) tags.unshift(el('span', 'itin-verdict is-poor', s.planTrainCancelled));
+    else if (pending) tags.unshift(el('span', 'itin-verdict is-fair', s.departureUnconfirmed));
+    else if (itinerary.legs.some((leg) => onLeg(leg).some((d) => d.severe)))
+      tags.unshift(el('span', 'itin-verdict is-fair', s.planDisruptionTag));
+    if (tags.length) {
+      const side = el('span', 'itin-side');
+      side.append(...tags);
+      foot.appendChild(side);
+    }
+    row.appendChild(foot);
   }
-  if (cancelled) tags.unshift(el('span', 'itin-verdict is-poor', s.planTrainCancelled));
-  else if (pending) tags.unshift(el('span', 'itin-verdict is-fair', s.departureUnconfirmed));
-  else if (itinerary.legs.some((leg) => onLeg(leg).some((d) => d.severe)))
-    tags.unshift(el('span', 'itin-verdict is-fair', s.planDisruptionTag));
-  if (tags.length) {
-    const side = el('span', 'itin-side');
-    side.append(...tags);
-    foot.appendChild(side);
-  }
-  row.appendChild(foot);
 
   row.onclick = () => {
     if (expanded === index) {
@@ -2722,6 +2865,7 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
   wrap.appendChild(row);
 
   if (open) {
+    const detail = streetDetail ?? wrap;
     const view = journeyView(itinerary);
     const ticket = bookingLink(itinerary);
 
@@ -2748,16 +2892,16 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
         redraw();
       };
       actions.append(ageNote(itinerary), saveBtn);
-      wrap.appendChild(actions);
+      detail.appendChild(actions);
     }
 
     const problems = journeyProblems(itinerary, view.interchanges);
     // The banner carries the way out of the first problem, so its card need not.
     const alertLookup = problems.length ? lookupForProblem(itinerary, problems[0]) : null;
-    if (problems.length) wrap.appendChild(journeyAlert(itinerary, problems, alertLookup));
+    if (problems.length) detail.appendChild(journeyAlert(itinerary, problems, alertLookup));
     const nowBox = el('div', 'journey-now');
     nowBox.hidden = true;
-    wrap.appendChild(nowBox);
+    detail.appendChild(nowBox);
 
     const list = el('ul', 'leg-list');
     const legRelByIndex = new Map(reliability?.legs.map((l) => [l.legIndex, l]) ?? []);
@@ -2810,22 +2954,22 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
       end.append(timeCell(last.to, live), el('span', 'leg-mark leg-mark-end'), body);
       list.appendChild(end);
     }
-    wrap.appendChild(list);
+    detail.appendChild(list);
     const estimates = estimateNotes(itinerary);
-    if (estimates) wrap.appendChild(estimates);
+    if (estimates) detail.appendChild(estimates);
     if (!itinerary.direct) {
       const instructions = el('details', 'journey-instructions');
       keepFold(instructions, foldKey(itinerary, 'colours'));
       const summary = el('summary', '', s.planRouteInstructions);
       summary.dataset.keep = 'colours';
       instructions.append(summary, el('p', 'journey-colour-note', s.planJourneyColours));
-      wrap.appendChild(instructions);
+      detail.appendChild(instructions);
     }
     if (reliability && punctualityData) {
       const past = itinerary.legs.some(offTimetable);
-      wrap.appendChild(reliabilityPanel(reliability, punctualityData, view.interchanges, past));
+      detail.appendChild(reliabilityPanel(reliability, punctualityData, view.interchanges, past));
     } else if (!itinerary.direct && !cancelled) {
-      wrap.appendChild(
+      detail.appendChild(
         el(
           'p',
           'itin-evidence',
@@ -2880,7 +3024,7 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
         a.append(icon('arrow-up-right', 16));
         bar.appendChild(a);
       }
-      wrap.appendChild(bar);
+      detail.appendChild(bar);
     }
 
     if (
@@ -2890,7 +3034,7 @@ function itineraryRow(itinerary: Itinerary, index: number): HTMLElement {
       !ticket &&
       !itinerary.legs.some((leg) => leg.mode === 'COACH')
     )
-      wrap.appendChild(el('p', 'itin-evidence', `${s.planFare}: ${s.planPriceCheckOperator}`));
+      detail.appendChild(el('p', 'itin-evidence', `${s.planFare}: ${s.planPriceCheckOperator}`));
   }
 
   return wrap;
@@ -3048,16 +3192,39 @@ function buildTripStops(itinerary: Itinerary, view: TripView): HTMLElement {
   return panel;
 }
 
-function routeRefreshButton(): HTMLButtonElement {
+function routeRefreshButton(showLabel = false): HTMLButtonElement {
   const button = el('button', 'plan-page plan-refresh');
   const label = t().planRefresh;
   button.type = 'button';
   button.title = label;
   button.setAttribute('aria-label', label);
   button.setAttribute('aria-disabled', String(status === 'loading'));
-  button.append(icon('refresh'));
+  button.append(
+    icon('refresh'),
+    el('span', 'plan-action-label', showLabel ? label : t().planRefreshShort),
+  );
   button.onclick = () => {
     if (status !== 'loading') runPlan(undefined, { refresh: true });
+  };
+  return button;
+}
+
+function editTripButton(showLabel = false): HTMLButtonElement {
+  const s = t();
+  const button = el('button', 'plan-page plan-edit');
+  button.type = 'button';
+  button.title = s.planEditTrip;
+  button.setAttribute('aria-label', s.planEditTrip);
+  button.append(
+    icon('pencil'),
+    el('span', 'plan-action-label', showLabel ? s.planEditTrip : s.planEdit),
+  );
+  button.onclick = () => {
+    if (formCollapsed) {
+      formCollapsed = false;
+      redraw();
+    }
+    mount?.querySelector<HTMLInputElement>('.plan-field input')?.focus();
   };
   return button;
 }
@@ -3065,6 +3232,7 @@ function routeRefreshButton(): HTMLButtonElement {
 function buildResults(): HTMLElement {
   const s = t();
   const box = el('div', 'panel plan-results');
+  const mode = host.state.travelMode;
   const itinerary = openItinerary();
   if (tripView && itinerary) {
     box.append(buildTripStops(itinerary, tripView));
@@ -3088,12 +3256,7 @@ function buildResults(): HTMLElement {
       runPlan(retryCursor, { restore: retryRestore, refresh: true, collapse: true });
     };
     if (statusRetry) box.appendChild(retry);
-    if (!formCollapsed) {
-      const edit = el('button', 'plan-page plan-edit', t().planEditTrip);
-      edit.type = 'button';
-      edit.onclick = () => mount?.querySelector<HTMLInputElement>('.plan-field input')?.focus();
-      box.appendChild(edit);
-    }
+    if (!formCollapsed) box.appendChild(editTripButton(true));
     return box;
   }
   if (sharedUnavailable) {
@@ -3105,10 +3268,25 @@ function buildResults(): HTMLElement {
     note.setAttribute('role', 'status');
     box.appendChild(note);
   }
+  if (refreshedJourneyUnavailable) {
+    const note = el(
+      'p',
+      'plan-shared-notice',
+      status === 'empty' ? s.planRefreshedJourneyEmpty : s.planRefreshedJourneyUnavailable,
+    );
+    if (status !== 'empty') note.setAttribute('role', 'status');
+    box.append(note);
+  }
   if (status === 'empty') {
-    if (!sharedUnavailable) box.appendChild(el('p', 'muted', s.planNothing));
+    if (!sharedUnavailable) {
+      const notice =
+        mode === 'bike' ? s.planNoBikeRoute : mode === 'walk' ? s.planNoWalkRoute : s.planNothing;
+      box.append(el('p', 'muted', notice));
+    }
+    if (mode === 'compare') box.append(el('p', 'muted', s.planNoStreetRoutes));
     const actions = el('div', 'plan-empty-actions');
-    if (host.state.fare !== 'any') {
+    actions.appendChild(editTripButton(true));
+    if (host.state.fare !== 'any' && (mode === 'transit' || mode === 'compare')) {
       const change = el('button', 'plan-page', s.planChangeTicket);
       change.type = 'button';
       change.onclick = () => {
@@ -3121,14 +3299,66 @@ function buildResults(): HTMLElement {
       };
       actions.appendChild(change);
     }
-    actions.appendChild(routeRefreshButton());
+    actions.appendChild(routeRefreshButton(true));
     box.appendChild(actions);
     return box;
   }
   if (!result) return box;
 
+  const showTransit = mode === 'transit' || mode === 'compare';
+  const hasTransit = result.itineraries.some((it) => !it.direct);
+  const hasPages = !!(result.earlierCursor || result.laterCursor);
+  if (mode !== 'transit') {
+    const direct = el('section', 'plan-street-routes');
+    const streetHeading = el(
+      'h2',
+      '',
+      mode === 'compare'
+        ? s.planStreetRoutes
+        : mode === 'bike'
+          ? s.planBikeRoute
+          : s.planWalkingRoute,
+    );
+    streetHeading.id = 'plan-street-heading';
+    direct.setAttribute('aria-labelledby', streetHeading.id);
+    direct.append(streetHeading);
+    const streetRows = el('div', 'plan-street-rows');
+    const streetDetail = el('div', 'plan-street-detail');
+    streetDetail.id = 'plan-street-detail';
+    let cycling = false;
+    let walking = false;
+    result.itineraries.forEach((it, i) => {
+      if (!it.direct || !matchesMode(mode, it)) return;
+      if (it.legs.some(isBike)) cycling = true;
+      else walking = true;
+      streetRows.append(itineraryRow(it, i, streetDetail));
+    });
+    if (cycling || walking) direct.append(streetRows);
+    if (streetDetail.childElementCount) direct.append(streetDetail);
+    const notice =
+      mode === 'bike'
+        ? !cycling && s.planNoBikeRoute
+        : mode === 'walk'
+          ? !walking && s.planNoWalkRoute
+          : !cycling && !walking
+            ? s.planNoStreetRoutes
+            : !cycling
+              ? s.planNoBikeRoute
+              : !walking && s.planNoWalkRoute;
+    if (notice) {
+      direct.append(el('p', 'muted plan-street-note', notice));
+    }
+    box.append(direct);
+  }
+
+  if (!showTransit || (mode === 'compare' && !hasTransit && !hasPages)) return box;
+
+  const transit = el('section', 'plan-transit-routes');
   const heading = el('div', 'plan-results-head');
-  heading.appendChild(el('h2', '', s.planConnections));
+  const transitTitle = el('h2', '', s.planConnections);
+  transitTitle.id = 'plan-transit-heading';
+  transit.setAttribute('aria-labelledby', transitTitle.id);
+  heading.append(transitTitle);
   if (result.earlierCursor) {
     const earlier = el('button', 'plan-page', s.planEarlier);
     earlier.prepend(icon('chevron-left', 16));
@@ -3136,9 +3366,12 @@ function buildResults(): HTMLElement {
     earlier.onclick = () => runPlan(result!.earlierCursor!);
     heading.appendChild(earlier);
   }
-  box.appendChild(heading);
+  transit.appendChild(heading);
+  if (!hasTransit) transit.append(el('p', 'muted plan-street-note', s.planNoTransitRoutes));
 
-  result.itineraries.forEach((it, i) => box.appendChild(itineraryRow(it, i)));
+  result.itineraries.forEach((it, i) => {
+    if (!it.direct) transit.appendChild(itineraryRow(it, i));
+  });
 
   if (result.laterCursor) {
     const later = el('button', 'plan-page plan-later', s.planLater);
@@ -3146,8 +3379,9 @@ function buildResults(): HTMLElement {
     later.append(icon('chevron-right', 16));
     later.type = 'button';
     later.onclick = () => runPlan(result!.laterCursor!);
-    box.appendChild(later);
+    transit.appendChild(later);
   }
+  box.append(transit);
 
   return box;
 }
@@ -3306,7 +3540,8 @@ function redraw(): void {
   const results = buildResults();
   results.id = 'journey-results';
   results.tabIndex = -1;
-  const count = result?.itineraries.length ?? 0;
+  const count =
+    result?.itineraries.filter((it) => matchesMode(host.state.travelMode, it)).length ?? 0;
   if (!formCollapsed && status === 'idle' && count) {
     const jump = el('button', 'plan-jump', t().planResults(count));
     jump.type = 'button';
@@ -3331,23 +3566,16 @@ function redraw(): void {
     const when = summaryTime
       ? `${host.state.arriveBy ? s.planArriveBy : s.planDepartAt} ${summaryTime.toLocaleString(navigator.language, { timeZone: 'Europe/Berlin', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
       : s.planLeaveNow;
-    const bike = host.state.bikeMinutes
-      ? s.planBikeSummary(host.state.bikeMinutes)
-      : s.planBikeNone;
-    summary.appendChild(el('p', 'muted', `${when} · ${bike}`));
-    const edit = el('button', 'plan-page plan-edit');
-    edit.type = 'button';
-    edit.title = s.planEditTrip;
-    edit.setAttribute('aria-label', s.planEditTrip);
-    edit.append(icon('pencil'));
-    edit.onclick = () => {
-      formCollapsed = false;
-      redraw();
-      mount?.querySelector<HTMLInputElement>('.plan-field input')?.focus();
-    };
-    summary.appendChild(edit);
-    if (status !== 'error' && status !== 'empty') summary.appendChild(routeRefreshButton());
-    mount.append(summary, results);
+    const mode = host.state.travelMode;
+    const bike =
+      host.state.bikeMinutes && (mode === 'transit' || mode === 'compare')
+        ? s.planBikeSummary(host.state.bikeMinutes)
+        : '';
+    summary.appendChild(el('p', 'muted', [when, bike].filter(Boolean).join(', ')));
+    if (status !== 'error' && status !== 'empty') {
+      summary.append(editTripButton(), routeRefreshButton());
+    } else if (status === 'error') summary.append(editTripButton(true));
+    mount.append(summary, buildTravelModes(), results);
   } else mount.append(buildForm(), results);
   const savedSection = buildSavedJourneys();
   if (savedSection) {
@@ -3508,7 +3736,9 @@ let saidStep = '';
  */
 function syncNow(ticking = false): void {
   const itinerary = openItinerary();
-  const wrap = mount?.querySelector<HTMLElement>('.itin-wrap.open');
+  const wrap =
+    mount?.querySelector<HTMLElement>('.plan-street-detail') ??
+    mount?.querySelector<HTMLElement>('.itin-wrap.open');
   if (!itinerary || !wrap) {
     saidStep = '';
     return;
@@ -3621,6 +3851,11 @@ function nowWords(
       break;
     case 'street':
       lead = (isBike(leg) ? s.cycleTo : s.walkTo)(placeName(leg.to.name));
+      if (itinerary.direct) {
+        const distance = leg.metres === null ? '' : formatDistance(leg.metres);
+        const trip = [formatDuration(leg.seconds), distance].filter(Boolean).join(', ');
+        return { lead, detail: `${t().planStreetArriveAround(clock(leg.to))}. ${trip}.` };
+      }
       rest = [
         s.by(clock(leg.to)),
         nextService
@@ -3821,7 +4056,7 @@ function unkeyedResultDetails(): HTMLDetailsElement[] {
 }
 
 /**
- * For news that arrives on its own: only the list is drawn anew, so a field in
+ * For news that arrives on its own: the list is drawn anew, so a field in
  * use, its suggestions and its picker are left alone, and focus and open
  * sections stay where the reader has them. A control with no key is found by
  * position. Answers about a missed change go back to their buttons, so what is
@@ -3830,6 +4065,8 @@ function unkeyedResultDetails(): HTMLDetailsElement[] {
 function redrawInPlace(): void {
   const list = mount?.querySelector<HTMLElement>('.plan-results');
   if (!list) return;
+  const picker = mount?.querySelector<HTMLElement>('.plan-travel-modes');
+  if (picker) syncTravelDurations(picker);
   const controls = () =>
     [...list.querySelectorAll<HTMLElement>('button, summary, a[href]')].filter(
       (control) => !control.closest('.missed'),
@@ -3907,7 +4144,8 @@ export function restorePlannerResult(): void {
 
 /** Select an itinerary by index (e.g. clicking an alternative route on the map). */
 export function selectPlannerItinerary(index: number, focus = false): void {
-  if (!host || !result || index < 0 || index >= result.itineraries.length) return;
+  const itinerary = result?.itineraries[index];
+  if (!host || !itinerary || !matchesMode(host.state.travelMode, itinerary)) return;
   if (host.state.selected === index && expanded === index) return;
   host.state.selected = index;
   expanded = index;

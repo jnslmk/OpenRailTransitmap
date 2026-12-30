@@ -14,6 +14,7 @@
  *   ?tab=plan|explore       journey planner or line index (explore by default unless from/to is set)
  *   ?from= / ?to=           the planner's two ends (see `encodePlace`)
  *   ?at= / ?arrive=1        depart-at / arrive-by, absent meaning "leave now"
+ *   ?travel=bike            planner view, absent meaning transit
  *   ?pmodes=rail,bus        which modes the planner may use
  *   ?fare=ticket            regional-only / Deutschland-Ticket-only routing
  *   ?bike=30&carry=1        minutes in the saddle at each end, bike carriage
@@ -22,7 +23,7 @@
 
 import { MODES, type Mode } from '../shared/lnvg.ts';
 import { operatorShown, readOperators, writeOperators, type OperatorFilter } from './operators.ts';
-import { MODE_GROUPS, type Place } from './routing.ts';
+import { MODE_GROUPS, readTravelMode, type Place } from './routing.ts';
 import { isDay } from './timetable.ts';
 import {
   BIKE_STEPS,
@@ -191,6 +192,7 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
     }
   }
   plan.carriage = plan.bikeMinutes > 0 && q.get('carry') === '1';
+  plan.travelMode = readTravelMode(q.get('travel')) ?? plan.travelMode;
   plan.sharedJourney = readSharedJourney(q);
 
   const tabParam = q.get('tab');
@@ -253,6 +255,7 @@ export function writeState(s: ViewState) {
   if (p.to) q.set('to', encodePlace(p.to));
   if (p.time) q.set('at', p.time.toISOString());
   if (p.arriveBy) q.set('arrive', '1');
+  if (p.travelMode !== 'transit') q.set('travel', p.travelMode);
   if (p.fare !== 'any') q.set('fare', p.fare);
   if (p.groups.size !== MODE_GROUPS.length) q.set('pmodes', [...p.groups].join(','));
   // Only when it differs from the default, so an untouched planner adds nothing

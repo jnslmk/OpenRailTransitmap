@@ -700,6 +700,18 @@ function toLeg(raw: RawLeg): Leg {
 
 export const BIKE_MODES = new Set(['BIKE', 'BICYCLE', 'RENTAL', 'BIKE_RENTAL']);
 
+export const TRAVEL_MODES = ['transit', 'bike', 'walk', 'compare'] as const;
+export type TravelMode = (typeof TRAVEL_MODES)[number];
+
+export function readTravelMode(value: unknown): TravelMode | undefined {
+  return TRAVEL_MODES.find((mode) => mode === value);
+}
+
+export function itineraryTravelMode(itinerary: Itinerary): Exclude<TravelMode, 'compare'> {
+  if (!itinerary.direct) return 'transit';
+  return itinerary.legs.some((leg) => BIKE_MODES.has(leg.mode)) ? 'bike' : 'walk';
+}
+
 function parseFareTransfers(transfers: RawFareTransfer[] | undefined): ItineraryFare | null {
   if (!transfers?.length) return null;
   let total = 0;
@@ -896,6 +908,8 @@ function planParams(q: PlanQuery, minTransferMinutes: number): Record<string, st
     minTransferTime: String(minTransferMinutes),
     withFares: 'true',
     transitModes: [...q.modes].join(','),
+    directModes: 'WALK,BIKE',
+    maxDirectTime: '3600',
   };
 
   if (q.bike.maxRideSeconds > 0) {
@@ -903,9 +917,6 @@ function planParams(q: PlanQuery, minTransferMinutes: number): Record<string, st
     params.postTransitModes = 'BIKE';
     params.maxPreTransitTime = String(q.bike.maxRideSeconds);
     params.maxPostTransitTime = String(q.bike.maxRideSeconds);
-    // Cycling the whole way is a real answer to "how do I get there", and
-    // without this MOTIS only offers to walk it.
-    params.directModes = 'BIKE,WALK';
     if (q.bike.carriage) params.requireBikeTransport = 'true';
   }
 
@@ -1076,11 +1087,8 @@ export async function plan(
   const alternative = await bufferedAlternative(q, signal, itineraries, rawItineraries.length);
   signal.throwIfAborted();
 
-  // MOTIS returns the cycle-the-whole-way options in a separate array. They are
-  // real answers to "how do I get there" and belong in the same list - but at
-  // the end of it, not sorted in by departure time. A direct ride has no
-  // timetable to be early or late for, so it always "leaves now" and would
-  // otherwise sit above every train regardless of how much slower it is.
+  // Keep the first transit itinerary selected by default when there is one.
+  // Street routes share the same selection and deep-link machinery.
   const direct = (data.direct ?? [])
     .map((raw, i) => toItinerary(raw, rawItineraries.length + Number(!!alternative) + i))
     .filter((i): i is Itinerary => !!i);

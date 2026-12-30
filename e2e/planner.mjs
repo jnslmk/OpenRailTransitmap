@@ -969,6 +969,18 @@ async function journeyLegibility(page) {
           await refresh.evaluate((button) => document.activeElement === button),
           'keyboard focus survives the completed refresh',
         );
+        await page
+          .getByText('Your selected route is no longer available. Choose another route.')
+          .waitFor();
+        eq(
+          await page.locator('.itin[aria-current="true"]').count(),
+          0,
+          'refresh does not pick another route',
+        );
+        await page
+          .locator('.itin')
+          .filter({ has: page.locator('.itin-long').filter({ hasText: /\bRE9$/ }) })
+          .click();
         check(
           (await page.locator('.leg-list').textContent()).includes('Pl. 4'),
           'refreshed platform is displayed',
@@ -1033,6 +1045,80 @@ async function journeyLegibility(page) {
     responseStatus = 200;
     releaseRefresh = undefined;
     askedModes = '';
+
+    await testCase('refresh keeps an open cycling route after result indices change', async () => {
+      const cycling = {
+        startTime: time('08:55'),
+        endTime: time('09:05'),
+        duration: 600,
+        legs: [leg('BIKE', origin, central, '08:55', '09:05', 600)],
+      };
+      responseBody = { ...body, direct: [cycling] };
+      try {
+        await page.goto(
+          `${BASE}?tab=plan&from=${RURAL}&to=${HANNOVER}&at=${encodeURIComponent(time('08:55'))}`,
+        );
+        await ready(page);
+        const modePicker = page.getByRole('group', { name: 'Travel mode' });
+        const transit = modePicker.getByRole('button', { name: /^Transit/ });
+        await page.locator('.itin').first().waitFor();
+        eq(await transit.getAttribute('aria-pressed'), 'true', 'the planner starts in Transit');
+        eq(await page.locator('.itin-direct').count(), 0, 'Transit only lists scheduled journeys');
+        const initialRequests = planRequests;
+        const bike = modePicker.getByRole('button', { name: /^Bike/ });
+        await bike.click();
+        await page.locator('.itin-direct[aria-expanded="true"][aria-current="true"]').waitFor();
+        eq(
+          await page.locator('.itin:not(.itin-direct)').count(),
+          0,
+          'Bike only lists cycling routes',
+        );
+        eq(planRequests, initialRequests, 'mode selection reuses the loaded route results');
+        eq(
+          new URL(page.url()).searchParams.get('travel'),
+          'bike',
+          'the preferred mode is shareable',
+        );
+        await modePicker.getByRole('button', { name: 'Compare' }).click();
+        const street = page.getByRole('region', { name: 'Walk and cycle' });
+        const route = street.getByRole('button', { name: /^Cycle/ });
+        const selected = await route.getAttribute('data-itinerary');
+        responseBody = { itineraries: [body.itineraries[1]], direct: [cycling] };
+        await page.getByRole('button', { name: 'Refresh routes', exact: true }).click();
+        await page.locator('.itin-direct[aria-expanded="true"][aria-current="true"]').waitFor();
+        check((await route.getAttribute('data-itinerary')) !== selected, 'cycling index moved');
+        check((await route.textContent()).includes('Leave 08:55'), 'timed cycling shows departure');
+        check(
+          (await route.textContent()).includes('On map'),
+          'the selected route stays on the map',
+        );
+        check(
+          await street.getByText('No walking route found.').isVisible(),
+          'missing walking route is explained',
+        );
+        check(new URL(page.url()).searchParams.has('journey'), 'the selected route is shareable');
+        responseBody = { itineraries: [] };
+        await page.reload();
+        await page.getByText('Could not verify shared journey. Try refreshing.').waitFor();
+        await modePicker.getByRole('button', { name: 'Walk', exact: true }).click();
+        check(
+          !new URL(page.url()).searchParams.has('journey'),
+          'changing mode clears the stale shared selection',
+        );
+        responseBody = { ...body, direct: [cycling] };
+        await page.reload();
+        await page.getByRole('region', { name: 'Walking route' }).waitFor();
+        eq(
+          await modePicker
+            .getByRole('button', { name: 'Walk', exact: true })
+            .getAttribute('aria-pressed'),
+          'true',
+          'the new mode survives a reload',
+        );
+      } finally {
+        responseBody = body;
+      }
+    });
 
     for (const [arriveBy, first, second] of [
       [false, '08:01', '08:13'],
@@ -1837,11 +1923,17 @@ async function liveJourney(browser) {
       await away(0.5);
       eq(asked.trip.length, tried, 'not tried again at once');
       seen.fail = false;
+      seen.trips = plan({ ...LIVE, re1Times: ['19:20', ['21:23', '21:33']] });
+      const duration = page.locator('[data-travel-duration="transit"]');
+      const oldDuration = await duration.textContent();
       await page.locator('.journey-update').tap();
       await page.waitForFunction(() =>
         /Updated just now/.test(document.querySelector('.journey-age').textContent),
       );
       check(asked.trip.length > tried, 'but on request');
+      const newDuration = await duration.textContent();
+      check(newDuration !== oldDuration, 'the selector reflects the changed journey duration');
+      eq(newDuration, await text('.itin .itin-dur'), 'the selector and transit result agree');
     },
   );
 
@@ -2476,10 +2568,14 @@ async function run(page) {
     const open = await page.$eval('.plan-bike-disclosure', (d) => d.open);
     eq(open, false, 'the bike controls start collapsed');
     const summary = await page.$eval('.plan-bike-disclosure > summary', (s) => s.textContent);
-    check(/off/i.test(summary ?? ''), 'the summary says bike is off', summary ?? '');
+    check(
+      /walk only/i.test(summary ?? ''),
+      'the summary says transit access is on foot',
+      summary ?? '',
+    );
     await page.click('.plan-bike-disclosure > summary');
     const readout = await page.$eval('.plan-readout', (x) => x.textContent);
-    eq(readout, 'No bike', 'the bike slider defaults to no bike');
+    eq(readout, 'Walk to or from transit', 'the bike slider defaults to walking to transit');
   });
 }
 

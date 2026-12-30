@@ -11,9 +11,11 @@ import {
   journeyIdentity,
   MODE_GROUPS,
   placeParam,
+  readTravelMode,
   type FareFilter,
   type Itinerary,
   type Place,
+  type TravelMode,
 } from './routing.ts';
 import type { PlannerState } from './planner.ts';
 
@@ -46,6 +48,7 @@ export interface SavedJourney {
   arriveBy: boolean;
   groups: string[];
   fare: FareFilter;
+  travelMode: TravelMode;
   bikeMinutes: number;
   carriage: boolean;
   summary: SavedJourneySummary;
@@ -65,7 +68,15 @@ export function buildSavedJourney(
   itinerary: Itinerary,
   state: Pick<
     PlannerState,
-    'from' | 'to' | 'time' | 'arriveBy' | 'groups' | 'fare' | 'bikeMinutes' | 'carriage'
+    | 'from'
+    | 'to'
+    | 'time'
+    | 'arriveBy'
+    | 'groups'
+    | 'fare'
+    | 'bikeMinutes'
+    | 'carriage'
+    | 'travelMode'
   >,
   queryTime: Date,
   cursor?: string,
@@ -91,6 +102,7 @@ export function buildSavedJourney(
     arriveBy: state.arriveBy,
     groups: [...state.groups].filter((g) => VALID_GROUP_KEYS.has(g)),
     fare: state.fare,
+    travelMode: state.travelMode,
     bikeMinutes: state.bikeMinutes,
     carriage: state.bikeMinutes > 0 && state.carriage,
     summary: {
@@ -179,6 +191,9 @@ function parseSavedJourney(value: unknown): SavedJourney | null {
     arriveBy: v.arriveBy,
     groups: groups.length ? groups : MODE_GROUPS.map((g) => g.key),
     fare: v.fare as FareFilter,
+    travelMode:
+      readTravelMode(v.travelMode) ??
+      (s.direct ? (s.bikeSeconds > 0 ? 'bike' : 'walk') : 'transit'),
     bikeMinutes: Math.max(0, v.bikeMinutes),
     carriage: v.bikeMinutes > 0 && v.carriage,
     summary: {
@@ -269,6 +284,7 @@ export function applySavedJourney(
   state.arriveBy = mode === 'live' ? false : saved.arriveBy;
   state.groups = new Set(saved.groups.length ? saved.groups : MODE_GROUPS.map((g) => g.key));
   state.fare = saved.fare;
+  state.travelMode = saved.travelMode;
   state.bikeMinutes = saved.bikeMinutes;
   state.carriage = saved.bikeMinutes > 0 && saved.carriage;
   state.selected = null;
