@@ -1,9 +1,6 @@
 /**
- * Client for station metadata (DB StaDa) and live elevator/escalator outages
- * (DB FaSta) served by rail-api.lemke.dev.
- *
- * Gracefully returns null when the proxy has no DB API credentials
- * configured (503), the station is unknown (404), or the request fails.
+ * Client for OpenStation station accessibility and equipment status.
+ * Returns null when the proxy has no data available or the request fails.
  */
 import type { StationFacilities } from '../shared/station-facilities.ts';
 import { RAIL_API_URL } from './live.ts';

@@ -23,6 +23,7 @@ import { unpackWay, type PackedNetwork } from '../shared/disruption-network.ts';
 import { readFeed, REGIONS } from '../shared/strecken.ts';
 import { VBN_MAX_TRIPS, type VbnTripUpdates } from '../shared/vbn.ts';
 import { cached, type Reading } from './cache.ts';
+import { createOpenStation, type StationSource } from './openstation.ts';
 import { createDbApi, parseTimetablePath, type DbApiService, type StadaIndex } from './db-api.ts';
 import { readVbnFeed, type VbnFeed } from './vbn.ts';
 import { normalise, type Network, type RawDisruption } from './normalise.ts';
@@ -114,6 +115,7 @@ export function createApp(
   allowedOrigins: string[],
   vbn?: ReturnType<typeof createVbn>,
   dbApi: DbApiService = createDbApi(null),
+  stations: StationSource = createOpenStation(),
 ): Server {
   return createServer((req, res) => {
     const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
@@ -191,9 +193,6 @@ export function createApp(
       return void serve(vbn(ids), 'no reading from VBN yet', feedJson);
     }
     if (path === '/stations') {
-      if (!dbApi.configured) {
-        return send(503, { error: 'DB API credentials not configured', configured: false }, cors);
-      }
       const raw = url.searchParams.get('evas') ?? '';
       const evas = [
         ...new Set(
@@ -204,22 +203,18 @@ export function createApp(
         ),
       ].slice(0, 20);
       if (!evas.length) return send(400, { error: 'invalid or missing evas parameter' }, cors);
-      return void serve(dbApi.getStations(evas), 'DB station data unavailable', (stations) =>
-        cachedJson({ stations }, 60),
+      return void serve(stations.getStations(evas), 'OpenStation data unavailable', (matches) =>
+        cachedJson({ stations: matches }, 60),
       );
     }
     const stationMatch = /^\/stations\/([^/]+)$/.exec(path);
     if (stationMatch) {
-      if (!dbApi.configured) {
-        return send(503, { error: 'DB API credentials not configured', configured: false }, cors);
-      }
       const eva = stationMatch[1];
       if (!EVA_RE.test(eva)) return send(400, { error: 'invalid EVA station number' }, cors);
-      return void serve(
-        dbApi.getStation(eva),
-        'station not found',
-        (station) => cachedJson(station, 60),
-        404,
+      return void serve(stations.getStations([eva]), 'OpenStation data unavailable', (matches) =>
+        matches[eva]
+          ? cachedJson(matches[eva], 60)
+          : send(404, { error: 'station not found' }, cors),
       );
     }
     if (path.startsWith('/timetables/')) {
@@ -260,7 +255,7 @@ function main(): void {
       : null,
   );
   console.log(
-    `db-api: ${dbApi.configured ? 'configured (StaDa, FaSta, Timetables)' : 'disabled (DB_CLIENT_ID / DB_API_KEY unset)'}`,
+    `db-api: ${dbApi.configured ? 'configured (StaDa, Timetables)' : 'disabled (DB_CLIENT_ID / DB_API_KEY unset)'}`,
   );
 
   let network: Network | null = null;
@@ -288,6 +283,8 @@ function main(): void {
   };
 
   void loadNetwork();
+  const stations = createOpenStation();
+  void stations.getStations([]);
   const server = createApp(
     createFeed(readDisruptions, () => network, {
       stada: dbApi.configured ? () => dbApi.getStadaIndex() : undefined,
@@ -295,6 +292,7 @@ function main(): void {
     origins,
     createVbn(readVbnFeed),
     dbApi,
+    stations,
   );
   server.listen(port, () => console.log(`listening on :${port}`));
   // As PID 1 in a container Node ignores SIGTERM unless told otherwise.
