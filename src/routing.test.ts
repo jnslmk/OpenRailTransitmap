@@ -8,6 +8,7 @@ import {
   plan,
   placeFromLonLat,
   LiveDataError,
+  NO_BIKE,
   type Itinerary,
   type PlanQuery,
 } from './routing.ts';
@@ -121,6 +122,53 @@ test('nearby duplicate stop suggestions are grouped before the limit and prefer 
   assert.deepEqual(
     separated.map((place) => place.stopId),
     ['regional', 'mainline'],
+  );
+});
+
+test('whole-trip walking and cycling are offered with bike access off', async (t) => {
+  const from = placeFromLonLat(9.95234, 53.56552, 'Langenfelder Straße 74');
+  const to = placeFromLonLat(9.97584, 53.56192, 'Hamburg Messe');
+  const startTime = '2026-12-29T15:49:00Z';
+  const trip = (mode: string, duration: number) => ({
+    startTime,
+    endTime: new Date(Date.parse(startTime) + duration * 1000).toISOString(),
+    duration,
+    legs: [{ mode, duration, from, to }],
+  });
+  const fetch = t.mock.method(globalThis, 'fetch', () =>
+    Promise.resolve(
+      Response.json({
+        itineraries: [trip('METRO', 1500)],
+        direct: [trip('BIKE', 525), trip('WALK', 1823)],
+      }),
+    ),
+  );
+  const result = await plan(
+    {
+      from,
+      to,
+      time: new Date(startTime),
+      arriveBy: false,
+      modes: new Set(['SUBWAY']),
+      bike: NO_BIKE,
+    },
+    new AbortController().signal,
+    true,
+  );
+  assert.equal(fetch.mock.callCount(), 1);
+  const url = fetch.mock.calls[0].arguments[0];
+  assert.ok(typeof url === 'string');
+  const params = new URL(url).searchParams;
+  assert.equal(params.get('directModes'), 'WALK,BIKE');
+  assert.equal(params.get('maxDirectTime'), '3600');
+  assert.equal(params.has('preTransitModes'), false);
+  assert.deepEqual(
+    result.itineraries.map((it) => [it.legs[0].mode, it.direct]),
+    [
+      ['METRO', false],
+      ['BIKE', true],
+      ['WALK', true],
+    ],
   );
 });
 

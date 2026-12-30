@@ -174,6 +174,7 @@ describe('saved journeys', () => {
     state.from = place('Göttingen', 'de:03159:1600', 51.5368, 9.9261);
     state.to = place('Freiburg(Breisgau) Hbf', 'de:08311:6508', 47.9977, 7.8414);
     state.arriveBy = true;
+    state.travelMode = 'compare';
     state.groups = new Set(['rail']);
     state.bikeMinutes = 20;
     state.carriage = false;
@@ -188,6 +189,7 @@ describe('saved journeys', () => {
     assert.equal(openState.from?.name, 'Göttingen');
     assert.equal(openState.to?.name, 'Freiburg(Breisgau) Hbf');
     assert.equal(openState.arriveBy, true);
+    assert.equal(openState.travelMode, 'compare');
     assert.equal(openState.time?.toISOString(), queryTime.toISOString());
     assert.deepEqual([...openState.groups], ['rail']);
     assert.equal(openState.bikeMinutes, 20);
@@ -200,6 +202,7 @@ describe('saved journeys', () => {
     const liveState = defaultPlannerState();
     applySavedJourney(liveState, saved, 'live');
     assert.equal(liveState.arriveBy, false);
+    assert.equal(liveState.travelMode, 'compare');
     assert.equal(liveState.time?.toISOString(), saved.summary.scheduledStart);
     assert.deepEqual(liveState.sharedJourney, {
       time: new Date(saved.summary.scheduledStart!),
