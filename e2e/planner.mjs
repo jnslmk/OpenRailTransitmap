@@ -1850,7 +1850,8 @@ async function liveJourney(browser) {
       seen.fail = true;
       await page.clock.fastForward(131 * 60_000);
       const change = page.locator(CHANGE(2));
-      await change.locator('.missed-ask', { hasText: 'If missed' }).waitFor();
+      await change.locator('.missed-ask', { hasText: 'If missed' }).waitFor({ state: 'attached' });
+      eq(await change.locator('.missed-text').textContent(), '', 'departed replacement is removed');
       eq(asked.plan.length, count, 'expiry restores the button without another search');
     },
     { closed: true },
@@ -1860,7 +1861,7 @@ async function liveJourney(browser) {
     'live: a retimed tightest change restores the superseded manual lookup',
     '17:40',
     plan({ re60Times: ['18:35', '19:02'] }),
-    async ({ page, seen, away }) => {
+    async ({ page, seen }) => {
       let release;
       seen.holdOnward = new Promise((resolve) => (release = resolve));
       try {
@@ -1871,7 +1872,7 @@ async function liveJourney(browser) {
           bus: { realTime: true },
           re60Times: ['18:35', '19:02'],
         });
-        await away(3);
+        await page.locator('.journey-update').tap();
         await page.locator('.journey-alert').waitFor();
         await page.locator(`${CHANGE(2)} .missed-ask`, { hasText: 'If missed' }).waitFor();
       } finally {
