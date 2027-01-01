@@ -40,6 +40,13 @@ const icons = {
   plus: '<svg\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n  class="icon icon-tabler icons-tabler-outline icon-tabler-plus"\n>\n  <path stroke="none" d="M0 0h24v24H0z" fill="none" />\n  <path d="M12 5l0 14" />\n  <path d="M5 12l14 0" />\n</svg>',
   refresh:
     '<svg\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n  class="icon icon-tabler icons-tabler-outline icon-tabler-refresh"\n>\n  <path stroke="none" d="M0 0h24v24H0z" fill="none" />\n  <path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4" />\n  <path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" />\n</svg>',
+  // Drawn for Everyline Maps.
+  route: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="6" cy="18" r="2" />
+    <circle cx="18" cy="6" r="2" />
+    <path d="M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7" />
+  </svg>`,
   train:
     '<svg\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n  class="icon icon-tabler icons-tabler-outline icon-tabler-train"\n>\n  <path stroke="none" d="M0 0h24v24H0z" fill="none" />\n  <path d="M21 13c0 -3.87 -3.37 -7 -10 -7h-8" />\n  <path d="M3 15h16a2 2 0 0 0 2 -2" />\n  <path d="M3 6v5h17.5" />\n  <path d="M3 11v4" />\n  <path d="M8 11v-5" />\n  <path d="M13 11v-4.5" />\n  <path d="M3 19h18" />\n</svg>',
   walk: '<svg\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n  class="icon icon-tabler icons-tabler-outline icon-tabler-walk"\n>\n  <path stroke="none" d="M0 0h24v24H0z" fill="none" />\n  <path d="M11 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />\n  <path d="M7 21l3 -4" />\n  <path d="M16 21l-2 -4l-3 -3l1 -6" />\n  <path d="M6 12l2 -3l4 -1l3 3l3 1" />\n</svg>',

@@ -510,7 +510,7 @@ async function autocomplete(page) {
     }
   });
 
-  await testCase('top search includes geocoded places and Go button for directions', async () => {
+  await testCase('top search includes geocoded places and opens directions', async () => {
     const geoHandler = async (route) => {
       await route.fulfill({
         json: [
@@ -543,10 +543,20 @@ async function autocomplete(page) {
       const text = await page.locator('#search-results').textContent();
       check(text?.includes('Freiburg (Breisgau) Hbf'), 'typo surfaces geocoded station');
       check(text?.includes('Marienplatz'), 'top search shows geocoded places');
-      await page.locator('#search-results .place-matches .search-go').first().click();
-      check(await page.locator('.map-search').isHidden(), 'Go hides floating search');
+      await page.getByRole('button', { name: 'Directions to Marienplatz', exact: true }).click();
+      check(await page.locator('.map-search').isHidden(), 'Directions hides floating search');
       const toVal = await page.locator('.plan-field input[name="to"]').inputValue();
-      eq(toVal, 'Marienplatz', 'Go fills the destination in Plan');
+      eq(toVal, 'Marienplatz', 'Directions fills the destination in Plan');
+      await page.click('.plan-back');
+      await search.fill('');
+      await search.fill('Freibrug');
+      await search.press('Enter');
+      await page.waitForSelector('.plan-form');
+      eq(
+        await page.locator('.plan-field input[name="to"]').inputValue(),
+        'Freiburg (Breisgau) Hbf',
+        'Enter waits for geocoding and uses the first destination',
+      );
     } finally {
       await page.unroute('**/api/v1/geocode?**', geoHandler);
     }
@@ -907,6 +917,15 @@ async function journeyLegibility(page) {
             'changing itinerary resets focused-leg state',
           );
           eq(await page.locator('.interchange').count(), 0, 'single transit journey has no change');
+          await page.locator('.itin').nth(1).click();
+          eq(
+            await page.evaluate(() =>
+              window.__map.getPaintProperty('route-regional', 'line-opacity'),
+            ),
+            1,
+            'clearing itinerary restores network',
+          );
+          await page.locator('.itin').nth(1).click();
           check(
             await page.locator('.map-search').isHidden(),
             'floating search bar stays hidden during Plan',
@@ -929,15 +948,6 @@ async function journeyLegibility(page) {
           check(
             restored.filters.every((filter) => filter.at(-1) === true),
             'Explore restores station filters',
-          );
-          await page.locator('.open-plan').click();
-          await page.locator('.itin').nth(1).click();
-          eq(
-            await page.evaluate(() =>
-              window.__map.getPaintProperty('route-regional', 'line-opacity'),
-            ),
-            1,
-            'clearing itinerary restores network',
           );
         },
       );
@@ -2789,17 +2799,16 @@ async function delayEstimates(browser) {
 async function run(page) {
   let navigatorLanguage = '';
 
-  await testCase('the map offers Plan and coach as a mode', async () => {
+  await testCase('map search opens the planner and offers coach as a mode', async () => {
     await page.goto(BASE, { waitUntil: 'load' });
     await ready(page);
-    navigatorLanguage = await page.evaluate(() => navigator.language);
-
-    check(await page.locator('.open-plan').isVisible(), 'Plan is available beside search');
     check(await page.locator('#sidebar').isHidden(), 'Explore opens full-screen without sidebar');
     const modes = await page.$$eval('.toggle .label', (n) => n.map((x) => x.textContent));
     check(modes.includes('Long-distance coach'), 'coach has a legend row', JSON.stringify(modes));
 
-    await page.click('.open-plan');
+    const search = page.locator('.map-search input.search');
+    await search.fill('Hannover Hbf');
+    await search.press('Enter');
     await page.waitForSelector('.plan-form', { timeout: 10000 });
     check(
       await page.locator('.map-search').isHidden(),
@@ -2810,12 +2819,12 @@ async function run(page) {
 
     await page.click('.plan-back');
     check(await page.locator('.map-search').isVisible(), 'Back restores search and Explore');
-
-    await page.click('.open-plan');
-    await page.waitForSelector('.plan-form', { timeout: 10000 });
   });
 
   await testCase('typing a place name offers places to start from', async () => {
+    await page.goto(`${BASE}?tab=plan`, { waitUntil: 'load' });
+    await ready(page);
+    navigatorLanguage = await page.evaluate(() => navigator.language);
     await page.fill('.plan-places > .plan-field:nth-of-type(1) input', 'Hannover Hauptbahnhof');
     await page.waitForSelector('.plan-suggestions.open .plan-suggestion', { timeout: 25000 });
     const names = await page.$$eval('.plan-suggestion-name', (n) => n.map((x) => x.textContent));
