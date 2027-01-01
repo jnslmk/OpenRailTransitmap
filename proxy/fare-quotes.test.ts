@@ -345,15 +345,67 @@ test('a detached extra train is kept as its own agreed run beside the ridden tra
   ]);
 });
 
-test('location and result caches avoid repeat DB searches', async () => {
+test('location and result caches avoid repeat DB searches and expire', async () => {
   const db = fakeDb();
-  const service = createFareQuoteService({ post: db.post, onError: () => {} });
+  let now = Date.parse('2027-01-04T08:00:00Z');
+  const service = createFareQuoteService({
+    post: db.post,
+    now: () => now,
+    locationCacheTtlMs: 1_000,
+    resultCacheTtlMs: 500,
+    onError: () => {},
+  });
   const signal = new AbortController().signal;
+  const count = (path: string) => db.calls.filter((call) => call.path === path).length;
   const first = await service.quote(requestWith(), signal);
+  assert.equal(count('/location/search'), 3);
+  assert.equal(count('/angebote/fahrplan'), 2);
   const callsAfterFirst = db.calls.length;
   const second = await service.quote(requestWith(), signal);
   assert.equal(db.calls.length, callsAfterFirst);
   assert.deepEqual(second, first);
+
+  now += 600;
+  await service.quote(requestWith(), signal);
+  assert.equal(count('/location/search'), 3);
+  assert.equal(count('/angebote/fahrplan'), 4);
+
+  now += 1_000;
+  await service.quote(requestWith(), signal);
+  assert.equal(count('/location/search'), 6);
+  assert.equal(count('/angebote/fahrplan'), 6);
+});
+
+test('an aborted lookup does not cancel a concurrent request', async () => {
+  const db = fakeDb();
+  let firstLocationStarted!: () => void;
+  const firstStarted = new Promise<void>((resolve) => {
+    firstLocationStarted = resolve;
+  });
+  let locationCalls = 0;
+  const post: FareQuotePost = (path, contentType, payload, signal) => {
+    if (path === '/location/search') {
+      locationCalls++;
+      if (locationCalls === 1) {
+        firstLocationStarted();
+        return new Promise((_resolve, reject) => {
+          const abort = () => reject(new Error('aborted'));
+          if (signal.aborted) abort();
+          else signal.addEventListener('abort', abort, { once: true });
+        });
+      }
+    }
+    return db.post(path, contentType, payload, signal);
+  };
+  const service = createFareQuoteService({ post, onError: () => {} });
+  const firstController = new AbortController();
+  const first = service.quote(requestWith(), firstController.signal);
+  await firstStarted;
+  const second = service.quote(requestWith(), new AbortController().signal);
+  firstController.abort(new Error('client went away'));
+  await assert.rejects(first);
+  const result = await second;
+  assert.ok(result.quotes.length > 0);
 });
 
 test('no station match yields no quote, and upstream failures are reported', async () => {

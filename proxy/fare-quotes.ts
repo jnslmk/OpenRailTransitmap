@@ -24,6 +24,8 @@ const MAX_STATIONS = 1024;
 const TIME_TOLERANCE_MS = 60_000;
 const LOCATION_CACHE_TTL_MS = 24 * 3_600_000;
 const RESULT_CACHE_TTL_MS = 60_000;
+const MAX_LOCATION_CACHE_ENTRIES = 1024;
+const MAX_RESULT_CACHE_ENTRIES = 512;
 const DEFAULT_CONCURRENCY = 4;
 
 const LOCATION_CONTENT_TYPE = 'application/x.db.vendo.mob.location.v3+json';
@@ -343,7 +345,6 @@ interface RawDbFahrplanResponse {
 }
 
 interface ResolvedStation {
-  meta: FareQuoteStation;
   location: DbLocation | null;
 }
 
@@ -438,11 +439,7 @@ function stationMatches(
   }
   if (nameEqual) return true;
   if (resolved?.location) {
-    const location = resolved.location;
-    if (hasCoordinates(station) && dbStationHasCoords(dbStation)) {
-      return haversineKm(station, dbStation) <= 0.5;
-    }
-    return normaliseStationName(location.name) === dbName && !!dbName;
+    return normaliseStationName(resolved.location.name) === dbName && !!dbName;
   }
   return false;
 }
@@ -524,7 +521,6 @@ function trainIdentity(abschnitt: RawDbAbschnitt): string {
 }
 
 function mergeDbTrain(previous: DbTrain, next: DbTrain): DbTrain {
-  if (previous.identity !== next.identity) return next;
   const prevLast = previous.calls.at(-1);
   const nextFirst = next.calls[0];
   const sameStation =
@@ -976,6 +972,29 @@ async function mapLimit<T, R>(
   return results;
 }
 
+function pruneCache<K, V extends { at: number }>(cache: Map<K, V>, ttl: number, at: number): void {
+  for (const [key, entry] of cache) {
+    if (at - entry.at >= ttl) cache.delete(key);
+  }
+}
+
+function storeCache<K, V extends { at: number }>(
+  cache: Map<K, V>,
+  key: K,
+  value: V,
+  ttl: number,
+  maxEntries: number,
+): void {
+  pruneCache(cache, ttl, value.at);
+  cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > maxEntries) {
+    const oldest = cache.keys().next();
+    if (oldest.done) break;
+    cache.delete(oldest.value);
+  }
+}
+
 export function createFareQuoteService(options: FareQuoteServiceOptions = {}): FareQuoteService {
   const post = options.post ?? defaultDbPost;
   const now = options.now ?? Date.now;
@@ -985,7 +1004,6 @@ export function createFareQuoteService(options: FareQuoteServiceOptions = {}): F
   const reportError = options.onError ?? ((err: unknown) => console.error(err));
 
   const locationCache = new Map<string, { at: number; value: ResolvedStation }>();
-  const locationInflight = new Map<string, Promise<ResolvedStation>>();
   const resultCache = new Map<
     string,
     { at: number; capturedAt: string; connections: ParsedDbConnection[] }
@@ -1042,19 +1060,12 @@ export function createFareQuoteService(options: FareQuoteServiceOptions = {}): F
     const key = cacheKeyStation(station);
     const cached = locationCache.get(key);
     if (cached && now() - cached.at < locationTtl) return Promise.resolve(cached.value);
-    const pending = locationInflight.get(key);
-    if (pending) return pending;
-    const promise = locate(station, signal)
-      .then((location) => {
-        const value = { meta: station, location };
-        locationCache.set(key, { at: now(), value });
-        return value;
-      })
-      .finally(() => {
-        locationInflight.delete(key);
-      });
-    locationInflight.set(key, promise);
-    return promise;
+    if (cached) locationCache.delete(key);
+    return locate(station, signal).then((location) => {
+      const value = { location };
+      storeCache(locationCache, key, { at: now(), value }, locationTtl, MAX_LOCATION_CACHE_ENTRIES);
+      return value;
+    });
   }
 
   async function searchConnections(
@@ -1068,6 +1079,7 @@ export function createFareQuoteService(options: FareQuoteServiceOptions = {}): F
     if (cached && now() - cached.at < resultTtl) {
       return { capturedAt: cached.capturedAt, connections: cached.connections };
     }
+    if (cached) resultCache.delete(key);
     const res = await post(
       '/angebote/fahrplan',
       FAHRPLAN_CONTENT_TYPE,
@@ -1109,14 +1121,21 @@ export function createFareQuoteService(options: FareQuoteServiceOptions = {}): F
         `DB fare search failed (${res.status}): ${res.body.slice(0, 160)}`,
       );
     }
-    const capturedAt = new Date(now()).toISOString();
+    const at = now();
+    const capturedAt = new Date(at).toISOString();
     let connections: ParsedDbConnection[];
     try {
       connections = parseDbFareResponse(res.body, capturedAt);
     } catch {
       throw new FareQuoteUpstreamError('DB fare search returned invalid JSON');
     }
-    resultCache.set(key, { at: now(), capturedAt, connections });
+    storeCache(
+      resultCache,
+      key,
+      { at, capturedAt, connections },
+      resultTtl,
+      MAX_RESULT_CACHE_ENTRIES,
+    );
     return { capturedAt, connections };
   }
 

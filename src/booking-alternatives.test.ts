@@ -18,7 +18,7 @@ test('longer DB searches use the selected run and retain a distinct onward train
   const leave = call('Leave', '19:00', '19:07');
   const transfer = call('Transfer', '19:20', '19:28');
   const final = call('Farther', '19:58');
-  const stop = call('Earlier', '18:00', '18:02');
+  const stop = { ...call('Earlier', '18:00', '18:02'), lat: 0, lon: 0 };
   const calls = [board, leave, transfer];
   context.mock.method(globalThis, 'fetch', (input: string) => {
     const { pathname, searchParams } = new URL(input);
@@ -60,6 +60,8 @@ test('longer DB searches use the selected run and retain a distinct onward train
       ['Board', 'Farther', 'IC 2008'],
     ],
   );
+  assert.equal(options[0].fromLat, undefined);
+  assert.equal(options[0].fromLon, undefined);
   assert.equal(options[3].extra?.via, 'Transfer');
   assert.equal(options[2].toLat, 52.4);
   assert.equal(options[2].toLon, 9.7);

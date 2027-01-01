@@ -117,3 +117,29 @@ test('extra transfer station metadata is included in the quote request', async (
   const result = await fetchBookingPrices(itinerary, extendedOptions, signal, endpoint);
   assert.deepEqual(result, { baseline: undefined, alternatives: [undefined] });
 });
+
+test('coordinate sentinel 0,0 is omitted from quote station metadata', async (context) => {
+  const base = leg('Board', '18:20', 'Leave', '19:00');
+  const zeroItinerary = evening([
+    {
+      ...base,
+      from: { ...base.from, lat: 0, lon: 0 },
+      to: { ...base.to, lat: 0, lon: 0 },
+    },
+  ]);
+  const zeroOptions = [{ ...options[0], fromLat: 0, fromLon: 0, toLat: 0, toLon: 0 }];
+  context.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit) => {
+    const body = JSON.parse(init.body as string) as {
+      profile: string;
+      stations: Record<string, { name: string; lat?: number; lon?: number }>;
+    };
+    assert.deepEqual(body.stations, {
+      Board: { name: 'Board' },
+      Leave: { name: 'Leave' },
+      Farther: { name: 'Farther' },
+    });
+    return Promise.resolve(Response.json({ profile: body.profile, quotes: [] }));
+  });
+  const result = await fetchBookingPrices(zeroItinerary, zeroOptions, signal, endpoint);
+  assert.deepEqual(result, { baseline: undefined, alternatives: [undefined] });
+});

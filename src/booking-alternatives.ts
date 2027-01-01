@@ -21,6 +21,17 @@ const LIMIT = 120 * MINUTE;
 const STOP_LIMIT = 4;
 const MAX_ADJACENT = 3;
 
+/** Places without coordinates fall back to `0,0`; treat that sentinel as missing. */
+export function hasCoordinates(lat: unknown, lon: unknown): boolean {
+  return (
+    typeof lat === 'number' &&
+    Number.isFinite(lat) &&
+    typeof lon === 'number' &&
+    Number.isFinite(lon) &&
+    (lat !== 0 || lon !== 0)
+  );
+}
+
 export function bookingRailLegs(itinerary: Itinerary) {
   const legs = itinerary.legs.filter((leg) => leg.transit);
   return legs.length &&
@@ -108,8 +119,9 @@ async function adjacent(
               via: anchor.name,
               tripId: event.tripId!,
               viaId: anchor.stopId,
-              viaLat: anchor.lat,
-              viaLon: anchor.lon,
+              ...(hasCoordinates(anchor.lat, anchor.lon)
+                ? { viaLat: anchor.lat, viaLon: anchor.lon }
+                : {}),
               at: new Date(callTime!).toISOString(),
             },
           ]
@@ -192,12 +204,10 @@ export async function findBookingAlternatives(itinerary: Itinerary, signal: Abor
               to: to.name,
               fromId: from.stopId,
               toId: to.stopId,
-              ...(Number.isFinite(from.lat) && Number.isFinite(from.lon)
+              ...(hasCoordinates(from.lat, from.lon)
                 ? { fromLat: from.lat, fromLon: from.lon }
                 : {}),
-              ...(Number.isFinite(to.lat) && Number.isFinite(to.lon)
-                ? { toLat: to.lat, toLon: to.lon }
-                : {}),
+              ...(hasCoordinates(to.lat, to.lon) ? { toLat: to.lat, toLon: to.lon } : {}),
               departure: (before ? at : first.from.scheduled!).toISOString(),
               extra,
             },

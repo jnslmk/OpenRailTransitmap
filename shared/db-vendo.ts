@@ -13,9 +13,9 @@
 import { randomUUID } from 'node:crypto';
 import { Agent, request as httpsRequest } from 'node:https';
 
-export const DB_BASE = 'https://app.services-bahn.de/mob';
-export const DB_USER_AGENT = 'DBNavigator/24.10.0';
-export const DB_TLS_GROUPS = 'P-256:P-384:X25519';
+const DB_BASE = 'https://app.services-bahn.de/mob';
+const DB_USER_AGENT = 'DBNavigator/24.10.0';
+const DB_TLS_GROUPS = 'P-256:P-384:X25519';
 
 export function createDbAgent(): Agent {
   return new Agent({

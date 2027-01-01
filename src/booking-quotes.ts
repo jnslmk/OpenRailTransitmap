@@ -1,4 +1,8 @@
-import { bookingRailLegs, type BookingAlternative } from './booking-alternatives.ts';
+import {
+  bookingRailLegs,
+  hasCoordinates,
+  type BookingAlternative,
+} from './booking-alternatives.ts';
 import type { Itinerary } from './routing.ts';
 
 const PROFILE = 'db/one-way/adult-27-64/second/no-discounts/no-extras/EUR';
@@ -28,12 +32,6 @@ export interface BookingQuoteStation {
   lon?: number;
 }
 
-const hasCoordinates = (lat: unknown, lon: unknown): lat is number =>
-  typeof lat === 'number' &&
-  Number.isFinite(lat) &&
-  typeof lon === 'number' &&
-  Number.isFinite(lon);
-
 function addStation(
   stations: Record<string, BookingQuoteStation>,
   id: string | null | undefined,
@@ -42,10 +40,11 @@ function addStation(
   lon?: number,
 ) {
   if (!id || !name || stations[id]) return;
-  stations[id] = {
-    name,
-    ...(hasCoordinates(lat, lon) ? { lat, lon } : {}),
-  };
+  const point =
+    typeof lat === 'number' && typeof lon === 'number' && hasCoordinates(lat, lon)
+      ? { lat, lon }
+      : undefined;
+  stations[id] = { name, ...point };
 }
 
 export interface BookingPrices {

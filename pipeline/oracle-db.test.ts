@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { request as httpsRequest, type Agent } from 'node:https';
 import { createServer } from 'node:net';
+import { createDbAgent } from '../shared/db-vendo.ts';
 import {
   compareConnections,
   connectionDominates,
   connectionMatches,
-  createDbAgent,
   deduplicateConnections,
   diagnoseWalkAndTransfers,
   filterConnectionsFromQueryTime,

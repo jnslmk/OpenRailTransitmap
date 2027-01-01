@@ -159,8 +159,6 @@ export const GERMANY_ROUTES: RouteSpec[] = [
 const TRANSITOUS_USER_AGENT =
   'EverylineMaps-Oracle/0.1 (+https://github.com/jnslmk/OpenRailTransitmap)';
 
-export { createDbAgent, closeDbTransport } from '../shared/db-vendo.ts';
-
 /**
  * Transitous rejects Node's default `User-Agent: node` with HTTP 403, whereas
  * browsers send their own UA automatically. Wrap `fetch` in CLI runs so
