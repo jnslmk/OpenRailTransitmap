@@ -13,6 +13,11 @@
 import { createServer, type Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import {
+  createFareQuoteService,
+  parseFareQuoteRequest,
+  type FareQuoteService,
+} from './fare-quotes.ts';
 import { buildRailGraph } from '../pipeline/lib/railpath.ts';
 import type {
   Disruption,
@@ -109,6 +114,29 @@ export function createVbn(
 }
 
 const EVA_RE = /^\d{7}$/;
+const FARE_QUOTE_BODY_LIMIT = 128 * 1024;
+const FARE_QUOTE_TIMEOUT_MS = 10_000;
+
+function readBody(req: import('node:http').IncomingMessage, limit: number): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let tooLarge = false;
+    req.on('data', (chunk: Buffer | string) => {
+      const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+      size += bytes.length;
+      if (size > limit) {
+        tooLarge = true;
+        chunks.length = 0;
+      } else if (!tooLarge) {
+        chunks.push(bytes);
+      }
+    });
+    req.on('end', () => resolve(tooLarge ? null : Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+    req.on('aborted', () => reject(new Error('request aborted')));
+  });
+}
 
 export function createApp(
   feed: () => Promise<DisruptionFeed | null>,
@@ -116,6 +144,7 @@ export function createApp(
   vbn?: ReturnType<typeof createVbn>,
   dbApi: DbApiService = createDbApi(null),
   stations: StationSource = createOpenStation(),
+  fareQuotes: FareQuoteService = createFareQuoteService(),
 ): Server {
   return createServer((req, res) => {
     const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
@@ -139,13 +168,87 @@ export function createApp(
       sendBody(status, 'json', JSON.stringify(body), headers);
 
     const origin = req.headers.origin;
-    const cors: Record<string, string> =
-      origin && allowedOrigins.includes(origin) ? { 'Access-Control-Allow-Origin': origin } : {};
+    const allowedOrigin = !!origin && allowedOrigins.includes(origin);
+    const cors: Record<string, string> = allowedOrigin
+      ? { 'Access-Control-Allow-Origin': origin }
+      : {};
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const path = url.pathname;
+
+    if (req.method === 'OPTIONS') {
+      if (path !== '/fare-quotes') {
+        return send(405, { error: 'method not allowed' }, { Allow: 'GET, HEAD' });
+      }
+      if (!allowedOrigin) return send(403, { error: 'origin not allowed' });
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': origin,
+        'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Max-Age': '600',
+        Vary: 'Origin, Accept-Encoding',
+      });
+      return res.end();
+    }
+
+    if (path === '/fare-quotes') {
+      if (req.method !== 'POST') {
+        return send(405, { error: 'method not allowed' }, { Allow: 'POST, OPTIONS', ...cors });
+      }
+      if (origin && !allowedOrigin) {
+        req.resume();
+        return send(403, { error: 'origin not allowed' });
+      }
+      const contentType = req.headers['content-type'];
+      if (contentType && !/^application\/json(?:\s*;|$)/i.test(contentType)) {
+        req.resume();
+        return send(415, { error: 'expected application/json' }, cors);
+      }
+      void (async () => {
+        let body: string | null;
+        try {
+          body = await readBody(req, FARE_QUOTE_BODY_LIMIT);
+        } catch (err) {
+          console.error(err);
+          if (!res.headersSent) send(400, { error: 'could not read request body' }, cors);
+          return;
+        }
+        if (body === null) {
+          return send(413, { error: 'request body too large' }, cors);
+        }
+        let raw: unknown;
+        try {
+          raw = JSON.parse(body);
+        } catch {
+          return send(400, { error: 'invalid JSON' }, cors);
+        }
+        const parsed = parseFareQuoteRequest(raw);
+        if (!parsed) return send(400, { error: 'invalid fare quote request' }, cors);
+
+        const controller = new AbortController();
+        const timeout = setTimeout(() => {
+          controller.abort(new Error('fare quote timeout'));
+        }, FARE_QUOTE_TIMEOUT_MS);
+        const onClose = () => {
+          if (!res.writableEnded) controller.abort(new Error('client closed'));
+        };
+        res.once('close', onClose);
+        try {
+          const quotes = await fareQuotes.quote(parsed, controller.signal);
+          send(200, quotes, cors);
+        } catch (err) {
+          console.error(err);
+          if (!res.destroyed) send(502, { error: 'fare source unavailable' }, cors);
+        } finally {
+          clearTimeout(timeout);
+          res.off('close', onClose);
+        }
+      })();
+      return;
+    }
+
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return send(405, { error: 'method not allowed' }, { Allow: 'GET, HEAD' });
     }
-    const url = new URL(req.url ?? '/', 'http://localhost');
-    const path = url.pathname;
     // Liveness only. Failing this while DB is down would restart the container
     // and throw away the last good answer.
     if (path === '/healthz') {

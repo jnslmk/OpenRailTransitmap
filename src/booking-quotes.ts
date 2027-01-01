@@ -22,6 +22,32 @@ interface Quote extends BookingPrice {
   omissionSource?: string;
 }
 
+export interface BookingQuoteStation {
+  name: string;
+  lat?: number;
+  lon?: number;
+}
+
+const hasCoordinates = (lat: unknown, lon: unknown): lat is number =>
+  typeof lat === 'number' &&
+  Number.isFinite(lat) &&
+  typeof lon === 'number' &&
+  Number.isFinite(lon);
+
+function addStation(
+  stations: Record<string, BookingQuoteStation>,
+  id: string | null | undefined,
+  name: string,
+  lat?: number,
+  lon?: number,
+) {
+  if (!id || !name || stations[id]) return;
+  stations[id] = {
+    name,
+    ...(hasCoordinates(lat, lon) ? { lat, lon } : {}),
+  };
+}
+
 export interface BookingPrices {
   baseline?: BookingPrice;
   alternatives: (BookingPrice | undefined)[];
@@ -115,12 +141,32 @@ export async function fetchBookingPrices(
   if (!ride.length || ride.some((train) => train.calls.some(([id, time]) => !id || !time)))
     return null;
 
+  const stations: Record<string, BookingQuoteStation> = {};
+  for (const leg of legs) {
+    for (const call of [leg.from, ...leg.intermediateStops, leg.to]) {
+      addStation(stations, call.stopId, call.name, call.lat, call.lon);
+    }
+  }
+  for (const option of options) {
+    addStation(stations, option.fromId, option.from, option.fromLat, option.fromLon);
+    addStation(stations, option.toId, option.to, option.toLat, option.toLon);
+    if (option.extra) {
+      addStation(
+        stations,
+        option.extra.viaId,
+        option.extra.via,
+        option.extra.viaLat,
+        option.extra.viaLon,
+      );
+    }
+  }
+
   const response = await fetch(endpoint, {
     method: 'POST',
     credentials: 'omit',
     cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ profile: PROFILE, ride, candidates: options }),
+    body: JSON.stringify({ profile: PROFILE, ride, candidates: options, stations }),
     signal,
   });
   if (!response.ok) return null;

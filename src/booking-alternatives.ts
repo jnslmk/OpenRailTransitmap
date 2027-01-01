@@ -108,6 +108,8 @@ async function adjacent(
               via: anchor.name,
               tripId: event.tripId!,
               viaId: anchor.stopId,
+              viaLat: anchor.lat,
+              viaLon: anchor.lon,
               at: new Date(callTime!).toISOString(),
             },
           ]
@@ -122,12 +124,18 @@ export interface BookingAlternative {
   to: string;
   fromId: string | null;
   toId: string | null;
+  fromLat?: number;
+  fromLon?: number;
+  toLat?: number;
+  toLon?: number;
   departure: string;
   extra?: {
     train: string;
     via: string;
     tripId: string;
     viaId: string | null;
+    viaLat?: number;
+    viaLon?: number;
     at: string;
     before: boolean;
   };
@@ -184,6 +192,12 @@ export async function findBookingAlternatives(itinerary: Itinerary, signal: Abor
               to: to.name,
               fromId: from.stopId,
               toId: to.stopId,
+              ...(Number.isFinite(from.lat) && Number.isFinite(from.lon)
+                ? { fromLat: from.lat, fromLon: from.lon }
+                : {}),
+              ...(Number.isFinite(to.lat) && Number.isFinite(to.lon)
+                ? { toLat: to.lat, toLon: to.lon }
+                : {}),
               departure: (before ? at : first.from.scheduled!).toISOString(),
               extra,
             },

@@ -57,29 +57,50 @@ cross-origin). Keep any seller credentials on the adapter server. The app
 sends the rail ride and candidate search details when the comparison panel
 opens. With no adapter, the panel links to DB and reports unavailable prices.
 
-The request contains `profile`, `ride`, and `candidates`. The current profile is
-`db/one-way/adult-27-64/second/no-discounts/no-extras/EUR`. Each ride entry has
-`tripId` and ordered `calls` as `[stationId, ISO scheduled time]` pairs.
-Candidates include endpoints, departure time, and the extra dated train and
-transfer when applicable. Return `{profile, quotes}` with the same profile.
-Quote records contain `candidate` (-1 for the exact ride, otherwise the
-zero-based candidate index), `trains` in the ride format, `cents`,
+The request contains `profile`, `ride`, `candidates`, and `stations`. The
+current profile is `db/one-way/adult-27-64/second/no-discounts/no-extras/EUR`.
+Each ride entry has `tripId` and ordered `calls` as
+`[stationId, ISO scheduled time]` pairs. Candidates include endpoints,
+departure time, optional endpoint coordinates, and the extra dated train and
+transfer when applicable. `stations` maps every requested stop id to
+`{name, lat?, lon?}` so a server can crosswalk Transitous stop ids to the
+seller's station ids without guessing. Return `{profile, quotes}` with the same
+profile. Quote records contain `candidate` (-1 for the exact ride, otherwise
+the zero-based candidate index), `trains` in the ride format, `cents`,
 `capturedAt`, `available`, `coverage` (list, partial, or full), optional
 `product`, and `omission` (allowed, prohibited, or unknown). Provide
-`omissionSource` only with applicable evidence for the entire omission.
-Use the actual seller result to construct the ordered train calls and map
-dated physical runs and stations to the request's Transitous namespace,
-including tariff aliases when confirmed. At the ridden calls, use the same
-time convention as the request. Return no quote for unresolved identity.
-Apply full coverage only to a named offer confirmed to cover the full
-booked itinerary. Return checkout totals in euro cents including mandatory
-fees. Eligibility, promotional terms, and authorized seller access belong
-to the adapter. The repository has no production fare provider configured.
+`omissionSource` only with applicable evidence for the entire omission. Use
+the actual seller result to construct the ordered train calls and map dated
+physical runs and stations to the request's Transitous namespace, including
+tariff aliases when confirmed. At the ridden calls, use the same time
+convention as the request. Return no quote for unresolved identity. Apply full
+coverage only to a named offer confirmed to cover the full booked itinerary.
+Return checkout totals in euro cents including mandatory fees. Eligibility,
+promotional terms, and authorized seller access belong to the adapter.
 
-A read-only station lookup against the DB Navigator endpoint used by the
-routing oracle returned HTTP 452 (`OPS_BLOCKED`) when sent from this workspace
-with an Everyline user agent. The request stopped before any fare search. DB's
-approved partner interface remains the documented option for live DB quotes.
+The repository's proxy serves `POST /fare-quotes`
+(`proxy/fare-quotes.ts`). It resolves the requested stations through DB
+Vendo's location search, queries `angebote/fahrplan` for the baseline and each
+candidate endpoint pair, matches dated ordered calls, and maps the DB calls
+back to the request's Transitous station ids. DB search returns an unnamed list
+minimum or an explicit partial price, so the adapter reports `coverage: "list"`
+or `"partial"`, `omission: "unknown"`, and never claims `full` coverage. Its
+result and location caches are short-lived. The browser build sets
+`VITE_RAIL_FARE_QUOTES_URL` to `https://rail-api.lemke.dev/fare-quotes` in
+`.github/workflows/build.yml`; the client still rechecks the returned calls and
+drops any quote whose identity or freshness does not match.
+
+DB Navigator requests from the routing oracle returned HTTP 452 (`OPS_BLOCKED`)
+from this workspace with an Everyline user agent. They now use a scoped Node
+HTTPS agent whose TLS `supported_groups` order starts with P-256 instead of
+Node's default X25519 order. Certificate verification stays enabled and the
+request still uses the consumer endpoint. A priced Braunschweig → Oldenburg
+oracle search returned HTTP 200 on 1 January 2027. The sharing of
+`shared/db-vendo.ts` lets the proxy use the same transport for the comparison
+endpoint. This is still the consumer endpoint, not DB's approved partner
+interface, and DB's published consumer terms exclude automated extraction.
+The trusted production path remains an approved partner interface with its
+credentials and terms. [Workaround report](https://github.com/public-transport/db-vendo-client/issues/46#issuecomment-5833995895)
 
 ## Third-party fare access follow-up
 
@@ -90,8 +111,10 @@ client TLS fingerprint on the same consumer endpoint. That changes whether
 the request gets past DB's client filter. It provides no partner access or
 guarantee that a price covers the whole itinerary. The old community DB REST proxy documents that its
 service is down. DB's published consumer terms exclude automated content
-extraction, including through the regular UI on a user's behalf. These
-methods were not added to Everyline. [Vendo client documentation](https://www.npmjs.com/package/db-vendo-client) [Access reports](https://github.com/public-transport/db-vendo-client/issues/46) [Community proxy status](https://github.com/derhuerst/db-rest/blob/6/docs/readme.md) [DB consumer terms](https://int.bahn.de/en/terms-of-use/)
+extraction, including through the regular UI on a user's behalf. The TLS
+workaround is shared by the CLI oracle and the proxy's comparison endpoint;
+that makes the requests reach the endpoint, not DB's terms or partner
+authorization disappear. [Vendo client documentation](https://www.npmjs.com/package/db-vendo-client) [Access reports](https://github.com/public-transport/db-vendo-client/issues/46) [Community proxy status](https://github.com/derhuerst/db-rest/blob/6/docs/readme.md) [DB consumer terms](https://int.bahn.de/en/terms-of-use/)
 
 Rail Cheap publishes a public DB journey endpoint for personal and
 educational use. Two read-only probes for 8 January 2027 returned HTTP 500

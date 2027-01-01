@@ -61,6 +61,10 @@ test('longer DB searches use the selected run and retain a distinct onward train
     ],
   );
   assert.equal(options[3].extra?.via, 'Transfer');
+  assert.equal(options[2].toLat, 52.4);
+  assert.equal(options[2].toLon, 9.7);
+  assert.equal(options[3].extra?.viaLat, 52.4);
+  assert.equal(options[3].extra?.viaLon, 9.7);
   const departure = (url: string) => new URLSearchParams(new URL(url).hash.slice(1)).get('hd');
   assert.equal(departure(options[0].url), '2026-11-18T18:02:00');
   assert.equal(departure(options[3].url), '2026-11-18T18:20:00');
