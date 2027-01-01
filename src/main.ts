@@ -192,12 +192,7 @@ import {
   normalizeOperatorName,
   drawsEveryOperator,
 } from './operators.ts';
-import {
-  buildSmoothTaperCurve,
-  mergeTaperPieces,
-  taperOffsetAtZoom,
-  type LngLat,
-} from './tapers.ts';
+import { drawTaper, mergeTaperPieces, type TaperPath, type LngLat } from './tapers.ts';
 import { zoomTapers, zoomGeometry, type ZoomGeometry } from './zoom-tapers.ts';
 import { renderTimetable } from './timetable-view.ts';
 import './styles.css';
@@ -2569,57 +2564,11 @@ async function main() {
 
   // Reproject decoded paths while zooming so their ends follow the route
   // offsets. Read newly visible paths when the zoom outgrows this coverage.
-  type TaperPath = {
-    coords: LngLat[];
-    anchorA: LngLat | undefined;
-    anchorB: LngLat | undefined;
-    properties: Record<string, unknown>;
-    offsets: [number, number, number, number];
-  };
   let taperPaths: TaperPath[] = [];
   let densePreview: { features: Curve[]; geometry: ZoomGeometry } | undefined;
   let taperWrite: Promise<void> | undefined;
   let lastZoomUpdate = -Infinity;
   let lastZoomWork = 0;
-
-  function drawTaper(
-    { coords, anchorA, anchorB, properties, offsets }: TaperPath,
-    zoom: number,
-  ): Curve[] {
-    const mode = properties.mode as Mode;
-    if (MODE_SPECS[mode] && zoom < MODE_SPECS[mode].minzoom) return [];
-    const draw = (up: number, down: number, frame: 'compact' | 'expanded' | 'both'): Curve[] => {
-      const smooth = buildSmoothTaperCurve(coords, up, down, zoom, anchorA, anchorB);
-      if (smooth.length < 2) return [];
-      return [
-        {
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates: smooth },
-          properties: { ...properties, frame, taperId: `${String(properties.taperId)}:${frame}` },
-        },
-      ];
-    };
-    const [expandedUp, expandedDown, compactUp, compactDown] = offsets;
-    const drawFrame = (
-      frame: 'compact' | 'expanded',
-      layer: 'compact' | 'expanded' | 'both' = frame,
-    ) =>
-      draw(
-        taperOffsetAtZoom(compactUp, expandedUp, zoom, frame),
-        taperOffsetAtZoom(compactDown, expandedDown, zoom, frame),
-        layer,
-      );
-    if (compactUp === expandedUp && compactDown === expandedDown) {
-      return drawFrame('compact', 'both');
-    }
-    // Keep both frames near the crossover. MapLibre swaps the parent layers
-    // immediately on zoom, before the next GeoJSON worker update can land.
-    const prewarm = zoom >= LD_COLLAPSE_END - 1 && zoom <= LD_COLLAPSE_END + 1;
-    return [
-      ...(zoom < LD_COLLAPSE_END || prewarm ? drawFrame('compact') : []),
-      ...(zoom >= LD_COLLAPSE_END || prewarm ? drawFrame('expanded') : []),
-    ];
-  }
 
   // The buffered projection assumes a flat, north-up view and the same
   // set of mode layers. Use the existing exact path outside those bounds.
