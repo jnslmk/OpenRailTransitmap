@@ -6,6 +6,8 @@ Research date: 2026-12-18
 
 Start with an opt-in overlay of **estimated positions** for regional rail, S-Bahn and long-distance rail in a small viewport. Transitous supplies stop-to-stop shapes and times. The browser can animate along those shapes between refreshes. Long-distance estimates need a lower-precision display when the timing points are far apart. Add **reported positions** where a provider publishes fresh coordinates and the trip can be identified. Germany-wide coordinate coverage is unverified. [MOTIS map trips API](https://github.com/motis-project/motis/blob/v2.11.4/openapi.yaml#L3044-L3139), [GTFS Realtime reference](https://gtfs.org/documentation/realtime/reference/#vehicleposition)
 
+The 30 December 2026 investigation confirmed that bahn.de returns reported coordinates for individual trains. Browser access from Everyline was blocked by CORS, and DB rejected a request with the same fresh train ID from the VPS host. Access from inside the proxy container remains unverified. [DB train-position investigation](research/bahnvorhersage-train-positions.md#access-from-everyline)
+
 ## Evidence
 
 | Position source | What the map can show | Evidence |
@@ -66,7 +68,7 @@ Report the VBN overlap to the Transitous maintainers before adding another sourc
 
 ## RIS::Maps journey positions
 
-**Decision (2026-12-30).** Keep the Transitous estimator as the position source. DB describes a partner maps API and says its passenger train map uses GPS where available. The access plan, public display and caching terms, and coordinate provenance for the specific RIS::Maps v2 routes remain unverified. DB advertises the public Verkehrslage map as a passenger feature. Its availability does not establish reuse rights for its backing feed. [DB maps services](https://mobilitaetgestalten.deutschebahn.com/portfolio/reisendeninteraktion/reisendeninformation/karten-services), [DB train position FAQ](https://www.bahn.de/faq/echtzeit-position-zug), [Earlier access probes](research/bahn-apis.md#train-positions)
+**Decision (2026-12-30).** Keep the Transitous estimator as the position source. DB describes a partner maps API and says its passenger train map uses GPS where available. The access plan and coordinate provenance for the specific RIS::Maps v2 routes remain unverified. DB advertises the public Verkehrslage map as a passenger feature. [DB maps services](https://mobilitaetgestalten.deutschebahn.com/portfolio/reisendeninteraktion/reisendeninformation/karten-services), [DB train position FAQ](https://www.bahn.de/faq/echtzeit-position-zug), [Earlier access probes](research/bahn-apis.md#train-positions)
 
 | Probe on 2026-12-30 | Result |
 | --- | --- |
