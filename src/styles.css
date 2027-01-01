@@ -970,6 +970,9 @@ h2 {
 .results .line-heading {
   margin: 4px 0 2px;
 }
+.line-matches .line-row {
+  padding-inline: 2px;
+}
 .results .muted {
   line-height: 1.4;
 }
@@ -1020,19 +1023,18 @@ h2 {
 }
 .search-go {
   flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 32px;
   min-height: 32px;
-  padding: 4px 10px;
-  border: 1px solid var(--grey);
+  padding: 0;
+  border: 0;
   border-radius: 4px;
-  background: var(--panel);
+  background: none;
   color: var(--accent);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
   cursor: pointer;
 }
 .search-go:hover {
-  border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 6%, var(--panel));
 }
 .search-go:focus-visible {
@@ -2877,25 +2879,6 @@ body.chrome-hidden .rail-resizer {
   .map-search > .results {
     max-height: calc(var(--app-height, 100dvh) - var(--map-bar-h) - 26px);
   }
-}
-.open-plan {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 100%;
-  padding: 0 10px;
-  border: none;
-  border-radius: 5px;
-  background: #edf4fc;
-  color: var(--accent);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.open-plan:hover {
-  background: var(--accent);
-  color: white;
 }
 @media (pointer: coarse) {
   :root {

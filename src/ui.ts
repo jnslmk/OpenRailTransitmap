@@ -23,7 +23,7 @@ import {
   type PunctualityFile,
   type StationScore,
 } from './punctuality.ts';
-import type { ChromeMode, Evidence, Tab, ViewState } from './state.ts';
+import type { ChromeMode, Evidence, ViewState } from './state.ts';
 import {
   SHEET_COLLAPSE_BELOW,
   SHEET_DRAG_SLOP,
@@ -103,7 +103,7 @@ export interface ChromeOptions {
   loadSearchStations: () => Promise<void>;
   searchStations: (q: string) => StationRecord[] | null;
   nationwideStations: () => boolean;
-  onTab: (tab: Tab) => void;
+  onExplore: () => void;
   plannerHost: PlannerHost;
 }
 
@@ -1151,7 +1151,6 @@ let searchInputEl: HTMLInputElement | null = null;
 let searchResultsEl: HTMLElement | null = null;
 let suppressSearchReopen = false;
 let planRoot: HTMLElement | null = null;
-let planButton: HTMLButtonElement;
 let planBackButton: HTMLButtonElement;
 let filterSummaryEl: HTMLElement | null = null;
 let linesDisclosure: HTMLDetailsElement | null = null;
@@ -1192,6 +1191,7 @@ function buildSidebar() {
   const input = el('input', 'search');
   searchInputEl = input;
   input.type = 'search';
+  input.enterKeyHint = 'go';
   input.placeholder = s.search;
   input.setAttribute('aria-label', s.search);
   const results = el('div', 'results');
@@ -1202,56 +1202,42 @@ function buildSidebar() {
   results.hidden = true;
   input.setAttribute('aria-controls', results.id);
   input.setAttribute('aria-expanded', 'false');
-  planButton = el('button', 'open-plan', s.tabPlan);
-  planButton.type = 'button';
-  planButton.title = s.sheetPlan;
-  planButton.setAttribute('aria-controls', 'panel-plan');
-  planButton.prepend(icon('navigation', 17));
-  searchBox.append(input, planButton, results);
+  searchBox.append(input, results);
 
-  function enterPlan() {
-    closeSearchResults();
-    if (opts.state.tab !== 'plan') opts.onTab('plan');
-    if (opts.state.chrome === 'peek' || opts.state.chrome === 'hidden') opts.onSheetMode('full');
-    const coarse = window.matchMedia('(pointer: coarse)').matches;
-    const fields = planRoot?.querySelectorAll<HTMLInputElement>('.plan-field input');
-    const bothSet = Boolean(opts.state.plan.from && opts.state.plan.to);
-    if (fields?.length && !(coarse && bothSet)) {
-      const next = !fields[0].value.trim()
-        ? fields[0]
-        : fields[1] && !fields[1].value.trim()
-          ? fields[1]
-          : fields[0];
-      if (next.getClientRects().length) {
-        next.focus({ preventScroll: true });
-        return;
-      }
-    }
-    if (planBackButton.getClientRects().length) {
-      planBackButton.focus({ preventScroll: true });
-    } else {
-      focusWorkspace();
-    }
-  }
   function leavePlan(event: MouseEvent) {
-    if (opts.state.tab !== 'explore') opts.onTab('explore');
+    if (opts.state.tab !== 'explore') opts.onExplore();
     const touchTap = event.detail !== 0 && window.matchMedia('(pointer: coarse)').matches;
-    const target = touchTap ? planButton : (searchInputEl ?? planButton);
-    if (target && focusableInViewport(target)) {
+    if (!touchTap && focusableInViewport(input)) {
       suppressSearchReopen = true;
-      target.focus({ preventScroll: true });
+      input.focus({ preventScroll: true });
       suppressSearchReopen = false;
     } else {
       focusWorkspace();
     }
   }
-  planButton.onclick = () => enterPlan();
-
   let timer: number | undefined;
+  let submitPending = false;
+  let placesLoading = false;
+  const submitSearch = () => {
+    // A matching service ref can lead in the dropdown and still opens the line.
+    const line = results.querySelector<HTMLButtonElement>('.line-matches:first-child .line-row');
+    if (!line && results.querySelector('.station-matches[data-loading]')) return;
+    const directions = results.querySelector<HTMLButtonElement>('.search-go');
+    if (!line && !directions && placesLoading) return;
+    submitPending = false;
+    const target = line ?? directions ?? results.querySelector<HTMLButtonElement>('.line-row');
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.click();
+    }
+  };
   const searchNow = () => {
     window.clearTimeout(timer);
     timer = undefined;
-    runSearch(input.value, results);
+    runSearch(input.value, results, (loading) => {
+      placesLoading = loading;
+      if (submitPending && !results.hidden && document.activeElement === input) submitSearch();
+    });
     openSearchResults();
   };
   const maybeReopenSearch = () => {
@@ -1265,6 +1251,7 @@ function buildSidebar() {
   };
   input.onclick = () => maybeReopenSearch();
   input.oninput = () => {
+    submitPending = false;
     window.clearTimeout(timer);
     cancelPlaceSearch();
     refreshSearch = () => {};
@@ -1275,10 +1262,12 @@ function buildSidebar() {
   };
   document.addEventListener('pointerdown', (event) => {
     if (!results.hidden && event.target instanceof Node && !searchBox.contains(event.target)) {
+      submitPending = false;
       closeSearchResults();
     }
   });
   searchBox.addEventListener('focusout', (event) => {
+    if (event.target === input) submitPending = false;
     if (
       !results.hidden &&
       event.relatedTarget instanceof Node &&
@@ -1297,6 +1286,7 @@ function buildSidebar() {
     if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === 'Escape' && !results.hidden) {
       event.preventDefault();
+      submitPending = false;
       closeSearchResults();
       suppressSearchReopen = true;
       input.focus({ preventScroll: true });
@@ -1311,6 +1301,12 @@ function buildSidebar() {
       if (results.childElementCount > 0) openSearchResults();
       else searchNow();
     }
+    if (enter && !results.hidden) {
+      event.preventDefault();
+      submitPending = true;
+      submitSearch();
+      return;
+    }
     if (
       event.target === input &&
       results.firstElementChild?.matches('.station-matches[data-loading]')
@@ -1318,21 +1314,7 @@ function buildSidebar() {
       event.preventDefault();
       return;
     }
-    if (enter) {
-      const first = results.querySelector<HTMLElement>('.line-row');
-      if (first) {
-        event.preventDefault();
-        const go = first
-          .closest('.search-result-row')
-          ?.querySelector<HTMLButtonElement>('.search-go');
-        if (go) go.click();
-        else {
-          first.focus();
-          first.click();
-        }
-      }
-      return;
-    }
+    if (!direction) return;
     const rows = [...results.querySelectorAll<HTMLElement>('.line-row, summary')].filter(
       (row) => row.getClientRects().length > 0,
     );
@@ -2013,16 +1995,22 @@ function sameSearchSpot(
 function searchResultRow(main: HTMLButtonElement, place: Place, stopKey?: string): HTMLElement {
   const s = t();
   const wrap = el('div', 'search-result-row');
-  const go = el('button', 'search-go', s.searchGo);
+  const go = el('button', 'search-go');
   go.type = 'button';
   if (stopKey) go.dataset.stopGo = stopKey;
-  go.setAttribute('aria-label', s.searchGoTo(place.name));
+  go.title = s.searchGoTo(place.name);
+  go.setAttribute('aria-label', go.title);
+  go.append(icon('route', 18));
   go.onclick = () => opts.onDirectionsTo(place);
   wrap.append(main, go);
   return wrap;
 }
 
-function runSearch(query: string, container: HTMLElement) {
+function runSearch(
+  query: string,
+  container: HTMLElement,
+  onUpdate: (placesLoading: boolean) => void,
+) {
   cancelPlaceSearch();
   const q = query.trim();
   if (q.length < 2) return;
@@ -2165,6 +2153,7 @@ function runSearch(query: string, container: HTMLElement) {
       desired.every((node, i) => container.children[i] === node);
     if (!alreadyOrdered) container.replaceChildren(...desired);
     focused?.focus({ preventScroll: true });
+    onUpdate(geocoded === null && !geocodeFailed);
   };
   refreshSearch = refresh;
   refresh();

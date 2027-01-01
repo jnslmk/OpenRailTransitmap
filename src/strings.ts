@@ -128,7 +128,6 @@ const STRINGS = {
   placesHeading: 'Places',
   searchingPlaces: 'Searching places…',
   placesUnavailable: 'Place search unavailable',
-  searchGo: 'Go',
   searchGoTo: (name: string) => `Directions to ${name}`,
   stationsNearby: 'Stations in loaded map tiles',
   stationsNationwide: 'Stations nationwide',
@@ -501,7 +500,6 @@ const STRINGS = {
   buildStamp: (commit: string, when: string) =>
     when ? `Build ${commit}, ${when}` : `Build ${commit}`,
 
-  tabPlan: 'Plan',
   planBack: 'Explore map',
   planFrom: 'From',
   planTo: 'To',

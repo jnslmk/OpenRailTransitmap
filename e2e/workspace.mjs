@@ -137,6 +137,13 @@ const chrome = (page) =>
 
 const uiParam = (page) => page.evaluate(() => new URLSearchParams(location.search).get('ui'));
 
+async function planToBerlin(page) {
+  const search = page.locator('.map-search input.search');
+  await search.fill('Berlin Hbf');
+  await search.press('Enter');
+  await page.locator('#panel-plan').waitFor({ timeout: 15000 });
+}
+
 /**
  * The text of the collapsed filter summary - the one line a reader has without
  * opening anything, and where the active restrictions have to be stated.
@@ -529,7 +536,7 @@ async function run(page) {
       await page.click('.plan-back');
       check(!(await shown(page, '#sidebar')), 'Back closes the planner sidebar');
       check(await shown(page, '.map-search'), 'Back restores the floating search bar');
-      await page.click('.open-plan');
+      await planToBerlin(page);
       check(!(await shown(page, '.map-search')), 'Plan hides the floating search bar again');
       eq(await from.inputValue(), 'Hannover Hbf', 'Plan restores the draft');
     });
@@ -746,7 +753,7 @@ async function run(page) {
   });
 
   await testCase(
-    'Explore finds Berlin Hbf and opens the first result from the keyboard',
+    'Explore plans to Berlin Hbf from search and opens the focused station from the keyboard',
     async () => {
       const stationIndex = '**/stations-search.json';
       let release;
@@ -771,6 +778,15 @@ async function run(page) {
         );
         check(!(await shown(page, '#detail')), 'Enter cannot open a line while stations load');
         release();
+        await page.locator('#panel-plan').waitFor({ timeout: 15000 });
+        check(
+          (await page.locator('.plan-field input[name="to"]').inputValue()).includes(
+            'Berlin Hauptbahnhof',
+          ),
+          'Enter opens the planner with the first station as the destination',
+        );
+        await page.click('.plan-back');
+        await search.click();
         const station = page.locator('.station-matches button[data-stop]').first();
         await station.waitFor({ timeout: 15000 });
         check(
@@ -1329,7 +1345,7 @@ async function run(page) {
       eq(topBar.sTop, topBar.lTop, 'legend icon aligns at the top with the search bar');
       eq(topBar.sBottom, topBar.lBottom, 'legend icon aligns at the bottom with the search bar');
 
-      await page.click('.open-plan');
+      await planToBerlin(page);
       await page.waitForTimeout(250);
       c = await chrome(page);
       check(c.controls && c.sidebar, 'Plan opens the phone sheet with its drag handle');
@@ -1480,7 +1496,7 @@ async function run(page) {
     if (await lines.isVisible()) await lines.click();
     await page.locator('#detail .pop-lines [data-line]').first().click();
     await page.waitForSelector('#detail .pop-actions', { state: 'hidden' });
-    await page.click('.open-plan');
+    await planToBerlin(page);
     check(await shown(page, '#sidebar .plan-form'), 'Plan shows the form');
     check(!(await shown(page, '#detail')), 'the previous station stays closed');
   });

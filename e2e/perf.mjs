@@ -2059,14 +2059,15 @@ async function scenarioInteractions(profileName, base, { runs }) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
   });
 
-  // 8. tab switch explore <-> plan
+  // 8. open directions from search and return to Explore
   await guard('8. tab switch explore <-> plan', async () => {
     const s = [];
     for (let i = 0; i < reps; i++) {
+      await preparePlannerSearch(page);
       s.push(
         await act(
           h,
-          () => click('.open-plan'),
+          () => click('.station-matches .search-go'),
           () => !document.getElementById('panel-plan').hidden,
           { map: true },
         ),
@@ -2144,7 +2145,8 @@ async function scenarioInteractions(profileName, base, { runs }) {
     // Sheet handle: tap (peek <-> full) and swipe up/down (full <-> expanded), re-measuring the handle each time
     // because the sheet moves under the finger.
     await guard('12. sheet handle', async () => {
-      await click('.open-plan');
+      await preparePlannerSearch(page);
+      await click('.station-matches .search-go');
       await sleep(250);
       const s = [];
       const handleXY = async () => {
@@ -2186,9 +2188,17 @@ async function scenarioInteractions(profileName, base, { runs }) {
   await h.context.close();
 }
 
+async function preparePlannerSearch(page) {
+  const search = page.locator('.map-search input.search');
+  await search.fill('Hannover Hbf');
+  await search.click();
+  await page.locator('.station-matches .search-go').first().waitFor();
+}
+
 async function scenarioPlanner(h, profileName, th, reps, click) {
   const { page } = h;
-  await click('.open-plan');
+  await preparePlannerSearch(page);
+  await click('.station-matches .search-go');
   await sleep(300);
   const S = (name, samples) => summarizeActs(name, profileName, samples, th);
   const from = '.plan-field input[name="from"]';
@@ -2207,6 +2217,7 @@ async function scenarioPlanner(h, profileName, th, reps, click) {
   };
   for (let i = 0; i < reps; i++) {
     await showForm();
+    await page.fill(to, '');
     // type an endpoint -> suggestions
     await page.fill(from, '');
     await page.focus(from);
@@ -2233,7 +2244,6 @@ async function scenarioPlanner(h, profileName, th, reps, click) {
           'false',
       ),
     );
-    await page.fill(to, '');
     await page.focus(to);
     await page.keyboard.type('Han', { delay: 25 });
     await page.waitForSelector(`#plan-to-suggestions ${sug}`, { timeout: 5000 }).catch(() => {});
