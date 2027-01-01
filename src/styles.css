@@ -5936,37 +5936,13 @@ details.filter-disclosure > summary:focus-visible,
 }
 
 /* The map corner keeps only what is used on the move: zoom on a desktop, the
-   location button everywhere, and the compass while the map is turned. Full
-   screen, and on a phone zoom (pinching does it), sit under Map layers.
-   Map-only view folds the legend away too, so there the buttons stay. */
-body:not(.chrome-hidden)
-  :is(
-    .maplibregl-ctrl-group:has(.maplibregl-ctrl-fullscreen, .maplibregl-ctrl-shrink),
-    #map:not(.map-turned) .maplibregl-ctrl-compass
-  ) {
+   location button everywhere, and the compass while the map is turned. Phone
+   zoom buttons sit under Map layers. Map-only view keeps the corner controls. */
+body:not(.chrome-hidden) #map:not(.map-turned) .maplibregl-ctrl-compass {
   display: none;
 }
 .map-actions {
   display: none;
-}
-/* A browser without full screen leaves nothing but the phone's zoom buttons. */
-.map-actions:has(> :not(.map-zoom)) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-.map-actions button {
-  flex: 1;
-  min-height: 32px;
-}
-.map-actions .map-zoom {
-  display: none;
-}
-@media (pointer: coarse) {
-  .map-actions button {
-    min-height: var(--target-touch);
-  }
 }
 @media (max-width: 820px) and (pointer: coarse) {
   body:not(.chrome-hidden)
@@ -5986,8 +5962,9 @@ body:not(.chrome-hidden)
     gap: 6px;
     margin-bottom: 8px;
   }
-  .map-actions .map-zoom {
-    display: block;
+  .map-actions button {
+    flex: 1;
+    min-height: var(--target-touch);
   }
 }
 
