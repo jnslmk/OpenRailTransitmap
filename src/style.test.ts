@@ -51,6 +51,16 @@ test('the style validates', () => {
   );
 });
 
+test('default compact intercity casings composite like a single band', () => {
+  for (const prefix of ['route', 'taper']) {
+    const compact = evaluate(layer(`${prefix}-longdistance-casing`).paint?.['line-opacity']);
+    const expanded = layer(`${prefix}-longdistance-x-casing`).paint?.['line-opacity'];
+    assert.equal(compact(12, { ldCount: 1 }), 0.85);
+    assert.ok(Math.abs(1 - (1 - Number(compact(12, { ldCount: 8 }))) ** 8 - 0.85) < 1e-12);
+    assert.equal(expanded, 0.85);
+  }
+});
+
 test('selectionOpacity and highlightOpacity lift the selected line', () => {
   const op = evaluate(selectionOpacity('regional|vbb|re1', 1, 0.1));
   assert.equal(op(10, { line: 'regional|vbb|re1' }), 1);

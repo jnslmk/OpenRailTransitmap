@@ -5,6 +5,11 @@ cd "$(dirname "$0")/.."
 data="$(realpath "${1:-public}")"
 overview="$(realpath "${2:?Pass a directory containing the Natural Earth GeoJSON inputs}")"
 assets="$PWD/.codex-tmp/android-assets"
+basemap=""
+if [[ -n "${3:-}" ]]; then
+  basemap="$(realpath "$3")"
+  test -s "$basemap" || { echo "Missing basemap archive $basemap" >&2; exit 1; }
+fi
 
 files=(tiles/rail.pmtiles lines.json stations-search.json stations-details.json places.geojson)
 for file in "${files[@]}"; do
@@ -14,11 +19,13 @@ for layer in admin_0_countries lakes rivers_lake_centerlines; do
   test -s "$overview/$layer.geojson" || { echo "Missing overview layer $layer" >&2; exit 1; }
 done
 node --import tsx pipeline/fonts.ts
-npx --no-install vite build --configLoader runner --config android/vite.config.ts
+EVERYLINE_BUNDLE_BASEMAP=$([[ -n "$basemap" ]] && echo 1 || echo 0) \
+  npx --no-install vite build --configLoader runner --config android/vite.config.ts
 mkdir -p "$assets/tiles" "$assets/overview"
 for file in "${files[@]}"; do
   cp "$data/$file" "$assets/$file"
 done
+if [[ -n "$basemap" ]]; then cp "$basemap" "$assets/tiles/basemap.pmtiles"; fi
 cp -R public/fonts "$assets/fonts"
 cp pipeline/fonts/OFL.txt "$assets/OFL.txt"
 python3 - "$overview" "$assets" <<'PY'

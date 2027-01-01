@@ -46,7 +46,10 @@ class MainActivity : Activity() {
                         Log.w("EverylineOffline", "Blocked a non-bundled request")
                         return emptyResponse(403, "Forbidden")
                     }
-                    if (url.path == "/assets/tiles/rail.pmtiles") return readRailRange(url)
+                    when (url.path) {
+                        "/assets/tiles/rail.pmtiles" -> return readArchiveRange(url, "tiles/rail.pmtiles")
+                        "/assets/tiles/basemap.pmtiles" -> return readArchiveRange(url, "tiles/basemap.pmtiles")
+                    }
                     return loader.shouldInterceptRequest(url) ?: emptyResponse(404, "Not Found")
                 }
 
@@ -75,7 +78,7 @@ class MainActivity : Activity() {
     private fun Uri.isBundled() = scheme == "https" &&
         authority == WebViewAssetLoader.DEFAULT_DOMAIN && path?.startsWith("/assets/") == true
 
-    private fun readRailRange(url: Uri): WebResourceResponse {
+    private fun readArchiveRange(url: Uri, path: String): WebResourceResponse {
         val offset = url.getQueryParameter("offset")?.toLongOrNull()
         val length = url.getQueryParameter("length")?.toIntOrNull()
         if (offset == null || offset < 0 || length == null || length !in 1..MAX_RANGE_BYTES) {
@@ -83,7 +86,7 @@ class MainActivity : Activity() {
         }
         return try {
             // Uncompressed APK asset. Each request owns its file descriptor and bounded buffer.
-            assets.openFd("tiles/rail.pmtiles").use { asset ->
+            assets.openFd(path).use { asset ->
                 if (offset > asset.length - length) {
                     return emptyResponse(416, "Range Not Satisfiable")
                 }
@@ -102,7 +105,7 @@ class MainActivity : Activity() {
                 )
             }
         } catch (_: IOException) {
-            emptyResponse(500, "Bundled archive unavailable")
+            emptyResponse(500, "Bundled map archive unavailable")
         }
     }
 

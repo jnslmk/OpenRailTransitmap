@@ -1,52 +1,71 @@
 import maplibregl, { type StyleSpecification } from 'maplibre-gl';
 import { PMTiles, Protocol, type Source } from 'pmtiles';
+import { LNVG, MODES, isBusMode } from '../../shared/lnvg.ts';
+import { allOperators } from '../../src/operators.ts';
+import { installRailTapers } from '../../src/rail-tapers.ts';
 import type { Registry } from '../../src/registry.ts';
 import { createStationIndexLoader } from '../../src/station-index.ts';
 import { stationSearchKey } from '../../src/station-search.ts';
 import { registerPillImages } from '../../src/stopmarks.ts';
-import { buildStyle } from '../../src/style.ts';
+import { buildStyle, RAIL_MAP_OPTIONS } from '../../src/style.ts';
 import type { StationIndexEntry } from '../../shared/station-index.ts';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
-import { renderRailTapers } from './rail-tapers.ts';
+declare const __BUNDLE_BASEMAP__: boolean;
 
 const base = new URL('./', location.href).href;
-const archive = new URL('tiles/rail.pmtiles', base);
-const source: Source = {
-  getKey: () => archive.href,
-  async getBytes(offset, length, signal) {
-    const url = new URL(archive);
-    url.search = new URLSearchParams({ offset: String(offset), length: String(length) }).toString();
-    const response = await fetch(url, { signal, cache: 'no-store' });
-    if (!response.ok) throw new Error(`Rail archive read failed (${response.status})`);
-    const data = await response.arrayBuffer();
-    if (data.byteLength !== length) throw new Error('Incomplete rail archive read');
-    return { data };
-  },
-};
+function bundledArchive(name: string): PMTiles {
+  const archive = new URL(`tiles/${name}.pmtiles`, base);
+  const source: Source = {
+    getKey: () => archive.href,
+    async getBytes(offset, length, signal) {
+      const url = new URL(archive);
+      url.search = new URLSearchParams({
+        offset: String(offset),
+        length: String(length),
+      }).toString();
+      const response = await fetch(url, { signal, cache: 'no-store' });
+      if (!response.ok) throw new Error(`${name} archive read failed (${response.status})`);
+      const data = await response.arrayBuffer();
+      if (data.byteLength !== length) throw new Error(`Incomplete ${name} archive read`);
+      return { data };
+    },
+  };
+  return new PMTiles(source);
+}
+
 const protocol = new Protocol();
-protocol.add(new PMTiles(source));
+protocol.add(bundledArchive('rail'));
+if (__BUNDLE_BASEMAP__) protocol.add(bundledArchive('basemap'));
 maplibregl.addProtocol('pmtiles', protocol.tile);
 
-const style = buildStyle({ base, hover: false });
-delete style.sources.basemap;
+const style = buildStyle({
+  base,
+  hover: false,
+  basemapUrl: `pmtiles://${base}tiles/basemap.pmtiles`,
+});
+if (!__BUNDLE_BASEMAP__) delete style.sources.basemap;
 delete style.sources.bus;
-style.layers = style.layers.filter(
+const availableLayers = style.layers.filter(
   (layer) =>
-    !('source' in layer && (layer.source === 'basemap' || layer.source === 'bus')) &&
+    !('source' in layer && !style.sources[layer.source]) &&
     !('source-layer' in layer && layer['source-layer'] === 'closures'),
+);
+const availableLayerIds = new Set(availableLayers.map(({ id }) => id));
+style.layers = availableLayers.filter(
+  ({ id }) => !id.startsWith('taper-') || availableLayerIds.has(id.replace('taper-', 'route-')),
 );
 for (const name of ['land', 'lakes', 'rivers']) {
   style.sources[name] = { type: 'geojson', data: `${base}overview/${name}.geojson` };
 }
 const overviewLayers: StyleSpecification['layers'] = [
-  { id: 'land', source: 'land', type: 'fill', paint: { 'fill-color': '#f6f5ef' } },
+  { id: 'land', source: 'land', type: 'fill', paint: { 'fill-color': LNVG.ground } },
   { id: 'borders', source: 'land', type: 'line', paint: { 'line-color': '#c6cec3' } },
-  { id: 'lakes', source: 'lakes', type: 'fill', paint: { 'fill-color': '#c7dee5' } },
-  { id: 'rivers', source: 'rivers', type: 'line', paint: { 'line-color': '#a7cdd8' } },
+  { id: 'lakes', source: 'lakes', type: 'fill', paint: { 'fill-color': '#d5e3ed' } },
+  { id: 'rivers', source: 'rivers', type: 'line', paint: { 'line-color': '#cde0ec' } },
 ];
 const background = style.layers[0];
-if (background.type === 'background') background.paint = { 'background-color': '#c7dee5' };
+if (background.type === 'background') background.paint = { 'background-color': '#d5e3ed' };
 style.layers.splice(1, 0, ...overviewLayers);
 
 function element<T extends HTMLElement>(id: string): T {
@@ -67,8 +86,7 @@ try {
     style,
     center: [9.73, 52.38],
     zoom: 8.5,
-    minZoom: 5,
-    maxZoom: 17,
+    ...RAIL_MAP_OPTIONS,
     maxBounds: [
       [4, 46],
       [17, 56],
@@ -77,10 +95,19 @@ try {
     canvasContextAttributes: { failIfMajorPerformanceCaveat: false },
   });
   registerPillImages(map);
+  const view = {
+    modes: new Set(MODES.filter((mode) => !isBusMode(mode))),
+    operators: allOperators(),
+    selected: null,
+    quiet: 1,
+  };
+  installRailTapers(map, () => view, true);
   map.addControl(
     new maplibregl.AttributionControl({
       compact: false,
-      customAttribution: '© OpenStreetMap contributors (ODbL) · Natural Earth',
+      customAttribution: __BUNDLE_BASEMAP__
+        ? 'OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors (ODbL) · Natural Earth'
+        : '© OpenStreetMap contributors (ODbL) · Natural Earth',
     }),
   );
   map.on('error', (event) => {
@@ -94,22 +121,18 @@ try {
   const taperLayers = style.layers
     .filter((layer) => 'source' in layer && layer.source === 'smooth-tapers')
     .map((layer) => layer.id);
-  let tapersDirty = true;
-  map.on('moveend', () => {
-    tapersDirty = true;
-  });
-  map.on('sourcedata', (event) => {
-    if (event.sourceId === 'rail' && event.sourceDataType === 'content') tapersDirty = true;
-  });
+  const basemapLayers = style.layers
+    .filter((layer) => 'source' in layer && layer.source === 'basemap')
+    .map((layer) => layer.id);
   map.on('movestart', () => {
     delete status.dataset.mapReady;
+    delete status.dataset.junctionsReady;
+    delete status.dataset.basemapReady;
   });
   map.on('idle', () => {
-    if (tapersDirty) {
-      tapersDirty = false;
-      renderRailTapers(map);
-      return;
-    }
+    status.dataset.basemapReady = String(
+      basemapLayers.length > 0 && map.queryRenderedFeatures({ layers: basemapLayers }).length > 0,
+    );
     status.dataset.junctionsReady = String(
       map.queryRenderedFeatures({ layers: taperLayers }).length > 0,
     );

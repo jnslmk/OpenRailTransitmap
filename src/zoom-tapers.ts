@@ -289,6 +289,8 @@ export function zoomTapers(map: RailMap, view: () => View) {
   // white casing bites into both ends of the band and higher modes at crossings.
   map.on('style.load', () => {
     for (const pass of [...MODES, 'focus'] as const) {
+      const before = pass === 'focus' ? 'route-count' : 'route-' + pass;
+      if (!map.getLayer(before)) continue;
       const layer: CustomLayerInterface = {
         id: 'zoom-connectors-' + pass,
         type: 'custom',
@@ -311,7 +313,7 @@ export function zoomTapers(map: RailMap, view: () => View) {
           }
         },
       };
-      map.addLayer(layer, pass === 'focus' ? 'route-count' : 'route-' + pass);
+      map.addLayer(layer, before);
     }
   });
 
@@ -330,8 +332,10 @@ export function zoomTapers(map: RailMap, view: () => View) {
       for (let i = order.length - 1; i >= 0; i--) {
         const id = order[i];
         if (!id.startsWith('taper-')) continue;
+        const route = id.replace('taper-', 'route-');
+        if (!map.getLayer(route)) continue;
         map.moveLayer(id, next ? undefined : order[i + 1]);
-        const width = next ? 0 : map.getPaintProperty(id.replace('taper-', 'route-'), 'line-width');
+        const width = next ? 0 : map.getPaintProperty(route, 'line-width');
         map.setPaintProperty(id, 'line-width', width, { validate: false });
       }
     }

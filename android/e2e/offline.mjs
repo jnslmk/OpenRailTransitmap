@@ -71,6 +71,7 @@ async function connect() {
     const socket = new WebSocket(page.webSocketDebuggerUrl);
     const pending = new Map();
     const external = new Set();
+    const exceptions = [];
     socket.addEventListener('message', ({ data }) => {
       const message = JSON.parse(data);
       if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') {
@@ -78,6 +79,10 @@ async function connect() {
           'WebView:',
           ...message.params.args.map((arg) => arg.description ?? arg.value),
         );
+      }
+      if (message.method === 'Runtime.exceptionThrown') {
+        const details = message.params.exceptionDetails;
+        exceptions.push(details.exception?.description ?? details.text);
       }
       if (message.method === 'Network.requestWillBeSent') {
         const url = message.params.request.url;
@@ -115,6 +120,7 @@ async function connect() {
     return {
       external,
       async evaluate(expression) {
+        assert.equal(exceptions.length, 0, exceptions[0]);
         const result = await send('Runtime.evaluate', {
           expression,
           returnByValue: true,
@@ -202,9 +208,8 @@ try {
   console.log(
     `PASS fresh offline launch and rendered rail (${Math.round(performance.now() - started)} ms wall clock)`,
   );
-  assert.equal(
-    await page.evaluate("document.querySelector('#status').dataset.junctionsReady"),
-    'true',
+  await until('rendered rail junctions', () =>
+    page.evaluate("document.querySelector('#status').dataset.junctionsReady === 'true'"),
   );
   console.log('PASS rendered rail junction connectors');
   screenshot('offline-map');
@@ -253,6 +258,15 @@ try {
   );
   console.log('PASS station selection');
   await waitForMap(page);
+  await until('rendered Hamburg junctions', () =>
+    page.evaluate("document.querySelector('#status').dataset.junctionsReady === 'true'"),
+  );
+  if (process.env.EVERYLINE_EXPECT_BASEMAP === '1') {
+    await until('rendered Hamburg offline basemap', () =>
+      page.evaluate("document.querySelector('#status').dataset.basemapReady === 'true'"),
+    );
+    console.log('PASS rendered Hamburg basemap from bundled archive');
+  }
   screenshot('station-selected');
   assert.deepEqual([...page.external], []);
   assert.deepEqual(
@@ -290,6 +304,30 @@ try {
   );
   screenshot('after-restart');
   console.log('PASS offline process restart and restored selection');
+  if (process.env.EVERYLINE_EXPECT_BASEMAP === '1') {
+    await page.tap('#station-search');
+    await until('Android keyboard', () =>
+      /mInputShown=true/.test(shell('dumpsys', 'input_method')),
+    );
+    // adb's text input handles ASCII; this substring still matches Gänsemarkt.
+    shell('input', 'text', 'nsemarkt');
+    await until('Gänsemarkt station search result', () =>
+      page.evaluate(
+        "document.querySelector('#results button')?.textContent === 'Gänsemarkt (Oper)'",
+      ),
+    );
+    await page.tap('#results button');
+    await until('Gänsemarkt map with junctions and basemap', () =>
+      page.evaluate(`(() => {
+        const { junctionsReady, basemapReady } = document.querySelector('#status').dataset;
+        return junctionsReady === 'true' && basemapReady === 'true' &&
+          document.querySelector('#station-name').textContent === 'Gänsemarkt (Oper)';
+      })()`),
+    );
+    screenshot('gaensemarkt');
+    assert.deepEqual([...page.external], []);
+    console.log('PASS rendered rail and basemap at Gänsemarkt (Oper)');
+  }
   console.log('PASS no external requests observed');
 } finally {
   page.close();
