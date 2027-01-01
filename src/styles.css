@@ -3052,6 +3052,30 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   color: var(--accent);
   border-color: var(--accent);
 }
+.plan-field:has(> .plan-start:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.plan-start {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.plan-start.is-saved,
+.plan-start:hover {
+  color: var(--accent);
+}
+.plan-start:focus-visible {
+  outline: var(--focus-ring);
+}
 @media (pointer: coarse) {
   .plan-swap {
     width: 44px;
@@ -3059,6 +3083,10 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   }
   .plan-field .search {
     min-height: var(--target-touch);
+  }
+  .plan-start {
+    width: var(--target-touch);
+    height: var(--target-touch);
   }
 }
 
@@ -3638,6 +3666,7 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   color: color-mix(in srgb, var(--muted) 75%, var(--ink));
   cursor: default;
 }
+.plan-start-note,
 .plan-submit-note {
   margin: 0;
 }

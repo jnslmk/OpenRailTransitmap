@@ -81,6 +81,7 @@ import {
   recordRecentTrip,
   type RecentTrip,
 } from './recents.ts';
+import { loadSavedStart, saveStartingPoint } from './planner-storage.ts';
 import {
   journeyView,
   resolvePlaceName,
@@ -264,6 +265,7 @@ let bahnCard: BahnCard = 'none';
 let optionsOpen = false;
 let bikeOpen = false;
 let formCollapsed = false;
+let savedStart: Place | null = null;
 let savedJourneys: SavedJourney[] = [];
 /** null = auto (open when no search results are on screen, folded when results show). */
 let savedOpen: boolean | null = null;
@@ -474,7 +476,7 @@ function selectTravelMode(mode: TravelMode): void {
 
 function query(collapse = false): void {
   const s = host.state;
-  if (!s.from || !s.to) {
+  if (!fieldPlace('from') || !s.to) {
     status = 'error';
     statusDetail = t().planNeedBoth;
     statusRetry = true;
@@ -485,19 +487,27 @@ function query(collapse = false): void {
   runPlan(undefined, { collapse });
 }
 
+// Keep the prefill local until a search or explicit selection commits it to the trip.
+function fieldPlace(which: 'from' | 'to'): Place | null {
+  return host.state[which] ?? (which === 'from' && fieldText.from === null ? savedStart : null);
+}
+
 /** What a place field shows: typed text, or else the committed place. */
 const fieldValue = (which: 'from' | 'to') =>
-  (fieldText[which] ?? host.state[which]?.name ?? '').trim();
+  (fieldText[which] ?? fieldPlace(which)?.name ?? '').trim();
 
 /** Whether a field holds a place, or enough text to look one up. */
 function canResolve(which: 'from' | 'to'): boolean {
   const value = fieldValue(which);
-  return value.length >= 2 || (!!value && value === host.state[which]?.name.trim());
+  return value.length >= 2 || (!!value && value === fieldPlace(which)?.name.trim());
 }
 
 /** A field holds text that is not the name of its committed place. */
 const isTyped = (which: 'from' | 'to') =>
-  fieldValue(which) !== (host.state[which]?.name.trim() ?? '');
+  fieldValue(which) !== (fieldPlace(which)?.name.trim() ?? '');
+
+const readyToPlan = () =>
+  !!fieldPlace('from') && !!host.state.to && !isTyped('from') && !isTyped('to');
 
 /**
  * The lookup of typed names, kept apart from `inFlight`: a search already
@@ -582,12 +592,14 @@ function runPlan(
   }: { restore?: boolean; refresh?: boolean; collapse?: boolean } = {},
 ): void {
   const s = host.state;
-  if (!s.from || !s.to) return;
+  const from = fieldPlace('from');
+  if (!from || !s.to) return;
   if (skippedTime()) {
     dropSearch();
     redraw();
     return;
   }
+  s.from = from;
   const shared = restore ? s.sharedJourney : null;
   const saved = shared && shared !== 'legacy' ? shared : null;
   const previous =
@@ -620,7 +632,7 @@ function runPlan(
 
   plan(
     {
-      from: s.from,
+      from,
       to: s.to,
       time: saved?.time ?? s.time ?? new Date(),
       exactTime: Boolean(saved || s.time),
@@ -855,10 +867,10 @@ function placeField(
   which: 'from' | 'to',
   listHost: HTMLElement,
   closeOther: () => void,
-): { box: HTMLElement; close: () => void } {
+): { box: HTMLElement; input: HTMLInputElement; close: () => void } {
   const s = t();
   const state = host.state;
-  const current = which === 'from' ? state.from : state.to;
+  const current = fieldPlace(which);
 
   const box = el('div', 'plan-field');
   const input = el('input', 'search');
@@ -924,7 +936,7 @@ function placeField(
     recordRecentPlace(place);
     close();
     host.persist();
-    const complete = !!(state.from && state.to);
+    const complete = readyToPlan();
     // On a phone the answer is what the second place was for: the keyboard goes
     // and the form folds. With a keyboard the field keeps focus, so typing on
     // needs no second trip to it.
@@ -1012,7 +1024,7 @@ function placeField(
 
     const addQuickAction = (
       idSuffix: string,
-      iconName: 'current-location' | 'map-pin',
+      iconName: 'current-location' | 'map-pin' | 'bookmark',
       label: string,
       run: () => void,
     ) => {
@@ -1029,6 +1041,12 @@ function placeField(
       options.push({ row: btn, run });
     };
 
+    const start = savedStart;
+    if (which === 'from' && start) {
+      addQuickAction('saved-start', 'bookmark', s.planUseSavedStart(start.name), () =>
+        choose(start),
+      );
+    }
     addQuickAction('location', 'current-location', s.planCurrentLocation, () =>
       useCurrentLocation(locStatus),
     );
@@ -1254,7 +1272,7 @@ function placeField(
     window.setTimeout(() => {
       if (document.activeElement !== input) close();
     }, 150);
-  return { box, close };
+  return { box, input, close };
 }
 
 // ---------------------------------------------------------------------------
@@ -1300,6 +1318,63 @@ function buildTravelModes(): HTMLElement {
   return picker;
 }
 
+function buildStartingPoint(input: HTMLInputElement, close: () => void) {
+  const s = t();
+  const button = el('button', 'plan-start');
+  button.type = 'button';
+  button.dataset.keep = 'saved-start';
+  const note = el('p', 'muted plan-start-note');
+  note.setAttribute('role', 'status');
+  note.hidden = true;
+
+  const selected = () => (isTyped('from') ? null : fieldPlace('from'));
+  const isSaved = (place: Place, saved: Place) =>
+    place.stopId && saved.stopId
+      ? place.stopId === saved.stopId
+      : place.lat.toFixed(5) === saved.lat.toFixed(5) &&
+        place.lon.toFixed(5) === saved.lon.toFixed(5);
+
+  function paint() {
+    const place = selected();
+    button.hidden = !place;
+    if (!place) return;
+    const saved = savedStart && isSaved(place, savedStart);
+    const label = saved
+      ? s.planRemoveSavedStart(place.name)
+      : savedStart
+        ? s.planReplaceStart
+        : s.planSaveStart;
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.classList.toggle('is-saved', !!saved);
+    button.replaceChildren(icon(saved ? 'bookmark-filled' : 'bookmark', 16));
+  }
+
+  button.onclick = () => {
+    const place = selected();
+    if (!place) return;
+    const next = savedStart && isSaved(place, savedStart) ? null : place;
+    if (!saveStartingPoint(next)) {
+      note.hidden = false;
+      note.textContent = s.planSaveStartFailed;
+      return;
+    }
+    note.hidden = true;
+    savedStart = next;
+    paint();
+    if (button.hidden) {
+      close();
+      input.value = '';
+      paintSubmit(button.closest('.plan-form'));
+      input.focus({ preventScroll: true });
+    }
+    say(next ? s.planStartSaved : s.planStartRemoved);
+  };
+
+  paint();
+  return { button, note, paint };
+}
+
 function buildForm(): HTMLElement {
   const s = t();
   const state = host.state;
@@ -1312,6 +1387,9 @@ function buildForm(): HTMLElement {
   let closeTo = () => {};
   const fromField = placeField('from', suggestionsHost, () => closeTo());
   const toField = placeField('to', suggestionsHost, () => closeFrom());
+  const startingPoint = buildStartingPoint(fromField.input, fromField.close);
+  fromField.box.append(startingPoint.button);
+  fromField.input.addEventListener('input', startingPoint.paint);
   closeFrom = fromField.close;
   closeTo = toField.close;
   places.append(fromField.box, toField.box);
@@ -1322,14 +1400,14 @@ function buildForm(): HTMLElement {
   swap.setAttribute('aria-label', s.planSwap);
   swap.appendChild(icon('arrows-up-down'));
   swap.onclick = () => {
-    [state.from, state.to] = [state.to, state.from];
-    [fieldText.from, fieldText.to] = [fieldText.to, fieldText.from];
+    [state.from, state.to] = [state.to, fieldPlace('from')];
+    [fieldText.from, fieldText.to] = [fieldText.to ?? (state.from ? null : ''), fieldText.from];
     host.persist();
-    if (state.from && state.to) query();
+    if (readyToPlan()) query();
     else redraw();
   };
   places.appendChild(swap);
-  box.append(places, suggestionsHost, buildTravelModes());
+  box.append(places, suggestionsHost, startingPoint.note, buildTravelModes());
 
   // --- when ----------------------------------------------------------------
   const when = el('div', 'plan-when');
@@ -4342,6 +4420,7 @@ export function renderPlanner(container: HTMLElement, h: PlannerHost): void {
   host = h;
   mount = container;
   bahnCard = loadBahnCard();
+  savedStart = loadSavedStart();
   savedJourneys = loadSavedJourneys();
   watchClock();
   redraw();
@@ -4373,7 +4452,7 @@ export function setPlannerPlace(which: 'from' | 'to', place: Place): void {
   fieldText[which] = place.name;
   recordRecentPlace(place);
   host.persist();
-  if (host.state.from && host.state.to) query(onPhone());
+  if (readyToPlan()) query(onPhone());
   else redraw();
 }
 
