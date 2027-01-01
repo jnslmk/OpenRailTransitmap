@@ -843,13 +843,22 @@ export function bookingLink(itinerary: Itinerary): BookingLink | null {
 
   const first = transitLegs[0].from;
   const last = transitLegs[transitLegs.length - 1].to;
+  const departureTime = first.actual ?? first.scheduled ?? itinerary.start;
+  return dbBookingSearch(first, last, departureTime, isDeutschlandTicketEligible(itinerary));
+}
+
+export function dbBookingSearch(
+  first: LegPlace,
+  last: LegPlace,
+  departureTime: Date,
+  regionalOnly = false,
+): BookingLink | null {
   const fromName = first.name.trim();
   const toName = last.name.trim();
   if (!fromName || !toName) return null;
 
   const soid = `A=1@O=${fromName}@X=${Math.round(first.lon * 1_000_000)}@Y=${Math.round(first.lat * 1_000_000)}@`;
   const zoid = `A=1@O=${toName}@X=${Math.round(last.lon * 1_000_000)}@Y=${Math.round(last.lat * 1_000_000)}@`;
-  const departureTime = first.actual ?? first.scheduled ?? itinerary.start;
 
   const hash = new URLSearchParams({
     sts: 'true',
@@ -866,7 +875,7 @@ export function bookingLink(itinerary: Itinerary): BookingLink | null {
     dlt: 'false',
     dltv: 'false',
   });
-  if (isDeutschlandTicketEligible(itinerary)) {
+  if (regionalOnly) {
     hash.set('vm', '03,04,05,06,07,08,09');
   }
 

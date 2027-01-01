@@ -155,7 +155,11 @@ function requestTrip(tripId: string, signal: AbortSignal): Promise<RawJourneyTri
   return request('/trip', { tripId, detailedLegs: 'false' }, signal, 'v6');
 }
 
-export type TripStop = LegPlace & { realTime: boolean };
+export type TripStop = LegPlace & {
+  realTime: boolean;
+  plannedArrival?: Date;
+  plannedDeparture?: Date;
+};
 
 export interface TripStops {
   before: TripStop[];
@@ -173,6 +177,8 @@ export async function fetchTripStops(leg: Leg, signal: AbortSignal): Promise<Tri
     return {
       ...toStopOnTheWay({ ...call, cancelled: call.cancelled || part?.cancelled }),
       realTime: part?.realTime === true,
+      plannedArrival: call.scheduledArrival ? new Date(call.scheduledArrival) : undefined,
+      plannedDeparture: call.scheduledDeparture ? new Date(call.scheduledDeparture) : undefined,
     };
   };
   return {
