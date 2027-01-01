@@ -97,6 +97,42 @@ const ready = (page) => page.waitForSelector('body.ready', { timeout: 40000 });
 // Cases
 // ---------------------------------------------------------------------------
 
+async function savedStartingPoint(browser) {
+  await testCase(
+    'saved starting point fills a fresh plan and respects an explicit origin',
+    async () => {
+      const page = await browser.newPage();
+      const from = page.getByRole('combobox', { name: 'From', exact: true });
+      const remove = page.getByRole('button', { name: /Remove saved starting point/ });
+      try {
+        await page.goto(BASE + '?from=' + HANNOVER);
+        await page.getByRole('button', { name: 'Save starting point', exact: true }).click();
+        await remove.waitFor();
+
+        await page.goto(BASE + '?tab=plan');
+        eq(await from.inputValue(), 'Hannover Hbf', 'saved start fills From in a fresh plan');
+        eq(
+          new URL(page.url()).searchParams.get('from'),
+          null,
+          'unused prefill stays out of the URL',
+        );
+        await page.reload();
+        eq(await from.inputValue(), 'Hannover Hbf', 'prefill survives a reload');
+
+        await page.goto(BASE + '?from=' + RURAL);
+        eq(await from.inputValue(), 'Aller valley', 'explicit origin takes precedence');
+
+        await page.goto(BASE + '?tab=plan');
+        await remove.click();
+        await page.reload();
+        eq(await from.inputValue(), '', 'removing the preference clears future prefills');
+      } finally {
+        await page.close();
+      }
+    },
+  );
+}
+
 async function autocomplete(page) {
   await testCase('autocomplete highlights and commits the current keyboard choice', async () => {
     const from = '.plan-field input[name="from"]';
@@ -2965,6 +3001,7 @@ page.on('pageerror', (err) => console.error('[page error]', err.message));
 
 console.log(`planner e2e against ${BASE}${RELAY ? ' (API relayed through Node)' : ''}\n`);
 if (!JOURNEY_ONLY) await autocomplete(page);
+if (!JOURNEY_ONLY) await savedStartingPoint(browser);
 if (!AUTOCOMPLETE_ONLY) await journeyLegibility(page);
 if (!AUTOCOMPLETE_ONLY) await phone(browser);
 if (!AUTOCOMPLETE_ONLY) await liveJourney(browser);
