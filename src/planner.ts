@@ -1,3 +1,5 @@
+import { fetchBookingPrices, type BookingPrice, type BookingPrices } from './booking-quotes.ts';
+import { bookingRailLegs, findBookingAlternatives } from './booking-alternatives.ts';
 import { el } from './dom.ts';
 import { berlinDate, berlinInstant, formatClock, noticeInstant } from './timetable.ts';
 /**
@@ -3087,6 +3089,9 @@ function itineraryRow(
         bar.appendChild(a);
       }
       detail.appendChild(bar);
+      if (ticket?.provider === 'bahn' && bookingRailLegs(itinerary).length) {
+        detail.appendChild(longerTicketOptions(itinerary));
+      }
     }
 
     if (
@@ -3100,6 +3105,153 @@ function itineraryRow(
   }
 
   return wrap;
+}
+
+let longerTicketSearch: {
+  key: string;
+  started: number;
+  result: Promise<
+    Awaited<ReturnType<typeof findBookingAlternatives>> & { prices: BookingPrices | null }
+  >;
+} | null = null;
+
+function longerTicketOptions(itinerary: Itinerary): HTMLDetailsElement {
+  const s = t();
+  const key = journeyIdentity(itinerary);
+  const details = el('details', 'itin-ticket-options');
+  const summary = el('summary', '', s.planCompareLongerTickets);
+  summary.dataset.keep = 'longer-tickets';
+  const content = el('div', 'itin-ticket-options-body');
+  details.append(summary, content);
+
+  const search = async (retry = false) => {
+    if (
+      retry ||
+      longerTicketSearch?.key !== key ||
+      Date.now() - longerTicketSearch.started > 300_000
+    ) {
+      longerTicketSearch = {
+        key,
+        started: Date.now(),
+        result: findBookingAlternatives(itinerary, AbortSignal.timeout(REFRESH_LIMIT))
+          .catch(() => ({ options: [], incomplete: true }))
+          .then(async (result) => ({
+            ...result,
+            prices: await fetchBookingPrices(
+              itinerary,
+              result.options,
+              AbortSignal.timeout(8_000),
+            ).catch(() => null),
+          })),
+      };
+    }
+    const current = longerTicketSearch;
+    const status = el('p', 'itin-ticket-sub', s.planLongerTicketLoading);
+    status.setAttribute('role', 'status');
+    content.replaceChildren(status);
+    const { options, incomplete, prices } = await current.result;
+    if (current !== longerTicketSearch || !details.isConnected) return;
+
+    content.replaceChildren();
+    if (options.length) {
+      const trains = bookingRailLegs(itinerary).map((leg) => {
+        const name =
+          leg.trainNumber && !leg.line.includes(leg.trainNumber)
+            ? `${leg.line} ${leg.trainNumber}`
+            : leg.line;
+        const from = clockAt(leg.from.scheduled!, leg.from.tz);
+        return `${name || leg.operator} (${from} from ${leg.from.name})`;
+      });
+      const list = el('ul', 'itin-ticket-options-list');
+      const priceText = (price: BookingPrice) => {
+        const amount = formatFareAmount(price.cents / 100, 'EUR');
+        if (price.coverage === 'partial') return s.planPricePartial(amount);
+        if (price.coverage === 'list') return s.planLongerTicketListPrice(amount);
+        return price.product ? `${amount} (${price.product})` : amount;
+      };
+      for (const [i, option] of options.entries()) {
+        const row = el('li');
+        const link = el('a', 'itin-ticket-link', `${option.from} → ${option.to}`);
+        link.href = option.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.append(icon('arrow-up-right', 14));
+        row.append(
+          link,
+          el(
+            'span',
+            'itin-ticket-sub',
+            option.extra
+              ? s.planLongerTicketVia(option.extra.train, option.extra.via)
+              : s.planLongerTicketSameTrain,
+          ),
+        );
+        const offer = prices?.alternatives[i];
+        if (offer) {
+          const time = clockAt(new Date(offer.capturedAt), 'Europe/Berlin');
+          row.append(
+            el('span', 'itin-ticket-cost itin-ticket-quote', priceText(offer)),
+            el('span', 'itin-ticket-sub', s.planLongerTicketChecked(time)),
+          );
+          if (offer.coverage === 'full') {
+            row.append(el('span', 'itin-ticket-sub', s.planLongerTicketOmission[offer.omission]));
+            const exact = prices?.baseline;
+            if (
+              exact?.coverage === 'full' &&
+              offer.omission === 'allowed' &&
+              offer.cents < exact.cents
+            ) {
+              row.append(
+                el(
+                  'span',
+                  'itin-ticket-sub',
+                  s.planLongerTicketSaving(
+                    formatFareAmount((exact.cents - offer.cents) / 100, 'EUR'),
+                  ),
+                ),
+              );
+            }
+          }
+        } else if (prices) {
+          row.append(el('span', 'itin-ticket-sub', s.planLongerTicketNoMatch));
+        }
+        list.append(row);
+      }
+      content.append(
+        el('p', 'itin-ticket-sub', s.planLongerTicketRide(trains.join(', '))),
+        el('p', 'itin-ticket-sub', s.planLongerTicketCheck),
+        ...(prices ? [el('p', 'itin-ticket-sub', s.planLongerTicketProfile)] : []),
+        el(
+          'p',
+          'itin-ticket-sub',
+          prices
+            ? prices.baseline
+              ? s.planLongerTicketBaseline(priceText(prices.baseline))
+              : s.planLongerTicketNoBaseline
+            : s.planLongerTicketQuotesUnavailable,
+        ),
+        list,
+      );
+    } else if (!incomplete) {
+      content.append(el('p', 'itin-ticket-sub', s.planLongerTicketEmpty));
+    }
+    if (incomplete) {
+      const retryButton = el('button', 'plan-chip', s.planLongerTicketRetry);
+      retryButton.type = 'button';
+      retryButton.onclick = () => {
+        summary.focus({ preventScroll: true });
+        void search(true);
+      };
+      content.append(el('p', 'itin-ticket-sub', s.planLongerTicketIncomplete), retryButton);
+    }
+  };
+  keepFold(details, foldKey(itinerary, 'longer-tickets'));
+  const saveFold = details.ontoggle;
+  details.ontoggle = (event) => {
+    saveFold?.call(details, event);
+    if (details.isConnected && details.open) void search();
+  };
+  return details;
 }
 
 function openTripStops(index: number, opener: string): void {

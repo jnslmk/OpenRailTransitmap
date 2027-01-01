@@ -4689,6 +4689,43 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   text-decoration: underline;
 }
 
+.itin-ticket-options {
+  margin: 0 9px 8px;
+  padding: 0 9px;
+  border: 1px solid var(--grey);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.itin-ticket-options summary {
+  padding: 8px 0;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.itin-ticket-options-body {
+  padding-bottom: 8px;
+}
+.itin-ticket-options-body p {
+  margin: 0 0 6px;
+}
+.itin-ticket-options-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.itin-ticket-options-list li {
+  border-top: 1px solid var(--grey);
+  padding: 5px 0;
+}
+.itin-ticket-options-list .itin-ticket-link {
+  display: block;
+  white-space: normal;
+}
+.itin-ticket-options-list .itin-ticket-sub,
+.itin-ticket-options-list .itin-ticket-quote {
+  display: block;
+}
+
 .itin-reliability {
   margin: 0 9px 8px;
   padding: 9px 10px;
