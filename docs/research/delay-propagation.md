@@ -157,6 +157,8 @@ DB's feed has no "actual time". It has a changed time, which is a forecast befor
 
 ## Is something wrong with the data source?
 
+The [archive research](delay-archive-comparison.md) measures piebro outcome coverage and compares the frozen model with DB forecasts on later dates.
+
 **Yes, since the end of August. It is the collecting, not DB's data, and it was repaired on 22 December.** What was collected is sound, but part of the autumn is missing for good.
 
 The archive asks DB for all stations four times a day, every 6 hours. That only just fits: DB forgets a passed stop after about 6.5 hours. A late fetch therefore loses the outcomes of the trains in between. The fetches are started by GitHub's scheduler, which began to run them hours late from 26 August and to skip some from late September:
