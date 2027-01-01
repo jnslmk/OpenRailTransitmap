@@ -1,4 +1,8 @@
-import { bookingRailLegs, type BookingAlternative } from './booking-alternatives.ts';
+import {
+  bookingRailLegs,
+  hasCoordinates,
+  type BookingAlternative,
+} from './booking-alternatives.ts';
 import type { Itinerary } from './routing.ts';
 
 const PROFILE = 'db/one-way/adult-27-64/second/no-discounts/no-extras/EUR';
@@ -20,6 +24,27 @@ interface Quote extends BookingPrice {
   trains: Train[];
   available: boolean;
   omissionSource?: string;
+}
+
+export interface BookingQuoteStation {
+  name: string;
+  lat?: number;
+  lon?: number;
+}
+
+function addStation(
+  stations: Record<string, BookingQuoteStation>,
+  id: string | null | undefined,
+  name: string,
+  lat?: number,
+  lon?: number,
+) {
+  if (!id || !name || stations[id]) return;
+  const point =
+    typeof lat === 'number' && typeof lon === 'number' && hasCoordinates(lat, lon)
+      ? { lat, lon }
+      : undefined;
+  stations[id] = { name, ...point };
 }
 
 export interface BookingPrices {
@@ -115,12 +140,32 @@ export async function fetchBookingPrices(
   if (!ride.length || ride.some((train) => train.calls.some(([id, time]) => !id || !time)))
     return null;
 
+  const stations: Record<string, BookingQuoteStation> = {};
+  for (const leg of legs) {
+    for (const call of [leg.from, ...leg.intermediateStops, leg.to]) {
+      addStation(stations, call.stopId, call.name, call.lat, call.lon);
+    }
+  }
+  for (const option of options) {
+    addStation(stations, option.fromId, option.from, option.fromLat, option.fromLon);
+    addStation(stations, option.toId, option.to, option.toLat, option.toLon);
+    if (option.extra) {
+      addStation(
+        stations,
+        option.extra.viaId,
+        option.extra.via,
+        option.extra.viaLat,
+        option.extra.viaLon,
+      );
+    }
+  }
+
   const response = await fetch(endpoint, {
     method: 'POST',
     credentials: 'omit',
     cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ profile: PROFILE, ride, candidates: options }),
+    body: JSON.stringify({ profile: PROFILE, ride, candidates: options, stations }),
     signal,
   });
   if (!response.ok) return null;

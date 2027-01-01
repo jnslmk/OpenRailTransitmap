@@ -1577,7 +1577,14 @@ async function openJourney(browser, clock, body, options = {}) {
   });
   const asked = { plan: [], trip: [], files: [] };
   context.on('request', (request) => asked.files.push(request.url()));
-  const seen = { trips: body, fail: false, hold: null, disruptions: [], holdOnward: null };
+  const seen = {
+    trips: body,
+    fail: false,
+    hold: null,
+    disruptions: [],
+    holdOnward: null,
+    fareRequests: [],
+  };
   await context.route('**/api/v*/plan?**', async (route) => {
     const params = new URL(route.request().url()).searchParams;
     asked.plan.push(params);
@@ -1593,6 +1600,33 @@ async function openJourney(browser, clock, body, options = {}) {
     if (hold) await hold;
     await route.fulfill(fail ? { status: 503 } : { json: tripOf(trips, id) }).catch(() => {});
   });
+  if (options.stoptimes) {
+    await context.route('**/api/v*/stoptimes?**', async (route) => {
+      const stopId = new URL(route.request().url()).searchParams.get('stopId');
+      await route.fulfill({ json: { stopTimes: options.stoptimes[stopId] ?? [] } }).catch(() => {});
+    });
+  }
+  if (options.fares) {
+    await context.route('**/fare-quotes', async (route) => {
+      const request = route.request();
+      if (request.method() === 'OPTIONS') {
+        return route.fulfill({
+          status: 204,
+          headers: {
+            'access-control-allow-origin': '*',
+            'access-control-allow-methods': 'POST, OPTIONS',
+            'access-control-allow-headers': 'content-type',
+          },
+        });
+      }
+      const body = request.postDataJSON();
+      seen.fareRequests.push(body);
+      return route.fulfill({
+        json: options.fares(body),
+        headers: { 'access-control-allow-origin': '*' },
+      });
+    });
+  }
   // Deutsche Bahn only answers in the case that is about it.
   const db = { changes: '<timetable/>' };
   if (options.disruptions)
@@ -2402,6 +2436,201 @@ async function liveJourney(browser) {
   );
 }
 
+async function fareComparison(browser) {
+  const clock = '19:00';
+  const capturedAt = evening(clock);
+  const BS = {
+    name: 'Braunschweig Hbf',
+    stopId: 'bs',
+    lat: 52.2525,
+    lon: 10.5385,
+    tz: 'Europe/Berlin',
+  };
+  const OL = {
+    name: 'Oldenburg(Oldb)Hbf',
+    stopId: 'ol',
+    lat: 53.1435,
+    lon: 8.2225,
+    tz: 'Europe/Berlin',
+  };
+  const WOLFSBURG = {
+    name: 'Wolfsburg Hbf',
+    stopId: 'wolfsburg',
+    lat: 52.4294,
+    lon: 10.7865,
+    tz: 'Europe/Berlin',
+  };
+  const EMDEN = {
+    name: 'Emden Hbf',
+    stopId: 'emden',
+    lat: 53.3607,
+    lon: 7.1907,
+    tz: 'Europe/Berlin',
+  };
+  const stoptimes = {
+    bs: [
+      {
+        tripId: 'trip-earlier',
+        tripShortName: 'RE50',
+        routeShortName: 'RE50',
+        mode: 'REGIONAL_RAIL',
+        place: {
+          ...BS,
+          scheduledArrival: evening('18:47'),
+          arrival: evening('18:47'),
+          scheduledDeparture: evening('18:48'),
+          departure: evening('18:48'),
+        },
+        tripFrom: {
+          ...WOLFSBURG,
+          scheduledDeparture: evening('18:21'),
+          departure: evening('18:21'),
+        },
+      },
+    ],
+    ol: [
+      {
+        tripId: 'trip-onward',
+        tripShortName: 'RE35',
+        routeShortName: 'RE35',
+        mode: 'REGIONAL_RAIL',
+        place: {
+          ...OL,
+          scheduledArrival: evening('22:39'),
+          arrival: evening('22:39'),
+          scheduledDeparture: evening('23:00'),
+          departure: evening('23:00'),
+        },
+        tripTo: {
+          ...EMDEN,
+          scheduledArrival: evening('23:40'),
+          arrival: evening('23:40'),
+        },
+      },
+    ],
+  };
+  const fares = (body) => {
+    const ride = body.ride;
+    const quotes = [
+      {
+        candidate: -1,
+        trains: ride,
+        cents: 1799,
+        capturedAt,
+        available: true,
+        coverage: 'list',
+        omission: 'unknown',
+      },
+    ];
+    for (const [index, option] of body.candidates.entries()) {
+      const startsEarlier = option.fromId !== ride[0].calls[0][0];
+      const rideTrain = { tripId: ride[0].tripId, calls: ride[0].calls };
+      let trains;
+      if (option.extra) {
+        const extraCalls = option.extra.before
+          ? [
+              [option.fromId, option.departure],
+              [option.extra.viaId, option.extra.at],
+            ]
+          : [
+              [option.extra.viaId, option.extra.at],
+              [option.toId, evening('23:40')],
+            ];
+        const extraTrain = { tripId: option.extra.tripId, calls: extraCalls };
+        trains = option.extra.before ? [extraTrain, rideTrain] : [rideTrain, extraTrain];
+      } else {
+        const calls = startsEarlier
+          ? [[option.fromId, option.departure], ...ride[0].calls]
+          : [...ride[0].calls, [option.toId, evening('23:40')]];
+        trains = [{ tripId: ride[0].tripId, calls }];
+      }
+      quotes.push({
+        candidate: index,
+        trains,
+        cents: startsEarlier ? 2999 : 2499,
+        capturedAt,
+        available: true,
+        coverage: startsEarlier ? 'list' : 'partial',
+        omission: 'unknown',
+      });
+    }
+    return { profile: body.profile, quotes };
+  };
+
+  await testCase(
+    'longer-ticket quotes show honest list and partial prices with station metadata',
+    async () => {
+      const opened = await openJourney(
+        browser,
+        clock,
+        { itineraries: [plan().itineraries[1]] },
+        { stoptimes, fares },
+      );
+      try {
+        const { page, seen, text } = opened;
+        await page.locator('.itin-ticket-options > summary').click();
+        await page.locator('.itin-ticket-options-list li').first().waitFor();
+        eq(
+          await page.locator('.itin-ticket-options-list li').count(),
+          2,
+          'both one-sided extensions are listed',
+        );
+        const panel = await text('.itin-ticket-options');
+        check(
+          /Listed from\s+29,99\s*€\.\s+Full coverage unconfirmed\./.test(panel),
+          'the DB list floor is shown as unconfirmed coverage',
+          panel,
+        );
+        check(
+          /Partial fare\s+24,99\s*€/.test(panel),
+          'a partial DB price is labelled partial',
+          panel,
+        );
+        check(
+          /Price for your selected ride: Listed from\s+17,99\s*€\.\s+Full coverage unconfirmed\./.test(
+            panel,
+          ),
+          'the baseline price carries the same honest coverage',
+          panel,
+        );
+        check(!/Quoted saving/.test(panel), 'unconfirmed coverage never claims a saving', panel);
+
+        eq(seen.fareRequests.length, 1, 'one quote request is sent');
+        const request = seen.fareRequests[0];
+        eq(
+          request.profile,
+          'db/one-way/adult-27-64/second/no-discounts/no-extras/EUR',
+          'the request carries the agreed profile',
+        );
+        eq(request.ride.length, 1, 'the request carries the selected train');
+        eq(request.ride[0].tripId, 'trip-later', 'with the selected DB trip id');
+        eq(request.candidates.length, 2, 'with both one-sided extension candidates');
+        const stations = request.stations ?? {};
+        for (const station of [BS, OL, WOLFSBURG, EMDEN]) {
+          check(
+            stations[station.stopId]?.name === station.name &&
+              stations[station.stopId]?.lat === station.lat &&
+              stations[station.stopId]?.lon === station.lon,
+            `station metadata includes ${station.name}`,
+            JSON.stringify(stations[station.stopId]),
+          );
+        }
+        check(
+          request.candidates[0].fromId === 'wolfsburg' &&
+            request.candidates[0].fromLat === WOLFSBURG.lat &&
+            request.candidates[0].fromLon === WOLFSBURG.lon &&
+            request.candidates[1].toLat === EMDEN.lat &&
+            request.candidates[1].toLon === EMDEN.lon,
+          'extension endpoints carry names and coordinates',
+          JSON.stringify(request.candidates),
+        );
+      } finally {
+        await opened.context.close();
+      }
+    },
+  );
+}
+
 /**
  * Deutsche Bahn's feed for the later RE60, which set off from Magdeburg at 18:20. At `late`
  * minutes it left Helmstedt, and `shown` is what is forecast for Braunschweig.
@@ -2739,6 +2968,7 @@ if (!JOURNEY_ONLY) await autocomplete(page);
 if (!AUTOCOMPLETE_ONLY) await journeyLegibility(page);
 if (!AUTOCOMPLETE_ONLY) await phone(browser);
 if (!AUTOCOMPLETE_ONLY) await liveJourney(browser);
+if (!AUTOCOMPLETE_ONLY) await fareComparison(browser);
 if (!AUTOCOMPLETE_ONLY) await delayEstimates(browser);
 if (!AUTOCOMPLETE_ONLY && !JOURNEY_ONLY) await run(page);
 if (!AUTOCOMPLETE_ONLY && !JOURNEY_ONLY) await stationBoard(page);

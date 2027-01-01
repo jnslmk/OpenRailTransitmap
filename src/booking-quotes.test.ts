@@ -13,6 +13,10 @@ const options = [
     to: 'Farther',
     fromId: 'Board',
     toId: 'Farther',
+    fromLat: 52.4,
+    fromLon: 9.7,
+    toLat: 52.5,
+    toLon: 9.8,
     departure: at('18:20').toISOString(),
   },
 ];
@@ -38,7 +42,15 @@ test('only fresh matching alternatives acquire a price, and explicit coverage ou
   };
   context.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit) => {
     assert.equal(typeof init.body, 'string');
-    const { profile } = JSON.parse(init.body as string) as { profile: string };
+    const { profile, stations } = JSON.parse(init.body as string) as {
+      profile: string;
+      stations: Record<string, { name: string; lat?: number; lon?: number }>;
+    };
+    assert.deepEqual(stations, {
+      Board: { name: 'Board', lat: 52.4, lon: 9.7 },
+      Leave: { name: 'Leave', lat: 52.4, lon: 9.7 },
+      Farther: { name: 'Farther', lat: 52.5, lon: 9.8 },
+    });
     return Promise.resolve(
       Response.json({
         profile,
@@ -70,4 +82,64 @@ test('missing quote service keeps DB search links usable without manufacturing a
   const mock = context.mock.method(globalThis, 'fetch');
   assert.equal(await fetchBookingPrices(itinerary, options, signal, ''), null);
   assert.equal(mock.mock.callCount(), 0);
+});
+
+test('extra transfer station metadata is included in the quote request', async (context) => {
+  const extendedOptions = [
+    {
+      ...options[0],
+      fromId: 'Board',
+      toId: 'Farther',
+      extra: {
+        train: 'IC 2008',
+        via: 'Transfer',
+        tripId: 'onward',
+        viaId: 'Transfer',
+        viaLat: 52.45,
+        viaLon: 9.75,
+        at: at('19:25').toISOString(),
+        before: false,
+      },
+    },
+  ];
+  context.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit) => {
+    const body = JSON.parse(init.body as string) as {
+      profile: string;
+      stations: Record<string, { name: string; lat?: number; lon?: number }>;
+    };
+    assert.deepEqual(body.stations.Transfer, {
+      name: 'Transfer',
+      lat: 52.45,
+      lon: 9.75,
+    });
+    return Promise.resolve(Response.json({ profile: body.profile, quotes: [] }));
+  });
+  const result = await fetchBookingPrices(itinerary, extendedOptions, signal, endpoint);
+  assert.deepEqual(result, { baseline: undefined, alternatives: [undefined] });
+});
+
+test('coordinate sentinel 0,0 is omitted from quote station metadata', async (context) => {
+  const base = leg('Board', '18:20', 'Leave', '19:00');
+  const zeroItinerary = evening([
+    {
+      ...base,
+      from: { ...base.from, lat: 0, lon: 0 },
+      to: { ...base.to, lat: 0, lon: 0 },
+    },
+  ]);
+  const zeroOptions = [{ ...options[0], fromLat: 0, fromLon: 0, toLat: 0, toLon: 0 }];
+  context.mock.method(globalThis, 'fetch', (_url: string, init: RequestInit) => {
+    const body = JSON.parse(init.body as string) as {
+      profile: string;
+      stations: Record<string, { name: string; lat?: number; lon?: number }>;
+    };
+    assert.deepEqual(body.stations, {
+      Board: { name: 'Board' },
+      Leave: { name: 'Leave' },
+      Farther: { name: 'Farther' },
+    });
+    return Promise.resolve(Response.json({ profile: body.profile, quotes: [] }));
+  });
+  const result = await fetchBookingPrices(zeroItinerary, zeroOptions, signal, endpoint);
+  assert.deepEqual(result, { baseline: undefined, alternatives: [undefined] });
 });

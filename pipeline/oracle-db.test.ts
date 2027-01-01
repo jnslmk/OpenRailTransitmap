@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { request as httpsRequest, type Agent } from 'node:https';
+import { createServer } from 'node:net';
+import { createDbAgent } from '../shared/db-vendo.ts';
 import {
   compareConnections,
   connectionDominates,
@@ -14,6 +17,69 @@ import {
   type OracleConnection,
   type OracleReport,
 } from './oracle-db.ts';
+
+function parseClientHelloGroups(buf: Buffer): number[] {
+  if (buf[0] !== 0x16 || buf[5] !== 0x01) return [];
+  let p = 9 + 2 + 32;
+  p += 1 + buf[p];
+  p += 2 + buf.readUInt16BE(p);
+  p += 1 + buf[p];
+  const extensionsEnd = p + 2 + buf.readUInt16BE(p);
+  p += 2;
+  while (p + 4 <= extensionsEnd) {
+    const type = buf.readUInt16BE(p);
+    const len = buf.readUInt16BE(p + 2);
+    p += 4;
+    if (type === 10) {
+      const groups: number[] = [];
+      const end = p + len;
+      for (let q = p + 2; q + 2 <= end; q += 2) groups.push(buf.readUInt16BE(q));
+      return groups;
+    }
+    p += len;
+  }
+  return [];
+}
+
+function captureClientHelloGroups(agent: Agent): Promise<number[]> {
+  return new Promise((resolve, reject) => {
+    const server = createServer((socket) => {
+      socket.once('data', (data) => {
+        server.close();
+        socket.destroy();
+        resolve(parseClientHelloGroups(Buffer.isBuffer(data) ? data : Buffer.from(data)));
+      });
+    });
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as { port: number };
+      const req = httpsRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          agent,
+          rejectUnauthorized: false,
+          headers: { 'Content-Length': 0 },
+        },
+        () => {},
+      );
+      req.on('error', () => {});
+      req.end();
+    });
+  });
+}
+
+test('DB TLS agent sends a non-default supported_groups order', async () => {
+  const agent = createDbAgent();
+  try {
+    const groups = await captureClientHelloGroups(agent);
+    // P-256, P-384, X25519: DB's edge blocks Node's default group order.
+    assert.deepEqual(groups, [23, 24, 29]);
+  } finally {
+    agent.destroy();
+  }
+});
 
 test('parseDbConnection extracts legs, duration, transfers, and EUR price', () => {
   const conn = parseDbConnection({

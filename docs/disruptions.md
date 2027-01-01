@@ -72,14 +72,19 @@ republishes a live copy of the current records.
 - `GET /timetables/plan/:eva/:date/:hour`, `/timetables/fchg/:eva` and `/timetables/station/:pattern` serve the optional DB Timetables v1 fallback behind `iris.noncd.db.de`. They return `503` when DB Marketplace credentials are unset. When configured, StaDa RIL100 coordinates also supplement OSM operating-point lookups for disruptions.
 - `GET /disruptions` serves live unplanned disruptions routed onto the rail graph, including computed rail `bypasses` around severe/cancelled/diverted sections.
 - `GET /disruptions/bypasses` (optional `?id=<key>`) serves the computed rail bypasses and intermediate `via` stations.
+- `POST /fare-quotes` is the server-side DB fare comparison adapter (`proxy/fare-quotes.ts`). It accepts the browser quote request with station names and coordinates, validates bounded JSON bodies, answers allowed-origin CORS preflights, and asks DB Vendo for list prices. Responses are `Cache-Control: no-store`; upstream failures answer `502` and the client drops stale or unmatched quotes. The DB search endpoint exposes list minima or partial prices without a named product, so quotes carry `coverage: "list" | "partial"` and `omission: "unknown"`, never `full`. It uses the same TLS workaround as the CLI oracle (`shared/db-vendo.ts`); this consumer endpoint is subject to DB's terms, not an approved partner interface.
 
 Local development:
 
 ```bash
 ALLOWED_ORIGINS=http://localhost:5173 npm run proxy
 VITE_DISRUPTIONS_URL=http://localhost:8080/disruptions \
-  VITE_TRIP_UPDATES_URL=http://localhost:8080/trip-updates npm run dev
+  VITE_TRIP_UPDATES_URL=http://localhost:8080/trip-updates \
+  VITE_RAIL_FARE_QUOTES_URL=http://localhost:8080/fare-quotes npm run dev
 ```
+
+The site build sets `VITE_RAIL_FARE_QUOTES_URL` to
+`https://rail-api.lemke.dev/fare-quotes` in `.github/workflows/build.yml`.
 
 `/healthz` is liveness only: a DB outage must not restart the container and
 lose the last good answer.

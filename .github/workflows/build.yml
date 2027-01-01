@@ -302,6 +302,7 @@ jobs:
         run: npx tsc --noEmit && npx vite build
         env:
           PAGES_BASE: /${{ github.event.repository.name }}/
+          VITE_RAIL_FARE_QUOTES_URL: https://rail-api.lemke.dev/fare-quotes
 
       - name: Report artifact size
         run: du -sh dist && du -sh dist/tiles

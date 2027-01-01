@@ -12,10 +12,10 @@
  *   npm run oracle:db -- --regional-only --out .work/oracle-round2.json --md .work/oracle-round2.md
  */
 
-import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { dbPost, closeDbTransport } from '../shared/db-vendo.ts';
 import {
   ALL_TRANSIT_MODES,
   FARE_MODES,
@@ -156,8 +156,6 @@ export const GERMANY_ROUTES: RouteSpec[] = [
 // DB Vendo client
 // ---------------------------------------------------------------------------
 
-const DB_BASE = 'https://app.services-bahn.de/mob';
-const DB_USER_AGENT = 'DBNavigator/24.10.0';
 const TRANSITOUS_USER_AGENT =
   'EverylineMaps-Oracle/0.1 (+https://github.com/jnslmk/OpenRailTransitmap)';
 
@@ -180,15 +178,6 @@ function installTransitousUserAgent(): void {
   };
 }
 
-function dbHeaders(contentType: string): Record<string, string> {
-  return {
-    Accept: contentType,
-    'Content-Type': contentType,
-    'X-Correlation-ID': `${randomUUID()}_${randomUUID()}`,
-    'User-Agent': DB_USER_AGENT,
-  };
-}
-
 interface RawDbLocation {
   locationId?: string;
   locationType?: string;
@@ -198,20 +187,22 @@ interface RawDbLocation {
 }
 
 export async function dbLocate(query: string, signal: AbortSignal): Promise<OracleLocation[]> {
-  const res = await fetch(`${DB_BASE}/location/search`, {
-    method: 'POST',
-    headers: dbHeaders('application/x.db.vendo.mob.location.v3+json'),
-    body: JSON.stringify({
+  const res = await dbPost(
+    '/location/search',
+    'application/x.db.vendo.mob.location.v3+json',
+    {
       searchTerm: query,
       locationTypes: ['ST', 'ALL'],
       maxResults: 5,
-    }),
+    },
     signal,
-  });
-  if (!res.ok) {
-    throw new Error(`DB location search failed (${res.status}) for "${query}"`);
+  );
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(
+      `DB location search failed (${res.status}) for "${query}": ${res.body.slice(0, 200)}`,
+    );
   }
-  const data = (await res.json()) as RawDbLocation[];
+  const data = JSON.parse(res.body) as RawDbLocation[];
   if (!Array.isArray(data)) return [];
   return data
     .filter(
@@ -396,10 +387,10 @@ export async function dbPlan(
     ? ['NAHVERKEHRSONSTIGEZUEGE', 'SBAHNEN', 'BUSSE', 'SCHIFFE', 'UBAHN', 'STRASSENBAHN']
     : ['ALL'];
 
-  const res = await fetch(`${DB_BASE}/angebote/fahrplan`, {
-    method: 'POST',
-    headers: dbHeaders('application/x.db.vendo.mob.verbindungssuche.v9+json'),
-    body: JSON.stringify({
+  const res = await dbPost(
+    '/angebote/fahrplan',
+    'application/x.db.vendo.mob.verbindungssuche.v9+json',
+    {
       autonomeReservierung: false,
       einstiegsTypList: ['STANDARD'],
       fahrverguenstigungen: {
@@ -429,16 +420,15 @@ export async function dbPlan(
           fahrradmitnahme: false,
         },
       },
-    }),
+    },
     signal,
-  });
+  );
 
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new Error(`DB fahrplan failed (${res.status}): ${body.slice(0, 200)}`);
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`DB fahrplan failed (${res.status}): ${res.body.slice(0, 200)}`);
   }
 
-  const data = (await res.json()) as RawDbFahrplanResponse;
+  const data = JSON.parse(res.body) as RawDbFahrplanResponse;
   const parsed = (data.verbindungen ?? [])
     .map(parseDbConnection)
     .filter((c): c is OracleConnection => c !== null);
@@ -1039,8 +1029,12 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  main().catch((err) => {
-    console.error(err);
-    process.exit(1);
-  });
+  main()
+    .catch((err) => {
+      console.error(err);
+      process.exitCode = 1;
+    })
+    .finally(() => {
+      closeDbTransport();
+    });
 }
