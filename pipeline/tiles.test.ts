@@ -148,7 +148,7 @@ test('the tapers are split out as build.ts writes them, into the layer the app r
   assert.match(JSON.stringify({ bundle: 2, taper: 1 }), split);
   assert.doesNotMatch(JSON.stringify({ taperFallback: 1, taper: 0 }), split);
   assert.match(tilesSh, /tapers:"\$TAPERS"/);
-  assert.match(readFileSync('src/main.ts', 'utf8'), /sourceLayer: 'tapers'/);
+  assert.match(readFileSync('src/rail-tapers.ts', 'utf8'), /sourceLayer: 'tapers'/);
   for (const layer of buildStyle({ base: '/' }).layers) {
     assert.notEqual('source-layer' in layer && layer['source-layer'], 'tapers', layer.id);
   }

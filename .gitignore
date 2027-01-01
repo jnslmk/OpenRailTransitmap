@@ -34,5 +34,6 @@ public/stations-details.json
 
 # Local Android build outputs.
 android/.gradle/
+android/.kotlin/
 android/app/build/
 android/local.properties
