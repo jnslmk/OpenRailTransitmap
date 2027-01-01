@@ -1322,8 +1322,14 @@ function buildSidebar() {
       const first = results.querySelector<HTMLElement>('.line-row');
       if (first) {
         event.preventDefault();
-        first.focus();
-        first.click();
+        const go = first
+          .closest('.search-result-row')
+          ?.querySelector<HTMLButtonElement>('.search-go');
+        if (go) go.click();
+        else {
+          first.focus();
+          first.click();
+        }
       }
       return;
     }
