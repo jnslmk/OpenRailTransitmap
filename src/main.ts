@@ -837,9 +837,7 @@ async function main() {
     hoveredLine = id;
     if (previous) setLineState(previous, { hover: false, dim: dimApplied });
     if (id) setLineState(id, { hover: true, dim: false });
-    // The hovered line itself answers at once; only the dimming waits.
-    if (previous === null && id !== null) setHoverWidths(true);
-    scheduleHoverDim();
+    updateHoverDim();
   }
 
   /** The hover layers draw nothing at width 0, so they are switched on by giving them one. */
@@ -864,21 +862,8 @@ async function main() {
     }
   }
 
-  /**
-   * Whether the rest of the network is dimmed around the hovered line.
-   *
-   * The line under the pointer lights at once; dimming everything else is the
-   * expensive half of a hover - a feature-state change on every long-distance
-   * line and a paint swap on a dozen layers, each of which uploads tile
-   * buffers. Swept across a bundle the pointer enters and leaves lines many
-   * times a second, and paying that every time is what made hovering lag the
-   * map. So the dim follows the pointer with a short delay in each direction:
-   * it comes in once the pointer has settled on a line, and holds through the
-   * gaps between lines instead of flickering.
-   */
   let dimApplied = false;
-  let dimTimer = 0;
-  const DIM_IN_MS = 70;
+  let dimOutTimer = 0;
   const DIM_OUT_MS = 140;
 
   /**
@@ -891,27 +876,23 @@ async function main() {
     map.getZoom() >= HOVER_OVERLAY_MINZOOM &&
     !!map.getLayer('route-longdistance-hover');
 
-  function scheduleHoverDim() {
-    const want = dimWanted();
-    if (want === dimApplied) {
-      window.clearTimeout(dimTimer);
-      dimTimer = 0;
-      // A hover that came and went inside the delay never dimmed anything.
-      if (!want) setHoverWidths(false);
+  function updateHoverDim() {
+    if (dimWanted()) {
+      window.clearTimeout(dimOutTimer);
+      dimOutTimer = 0;
+      applyHoverDim();
       return;
     }
-    if (dimTimer) return;
-    dimTimer = window.setTimeout(
-      () => {
-        dimTimer = 0;
-        applyHoverDim();
-      },
-      want ? DIM_IN_MS : DIM_OUT_MS,
-    );
+    // Keep the dimming through brief gaps between lines in a bundle.
+    if (!dimApplied || dimOutTimer) return;
+    dimOutTimer = window.setTimeout(() => {
+      dimOutTimer = 0;
+      applyHoverDim();
+    }, DIM_OUT_MS);
   }
 
   // A zoom can carry the view across the overlay's zoom while a line is hovered.
-  map.on('zoomend', scheduleHoverDim);
+  map.on('zoomend', updateHoverDim);
 
   function applyHoverDim() {
     const want = dimWanted();
