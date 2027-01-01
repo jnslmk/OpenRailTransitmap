@@ -1792,7 +1792,7 @@ function updateKey(key: HTMLElement) {
     coverage === undefined
       ? coverageLoading
         ? t().loadingPunctuality
-        : t().punctualityInDetails
+        : ''
       : coverage
         ? t().coverage
         : t().coverageUnknown;
