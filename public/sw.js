@@ -21,5 +21,8 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.mode !== 'navigate') return;
-  event.respondWith(fetch(event.request).catch(() => caches.match(offlineUrl)));
+  // A history navigation can reuse HTML that points to bundles removed by a deploy.
+  event.respondWith(
+    fetch(event.request, { cache: 'no-cache' }).catch(() => caches.match(offlineUrl)),
+  );
 });
