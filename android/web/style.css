@@ -1,0 +1,94 @@
+:root {
+  font:
+    16px system-ui,
+    sans-serif;
+  color: #17342e;
+  background: #e4eced;
+}
+
+body {
+  margin: 0;
+}
+#map {
+  position: absolute;
+  inset: 0;
+}
+
+header,
+#selection {
+  position: absolute;
+  z-index: 1;
+  left: 12px;
+  right: 12px;
+  max-width: 440px;
+  background: #fff;
+  padding: 12px;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px #17342e33;
+}
+
+header {
+  top: 12px;
+}
+header img {
+  width: 100px;
+  display: block;
+  margin-bottom: 8px;
+}
+
+input,
+button {
+  font: inherit;
+}
+input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: inherit;
+  border: 1px solid #6c8982;
+  border-radius: 8px;
+}
+
+#status {
+  font-size: 13px;
+  margin: 7px 0 0;
+}
+#results {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+  max-height: 28vh;
+  overflow: auto;
+}
+#results button {
+  display: block;
+  width: 100%;
+  background: white;
+  color: inherit;
+  border: 0;
+  border-top: 1px solid #dfe8e6;
+  min-height: 44px;
+  text-align: left;
+}
+
+#selection {
+  bottom: 30px;
+}
+#selection h1 {
+  font-size: 20px;
+  margin: 0 44px 4px 0;
+}
+#selection p {
+  margin: 0;
+  max-height: 22vh;
+  overflow: auto;
+}
+#close {
+  float: right;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: #e8f1ef;
+}

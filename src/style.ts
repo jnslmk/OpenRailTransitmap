@@ -291,12 +291,18 @@ function routeLayers(hoverCapable: boolean): LayerSpecification[] {
     };
     const casingZoom = mode === 'regional' ? 6 : Math.max(spec.minzoom, 7.2);
     const layers = (minzoom: number, suffix: string, paint: RoutePaint) => {
+      // Explore starts with all operators visible on both web and Android.
+      // Coincident long-distance strokes must composite to one band's opacity.
+      const compactPaint =
+        mode === 'longdistance'
+          ? { ...paint, 'line-opacity': collapsedOpacity(suffix ? 0.85 : 1) }
+          : paint;
       const [routeCompact, taperCompact] = routePair(
         mode,
         'compact',
         minzoom,
         suffix,
-        paint,
+        compactPaint,
         layout,
       );
       const [routeExpanded, taperExpanded] = routePair(
@@ -1676,6 +1682,15 @@ function cityLayer(): SymbolLayerSpecification {
   };
 }
 
+/** Keep the same zoom range and tile/symbol timing in both map hosts. */
+export const RAIL_MAP_OPTIONS = {
+  minZoom: 4,
+  maxZoom: 18,
+  maxTileCacheZoomLevels: 10,
+  refreshExpiredTiles: false,
+  fadeDuration: 100,
+} as const;
+
 export interface StyleOptions {
   /** Base path the site is served from, e.g. "/OpenRailTransitmap/". */
   base: string;
@@ -1684,9 +1699,15 @@ export interface StyleOptions {
    * are a set of geometry in every tile that it would never see drawn.
    */
   hover?: boolean;
+  /** OpenMapTiles-compatible source. Offline clients can supply a bundled archive. */
+  basemapUrl?: string;
 }
 
-export function buildStyle({ base, hover = true }: StyleOptions): StyleSpecification {
+export function buildStyle({
+  base,
+  hover = true,
+  basemapUrl = BASEMAP_TILEJSON,
+}: StyleOptions): StyleSpecification {
   const style: StyleSpecification = {
     version: 8,
     name: 'Everyline Maps',
@@ -1711,7 +1732,7 @@ export function buildStyle({ base, hover = true }: StyleOptions): StyleSpecifica
         promoteId: 'line',
         data: { type: 'FeatureCollection', features: [] },
       },
-      basemap: { type: 'vector', url: BASEMAP_TILEJSON },
+      basemap: { type: 'vector', url: basemapUrl },
       places: { type: 'geojson', data: `${base}places.geojson` },
     },
     layers: [

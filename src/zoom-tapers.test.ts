@@ -118,8 +118,12 @@ test('the preview groups hidden layers once and restores the original paint orde
   const map = {
     on() {},
     getLayersOrder: () => order,
+    getLayer: (id: string) => (order.includes(id) ? { id } : undefined),
     getZoom: () => 12,
-    getPaintProperty: () => 2,
+    getPaintProperty: (id: string) => {
+      assert.ok(order.includes(id), id);
+      return 2;
+    },
     setPaintProperty() {},
     moveLayer(id: string, before?: string) {
       moves++;
@@ -136,4 +140,11 @@ test('the preview groups hidden layers once and restores the original paint orde
   assert.equal(moves, count);
   preview.show(null);
   assert.deepEqual(order, original);
+
+  // The offline map can omit the vector source for a mode.
+  order.splice(order.indexOf('route-bustrunk'), 1);
+  const withoutBusRoute = [...order];
+  preview.show(curves);
+  preview.show(null);
+  assert.deepEqual(order, withoutBusRoute);
 });

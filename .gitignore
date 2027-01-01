@@ -31,3 +31,9 @@ public/stations-details.json
 # Local implementation-batch worktrees and durable run records.
 .codex-tmp/
 .worktrees/
+
+# Local Android build outputs.
+android/.gradle/
+android/.kotlin/
+android/app/build/
+android/local.properties

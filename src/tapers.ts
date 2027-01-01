@@ -9,7 +9,13 @@
  * upstream and downstream bands tangentially with zero stair-steps.
  */
 
-import { BUNDLE_PITCH_PX, LD_COLLAPSE_END, spreadAt } from '../shared/lnvg.ts';
+import {
+  BUNDLE_PITCH_PX,
+  LD_COLLAPSE_END,
+  MODE_SPECS,
+  spreadAt,
+  type Mode,
+} from '../shared/lnvg.ts';
 
 export type LngLat = [number, number];
 
@@ -523,4 +529,55 @@ export function buildSmoothTaperCurve(
     if (!foldsBack(spline)) return spline.map((p) => fromMercatorPx(p, zoom));
   }
   return cleaned.map((p) => fromMercatorPx(p, zoom));
+}
+
+export type TaperPath = {
+  coords: LngLat[];
+  anchorA: LngLat | undefined;
+  anchorB: LngLat | undefined;
+  properties: Record<string, unknown>;
+  offsets: [number, number, number, number];
+};
+
+export function drawTaper(
+  { coords, anchorA, anchorB, properties, offsets }: TaperPath,
+  zoom: number,
+): GeoJSON.Feature<GeoJSON.LineString>[] {
+  const mode = properties.mode as Mode;
+  if (MODE_SPECS[mode] && zoom < MODE_SPECS[mode].minzoom) return [];
+  const draw = (
+    up: number,
+    down: number,
+    frame: 'compact' | 'expanded' | 'both',
+  ): GeoJSON.Feature<GeoJSON.LineString>[] => {
+    const smooth = buildSmoothTaperCurve(coords, up, down, zoom, anchorA, anchorB);
+    if (smooth.length < 2) return [];
+    return [
+      {
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: smooth },
+        properties: { ...properties, frame, taperId: `${String(properties.taperId)}:${frame}` },
+      },
+    ];
+  };
+  const [expandedUp, expandedDown, compactUp, compactDown] = offsets;
+  const drawFrame = (
+    frame: 'compact' | 'expanded',
+    layer: 'compact' | 'expanded' | 'both' = frame,
+  ) =>
+    draw(
+      taperOffsetAtZoom(compactUp, expandedUp, zoom, frame),
+      taperOffsetAtZoom(compactDown, expandedDown, zoom, frame),
+      layer,
+    );
+  if (compactUp === expandedUp && compactDown === expandedDown) {
+    return drawFrame('compact', 'both');
+  }
+  // Keep both frames near the crossover. MapLibre swaps the parent layers
+  // immediately on zoom, before the next GeoJSON worker update can land.
+  const prewarm = zoom >= LD_COLLAPSE_END - 1 && zoom <= LD_COLLAPSE_END + 1;
+  return [
+    ...(zoom < LD_COLLAPSE_END || prewarm ? drawFrame('compact') : []),
+    ...(zoom >= LD_COLLAPSE_END || prewarm ? drawFrame('expanded') : []),
+  ];
 }

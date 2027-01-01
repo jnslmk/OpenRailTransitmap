@@ -6,15 +6,25 @@ import globals from 'globals';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'node_modules/**', '.work/**', 'public/**', 'e2e/node_modules/**'],
+    ignores: [
+      'dist/**',
+      'node_modules/**',
+      '.work/**',
+      '.codex-tmp/**',
+      'public/**',
+      'e2e/node_modules/**',
+      'android/.gradle/**',
+      'android/app/build/**',
+    ],
   },
   js.configs.recommended,
   {
     // Type-aware rules only for the files covered by the root tsconfig.json
-    // project (src, shared, pipeline, proxy, types, vite.config.ts). e2e/ is a
+    // project (src, android, shared, pipeline, proxy, types, vite.config.ts). e2e/ is a
     // separate npm project with no tsconfig of its own, so it stays JS-only.
     files: [
       'src/**/*.ts',
+      'android/**/*.ts',
       'shared/**/*.ts',
       'pipeline/**/*.ts',
       'proxy/**/*.ts',
@@ -47,7 +57,7 @@ export default tseslint.config(
   {
     // A Node driver script whose arrow functions are also handed to
     // page.evaluate() and run in the browser, so both global sets apply.
-    files: ['e2e/**/*.mjs'],
+    files: ['e2e/**/*.mjs', 'android/e2e/**/*.mjs'],
     languageOptions: {
       sourceType: 'module',
       ecmaVersion: 2023,
