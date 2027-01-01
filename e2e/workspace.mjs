@@ -792,6 +792,23 @@ async function run(page) {
     },
   );
 
+  await testCase('Enter in Explore search plans to the first station match', async () => {
+    await goto(page, BERLIN, '?tab=explore');
+    const search = page.locator('.map-search .search');
+    await search.fill('Berlin Hbf');
+    const firstStation = page.locator('.station-matches [data-stop] .line-name').first();
+    await firstStation.waitFor({ timeout: 15000 });
+    const destination = await firstStation.textContent();
+    await search.press('Enter');
+    const fields = page.locator('.plan-places .plan-field input');
+    await fields.nth(1).waitFor();
+    eq(await fields.nth(1).inputValue(), destination, 'the first station fills To');
+    check(
+      await fields.nth(0).evaluate((input) => input === document.activeElement),
+      'the empty From field receives focus',
+    );
+  });
+
   await testCase(
     'Directions hands the phone slot to a usable planner without losing its context',
     async () => {
