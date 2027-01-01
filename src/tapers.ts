@@ -167,11 +167,13 @@ function hermiteBetween(
  * vertices are kept verbatim, and only the overlapping prefix of a following
  * piece is dropped. Curved or hairpin tapers whose projection reverses along
  * the path must not lose vertices to the chord filter.
+ * `tileGrid` is the coarsest source tile cell as a fraction of the Mercator world.
  */
 export function mergeTaperPieces(
   pieces: readonly LngLat[][],
   anchorA?: LngLat,
   anchorB?: LngLat,
+  tileGrid = 0,
 ): LngLat[] {
   const nonEmpty = pieces
     .map((piece) =>
@@ -212,8 +214,7 @@ export function mergeTaperPieces(
     }
   };
   const onMergedPath = (point: LngLat) => {
-    // Vector-tile clipping quantises boundary points to the tile grid (about
-    // 0.6 m at z14), so containment tolerates a few metres.
+    // Keep the overlap tolerance for the interior of clipped pieces.
     const tolerance2 = 2.5e-5 ** 2;
     for (let i = 1; i < coords.length; i++) {
       const a = coords[i - 1];
@@ -231,6 +232,27 @@ export function mergeTaperPieces(
     }
     return false;
   };
+  const endTolerance = WORLD_PX_Z0 * (Math.SQRT2 * tileGrid + Number.EPSILON);
+  const anchorPx = toMercatorPx(anchorB, 0);
+  const isDuplicateEnd = (piece: LngLat[]) => {
+    if (tileGrid === 0) return false;
+    const point = piece[piece.length - 1];
+    const [x, y] = toMercatorPx(point, 0);
+    if (Math.hypot(x - anchorPx[0], y - anchorPx[1]) > endTolerance) return false;
+    const [endX, endY] = toMercatorPx(coords[coords.length - 1], 0);
+    const [startX, startY] = toMercatorPx(piece[0], 0);
+    // A tile-grid diagonal covers quantisation on both axes. Both points
+    // must represent the full endpoint. The incoming piece must also reach
+    // back beyond that neighbourhood, so a short clipped tail can still join.
+    return (
+      Math.hypot(endX - anchorPx[0], endY - anchorPx[1]) <= endTolerance &&
+      Math.hypot(endX - x, endY - y) <= endTolerance &&
+      Math.hypot(endX - startX, endY - startY) > endTolerance
+    );
+  };
+  const overlaps = (piece: LngLat[], index: number, checkDuplicateEnd = true) =>
+    onMergedPath(piece[index]) ||
+    (checkDuplicateEnd && index === piece.length - 1 && isDuplicateEnd(piece));
   for (const piece of sorted) {
     if (!coords.length) {
       append(piece);
@@ -251,26 +273,39 @@ export function mergeTaperPieces(
     if (lastPieceIndex >= 0) {
       const rest = piece.slice(lastPieceIndex + 1);
       if (rest.length) {
+        const joinsAtClippedEnd = lastPathIndex === coords.length - 1;
         const furthest = coords.reduce((max, p) => Math.max(max, projection(p)), -Infinity);
         const extendsBeyond =
-          lastPathIndex === coords.length - 1 ||
+          joinsAtClippedEnd ||
           rest.some((p) => projection(p) > furthest + 1e-12) ||
           !onMergedPath(rest[rest.length - 1]);
         if (extendsBeyond) {
           // Drop a quantised-overlap prefix inside the remainder before the
           // genuine extension beyond the current merged path.
           let skip = 0;
-          while (skip < rest.length && onMergedPath(rest[skip])) skip++;
+          while (
+            skip < rest.length &&
+            overlaps(piece, lastPieceIndex + 1 + skip, !joinsAtClippedEnd)
+          ) {
+            skip++;
+          }
           if (skip < rest.length) append(rest.slice(skip));
         }
       }
       continue;
     }
-    // No shared original vertex (e.g. only clipping-boundary points overlap):
-    // fall back to advancing past the furthest chord projection already drawn.
+    // Different tile grids can shift every vertex of the same piece. A shifted
+    // endpoint can project ahead of the path by a fraction of a tile unit.
+    // Skip those overlapping points too, or the tiny extra segment controls
+    // the end normal and pulls the displaced curve away from its parent band.
     const furthest = coords.reduce((max, p) => Math.max(max, projection(p)), -Infinity);
     let start = 0;
-    while (start < piece.length && projection(piece[start]) <= furthest + 1e-12) start++;
+    while (
+      start < piece.length &&
+      (projection(piece[start]) <= furthest + 1e-12 || overlaps(piece, start))
+    ) {
+      start++;
+    }
     if (start < piece.length) append(piece.slice(start));
   }
   return coords;

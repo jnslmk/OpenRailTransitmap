@@ -114,6 +114,111 @@ test('taper piece stitching skips only the overlapping prefix and keeps curve ta
   ]);
 });
 
+test('Braunschweig taper keeps its approach direction across quantised tile copies', () => {
+  const anchorA: [number, number] = [10.537207137, 52.249878877];
+  const anchorB: [number, number] = [10.543842869, 52.25419719];
+  const west: [number, number][] = [
+    [10.537219, 52.249875],
+    [10.543849, 52.254197],
+  ];
+  const east: [number, number][] = [
+    [10.537198, 52.249875],
+    [10.543828, 52.254197],
+  ];
+  assert.deepEqual(mergeTaperPieces([west, east], anchorA, anchorB), east);
+});
+
+test('Frankfurt and Karlsruhe tapers ignore a duplicate endpoint one tile cell away', () => {
+  const cases = [
+    {
+      tileZoom: 11,
+      anchorA: [8.63603609906405, 50.0967890166748],
+      anchorB: [8.642625940844214, 50.099346493273046],
+      start: [8.636026382446289, 50.09679819285972],
+      end: [8.642635345458984, 50.09935840250492],
+      duplicateEnd: [8.642635345458984, 50.09933087409658],
+    },
+    {
+      tileZoom: 10,
+      anchorA: [8.418667464768099, 49.00875995087575],
+      anchorB: [8.415708841277336, 49.00908136714261],
+      start: [8.418703079223633, 49.00876930976227],
+      end: [8.415699005126953, 49.00910710911501],
+      duplicateEnd: [8.415699005126953, 49.009050809382046],
+    },
+  ] satisfies Array<{
+    tileZoom: number;
+    anchorA: [number, number];
+    anchorB: [number, number];
+    start: [number, number];
+    end: [number, number];
+    duplicateEnd: [number, number];
+  }>;
+  for (const { tileZoom, anchorA, anchorB, start, end, duplicateEnd } of cases) {
+    const tileGrid = 1 / (4096 * 2 ** tileZoom);
+    assert.deepEqual(
+      mergeTaperPieces(
+        [
+          [start, end],
+          [start, duplicateEnd],
+        ],
+        anchorA,
+        anchorB,
+        tileGrid,
+      ),
+      [start, end],
+      `unexpected terminal segment in z${tileZoom} geometry`,
+    );
+  }
+});
+
+test('a diagonally shifted endpoint is deduplicated without a shared vertex', () => {
+  const tileGrid = 1 / (4096 * 2 ** 12);
+  const cellPx = 512 * tileGrid;
+  const point = (x: number, y: number) => fromMercatorPx([270 + x * cellPx, 170 + y * cellPx], 0);
+  const a = point(0, 0);
+  const b = point(20, 0);
+  assert.deepEqual(
+    mergeTaperPieces(
+      [
+        [a, b],
+        [point(1, 1), point(21, 1)],
+      ],
+      a,
+      b,
+      tileGrid,
+    ),
+    [a, b],
+  );
+});
+
+test('a tile-sized bend at a clipped boundary is preserved', () => {
+  const tileGrid = 1 / (4096 * 2 ** 10);
+  const cellPx = 512 * tileGrid;
+  const point = (x: number, y: number) => fromMercatorPx([270 + x * cellPx, 170 + y * cellPx], 0);
+  const a = point(0, 0);
+  const beforeBend = point(3, 0);
+  const afterBend = point(3, 1);
+  const endNearClip = point(4, 1);
+  const b = point(6, 1);
+  const first: [number, number][] = [a, beforeBend];
+  assert.deepEqual(mergeTaperPieces([first, [beforeBend, endNearClip]], a, endNearClip, tileGrid), [
+    a,
+    beforeBend,
+    endNearClip,
+  ]);
+  assert.deepEqual(
+    mergeTaperPieces([first, [point(3.25, 0), endNearClip]], a, endNearClip, tileGrid),
+    [a, beforeBend, endNearClip],
+  );
+  assert.deepEqual(mergeTaperPieces([first, [beforeBend, afterBend, b]], a, b, tileGrid), [
+    a,
+    beforeBend,
+    afterBend,
+    b,
+  ]);
+});
+
 test('unclipped curved taper is reusable without anchors as its longest piece', () => {
   const a: [number, number][] = [
     [0, 0],

@@ -3003,7 +3003,10 @@ async function main() {
     const coverage = { bounds, tiles };
     const [minLon, minLat, maxLon, maxLat] = bounds;
 
-    const piecesByTaperId = new Map<string, { pieces: LngLat[][]; p: Record<string, unknown> }>();
+    const piecesByTaperId = new Map<
+      string,
+      { pieces: LngLat[][]; p: Record<string, unknown>; tileGrid: number }
+    >();
 
     let seen = 0;
     for (const f of raw) {
@@ -3037,10 +3040,14 @@ async function main() {
           ? [f.geometry.coordinates as LngLat[]]
           : (f.geometry.coordinates as LngLat[][]);
 
+      // The decoded feature carries its canonical zoom, including when
+      // MapLibre overzooms it or still draws a parent tile during a gesture.
+      const tileGrid = 1 / (f._vectorTileFeature.extent * 2 ** f._z);
       for (const coords of parts) {
         if (coords.length < 2) continue;
-        const entry = piecesByTaperId.get(tid) ?? { pieces: [], p };
+        const entry = piecesByTaperId.get(tid) ?? { pieces: [], p, tileGrid };
         entry.pieces.push(coords);
+        entry.tileGrid = Math.max(entry.tileGrid, tileGrid);
         piecesByTaperId.set(tid, entry);
       }
     }
@@ -3055,7 +3062,7 @@ async function main() {
     const paths: TaperPath[] = [];
     const features: Curve[] = [];
     let built = 0;
-    for (const [taperId, { pieces, p }] of piecesByTaperId) {
+    for (const [taperId, { pieces, p, tileGrid }] of piecesByTaperId) {
       if (++built % 64 === 0 && !(await stillWanted())) return;
       const ax = Number(p.ax),
         ay = Number(p.ay),
@@ -3065,7 +3072,7 @@ async function main() {
         Number.isFinite(ax) && Number.isFinite(ay) ? [ax, ay] : undefined;
       const anchorB: LngLat | undefined =
         Number.isFinite(bx) && Number.isFinite(by) ? [bx, by] : undefined;
-      const coords = mergeTaperPieces(pieces, anchorA, anchorB);
+      const coords = mergeTaperPieces(pieces, anchorA, anchorB, tileGrid);
       const up = Number(p.offsetUp);
       const down = Number(p.offsetDown);
       const offsets: TaperPath['offsets'] = [
