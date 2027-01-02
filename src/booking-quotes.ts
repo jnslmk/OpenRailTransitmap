@@ -6,7 +6,9 @@ import {
 import type { Itinerary } from './routing.ts';
 
 const PROFILE = 'db/one-way/adult-27-64/second/no-discounts/no-extras/EUR';
-const WINDOW = 10 * 60_000;
+export const BOOKING_QUOTE_WINDOW = 10 * 60_000;
+export const bookingQuoteEndpoint = import.meta.env?.VITE_RAIL_FARE_QUOTES_URL as
+  string | undefined;
 
 type Call = [stationId: string, scheduledTime: string];
 type Train = { tripId: string; calls: Call[] };
@@ -48,19 +50,24 @@ function addStation(
 }
 
 export interface BookingPrices {
-  baseline?: BookingPrice;
-  alternatives: (BookingPrice | undefined)[];
+  baseline: BookingPrice[];
+  alternatives: BookingPrice[][];
+}
+
+export function freshBookingPrice(price: BookingPrice): boolean {
+  const age = Date.now() - Date.parse(price.capturedAt);
+  return age >= -30_000 && age <= BOOKING_QUOTE_WINDOW;
 }
 
 function quoteMatches(quote: Quote, ride: Train[], option?: BookingAlternative): boolean {
   const { trains, available, cents, coverage, capturedAt } = quote;
-  const age = Date.now() - Date.parse(capturedAt);
   if (
     available !== true ||
     !Number.isSafeInteger(cents) ||
     cents < 0 ||
     !['list', 'partial', 'full'].includes(coverage) ||
-    !(age >= -30_000 && age <= WINDOW) ||
+    typeof capturedAt !== 'string' ||
+    !freshBookingPrice(quote) ||
     !Array.isArray(trains) ||
     trains.length !== ride.length + Number(!!option?.extra)
   )
@@ -124,12 +131,12 @@ function quoteMatches(quote: Quote, ride: Train[], option?: BookingAlternative):
 
 /** Prices are shown only for a matching run and ordered scheduled calls. */
 export async function fetchBookingPrices(
-  itinerary: Itinerary,
+  itinerary: Pick<Itinerary, 'legs'>,
   options: BookingAlternative[],
   signal: AbortSignal,
-  endpoint = import.meta.env?.VITE_RAIL_FARE_QUOTES_URL as string | undefined,
+  endpoint = bookingQuoteEndpoint,
 ): Promise<BookingPrices | null> {
-  if (!endpoint || !options.length) return null;
+  if (!endpoint) return null;
   const legs = bookingRailLegs(itinerary);
   const ride = legs.map((leg) => ({
     tripId: leg.tripId!,
@@ -172,7 +179,7 @@ export async function fetchBookingPrices(
   const data = (await response.json()) as { profile?: string; quotes?: Quote[] };
   if (data?.profile !== PROFILE || !Array.isArray(data.quotes)) return null;
 
-  const select = (i: number, option?: BookingAlternative): BookingPrice | undefined => {
+  const select = (i: number, option?: BookingAlternative): BookingPrice[] => {
     const matched = data.quotes!.filter(
       (quote) => quote?.candidate === i && quoteMatches(quote, ride, option),
     );
@@ -191,18 +198,19 @@ export async function fetchBookingPrices(
         a.cents - b.cents ||
         Date.parse(b.capturedAt) - Date.parse(a.capturedAt),
     );
-    const best = matched[0];
-    if (!best) return undefined;
-    return {
-      cents: best.cents,
-      coverage: best.coverage,
-      product: best.product,
-      capturedAt: best.capturedAt,
+    return matched.map((quote) => ({
+      cents: quote.cents,
+      coverage: quote.coverage,
+      product: typeof quote.product === 'string' ? quote.product.trim() : undefined,
+      capturedAt: quote.capturedAt,
       omission:
-        best.omissionSource && (best.omission === 'allowed' || best.omission === 'prohibited')
-          ? best.omission
+        quote.omission === 'prohibited' ||
+        (quote.omission === 'allowed' &&
+          typeof quote.omissionSource === 'string' &&
+          quote.omissionSource.trim())
+          ? quote.omission
           : 'unknown',
-    };
+    }));
   };
   return { baseline: select(-1), alternatives: options.map((option, i) => select(i, option)) };
 }

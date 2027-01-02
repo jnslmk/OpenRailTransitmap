@@ -21,7 +21,6 @@ const MAX_CALLS_PER_TRAIN = 128;
 const MAX_TOTAL_CALLS = 400;
 const MAX_CANDIDATES = 64;
 const MAX_STATIONS = 1024;
-const TIME_TOLERANCE_MS = 60_000;
 const LOCATION_CACHE_TTL_MS = 24 * 3_600_000;
 const RESULT_CACHE_TTL_MS = 60_000;
 const MAX_LOCATION_CACHE_ENTRIES = 1024;
@@ -279,6 +278,8 @@ interface DbHalt {
 interface DbTrain {
   identity: string;
   calls: DbHalt[];
+  bookedStart?: number;
+  bookedEnd?: number;
 }
 
 export interface ParsedDbConnection {
@@ -512,12 +513,42 @@ function parseHalte(abschnitt: RawDbAbschnitt): DbHalt[] {
   return halte;
 }
 
-function trainIdentity(abschnitt: RawDbAbschnitt): string {
+function bookedCall(
+  calls: DbHalt[],
+  raw: RawDbStation | undefined,
+  time: string | undefined,
+  kind: TimeKind,
+) {
+  if (!raw) return undefined;
+  const station = toDbStation(raw);
+  if (!station) return -1;
+  const at = parseHaltTime(time);
+  const candidates = calls.flatMap((halt, index) => {
+    const sameStation =
+      station.evaNr && halt.station.evaNr
+        ? station.evaNr === halt.station.evaNr
+        : normaliseStationName(station.name) === normaliseStationName(halt.station.name);
+    if (!sameStation) return [];
+    const scheduled = parseHaltTime(halt[kind]);
+    return [{ index, scheduled }];
+  });
+  if (at === null) return candidates.length === 1 ? candidates[0].index : -1;
+  const timed = candidates.filter(({ scheduled }) => scheduled === at);
+  if (timed.length === 1) return timed[0].index;
+  if (candidates.length !== 1 || candidates[0].scheduled !== null) return -1;
+  const { index } = candidates[0];
+  calls[index][kind] = time;
+  return index;
+}
+
+function trainIdentity(abschnitt: RawDbAbschnitt): string | null {
   if (abschnitt.zuglaufId) return `zuglauf:${abschnitt.zuglaufId}`;
   if (abschnitt.risZuglaufId) return `ris:${abschnitt.risZuglaufId}`;
   const line = abschnitt.mitteltext ?? abschnitt.kurztext ?? '';
-  const number = abschnitt.zugNummer ?? abschnitt.verkehrsmittelNummer ?? '';
-  return `line:${line}|${number}|${abschnitt.abgangsDatum ?? ''}`;
+  const number = abschnitt.zugNummer ?? abschnitt.verkehrsmittelNummer;
+  return number && abschnitt.abgangsDatum
+    ? `line:${line}|${number}|${abschnitt.abgangsDatum}`
+    : null;
 }
 
 function mergeDbTrain(previous: DbTrain, next: DbTrain): DbTrain {
@@ -529,7 +560,12 @@ function mergeDbTrain(previous: DbTrain, next: DbTrain): DbTrain {
     prevLast.station.evaNr &&
     nextFirst.station.evaNr &&
     prevLast.station.evaNr === nextFirst.station.evaNr;
-  if (sameStation) {
+  if (
+    sameStation &&
+    (previous.bookedEnd === undefined || previous.bookedEnd === previous.calls.length - 1) &&
+    (next.bookedStart === undefined || next.bookedStart === 0)
+  ) {
+    const offset = previous.calls.length - 1;
     previous.calls[previous.calls.length - 1] = {
       station: prevLast.station,
       ...(prevLast.arrival ? { arrival: prevLast.arrival } : {}),
@@ -538,8 +574,9 @@ function mergeDbTrain(previous: DbTrain, next: DbTrain): DbTrain {
         : {}),
     };
     previous.calls.push(...next.calls.slice(1));
+    previous.bookedEnd = next.bookedEnd === undefined ? undefined : offset + next.bookedEnd;
   } else {
-    previous.calls.push(...next.calls);
+    return next;
   }
   return previous;
 }
@@ -550,18 +587,48 @@ export function parseDbFareResponse(body: string, capturedAt: string): ParsedDbC
   const parsed: ParsedDbConnection[] = [];
   for (const wrapper of data.verbindungen) {
     const trains: DbTrain[] = [];
+    let invalidTrain = false;
+    let previousWasTrain = false;
     for (const abschnitt of wrapper.verbindung?.verbindungsAbschnitte ?? []) {
-      if (abschnitt.typ !== 'FAHRZEUG') continue;
-      const calls = parseHalte(abschnitt);
-      if (calls.length < 2) continue;
-      const train: DbTrain = { identity: trainIdentity(abschnitt), calls };
-      if (trains.length && trains[trains.length - 1].identity === train.identity) {
-        trains[trains.length - 1] = mergeDbTrain(trains[trains.length - 1], train);
-      } else {
-        trains.push(train);
+      if (abschnitt.typ !== 'FAHRZEUG') {
+        previousWasTrain = false;
+        continue;
       }
+      const calls = parseHalte(abschnitt);
+      const identity = trainIdentity(abschnitt);
+      const bookedStart = bookedCall(
+        calls,
+        abschnitt.abgangsOrt,
+        abschnitt.abgangsDatum,
+        'departure',
+      );
+      const bookedEnd = bookedCall(
+        calls,
+        abschnitt.ankunftsOrt,
+        abschnitt.ankunftsDatum,
+        'arrival',
+      );
+      if (
+        !identity ||
+        calls.length < 2 ||
+        bookedStart === -1 ||
+        bookedEnd === -1 ||
+        (bookedStart ?? 0) >= (bookedEnd ?? calls.length - 1)
+      ) {
+        invalidTrain = true;
+        break;
+      }
+      const train: DbTrain = { identity, calls, bookedStart, bookedEnd };
+      const previous = trains.at(-1);
+      if (
+        !previousWasTrain ||
+        previous?.identity !== train.identity ||
+        mergeDbTrain(previous, train) === train
+      )
+        trains.push(train);
+      previousWasTrain = true;
     }
-    if (!trains.length) continue;
+    if (invalidTrain || !trains.length) continue;
     const ab = wrapper.angebote?.preise?.gesamt?.ab;
     const cents =
       typeof ab?.betrag === 'number' &&
@@ -590,6 +657,7 @@ interface CallConstraint {
   stationId: string;
   time?: string;
   timeKind: TimeKind;
+  endpoint?: boolean;
 }
 
 interface TrainSpec {
@@ -618,6 +686,7 @@ function rideCallConstraints(train: FareQuoteTrain): CallConstraint[] {
     stationId,
     time,
     timeKind: index === last ? 'arrival' : 'departure',
+    endpoint: index === 0 || index === last,
   }));
 }
 
@@ -691,119 +760,54 @@ function buildSpecs(
   return [...rideSpecs, extraSpec];
 }
 
-function timeConstraintMatches(
-  halt: DbHalt,
-  constraint: CallConstraint,
-  station: FareQuoteStation,
-  resolved?: ResolvedStation,
-): boolean {
-  if (!stationMatches(halt.station, station, resolved)) return false;
-  if (!constraint.time) return true;
-  const expected = Date.parse(constraint.time);
-  const actual = parseHaltTime(callTimeForKind(halt, constraint.timeKind));
-  return (
-    actual !== null && Number.isFinite(expected) && Math.abs(actual - expected) <= TIME_TOLERANCE_MS
-  );
-}
-
 function matchTrainSpec(
   dbTrain: DbTrain,
   spec: TrainSpec,
   context: TaskContext,
 ): MatchedSpec | null {
   const stops = dbTrain.calls;
-  const matchConstraintAt = (index: number, constraint: CallConstraint) => {
+  const matchesCall = (index: number, constraint: CallConstraint, boundary = false) => {
     const halt = stops[index];
-    if (!halt) return false;
     const station = context.stations.get(constraint.stationId);
-    if (!station) return false;
-    const resolved = context.resolved.get(constraint.stationId);
-    if (constraint.time) return timeConstraintMatches(halt, constraint, station, resolved);
-    if (!stationMatches(halt.station, station, resolved)) return false;
-    return !!callTimeForKind(halt, constraint.timeKind);
+    if (
+      !halt ||
+      !station ||
+      !stationMatches(halt.station, station, context.resolved.get(constraint.stationId))
+    )
+      return false;
+    const actual = parseHaltTime(
+      boundary || constraint.endpoint
+        ? halt[constraint.timeKind]
+        : callTimeForKind(halt, constraint.timeKind),
+    );
+    return actual !== null && (!constraint.time || actual === Date.parse(constraint.time));
   };
 
-  const candidates: MatchedSpec[] = [];
-  if (!spec.ride.length) {
-    const starts: number[] = [];
-    const ends: number[] = [];
-    for (let i = 0; i < stops.length; i++) {
-      if (matchConstraintAt(i, spec.start)) starts.push(i);
-      if (matchConstraintAt(i, spec.end)) ends.push(i);
-    }
-    for (const startIndex of starts) {
-      for (const endIndex of ends) {
-        if (endIndex <= startIndex) continue;
-        candidates.push({ spec, dbTrain, startIndex, endIndex, rideIndices: null });
-        if (candidates.length > 1) return null;
-      }
-    }
-    return candidates[0] ?? null;
-  }
+  const startIndex = dbTrain.bookedStart ?? 0;
+  const endIndex = dbTrain.bookedEnd ?? stops.length - 1;
+  if (
+    endIndex <= startIndex ||
+    !matchesCall(startIndex, spec.start, true) ||
+    !matchesCall(endIndex, spec.end, true)
+  )
+    return null;
 
-  const rideOptions = spec.ride.map((constraint) => {
-    const indices: number[] = [];
-    for (let i = 0; i < stops.length; i++) {
-      if (matchConstraintAt(i, constraint)) indices.push(i);
-    }
-    return indices;
-  });
-  if (rideOptions.some((indices) => !indices.length)) return null;
+  if (!spec.ride.length) return { spec, dbTrain, startIndex, endIndex, rideIndices: null };
 
+  const last = spec.ride.length - 1;
   const extendsBefore = spec.start.stationId !== spec.ride[0].stationId;
-  const extendsAfter = spec.end.stationId !== spec.ride[spec.ride.length - 1].stationId;
-  const rideIndices: number[] = [];
-
-  const considerRide = () => {
-    const firstRide = rideIndices[0];
-    const lastRide = rideIndices[rideIndices.length - 1];
-    const starts: number[] = [];
-    const ends: number[] = [];
-    if (extendsBefore) {
-      for (let i = 0; i < firstRide; i++) {
-        if (matchConstraintAt(i, spec.start)) starts.push(i);
-      }
-    } else if (matchConstraintAt(firstRide, spec.start)) {
-      starts.push(firstRide);
-    }
-    if (extendsAfter) {
-      for (let i = lastRide + 1; i < stops.length; i++) {
-        if (matchConstraintAt(i, spec.end)) ends.push(i);
-      }
-    } else if (matchConstraintAt(lastRide, spec.end)) {
-      ends.push(lastRide);
-    }
-    for (const startIndex of starts) {
-      for (const endIndex of ends) {
-        if (endIndex <= startIndex) continue;
-        candidates.push({
-          spec,
-          dbTrain,
-          startIndex,
-          endIndex,
-          rideIndices: [...rideIndices],
-        });
-        if (candidates.length > 1) return;
-      }
-    }
-  };
-
-  const search = (j: number, previous: number) => {
-    if (candidates.length > 1) return;
-    if (j === rideOptions.length) {
-      considerRide();
-      return;
-    }
-    for (const index of rideOptions[j]) {
-      if (index <= previous) continue;
-      rideIndices.push(index);
-      search(j + 1, index);
-      rideIndices.pop();
-      if (candidates.length > 1) return;
-    }
-  };
-  search(0, -1);
-  return candidates.length === 1 ? candidates[0] : null;
+  const extendsAfter = spec.end.stationId !== spec.ride[last].stationId;
+  const firstPossible = startIndex + Number(extendsBefore);
+  const lastPossible = endIndex - Number(extendsAfter) - last;
+  let rideIndices: number[] | null = null;
+  for (let first = firstPossible; first <= lastPossible; first++) {
+    if (!extendsBefore && first !== startIndex) break;
+    if (!extendsAfter && first + last !== endIndex) continue;
+    if (!spec.ride.every((constraint, offset) => matchesCall(first + offset, constraint))) continue;
+    if (rideIndices) return null;
+    rideIndices = spec.ride.map((_, offset) => first + offset);
+  }
+  return rideIndices ? { spec, dbTrain, startIndex, endIndex, rideIndices } : null;
 }
 
 function mapDbStationId(
@@ -866,8 +870,7 @@ function buildQuoteTrains(
       const lastRide = rideIndices[rideIndices.length - 1];
       for (let i = startIndex; i < firstRide; i++) {
         if (i === startIndex) {
-          const time =
-            spec.start.time ?? dbTime(callTimeForKind(dbTrain.calls[i], spec.start.timeKind));
+          const time = dbTime(dbTrain.calls[i][spec.start.timeKind]);
           if (!append(spec.start.stationId, time)) return null;
         } else if (!appendDbHalt(i, 'departure')) {
           return null;
@@ -875,28 +878,29 @@ function buildQuoteTrains(
       }
       for (const [j, constraint] of spec.ride.entries()) {
         const halt = dbTrain.calls[rideIndices[j]];
-        const time = constraint.time ?? dbTime(callTimeForKind(halt, constraint.timeKind));
+        const time = dbTime(
+          constraint.endpoint
+            ? halt[constraint.timeKind]
+            : callTimeForKind(halt, constraint.timeKind),
+        );
         if (!time) return null;
         calls.push([constraint.stationId, time]);
       }
       for (let i = lastRide + 1; i <= endIndex; i++) {
         if (i === endIndex) {
-          const time =
-            spec.end.time ?? dbTime(callTimeForKind(dbTrain.calls[i], spec.end.timeKind));
+          const time = dbTime(dbTrain.calls[i][spec.end.timeKind]);
           if (!append(spec.end.stationId, time)) return null;
         } else if (!appendDbHalt(i, 'departure')) {
           return null;
         }
       }
     } else {
-      const startTime =
-        spec.start.time ?? dbTime(callTimeForKind(dbTrain.calls[startIndex], spec.start.timeKind));
+      const startTime = dbTime(dbTrain.calls[startIndex][spec.start.timeKind]);
       if (!append(spec.start.stationId, startTime)) return null;
       for (let i = startIndex + 1; i < endIndex; i++) {
         if (!appendDbHalt(i, 'departure')) return null;
       }
-      const endTime =
-        spec.end.time ?? dbTime(callTimeForKind(dbTrain.calls[endIndex], spec.end.timeKind));
+      const endTime = dbTime(dbTrain.calls[endIndex][spec.end.timeKind]);
       if (!append(spec.end.stationId, endTime)) return null;
     }
 
@@ -1214,11 +1218,21 @@ export function createFareQuoteService(options: FareQuoteServiceOptions = {}): F
             task.departure,
             signal,
           );
-          const quotes: FareQuote[] = [];
-          for (const connection of connections) {
-            if (connection.cents === null) continue;
+          const matched = connections.flatMap((connection) => {
             const trains = matchConnection(connection, task.specs, request, task.option, context);
-            if (!trains) continue;
+            return trains ? [{ connection, trains }] : [];
+          });
+          succeeded++;
+          const identities = new Set(
+            matched.map(({ connection }) =>
+              JSON.stringify(connection.trains.map(({ identity }) => identity)),
+            ),
+          );
+          if (identities.size !== 1) return { ok: true as const, quotes: [] };
+
+          const quotes: FareQuote[] = [];
+          for (const { connection, trains } of matched) {
+            if (connection.cents === null) continue;
             quotes.push({
               candidate: task.candidate,
               trains,
@@ -1229,7 +1243,6 @@ export function createFareQuoteService(options: FareQuoteServiceOptions = {}): F
               omission: 'unknown',
             });
           }
-          succeeded++;
           return { ok: true as const, quotes };
         } catch (err) {
           if (signal.aborted) throw err;

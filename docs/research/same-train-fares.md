@@ -50,12 +50,23 @@ The ČD controls used the [ČD booking search](https://www.cd.cz/en/spojeni-a-ji
 
 ## Web quote adapter
 
-The itinerary panel can show offers from a configured fare adapter when
+The itinerary panel can compare prices through a configured fare adapter when
 `VITE_RAIL_FARE_QUOTES_URL` is set at web build time. The URL must accept an
 unauthenticated browser JSON POST (including CORS for the app's origin if
-cross-origin). Keep any seller credentials on the adapter server. The app
-sends the rail ride and candidate search details when the comparison panel
-opens. With no adapter, the panel links to DB and reports unavailable prices.
+cross-origin). Keep any seller credentials on the adapter server. Opening a
+journey starts a comparison for its scheduled trains. The app checks the exact
+ride, the longer booking candidates, and each half of a bounded set of
+two-ticket combinations. Each half uses the same endpoint with the sliced
+scheduled ride and an empty `candidates` array. If the longer-booking batch
+fails, the app requests the exact ride on its own so matched split prices still
+have a baseline. The panel retains the DB search links when prices are unavailable.
+
+A split total requires a matching price for both halves. A total that includes
+a list price is a price lead. Partial quotes cannot be added to make a journey
+total. Longer bookings with unconfirmed omission rules can also appear as
+price leads. The app requires comparable full quotes before claiming savings,
+and a longer booking additionally needs evidence that its unused sections may
+be skipped.
 
 The request contains `profile`, `ride`, `candidates`, and `stations`. The
 current profile is `db/one-way/adult-27-64/second/no-discounts/no-extras/EUR`.

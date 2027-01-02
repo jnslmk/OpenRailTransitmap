@@ -4747,22 +4747,42 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 
 .itin-ticket-options {
   margin: 0 9px 8px;
-  padding: 0 9px;
+  padding: 7px 9px 0;
   border: 1px solid var(--grey);
   border-radius: 6px;
   font-size: 12px;
 }
 .itin-ticket-options summary {
-  padding: 8px 0;
+  padding: 6px 0;
   color: var(--accent);
   font-weight: 600;
   cursor: pointer;
 }
+.itin-ticket-options .itin-ticket-result,
+.itin-ticket-options .itin-ticket-profile {
+  margin: 0 0 3px;
+}
+.itin-ticket-result {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.itin-ticket-result .itin-ticket-sub {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+}
+.itin-ticket-retry[hidden] {
+  display: none;
+}
 .itin-ticket-options-body {
   padding-bottom: 8px;
 }
+.itin-ticket-options-body h4 {
+  margin: 8px 0 3px;
+  font-size: inherit;
+}
 .itin-ticket-options-body p {
-  margin: 0 0 6px;
+  margin: 2px 0;
 }
 .itin-ticket-options-list {
   list-style: none;
@@ -4773,13 +4793,18 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   border-top: 1px solid var(--grey);
   padding: 5px 0;
 }
-.itin-ticket-options-list .itin-ticket-link {
+.itin-ticket-options-body .itin-ticket-link {
   display: block;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
-.itin-ticket-options-list .itin-ticket-sub,
-.itin-ticket-options-list .itin-ticket-quote {
+.itin-ticket-options-body .itin-ticket-sub,
+.itin-ticket-options-body .itin-ticket-quote {
   display: block;
+}
+.itin-ticket-quote {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .itin-reliability {

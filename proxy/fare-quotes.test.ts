@@ -20,6 +20,7 @@ const HANNOVER = {
   lon: 9.7417,
 };
 const BREMEN = { id: 'de:bremen', name: 'Bremen Hbf', lat: 53.0837, lon: 8.8137 };
+const NIENBURG = { id: 'de:nienburg', name: 'Nienburg(Weser)', lat: 52.64537, lon: 9.217692 };
 const OLDENBURG = {
   id: 'de:oldenburg',
   name: 'Oldenburg(Oldb) Hbf',
@@ -30,6 +31,7 @@ const OLDENBURG = {
 const stations = {
   [HANNOVER.id]: { name: HANNOVER.name, lat: HANNOVER.lat, lon: HANNOVER.lon },
   [BREMEN.id]: { name: BREMEN.name, lat: BREMEN.lat, lon: BREMEN.lon },
+  [NIENBURG.id]: { name: NIENBURG.name, lat: NIENBURG.lat, lon: NIENBURG.lon },
   [OLDENBURG.id]: { name: OLDENBURG.name, lat: OLDENBURG.lat, lon: OLDENBURG.lon },
 };
 
@@ -38,6 +40,7 @@ const ride = [
     tripId: 'run-1',
     calls: [
       [HANNOVER.id, '2027-01-04T09:45:00.000Z'],
+      [NIENBURG.id, '2027-01-04T10:12:00.000Z'],
       [BREMEN.id, '2027-01-04T10:50:00.000Z'],
     ] as [string, string][],
   },
@@ -118,11 +121,16 @@ function fakeDb(options: { fail?: 'location' | 'search' } = {}) {
       if (options.fail === 'search') {
         return Promise.resolve({ status: 503, body: 'unavailable' });
       }
+      const { reiseHin } = payload as { reiseHin: { wunsch: { zielLocationId: string } } };
+      const toBremen = reiseHin.wunsch.zielLocationId.endsWith('Bremen Hbf');
+      const connections = [extendedConnection(31), extendedConnection(25, true)];
+      if (toBremen) {
+        for (const connection of connections)
+          connection.verbindung.verbindungsAbschnitte[0].halte.pop();
+      }
       return Promise.resolve({
         status: 200,
-        body: JSON.stringify({
-          verbindungen: [extendedConnection(31), extendedConnection(25, true)],
-        }),
+        body: JSON.stringify({ verbindungen: connections }),
       });
     }
     return Promise.resolve({ status: 404, body: 'not found' });
@@ -261,10 +269,10 @@ test('DB fares map to the requested ride and one-sided extension, with honest co
   const candidateList = candidate.find((quote) => quote.coverage === 'list')!;
   assert.deepEqual(candidateList.trains[0].calls, [
     [HANNOVER.id, '2027-01-04T09:45:00.000Z'],
+    [NIENBURG.id, '2027-01-04T10:12:00.000Z'],
     [BREMEN.id, '2027-01-04T10:50:00.000Z'],
     [OLDENBURG.id, '2027-01-04T11:20:00.000Z'],
   ]);
-  assert.ok(!candidateList.trains[0].calls.some(([station]) => station === nienburgDb.evaNr));
 
   const searchCalls = db.calls.filter((call) => call.path === '/angebote/fahrplan');
   const targets = searchCalls
@@ -303,6 +311,11 @@ test('a detached extra train is kept as its own agreed run beside the ridden tra
                       zuglaufId: 'zug-ride',
                       halte: [
                         dbHalt(hannoverDb, undefined, '2027-01-04T10:45:00+01:00'),
+                        dbHalt(
+                          nienburgDb,
+                          '2027-01-04T11:11:00+01:00',
+                          '2027-01-04T11:12:00+01:00',
+                        ),
                         dbHalt(bremenDb, '2027-01-04T11:50:00+01:00'),
                       ],
                     },
@@ -343,6 +356,118 @@ test('a detached extra train is kept as its own agreed run beside the ridden tra
     [BREMEN.id, '2027-01-04T10:55:00.000Z'],
     [OLDENBURG.id, '2027-01-04T11:20:00.000Z'],
   ]);
+});
+
+test('a baseline-only request matches the booked half and its departure after a dwell', async () => {
+  const db = fakeDb();
+  const connection = extendedConnection();
+  const [wholeRun] = connection.verbindung.verbindungsAbschnitte;
+  const withBooking = (startsAtSplit: boolean, value: number) => ({
+    ...extendedConnection(value),
+    verbindung: {
+      verbindungsAbschnitte: [
+        {
+          ...wholeRun,
+          abgangsOrt: startsAtSplit ? bremenDb : hannoverDb,
+          abgangsDatum: startsAtSplit ? '2027-01-04T11:55:00+01:00' : '2027-01-04T10:45:00+01:00',
+          ankunftsOrt: oldenburgDb,
+          ankunftsDatum: '2027-01-04T12:20:00+01:00',
+          // The intermediate halt may omit its departure even when the booked section has one.
+          halte: wholeRun.halte.map((halt, index) =>
+            index === 2 ? dbHalt(bremenDb, halt.ankunftsDatum) : halt,
+          ),
+        },
+      ],
+    },
+  });
+  const post: FareQuotePost = (path, contentType, payload, signal) =>
+    path === '/location/search'
+      ? db.post(path, contentType, payload, signal)
+      : Promise.resolve({
+          status: 200,
+          body: JSON.stringify({ verbindungen: [withBooking(false, 10), withBooking(true, 20)] }),
+        });
+  const service = createFareQuoteService({ post });
+  const request: FareQuoteRequest = {
+    ...requestWith(),
+    candidates: [],
+    ride: [
+      {
+        tripId: 'run-1',
+        calls: [
+          [BREMEN.id, '2027-01-04T10:55:00.000Z'],
+          [OLDENBURG.id, '2027-01-04T11:20:00.000Z'],
+        ],
+      },
+    ],
+  };
+  const result = await service.quote(request, new AbortController().signal);
+  assert.deepEqual(
+    result.quotes.map(({ candidate, cents }) => [candidate, cents]),
+    [[-1, 2000]],
+  );
+  assert.deepEqual(result.quotes[0].trains, request.ride);
+
+  request.ride[0].calls[0][1] = '2027-01-04T10:50:00.000Z';
+  const wrongTime = await service.quote(request, new AbortController().signal);
+  assert.deepEqual(wrongTime.quotes, []);
+});
+
+test('baseline quotes reject wrong or ambiguous schedules and unestablished booking bounds', async () => {
+  const db = fakeDb();
+  const request = { ...requestWith(), candidates: [] };
+  const booked = (price = 20) => {
+    const connection = extendedConnection(price);
+    const [train] = connection.verbindung.verbindungsAbschnitte;
+    return {
+      ...connection,
+      verbindung: {
+        verbindungsAbschnitte: [
+          {
+            ...train,
+            abgangsOrt: hannoverDb,
+            ankunftsOrt: bremenDb,
+            abgangsDatum: '2027-01-04T10:45:00+01:00',
+            ankunftsDatum: '2027-01-04T11:50:00+01:00',
+          },
+        ],
+      },
+    };
+  };
+  const quote = (connections: unknown[], quoteRequest = request) => {
+    const post: FareQuotePost = (path, contentType, payload, signal) =>
+      path === '/location/search'
+        ? db.post(path, contentType, payload, signal)
+        : Promise.resolve({ status: 200, body: JSON.stringify({ verbindungen: connections }) });
+    return createFareQuoteService({ post }).quote(quoteRequest, new AbortController().signal);
+  };
+
+  const matching = await quote([booked(20), booked(15)]);
+  assert.deepEqual(
+    matching.quotes.map(({ cents }) => cents),
+    [2000, 1500],
+  );
+
+  const differentRun = booked(5);
+  differentRun.verbindung.verbindungsAbschnitte[0].zuglaufId = 'different-train';
+  assert.deepEqual((await quote([booked(), differentRun])).quotes, []);
+
+  const differentTime = booked();
+  const wrongTrain = differentTime.verbindung.verbindungsAbschnitte[0];
+  wrongTrain.halte[2].ankunftsDatum = wrongTrain.ankunftsDatum = '2027-01-04T11:51:00+01:00';
+  assert.deepEqual((await quote([differentTime])).quotes, []);
+
+  const conflictingBooking = booked();
+  conflictingBooking.verbindung.verbindungsAbschnitte[0].ankunftsDatum =
+    '2027-01-04T12:15:00+01:00';
+  assert.deepEqual((await quote([conflictingBooking])).quotes, []);
+  assert.deepEqual((await quote([extendedConnection()])).quotes, []);
+
+  const [first, , last] = ride[0].calls;
+  assert.deepEqual(
+    (await quote([booked()], { ...request, ride: [{ ...ride[0], calls: [first, last] }] })).quotes,
+    [],
+  );
 });
 
 test('location and result caches avoid repeat DB searches and expire', async () => {

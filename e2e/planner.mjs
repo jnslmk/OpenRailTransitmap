@@ -1667,8 +1667,9 @@ async function openJourney(browser, clock, body, options = {}) {
       }
       const body = request.postDataJSON();
       seen.fareRequests.push(body);
+      const json = options.fares(body);
       return route.fulfill({
-        json: options.fares(body),
+        ...(json ? { json } : { status: 503 }),
         headers: { 'access-control-allow-origin': '*' },
       });
     });
@@ -2513,6 +2514,17 @@ async function fareComparison(browser) {
     lon: 7.1907,
     tz: 'Europe/Berlin',
   };
+  const hannover = {
+    name: 'Hannover Hbf',
+    stopId: 'hannover',
+    lat: 52.376,
+    lon: 9.732,
+    tz: 'Europe/Berlin',
+    scheduledArrival: evening('20:05'),
+    scheduledDeparture: evening('20:10'),
+  };
+  const direct = plan().itineraries[1];
+  direct.legs[0].intermediateStops = [hannover];
   const stoptimes = {
     bs: [
       {
@@ -2557,14 +2569,19 @@ async function fareComparison(browser) {
   };
   const fares = (body) => {
     const ride = body.ride;
+    const [from] = ride[0].calls[0];
+    const [to] = ride.at(-1).calls.at(-1);
+    const firstHalf = to === 'hannover';
+    const secondHalf = from === 'hannover';
     const quotes = [
       {
         candidate: -1,
         trains: ride,
-        cents: 1799,
+        cents: firstHalf ? 500 : secondHalf ? 700 : 1799,
         capturedAt,
         available: true,
-        coverage: 'list',
+        coverage: secondHalf ? 'full' : 'list',
+        ...(secondHalf ? { product: 'Sparpreis' } : {}),
         omission: 'unknown',
       },
     ];
@@ -2604,23 +2621,28 @@ async function fareComparison(browser) {
   };
 
   await testCase(
-    'longer-ticket quotes show honest list and partial prices with station metadata',
+    'automatic fare comparison matches longer and split tickets with honest quoted prices',
     async () => {
       const opened = await openJourney(
         browser,
         clock,
-        { itineraries: [plan().itineraries[1]] },
-        { stoptimes, fares },
+        { itineraries: [direct] },
+        { stoptimes, fares, closed: true },
       );
       try {
         const { page, seen, text } = opened;
-        await page.locator('.itin-ticket-options > summary').click();
-        await page.locator('.itin-ticket-options-list li').first().waitFor();
-        eq(
-          await page.locator('.itin-ticket-options-list li').count(),
-          2,
-          'both one-sided extensions are listed',
+        eq(seen.fareRequests.length, 0, 'collapsed itineraries send no fare requests');
+        await page.locator('.itin').first().click();
+        const status = page.locator('.itin-ticket-result');
+        await status.getByText('Lower listed price for split tickets', { exact: false }).waitFor();
+        check(
+          await page.locator('.itin-ticket-details > summary').isVisible(),
+          'comparison result is visible before opening the disclosure',
         );
+        await page.locator('.itin-ticket-details > summary').click();
+        const lists = page.locator('.itin-ticket-options-list');
+        await lists.first().locator('li').first().waitFor();
+        eq(await lists.first().locator('li').count(), 2, 'both one-sided extensions are listed');
         const panel = await text('.itin-ticket-options');
         check(
           /Listed from\s+29,99\s*€\.\s+Full coverage unconfirmed\./.test(panel),
@@ -2633,16 +2655,41 @@ async function fareComparison(browser) {
           panel,
         );
         check(
-          /Price for your selected ride: Listed from\s+17,99\s*€\.\s+Full coverage unconfirmed\./.test(
-            panel,
-          ),
+          /Listed from\s+17,99\s*€\.\s+Full coverage unconfirmed\./.test(panel),
           'the baseline price carries the same honest coverage',
+          panel,
+        );
+        check(
+          /List estimate for both tickets:\s+12,00\s*€/.test(panel),
+          'one listed leg makes the total a list estimate',
           panel,
         );
         check(!/Quoted saving/.test(panel), 'unconfirmed coverage never claims a saving', panel);
 
-        eq(seen.fareRequests.length, 1, 'one quote request is sent');
-        const request = seen.fareRequests[0];
+        eq(seen.fareRequests.length, 3, 'one longer comparison and two split quotes are sent');
+        const request = seen.fareRequests.find(({ candidates }) => candidates.length);
+        const halves = seen.fareRequests.filter(({ candidates }) => !candidates.length);
+        eq(
+          halves[0].ride[0].calls.at(-1)[1],
+          new Date(hannover.scheduledArrival).toISOString(),
+          'first ticket ends at arrival',
+        );
+        eq(
+          halves[1].ride[0].calls[0][1],
+          new Date(hannover.scheduledDeparture).toISOString(),
+          'second ticket starts at departure',
+        );
+        const splitLinks = await lists
+          .last()
+          .getByRole('link')
+          .evaluateAll((links) => links.map((a) => a.href));
+        const secondLink = new URLSearchParams(new URL(splitLinks[1]).hash.slice(1));
+        eq(secondLink.get('so'), hannover.name, 'second search starts at the split station');
+        eq(
+          secondLink.get('hd'),
+          '2026-11-18T20:10:00',
+          'second search uses the scheduled departure',
+        );
         eq(
           request.profile,
           'db/one-way/adult-27-64/second/no-discounts/no-extras/EUR',
@@ -2652,7 +2699,7 @@ async function fareComparison(browser) {
         eq(request.ride[0].tripId, 'trip-later', 'with the selected DB trip id');
         eq(request.candidates.length, 2, 'with both one-sided extension candidates');
         const stations = request.stations ?? {};
-        for (const station of [BS, OL, WOLFSBURG, EMDEN]) {
+        for (const station of [BS, OL, WOLFSBURG, EMDEN, hannover]) {
           check(
             stations[station.stopId]?.name === station.name &&
               stations[station.stopId]?.lat === station.lat &&
@@ -2669,6 +2716,39 @@ async function fareComparison(browser) {
             request.candidates[1].toLon === EMDEN.lon,
           'extension endpoints carry names and coordinates',
           JSON.stringify(request.candidates),
+        );
+      } finally {
+        await opened.context.close();
+      }
+    },
+  );
+
+  await testCase(
+    'automatic fare comparison recovers the baseline after a longer batch fails',
+    async () => {
+      const opened = await openJourney(
+        browser,
+        clock,
+        { itineraries: [direct] },
+        { stoptimes, fares: (body) => (body.candidates.length ? null : fares(body)) },
+      );
+      try {
+        const { page, seen, text } = opened;
+        const status = page.locator('.itin-ticket-result');
+        await status.getByText('Lower listed price for split tickets', { exact: false }).waitFor();
+        check(
+          (await text('.itin-ticket-result')).includes('Some options could not be compared.'),
+          'the failed batch is marked incomplete',
+        );
+        eq(seen.fareRequests.length, 4, 'only the exact fare is retried after the failed batch');
+        const retry = seen.fareRequests.at(-1);
+        eq(retry.candidates.length, 0, 'the retry excludes extension candidates');
+        eq(retry.ride[0].calls[0][0], BS.stopId, 'the retry starts at the original origin');
+        eq(retry.ride[0].calls.at(-1)[0], OL.stopId, 'the retry ends at the original destination');
+        await page.locator('.itin-ticket-details > summary').click();
+        check(
+          await page.getByRole('link', { name: /Wolfsburg Hbf.*Oldenburg/ }).isVisible(),
+          'the unpriced extension still has a booking link',
         );
       } finally {
         await opened.context.close();
