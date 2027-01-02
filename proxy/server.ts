@@ -30,6 +30,11 @@ import { VBN_MAX_TRIPS, type VbnTripUpdates } from '../shared/vbn.ts';
 import { cached, type Reading } from './cache.ts';
 import { createOpenStation, type StationSource } from './openstation.ts';
 import { createDbApi, parseTimetablePath, type DbApiService, type StadaIndex } from './db-api.ts';
+import {
+  createTrainPositionLookup,
+  parsePositionQuery,
+  type TrainPositionLookup,
+} from './train-position.ts';
 import { readVbnFeed, type VbnFeed } from './vbn.ts';
 import { normalise, type Network, type RawDisruption } from './normalise.ts';
 
@@ -145,6 +150,7 @@ export function createApp(
   dbApi: DbApiService = createDbApi(null),
   stations: StationSource = createOpenStation(),
   fareQuotes: FareQuoteService = createFareQuoteService(),
+  trainPositions: TrainPositionLookup = createTrainPositionLookup(),
 ): Server {
   return createServer((req, res) => {
     const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
@@ -253,6 +259,21 @@ export function createApp(
     // and throw away the last good answer.
     if (path === '/healthz') {
       return send(200, { ok: true, dbApiConfigured: dbApi.configured });
+    }
+    if (path === '/train-position') {
+      const query = parsePositionQuery(url.searchParams);
+      if (!query) return send(400, { error: 'invalid train position query' }, cors);
+      return void trainPositions(query).then(
+        (position) =>
+          send(200, { position }, {
+            ...cors,
+            'Cache-Control': position ? 'public, max-age=15' : 'no-store',
+          }),
+        (err) => {
+          console.error(err);
+          send(502, { error: 'train position unavailable' }, cors);
+        },
+      );
     }
     const serve = <T>(
       reading: Promise<T | null>,
