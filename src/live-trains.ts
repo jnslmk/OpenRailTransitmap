@@ -195,7 +195,6 @@ export function mountLiveTrains(
     <span id="live-trains-status" class="live-trains-status sr-only" role="status"></span>`;
   const button = control.querySelector<HTMLButtonElement>('button')!;
   button.prepend(icon('train'));
-  button.title = button.textContent.trim();
   const status = control.querySelector<HTMLElement>('.live-trains-status')!;
   let active = false;
   let ready = false;
@@ -223,9 +222,11 @@ export function mountLiveTrains(
   const measure = document.createElement('canvas').getContext('2d')!;
   measure.font = '500 12px "IBM Plex Sans", sans-serif';
 
-  function say(message: string, visible = true) {
+  function say(message: string, presentation: 'visible' | 'sr-only' | 'spinner' = 'visible') {
     if (status.textContent !== message) status.textContent = message;
-    status.classList.toggle('sr-only', !message || !visible);
+    status.classList.toggle('sr-only', !message || presentation !== 'visible');
+    if (presentation === 'spinner') button.setAttribute('aria-busy', 'true');
+    else button.removeAttribute('aria-busy');
   }
 
   function viewport(): TrainBounds {
@@ -402,7 +403,7 @@ export function mountLiveTrains(
           : 'Vehicle positions unavailable. Retrying…',
       );
     else if (positions.some((position) => !position.realTime)) say(estimateNote(positions));
-    else if (positions.length) say('Estimates from live stop times', false);
+    else if (positions.length) say('Estimates from live stop times', 'sr-only');
     else if (
       cachedBounds &&
       surrounds(cachedBounds, bounds) &&
@@ -410,7 +411,7 @@ export function mountLiveTrains(
       now - loadedAt < MAX_AGE_MS
     )
       say('No vehicle estimates here.');
-    else say('Loading vehicle positions…');
+    else say('Loading vehicle positions…', 'spinner');
   }
 
   function scheduleRefresh(delay: number) {
