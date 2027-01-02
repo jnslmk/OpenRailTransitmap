@@ -2270,8 +2270,8 @@ const lineName = (leg: Leg) => leg.line || leg.mode;
 let boardingTipSeq = 0;
 
 /**
- * Boarding facts for a rail leg: availability and the operator/DB handoff
- * stay visible, while conditions and equipment sit in a details tooltip.
+ * Boarding facts for a rail leg: availability and the DB handoff stay
+ * visible, while conditions, equipment and the operator sit in a tooltip.
  */
 function boardingDetail(leg: Leg, details: BoardingDetails): HTMLElement {
   const s = t();
@@ -2333,6 +2333,7 @@ function boardingDetail(leg: Leg, details: BoardingDetails): HTMLElement {
     equipment.length ? equipment.join(', ') : s.planBoardingNotPublished,
     equipment.length === 0,
   );
+  if (leg.operator && !leg.url) addRow(s.operator, leg.operator);
 
   const tipId = `leg-boarding-tip-${++boardingTipSeq}`;
   const tip = el('div', 'leg-boarding-tip');
@@ -2414,10 +2415,7 @@ function boardingDetail(leg: Leg, details: BoardingDetails): HTMLElement {
   } else if (isGermanStop(leg.from) && isGermanStop(leg.to)) {
     const departure = leg.from.actual ?? leg.from.scheduled;
     const search = departure ? dbBookingSearch(leg.from, leg.to, departure) : null;
-    if (leg.operator) handoff.appendChild(el('span', 'leg-boarding-operator', leg.operator));
     if (search) handoff.appendChild(link(search.url, s.planBoardingCheck));
-  } else if (leg.operator) {
-    handoff.appendChild(el('span', 'leg-boarding-operator', leg.operator));
   }
   if (handoff.childElementCount) meta.appendChild(handoff);
   section.appendChild(meta);

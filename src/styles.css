@@ -5128,10 +5128,6 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   color: var(--muted);
   font-size: 11px;
 }
-.leg-boarding-operator {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .leg-boarding-link {
   color: var(--accent);
   font-weight: 600;

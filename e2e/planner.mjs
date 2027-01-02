@@ -1867,8 +1867,8 @@ async function liveJourney(browser) {
       check(/Bikes\s+Sources disagree/.test(re60), 'conflicting bike data is unknown', re60);
       check(/Wheelchair\s+Accessible/.test(re60), 'explicit access is shown', re60);
       check(
-        !/Conditions|Equipment/.test(re60),
-        'conditions and equipment start inside the tooltip',
+        !/Conditions|Equipment|WestfalenBahn/.test(re60),
+        'conditions, equipment and the operator start inside the tooltip',
         re60,
       );
       const leg3Tip = page.locator(`${LEG(3)} .leg-boarding-tip`);
@@ -1894,6 +1894,11 @@ async function liveJourney(browser) {
         'equipment is named as equipment',
         re60tip,
       );
+      check(
+        /Operator WestfalenBahn/.test(re60tip),
+        'the operator is named in the details tooltip',
+        re60tip,
+      );
       check(!/\u00b7/.test(re60tip), 'boarding copy uses no middle-dot separators', re60tip);
       check(!/Booking required/.test(re60tip), 'missing certainty never becomes a booking demand');
       await leg3More.click();
@@ -1915,8 +1920,8 @@ async function liveJourney(browser) {
         'the handoff goes to bahn.de',
       );
       check(
-        /WestfalenBahn/.test(await text(`${LEG(3)} .leg-boarding-handoff`)),
-        'the operator is named beside it',
+        !/WestfalenBahn/.test(await text(`${LEG(3)} .leg-boarding-handoff`)),
+        'the operator is no longer repeated beside the handoff',
       );
       const flags = await text(`${LEG(3)} .leg-flags`);
       check(
