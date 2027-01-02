@@ -3136,29 +3136,6 @@ body.chrome-hidden .map-tools {
   flex-direction: column;
   gap: 10px;
 }
-.plan-head {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-.plan-head-title {
-  margin: 0;
-  min-width: 0;
-}
-/* Once a trip summary is shown, the summary itself labels the planner. */
-#sidebar:has(.plan-trip-summary) .plan-head {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
 .plan-back {
   display: inline-flex;
   align-items: center;
@@ -3665,7 +3642,7 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 .plan-at .select:hover {
   border-color: var(--accent);
 }
-.plan-preset {
+.plan-at .plan-preset {
   padding-right: 24px;
   text-align: left;
   cursor: pointer;
@@ -4045,6 +4022,10 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 .plan-travel-mode > svg {
   flex: none;
 }
+/* Once any mode has a duration, top-align them all so the icons stay level. */
+.plan-travel-modes:has(.plan-travel-duration:not([hidden])) .plan-travel-mode {
+  justify-content: flex-start;
+}
 .plan-travel-mode[aria-pressed='true'] {
   border-color: var(--accent);
   background: var(--panel);
@@ -4281,6 +4262,10 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 }
 .itin-direct .itin-head > svg:first-child {
   color: var(--muted);
+}
+/* The grid places duration and chevron itself, so unwrap their group. */
+.itin-direct .itin-end {
+  display: contents;
 }
 .itin-direct .itin-chevron {
   grid-area: 1 / 4;
