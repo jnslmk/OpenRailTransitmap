@@ -1,5 +1,7 @@
 package maps.everyline.offline.routing
 
+import btools.router.ProfileCache
+import btools.router.RoutingContext
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -21,6 +23,30 @@ class BikeRoutingSchemaTest {
         )
         return candidates.firstOrNull { it.isDirectory }
             ?: error("Could not locate shared/brouter from ${File(".").absolutePath}")
+    }
+
+    @Test
+    fun allBundledProfilesParseWithPinnedLookups() {
+        val dir = sharedBrouterDir()
+        val resolver = BikeProfileResolver(File(dir, "bike-profiles.json").readText())
+        // BRouter loads lookups.dat from the same directory as the profile.
+        val profiles = kotlin.io.path.createTempDirectory("everyline-profiles").toFile()
+        try {
+            File(dir, "lookups.dat").copyTo(File(profiles, "lookups.dat"))
+            for (preset in listOf("commute", "shortest", "road", "gravel")) {
+                val resolved = resolver.resolve(resolver.normalize(preset, null, null, null, null))
+                val profile = File(dir, "profiles/${resolved.profileFile}")
+                val localProfile = profile.copyTo(File(profiles, profile.name))
+                val context = RoutingContext().apply {
+                    localFunction = localProfile.absolutePath
+                    keyValues = HashMap(resolved.keyValues)
+                }
+                ProfileCache.parseProfile(context)
+                ProfileCache.releaseProfile(context)
+            }
+        } finally {
+            profiles.deleteRecursively()
+        }
     }
 
     @Test

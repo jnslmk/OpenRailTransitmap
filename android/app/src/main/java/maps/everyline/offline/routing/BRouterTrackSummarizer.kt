@@ -3,6 +3,8 @@ package maps.everyline.offline.routing
 import btools.router.OsmTrack
 import org.json.JSONArray
 import org.json.JSONObject
+import java.math.BigDecimal
+import java.math.RoundingMode
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -156,8 +158,8 @@ object BRouterTrackSummarizer {
         val geometry = ArrayList<DoubleArray>(track.nodes.size)
         val elevations = ArrayList<Double>(track.nodes.size)
         for (node in track.nodes) {
-            val lon = round5((node.iLon / 1_000_000.0) - 180.0)
-            val lat = round5((node.iLat / 1_000_000.0) - 90.0)
+            val lon = roundCoordinate(node.iLon - 180_000_000)
+            val lat = roundCoordinate(node.iLat - 90_000_000)
             geometry.add(doubleArrayOf(lon, lat))
             if (node.sElev != Short.MIN_VALUE) {
                 elevations.add(node.elev)
@@ -260,7 +262,9 @@ object BRouterTrackSummarizer {
         return root.toString()
     }
 
-    private fun round5(value: Double): Double = (value * 100_000.0).roundToInt() / 100_000.0
+    // Match toFixed(5) on the proxy's parsed six-decimal BRouter coordinates.
+    private fun roundCoordinate(microdegrees: Int): Double =
+        BigDecimal(microdegrees / 1_000_000.0).setScale(5, RoundingMode.HALF_UP).toDouble()
 
     private fun toRoundedPercentages(values: DoubleArray): IntArray {
         val total = values.sum()

@@ -1,5 +1,8 @@
 package maps.everyline.offline.routing
 
+import btools.router.OsmPathElement
+import btools.router.OsmTrack
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -41,5 +44,15 @@ class BRouterTrackSummarizerTest {
         assertEquals(0, BRouterTrackSummarizer.computeFilteredDescentM(listOf(100.0, 96.0, 101.0, 97.0, 100.0)))
         assertEquals(40, BRouterTrackSummarizer.computeFilteredDescentM(listOf(100.0, 80.0, 85.0, 60.0)))
         assertEquals(50, BRouterTrackSummarizer.computeFilteredDescentM(listOf(55.0, 120.0, 70.0, 70.0)))
+    }
+
+    @Test
+    fun roundsHalfwayCoordinatesLikeTheProxy() {
+        val track = OsmTrack().apply {
+            nodes.add(OsmPathElement.create(189_741_005, 142_376_705, Short.MIN_VALUE, null))
+        }
+        val options = BikeRouteOptions("commute", "mixed", "prefer", "normal", "normal")
+        val result = BRouterTrackSummarizer.fromOsmTrack(track, options, "test", loadRules(), null)
+        assertArrayEquals(doubleArrayOf(9.74100, 52.37671), result.geometry.single(), 0.0)
     }
 }

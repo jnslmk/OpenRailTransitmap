@@ -9,6 +9,21 @@ val bundledAssets = providers.gradleProperty("everylineAssets")
     .map { file(it) }
     .orElse(rootProject.layout.projectDirectory.dir("../.codex-tmp/android-assets").asFile)
 
+val brouterVersion = "1.7.10"
+val brouterRelease by configurations.creating {
+    isCanBeConsumed = false
+}
+val brouterJarName = "brouter-$brouterVersion-ro.jar"
+val brouterJarDir = layout.buildDirectory.dir("brouter")
+val extractBRouter by tasks.registering(Sync::class) {
+    from(brouterRelease.elements.map { zipTree(it.single().asFile) }) {
+        include("brouter-$brouterVersion/$brouterJarName")
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    into(brouterJarDir)
+}
+
 android {
     namespace = "maps.everyline.offline"
     compileSdk = 35
@@ -38,8 +53,9 @@ kotlin {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
-    // Pinned upstream MIT abrensch/brouter v1.7.10 (commit 4d2639af77ea5ed9c30d3e400764eb6f9e8522da)
-    implementation("com.github.abrensch.brouter:brouter-core:1.7.10")
+    // Use BRouter's routing-only JAR from the same upstream release as the sidecar.
+    brouterRelease("com.github.abrensch:brouter:$brouterVersion@zip")
+    implementation(files(brouterJarDir.map { it.file(brouterJarName) }).builtBy(extractBRouter))
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
@@ -52,7 +68,7 @@ tasks.named("preBuild") {
             "index.html", "tiles/rail.pmtiles", "stations-search.json", "stations-details.json",
             "lines.json", "places.geojson", "overview/land.geojson", "overview/lakes.geojson",
             "overview/rivers.geojson", "fonts/IBM Plex Sans Regular/0-255.pbf",
-            "brouter/lookups.dat", "brouter/bike-profiles.json",
+            "brouter/lookups.dat", "brouter/bike-profiles.json", "brouter/PROVENANCE.md",
             "brouter/everyline-commute.brf", "brouter/everyline-shortest.brf",
             "brouter/everyline-road.brf", "brouter/everyline-gravel.brf"
         )) {
