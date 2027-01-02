@@ -525,6 +525,11 @@ restores the whole plan — rather than any particular journey.
 A local run needs tiles, which the pipeline builds; the quickest way to get
 them without running it is to copy the deployed ones into `public/`.
 
+Run `node e2e/fare.mjs` to check the four automatic fare cases with local map
+data. The runner starts Vite with a fixture endpoint. Playwright supplies the
+basemap and fare responses. If you run those cases against your own Vite server,
+start it with `VITE_RAIL_FARE_QUOTES_URL=/fare-quotes`.
+
 The icon-edge regression runs against a local Vite server, without tiles or
 external requests: `node e2e/stopmarks.mjs http://127.0.0.1:5173/`. It compares
 small, fractional-size and enlarged bars at four angles with an area-averaged
