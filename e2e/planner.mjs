@@ -1831,6 +1831,356 @@ async function liveJourney(browser) {
     },
   );
 
+  const boardingIris = (raw) => {
+    const url = decodeURIComponent(raw);
+    const [, kind, key, hour] = /timetable\/(\w+)\/([^/]+)(?:\/\d+\/(\d+))?/.exec(url) ?? [];
+    if (kind === 'station') {
+      const stations = {
+        'Braunschweig Hbf': '8000049',
+        'Hannover Hbf': '8000152',
+      };
+      const [name, eva] =
+        Object.entries(stations).find(([entry, number]) => entry === key || number === key) ?? [];
+      return `<stations>${name ? `<station name="${name}" eva="${eva}"/>` : ''}</stations>`;
+    }
+    if (key === '8000049') {
+      if (kind === 'fchg')
+        return `<timetable><s id="re60-2611181817-1" eva="8000049"><dp pt="2611181817" pp="5" l="RE60" ppth="Peine|Hannover Hbf|Rheine"><m id="q91" t="q" c="91" ts="2611181700"/><m id="q96" t="q" c="96" ts="2611181700"/><m id="q79" t="q" c="79" ts="2611181700"/><m id="q83" t="q" c="83" ts="2611181700"/></dp></s></timetable>`;
+      if (hour !== '18') return '<timetable/>';
+      return '<timetable><s id="re60-2611181817-1"><tl c="RE" o="WFB" n="95784"/><dp pt="2611181817" pp="5" l="RE60" ppth="Peine|Hannover Hbf|Rheine"/></s></timetable>';
+    }
+    if (key === '8000152') {
+      if (kind === 'fchg') return '<timetable/>';
+      if (hour !== '19') return '<timetable/>';
+      return '<timetable><s id="re60-2611181817-2"><tl c="RE" o="WFB" n="95784"/><ar pt="2611181902" pp="9" l="RE60" ppth="Braunschweig Hbf|Peine"/></s></timetable>';
+    }
+    return '<timetable/>';
+  };
+
+  await journeyCase(
+    'live boarding: availability, conditions and equipment stay separate',
+    '17:40',
+    plan(),
+    async ({ page, text }) => {
+      await page.locator(`${LEG(3)} .leg-boarding-status.is-warn`).waitFor({ timeout: 10000 });
+      const re60 = await text(`${LEG(3)} .leg-boarding`);
+      check(/Bikes\s+Sources disagree/.test(re60), 'conflicting bike data is unknown', re60);
+      check(/Wheelchair\s+Accessible/.test(re60), 'explicit access is shown', re60);
+      check(
+        !/Conditions|Equipment|WestfalenBahn/.test(re60),
+        'conditions, equipment and the operator start inside the tooltip',
+        re60,
+      );
+      const leg3Tip = page.locator(`${LEG(3)} .leg-boarding-tip`);
+      check(!(await leg3Tip.isVisible()), 'the boarding tooltip starts closed');
+      const leg3More = page.locator(`${LEG(3)} .leg-boarding-more`);
+      await leg3More.click();
+      check(await leg3Tip.isVisible(), 'the details trigger opens the tooltip');
+      eq(
+        await leg3More.getAttribute('aria-expanded'),
+        'true',
+        'the trigger reports the tooltip open',
+      );
+      const re60tip = await text(`${LEG(3)} .leg-boarding-tip`);
+      check(
+        /Conditions Reservation may be required, One source says no bikes, Boarding not guaranteed/.test(
+          re60tip,
+        ),
+        'reservation and conditions are named separately',
+        re60tip,
+      );
+      check(
+        /Equipment No multi-purpose area, No boarding aid on the train/.test(re60tip),
+        'equipment is named as equipment',
+        re60tip,
+      );
+      check(
+        /Operator WestfalenBahn/.test(re60tip),
+        'the operator is named in the details tooltip',
+        re60tip,
+      );
+      check(!/\u00b7/.test(re60tip), 'boarding copy uses no middle-dot separators', re60tip);
+      check(!/Booking required/.test(re60tip), 'missing certainty never becomes a booking demand');
+      await leg3More.click();
+      check(!(await leg3Tip.isVisible()), 'clicking the trigger again closes the tooltip');
+      eq(
+        await leg3More.getAttribute('aria-expanded'),
+        'false',
+        'the trigger reports the tooltip closed',
+      );
+
+      await page.mouse.move(400, 300);
+      await leg3More.hover();
+      check(await leg3Tip.isVisible(), 'hover opens the tooltip');
+      await leg3Tip.hover();
+      check(await leg3Tip.isVisible(), 'hover stays open across the gap onto the tooltip');
+      await page.mouse.move(400, 300);
+      await page.waitForTimeout(200);
+      check(!(await leg3Tip.isVisible()), 'leaving the tooltip closes it');
+      await leg3More.hover();
+      check(await leg3Tip.isVisible(), 'hover opens it again');
+      await page.keyboard.press('Escape');
+      check(!(await leg3Tip.isVisible()), 'Escape dismisses a hover-only tooltip');
+      await page.mouse.move(400, 300);
+
+      await page.locator(`${LEG(3)} .plan-view-trip`).focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Shift+Tab');
+      check(
+        await leg3More.evaluate((node) => document.activeElement === node),
+        'keyboard focus lands on Details',
+      );
+      check(await leg3Tip.isVisible(), 'focus opens the tooltip');
+      await page.keyboard.press('Enter');
+      check(!(await leg3Tip.isVisible()), 'Enter closes an open tooltip');
+      await page.keyboard.press('Enter');
+      check(await leg3Tip.isVisible(), 'Enter reopens the tooltip');
+      await page.keyboard.press('Space');
+      check(!(await leg3Tip.isVisible()), 'Space closes an open tooltip');
+      await page.keyboard.press('Space');
+      check(await leg3Tip.isVisible(), 'Space reopens the tooltip');
+      await page.keyboard.press('Escape');
+      check(!(await leg3Tip.isVisible()), 'Escape closes a focused tooltip');
+
+      const moreBox = await leg3More.boundingBox();
+      await page.mouse.move(moreBox.x + moreBox.width / 2, moreBox.y + moreBox.height / 2);
+      check(await leg3Tip.isVisible(), 'hovering the focused trigger keeps it open');
+      await page.keyboard.press('Enter');
+      check(
+        !(await leg3Tip.isVisible()),
+        'keyboard activation closes while the pointer rests on Details',
+      );
+
+      await leg3More.click();
+      check(await leg3Tip.isVisible(), 'click pins the tooltip open');
+      await page.mouse.click(400, 300);
+      check(!(await leg3Tip.isVisible()), 'outside pointer dismissal closes it');
+
+      await page.locator(`${LEG(3)} .plan-view-trip`).focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Shift+Tab');
+      check(await leg3Tip.isVisible(), 'keyboard focus opens it again');
+      const cardBox = await page.locator(`${LEG(3)} .leg-boarding`).boundingBox();
+      await page.mouse.move(cardBox.x + 8, cardBox.y + 8);
+      check(await leg3Tip.isVisible(), 'pointer resting inside the strip keeps it open');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      check(
+        await page
+          .locator(`${LEG(3)} .plan-view-trip`)
+          .evaluate((node) => document.activeElement === node),
+        'forward tab reaches View trip stops',
+      );
+      check(!(await leg3Tip.isVisible()), 'tabbing out of the strip dismisses the tooltip');
+      check(
+        await page.locator(`${LEG(3)} .plan-view-trip`).evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return hit === node || node.contains(hit);
+        }),
+        'the newly focused button is unobscured',
+      );
+      eq(
+        await page.locator(`${LEG(3)} .leg-note`).count(),
+        0,
+        'boarding notes are not repeated as a general note',
+      );
+      const handoff = page.locator(`${LEG(3)} .leg-boarding-link`, { hasText: 'Check on bahn.de' });
+      check((await handoff.count()) === 1, 'a handoff is offered');
+      check(
+        /bahn\.de/.test((await handoff.getAttribute('href')) ?? ''),
+        'the handoff goes to bahn.de',
+      );
+      check(
+        !/WestfalenBahn/.test(await text(`${LEG(3)} .leg-boarding-handoff`)),
+        'the operator is no longer repeated beside the handoff',
+      );
+      const flags = await text(`${LEG(3)} .leg-flags`);
+      check(
+        !/Bikes carried|Reservation/.test(flags),
+        'rail flags do not duplicate boarding details',
+        flags,
+      );
+
+      const re1 = await text(`${LEG(5)} .leg-boarding`);
+      check(/Bikes\s+Carried/.test(re1), 'a stated bike policy is shown', re1);
+      check(
+        /Wheelchair\s+Not published/.test(re1),
+        'NOT_ACCESSIBLE is not rendered as a refusal',
+        re1,
+      );
+      check(
+        !/Conditions|Equipment/.test(re1),
+        'leg 5 keeps conditions and equipment in its tooltip',
+        re1,
+      );
+      const leg5More = page.locator(`${LEG(5)} .leg-boarding-more`);
+      await leg5More.click();
+      const re1tip = await text(`${LEG(5)} .leg-boarding-tip`);
+      check(
+        /Conditions Reservation not required/.test(re1tip),
+        'NONE is rendered as not required',
+        re1tip,
+      );
+      check(
+        /Equipment Not published/.test(re1tip),
+        'missing equipment is said as unpublished',
+        re1tip,
+      );
+      await leg5More.click();
+      eq(
+        await page.locator(`${LEG(1)} .leg-boarding`).count(),
+        0,
+        'the bus leg has no rail boarding section',
+      );
+
+      await page.locator(`${LEG(3)} .plan-view-trip`).click();
+      await page.locator('.plan-trip-stops').waitFor();
+      await page
+        .locator('.plan-trip-stops .leg-boarding-status.is-warn')
+        .waitFor({ timeout: 10000 });
+      eq(
+        await page.locator('.plan-trip-stops .leg-boarding').count(),
+        1,
+        'the trip view keeps the section',
+      );
+      const tripTip = page.locator('.plan-trip-stops .leg-boarding-tip');
+      check(!(await tripTip.isVisible()), 'the trip view tooltip starts closed');
+      await page.locator('.plan-trip-stops .leg-boarding-more').click();
+      check(await tripTip.isVisible(), 'the trip view opens conditions and equipment');
+      const trip = await text('.plan-trip-stops .leg-boarding-tip');
+      check(
+        /Conditions Reservation may be required/.test(trip) &&
+          /No boarding aid on the train/.test(trip),
+        'the trip view carries the same facts',
+        trip,
+      );
+    },
+    { db: true, iris: boardingIris },
+  );
+
+  await journeyCase(
+    'live boarding: unpublished fields stay unknown rather than becoming refusals',
+    '17:40',
+    plan({
+      re60: { bikesAllowed: undefined, wheelchairAccessible: undefined, reservation: undefined },
+      re1: { bikesAllowed: undefined, wheelchairAccessible: undefined, reservation: undefined },
+    }),
+    async ({ page, text }) => {
+      const boarding = await text(`${LEG(3)} .leg-boarding`);
+      check(/Bikes\s+Not published/.test(boarding), 'missing bikes are unknown', boarding);
+      check(
+        /Wheelchair\s+Not published/.test(boarding),
+        'missing wheelchair data is unknown',
+        boarding,
+      );
+      check(
+        !/Conditions|Equipment/.test(boarding),
+        'missing fields stay in the details tooltip',
+        boarding,
+      );
+      await page.locator(`${LEG(3)} .leg-boarding-more`).click();
+      const boardingTip = await text(`${LEG(3)} .leg-boarding-tip`);
+      check(
+        /Conditions Reservation status not published/.test(boardingTip),
+        'missing reservation data is unknown',
+        boardingTip,
+      );
+      check(
+        /Equipment Not published/.test(boardingTip),
+        'missing equipment is explained',
+        boardingTip,
+      );
+      check(
+        !/Bikes Not carried|Booking required|Reservation may be required|Wheelchair not accessible/.test(
+          boardingTip,
+        ),
+        'absence never becomes a negative or a demand',
+        boardingTip,
+      );
+    },
+  );
+
+  await journeyCase(
+    'live boarding: supplied route link and DB handoff both stay available',
+    '17:40',
+    plan({ re60: { routeUrl: 'https://www.westfalenbahn.de/' } }),
+    async ({ page, text }) => {
+      const leg = LEG(3);
+      const handoff = page.locator(`${leg} .leg-boarding-handoff`);
+      await handoff.waitFor({ timeout: 10000 });
+      eq(
+        await handoff.locator('.leg-boarding-link').count(),
+        2,
+        'the supplied route link and DB handoff both show',
+      );
+      const route = handoff.locator('.leg-boarding-link', { hasText: 'WestfalenBahn' });
+      eq(await route.count(), 1, 'the supplied link keeps the operator label');
+      eq(
+        await route.getAttribute('href'),
+        'https://www.westfalenbahn.de/',
+        'the supplied route URL is kept',
+      );
+      const db = handoff.locator('.leg-boarding-link', { hasText: 'Check on bahn.de' });
+      eq(await db.count(), 1, 'the DB handoff is still offered for a German leg');
+
+      await page.setViewportSize({ width: 320, height: 844 });
+      await page.locator(`${leg} .leg-boarding`).scrollIntoViewIfNeeded();
+      await page.waitForTimeout(100);
+      const more = page.locator(`${leg} .leg-boarding-more`);
+      const moreBox = await more.boundingBox();
+      const routeBox = await route.boundingBox();
+      const dbBox = await db.boundingBox();
+      check(
+        routeBox.y >= moreBox.y + moreBox.height - 1,
+        'wrapped coarse-pointer controls sit on separate rows',
+        JSON.stringify({ moreBox, routeBox, dbBox }),
+      );
+      for (const [name, box, selector, label] of [
+        ['Details', moreBox, '.leg-boarding-more', 'Details'],
+        ['route link', routeBox, '.leg-boarding-link', 'WestfalenBahn'],
+        ['DB handoff', dbBox, '.leg-boarding-link', 'Check on bahn.de'],
+      ]) {
+        check(box.height >= 44, `${name} reserves a 44 px tap target`, String(box.height));
+        const hits = await page.evaluate(
+          ({ box, selector, label }) => {
+            const x = box.x + box.width / 2;
+            return [box.y + 2, box.y + box.height / 2, box.y + box.height - 2].map((y) => {
+              const hit = document.elementFromPoint(x, y);
+              const target = hit?.closest(selector);
+              return !!target && target.textContent.includes(label);
+            });
+          },
+          { box, selector, label },
+        );
+        check(
+          hits.every(Boolean),
+          `${name} takes the tap over its whole height`,
+          JSON.stringify(box),
+        );
+      }
+
+      await more.hover();
+      const tip = page.locator(`${leg} .leg-boarding-tip`);
+      check(await tip.isVisible(), 'hover opens the tooltip on the wrapped strip');
+      await page.mouse.move(routeBox.x + routeBox.width / 2, routeBox.y + routeBox.height / 2);
+      await page.waitForTimeout(250);
+      check(await tip.isVisible(), 'hover stays open across a wrapped handoff row');
+      await tip.hover();
+      check(await tip.isVisible(), 'hover then reaches the tooltip itself');
+      await page.keyboard.press('Escape');
+      check(!(await tip.isVisible()), 'Escape closes the hovered tooltip');
+
+      await page.locator(`${leg} .leg-boarding-more`).click();
+      const tipText = await text(`${leg} .leg-boarding-tip`);
+      check(
+        /Operator WestfalenBahn/.test(tipText),
+        'the operator stays in the tooltip with a route link',
+        tipText,
+      );
+    },
+  );
+
   await journeyCase(
     'live B: late, on time, and stops on the way by keyboard',
     '17:50',
@@ -3184,14 +3534,20 @@ async function run(page) {
   await testCase('a leg says what it cannot promise about bikes', async () => {
     if (!(await page.locator('.leg-list').count())) await page.locator('.itin').first().click();
     await page.waitForSelector('.leg-list .leg', { timeout: 10000 });
-    const flags = await page.$$eval('.leg-flags', (n) => n.map((x) => x.textContent).join(' | '));
+    const boarding = await page.$$eval('.leg-boarding', (n) =>
+      n.map((x) => x.textContent).join(' | '),
+    );
     // `bikesAllowed: false` and "the feed did not say" are indistinguishable in
-    // the API, so the UI must never render the first as a refusal. See the note
-    // in src/routing.ts.
+    // the API, so the UI must never render the first as a refusal, and a
+    // conflicting IRIS restriction is shown as unknown. See src/boarding.ts.
     check(
-      /not published|Bikes carried/.test(flags),
+      /not published|Bikes Carried|Sources disagree|Bikes Not carried/i.test(boarding),
       'bike carriage is stated honestly',
-      flags.slice(0, 200),
+      boarding.slice(0, 300),
+    );
+    check(
+      !/Booking required/.test(await page.locator('.leg-list').innerText()),
+      'reservation is not overstated as a booking demand',
     );
   });
 

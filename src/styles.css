@@ -4978,6 +4978,192 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   color: var(--accent);
 }
 
+/* Boarding details: one flat strip with availability chips, a details
+   tooltip for conditions and equipment, and the operator/DB handoff. */
+.leg-boarding {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  margin: 5px 0 3px;
+  padding: 5px 6px;
+  border-radius: 4px;
+  background: var(--ground);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.plan-trip-stops > .leg-boarding {
+  margin: 0;
+}
+.leg-boarding-availability {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 4px;
+}
+.leg-boarding-fact {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  max-width: 100%;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: normal;
+}
+.leg-boarding-key {
+  font-weight: 500;
+}
+.leg-boarding-fact.is-yes {
+  background: #e4f0e3;
+  color: #2f5c2c;
+}
+.leg-boarding-fact.is-no {
+  background: #fbe3e3;
+  color: #8f2020;
+}
+.leg-boarding-fact.is-warn {
+  background: #fbf2d8;
+  color: #6b4e00;
+}
+.leg-boarding-fact.is-unknown {
+  background: var(--panel);
+  color: #555555;
+}
+.leg-boarding-status {
+  font-weight: 600;
+  overflow-wrap: normal;
+}
+.leg-boarding-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+.leg-boarding-more {
+  position: relative;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+.leg-boarding-more::after {
+  content: '';
+  position: absolute;
+  inset-inline: -4px;
+  top: 50%;
+  height: 24px;
+  transform: translateY(-50%);
+}
+.leg-boarding-more:hover,
+.leg-boarding-more[aria-expanded='true'] {
+  color: var(--ink);
+}
+.leg-boarding-more:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+.leg-boarding-tip {
+  display: none;
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  z-index: 30;
+  width: 240px;
+  max-width: calc(100vw - 48px);
+  padding: 6px 7px;
+  border: 1px solid var(--grey);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.leg-boarding-tip.is-open {
+  display: block;
+}
+/* Keep hover alive across the gap between the strip and its tooltip. */
+.leg-boarding-tip::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: 8px;
+}
+.leg-boarding-tip .leg-boarding-list {
+  gap: 4px;
+}
+.leg-boarding-list {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+}
+.leg-boarding-row {
+  text-wrap: pretty;
+}
+.leg-boarding-row dt {
+  display: inline;
+  color: var(--muted);
+  font-weight: 500;
+}
+.leg-boarding-row dd {
+  display: inline;
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.leg-boarding-row dd.is-missing {
+  color: var(--muted);
+}
+.leg-boarding-handoff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.leg-boarding-link {
+  color: var(--accent);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.leg-boarding-link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .leg-boarding-more,
+  .leg-boarding-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target-touch);
+  }
+  .leg-boarding-more::after {
+    content: none;
+  }
+  .leg-boarding-meta {
+    row-gap: 4px;
+  }
+  .leg-boarding-handoff {
+    align-items: center;
+    row-gap: 4px;
+  }
+}
+
 .journey-colour-note {
   margin: 0;
   padding: 0 9px 8px;

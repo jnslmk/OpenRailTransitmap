@@ -60,6 +60,12 @@ import { berlinDate, berlinInstant, formatClock, noticeInstant } from './timetab
 import { noteTexts, t } from './strings.ts';
 import { icon } from './icons.ts';
 import {
+  boardingDetails,
+  isBikeRestrictionNote,
+  isGermanStop,
+  type BoardingDetails,
+} from './boarding.ts';
+import {
   BIKE_MODES,
   bookingLink,
   dbBookingSearch,
@@ -2261,6 +2267,227 @@ function stopsOnTheWay(leg: Leg, key: string): HTMLElement {
 
 const lineName = (leg: Leg) => leg.line || leg.mode;
 
+let boardingTipSeq = 0;
+
+interface BoardingTipController {
+  contains: (target: EventTarget | null) => boolean;
+  containsFocus: (target: EventTarget | null) => boolean;
+  dismiss: () => void;
+}
+let activeBoardingTip: BoardingTipController | null = null;
+let boardingTipEventsBound = false;
+
+function bindBoardingTipDismissal(): void {
+  if (boardingTipEventsBound) return;
+  boardingTipEventsBound = true;
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') activeBoardingTip?.dismiss();
+  });
+  document.addEventListener('pointerdown', (event) => {
+    const active = activeBoardingTip;
+    if (active && !active.contains(event.target)) active.dismiss();
+  });
+  document.addEventListener('focusin', (event) => {
+    const active = activeBoardingTip;
+    if (active && !active.containsFocus(event.target)) active.dismiss();
+  });
+}
+
+/** One open tooltip at a time, with hover, focus, click, tap and Escape. */
+function bindBoardingTooltip(root: HTMLElement, more: HTMLButtonElement, tip: HTMLElement): void {
+  bindBoardingTipDismissal();
+  let open = false;
+  let pinned = false;
+  let focusOpen = false;
+  let pointerInside = false;
+  let hideTimer: number | undefined;
+
+  const render = () => {
+    tip.classList.toggle('is-open', open);
+    more.setAttribute('aria-expanded', String(open));
+  };
+  const clearTimer = () => {
+    if (hideTimer === undefined) return;
+    window.clearTimeout(hideTimer);
+    hideTimer = undefined;
+  };
+  const controller: BoardingTipController = {
+    contains: (target) => target instanceof Node && (more.contains(target) || tip.contains(target)),
+    containsFocus: (target) => target instanceof Node && root.contains(target),
+    dismiss: () => {
+      clearTimer();
+      open = false;
+      pinned = false;
+      focusOpen = false;
+      render();
+      if (activeBoardingTip === controller) activeBoardingTip = null;
+    },
+  };
+  const show = () => {
+    clearTimer();
+    if (activeBoardingTip && activeBoardingTip !== controller) activeBoardingTip.dismiss();
+    activeBoardingTip = controller;
+    open = true;
+    render();
+  };
+  const hideIfIdle = () => {
+    if (!open || pinned || focusOpen || pointerInside) return;
+    open = false;
+    render();
+    if (activeBoardingTip === controller) activeBoardingTip = null;
+  };
+  const scheduleHide = () => {
+    clearTimer();
+    hideTimer = window.setTimeout(() => {
+      hideTimer = undefined;
+      hideIfIdle();
+    }, 150);
+  };
+  root.onpointerenter = (event) => {
+    if (event.pointerType !== 'mouse') return;
+    clearTimer();
+    pointerInside = true;
+  };
+  root.onpointerleave = (event) => {
+    if (event.pointerType !== 'mouse') return;
+    pointerInside = false;
+    scheduleHide();
+  };
+  more.onpointerenter = (event) => {
+    if (event.pointerType !== 'mouse') return;
+    clearTimer();
+    pointerInside = true;
+    if (!open) show();
+  };
+  tip.onpointerdown = (event) => event.preventDefault();
+  more.onclick = (event) => {
+    const fromKeyboard = event.detail === 0;
+    if (!open || (!fromKeyboard && pointerInside && !pinned)) {
+      pinned = true;
+      show();
+    } else {
+      controller.dismiss();
+    }
+  };
+  more.onfocus = () => {
+    if (more.matches(':focus-visible')) {
+      focusOpen = true;
+      show();
+    }
+  };
+  more.onblur = () => {
+    focusOpen = false;
+    pinned = false;
+    hideIfIdle();
+  };
+  render();
+}
+
+/**
+ * Boarding facts for a rail leg: availability and the DB handoff stay
+ * visible, while conditions, equipment and the operator sit in a tooltip.
+ */
+function boardingDetail(leg: Leg, details: BoardingDetails): HTMLElement {
+  const s = t();
+  const section = el('section', 'leg-boarding');
+  section.setAttribute('aria-label', s.planBoarding);
+
+  const availability = el('div', 'leg-boarding-availability');
+  const fact = (label: string, value: string, kind: string) => {
+    const item = el('span', `leg-boarding-fact is-${kind}`);
+    item.append(
+      el('span', 'leg-boarding-key', label),
+      ' ',
+      el('span', `leg-boarding-status is-${kind}`, value),
+    );
+    return item;
+  };
+  const bikes = details.bikes.conflict
+    ? fact(s.planBoardingBikes, s.planBoardingConflict, 'warn')
+    : details.bikes.status === 'yes'
+      ? fact(s.planBoardingBikes, s.planBoardingCarried, 'yes')
+      : details.bikes.status === 'no'
+        ? fact(s.planBoardingBikes, s.planBoardingNotCarried, 'no')
+        : fact(s.planBoardingBikes, s.planBoardingNotPublished, 'unknown');
+  const wheelchair =
+    details.wheelchair.status === 'yes'
+      ? fact(s.planBoardingWheelchair, s.planBoardingAccessible, 'yes')
+      : fact(s.planBoardingWheelchair, s.planBoardingNotPublished, 'unknown');
+  availability.append(bikes, wheelchair);
+  section.appendChild(availability);
+
+  const list = el('dl', 'leg-boarding-list');
+  const addRow = (label: string, value: string, missing = false) => {
+    const row = el('div', 'leg-boarding-row');
+    const dd = el('dd', missing ? 'is-missing' : '');
+    dd.textContent = value;
+    row.append(el('dt', '', label), ' ', dd);
+    list.appendChild(row);
+  };
+  const reservation =
+    details.reservation === 'not_required'
+      ? s.planReservationNotRequired
+      : details.reservation === 'may_be_required'
+        ? s.planReservation
+        : s.planReservationUnknown;
+  const conditionNotes = [
+    ...new Set(
+      details.conditions.flatMap((note) =>
+        details.bikes.conflict && isBikeRestrictionNote(note)
+          ? [note === '91' ? s.planBoardingConflictBikes : s.planBoardingConflictBikesMayNot]
+          : noteTexts([note]),
+      ),
+    ),
+  ];
+  addRow(s.planBoardingConditions, [reservation, ...conditionNotes].join(', '));
+
+  const equipment = noteTexts(details.equipment);
+  addRow(
+    s.planBoardingEquipment,
+    equipment.length ? equipment.join(', ') : s.planBoardingNotPublished,
+    equipment.length === 0,
+  );
+  if (leg.operator) addRow(s.operator, leg.operator);
+
+  const tipId = `leg-boarding-tip-${++boardingTipSeq}`;
+  const tip = el('div', 'leg-boarding-tip');
+  tip.id = tipId;
+  tip.setAttribute('role', 'tooltip');
+  tip.appendChild(list);
+
+  const more = el('button', 'leg-boarding-more');
+  more.type = 'button';
+  more.setAttribute('aria-expanded', 'false');
+  more.setAttribute('aria-controls', tipId);
+  more.setAttribute('aria-describedby', tipId);
+  more.append(icon('info-circle', 13), el('span', '', s.planBoardingDetails));
+  bindBoardingTooltip(section, more, tip);
+  const moreWrap = el('div', 'leg-boarding-more-wrap');
+  moreWrap.append(more, tip);
+  const meta = el('div', 'leg-boarding-meta');
+  meta.appendChild(moreWrap);
+
+  const handoff = el('div', 'leg-boarding-handoff');
+  const link = (url: string, label: string) => {
+    const a = document.createElement('a');
+    a.className = 'leg-boarding-link';
+    a.href = url;
+    a.rel = 'noopener noreferrer';
+    a.target = '_blank';
+    a.textContent = label;
+    return a;
+  };
+  if (leg.url) handoff.appendChild(link(leg.url, leg.operator || leg.url));
+  if (isGermanStop(leg.from) && isGermanStop(leg.to)) {
+    const departure = leg.from.actual ?? leg.from.scheduled;
+    const search = departure ? dbBookingSearch(leg.from, leg.to, departure) : null;
+    if (search) handoff.appendChild(link(search.url, s.planBoardingCheck));
+  }
+  if (handoff.childElementCount) meta.appendChild(handoff);
+  section.appendChild(meta);
+  return section;
+}
+
 function legDetail(
   { leg, index, number, colour, textColour }: JourneyLeg,
   /** Whether to say where it arrives. The last leg leaves that to the journey's end. */
@@ -2328,6 +2555,7 @@ function legDetail(
   // The facts a rider with a bike actually needs, and the one the API
   // cannot give honestly is said as not-given rather than as no.
   if (leg.transit) {
+    const boarding = boardingDetails(leg);
     const facts = el('div', 'leg-facts');
     facts.appendChild(
       leg.intermediateStops.length
@@ -2341,10 +2569,14 @@ function legDetail(
     const flags = el('div', 'leg-flags');
     if (leg.cancelled) flags.appendChild(el('span', 'flag flag-bad', s.planCancelled));
     else if (pending) flags.appendChild(el('span', 'flag', s.departureUnconfirmed));
-    if (leg.bikesAllowed === true)
-      flags.appendChild(el('span', 'flag flag-yes', s.planBikesCarried));
-    else if (host.state.bikeMinutes > 0) flags.appendChild(el('span', 'flag', s.planBikesUnknown));
-    if (leg.reservationRequired) flags.appendChild(el('span', 'flag', s.planReservation));
+    if (!boarding) {
+      if (leg.bikesAllowed === true)
+        flags.appendChild(el('span', 'flag flag-yes', s.planBikesCarried));
+      else if (host.state.bikeMinutes > 0)
+        flags.appendChild(el('span', 'flag', s.planBikesUnknown));
+      if (leg.reservation === 'may_be_required')
+        flags.appendChild(el('span', 'flag', s.planReservation));
+    }
     if (rel?.scored && rel.onTime !== null) {
       const pct = Math.round(rel.onTime * 100);
       const pill = el('span', 'flag flag-reliability');
@@ -2357,26 +2589,29 @@ function legDetail(
       if (stationHint) pill.title = stationHint;
       flags.appendChild(pill);
     }
-    if (leg.url) {
-      const a = document.createElement('a');
-      a.className = 'flag flag-link';
-      a.href = leg.url;
-      a.rel = 'noopener';
-      a.target = '_blank';
-      a.textContent = leg.operator || leg.url;
-      flags.appendChild(a);
-    } else if (leg.operator) {
-      flags.appendChild(el('span', 'flag flag-quiet', leg.operator));
+    if (!boarding) {
+      if (leg.url) {
+        const a = document.createElement('a');
+        a.className = 'flag flag-link';
+        a.href = leg.url;
+        a.rel = 'noopener';
+        a.target = '_blank';
+        a.textContent = leg.operator || leg.url;
+        flags.appendChild(a);
+      } else if (leg.operator) {
+        flags.appendChild(el('span', 'flag flag-quiet', leg.operator));
+      }
     }
     if (flags.childElementCount) facts.appendChild(flags);
     body.appendChild(facts);
+    if (boarding) body.appendChild(boardingDetail(leg, boarding));
     const trip = el('button', 'button plan-view-trip', s.planViewTripStops);
     trip.type = 'button';
     trip.dataset.keep = `trip-open:${index}`;
     trip.onclick = () => openTripStops(index, trip.dataset.keep!);
     body.appendChild(trip);
-    const notes = noteTexts(leg.notes);
-    if (notes.length) body.appendChild(el('div', 'leg-note', notes.join(' · ')));
+    const notes = noteTexts(boarding ? boarding.otherNotes : leg.notes);
+    if (notes.length) body.appendChild(el('div', 'leg-note', notes.join(', ')));
     for (const d of onLeg(leg)) body.append(disruptionFold(leg, d, `${stopsKey}:${d.id}`));
   }
 
@@ -3901,6 +4136,8 @@ function buildTripStops(itinerary: Itinerary, view: TripView): HTMLElement {
     panel.append(tabs);
   }
   if (leg.cancelled) panel.append(el('p', 'flag flag-bad', s.planCancelled));
+  const boarding = boardingDetails(leg);
+  if (boarding) panel.append(boardingDetail(leg, boarding));
   const stops = view.stops.get(view.index);
   if (!stops) {
     const note = el(
