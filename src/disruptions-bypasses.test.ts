@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Disruption } from '../shared/disruptions.ts';
-import { matchAffectedLines, type AffectedLine } from './disruptions.ts';
+import { MODE_SPECS } from '../shared/lnvg.ts';
+import { disruptionFeatures, matchAffectedLines, type AffectedLine } from './disruptions.ts';
 
 test('matchAffectedLines selects heavy-rail lines along a disrupted section and ignores trams', () => {
   const byId = new Map<string, AffectedLine>([
@@ -41,5 +42,31 @@ test('matchAffectedLines selects heavy-rail lines along a disrupted section and 
   assert.deepEqual(
     matched.map((l) => l.ref),
     ['ICE 25', 'RE 2'],
+  );
+
+  const [section] = disruption.geometry;
+  const withMarkers: Disruption = {
+    ...disruption,
+    geometry: [
+      section,
+      { type: 'Point', coordinates: stations[2].at },
+      { type: 'Point', coordinates: [11, 51] },
+    ],
+  };
+  const minZooms = (lineShown: (line: AffectedLine) => boolean) =>
+    disruptionFeatures([withMarkers], stations, byId, lineShown).features.map(
+      (feature) => feature.properties?.minZoom,
+    );
+  assert.deepEqual(
+    minZooms(() => true),
+    [MODE_SPECS.regional.minzoom, MODE_SPECS.suburban.minzoom],
+  );
+  assert.deepEqual(
+    minZooms((line) => line.mode === 'suburban'),
+    [MODE_SPECS.suburban.minzoom],
+  );
+  assert.deepEqual(
+    minZooms((line) => line.mode === 'longdistance'),
+    [],
   );
 });

@@ -1331,6 +1331,8 @@ async function main() {
 
     applyStationFilters();
 
+    drawDisruptionFeatures();
+
     // Not refreshLegend() here: the layers have changed but nothing has been
     // drawn yet, so a query now returns the old frame. Drop the guard instead
     // and let the `idle` that follows the redraw do the counting.
@@ -1484,7 +1486,13 @@ async function main() {
     () => state.disruptions,
     (reading) => {
       disruptionReading = reading;
-      drawDisruptions();
+      drawDisruptionFeatures();
+      countDisruptions();
+      if (reading.feed?.disruptions.length && !stationData.length && !searchData.length) {
+        void loadStationSearch().then((search) => {
+          if (search) drawDisruptionFeatures();
+        });
+      }
       const open = shownClosure?.startsWith(DISRUPTION_PANEL)
         ? shownClosure.slice(DISRUPTION_PANEL.length)
         : null;
@@ -1492,12 +1500,18 @@ async function main() {
     },
   );
 
-  function drawDisruptions() {
+  function drawDisruptionFeatures() {
     const source = map.getSource<GeoJSONSource>(DISRUPTION_SOURCE);
+    if (!source) return;
     const all = disruptionReading.feed?.disruptions ?? [];
-    source?.setData(disruptionFeatures(all));
-    if (source && all.length) credit('disruptions');
-    countDisruptions();
+    const features = disruptionFeatures(
+      all,
+      stationData.length ? stationData : searchData,
+      byId,
+      (line) => state.modes.has(line.mode) && operatorShown(state.operators, line.operator),
+    );
+    source.setData(features);
+    if (all.length) credit('disruptions');
   }
 
   function countDisruptions() {
@@ -1509,12 +1523,16 @@ async function main() {
   }
 
   function addDisruptionLayers() {
-    map.addSource(DISRUPTION_SOURCE, { type: 'geojson', data: disruptionFeatures([]) });
+    map.addSource(DISRUPTION_SOURCE, {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] },
+    });
     // Under the stations, which are the map's anchors, as the closures are.
     const before = STATION_LAYERS.find((id) => map.getLayer(id));
     for (const layer of disruptionLayers(FONT_BOLD)) map.addLayer(layer, before);
     applyDisruptions();
-    drawDisruptions();
+    drawDisruptionFeatures();
+    countDisruptions();
     map.on('moveend', countDisruptions);
   }
 
