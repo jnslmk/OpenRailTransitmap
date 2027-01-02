@@ -63,6 +63,7 @@ export async function compareBookingPrices(
   itinerary: Itinerary,
   splits: ReturnType<typeof findBookingSplits>,
   signal: AbortSignal,
+  onExactPrices?: (prices: BookingPrice[]) => void,
 ): Promise<BookingComparison> {
   const discovery = findBookingAlternatives(
     itinerary,
@@ -74,7 +75,9 @@ export async function compareBookingPrices(
     const exact =
       prices ??
       (bookingQuoteEndpoint && options.length ? await quote(itinerary, [], signal) : null);
-    return { options, incomplete, prices, exact: exact?.baseline ?? [] };
+    const baseline = exact?.baseline ?? [];
+    if (!signal.aborted) onExactPrices?.(baseline);
+    return { options, incomplete, prices, exact: baseline };
   });
   const splitQuotes = splits.map(async (split): Promise<QuotedSplit> => {
     const [left, right] = bookingQuoteEndpoint

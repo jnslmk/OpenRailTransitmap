@@ -4746,40 +4746,64 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 }
 
 .itin-ticket-options {
-  margin: 0 9px 8px;
-  padding: 7px 9px 0;
-  border: 1px solid var(--grey);
-  border-radius: 6px;
+  margin: 0 12px 8px;
+  border-top: 1px solid var(--grey);
   font-size: 12px;
 }
-.itin-ticket-options summary {
+.itin-ticket-options .itin-ticket-summary {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 14px;
+  align-items: start;
+  gap: 6px;
   padding: 6px 0;
   color: var(--accent);
   font-weight: 600;
+  list-style: none;
   cursor: pointer;
 }
-.itin-ticket-options .itin-ticket-result,
-.itin-ticket-options .itin-ticket-profile {
-  margin: 0 0 3px;
+.itin-ticket-summary::-webkit-details-marker {
+  display: none;
 }
-.itin-ticket-result {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+.itin-ticket-options details[open] > .itin-ticket-summary > svg:last-child {
+  transform: rotate(180deg);
 }
+.itin-ticket-summary-copy,
+.itin-ticket-result,
 .itin-ticket-result .itin-ticket-sub {
   display: block;
-  margin-top: 2px;
+}
+.itin-ticket-result {
+  color: var(--ink);
   font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.itin-ticket-lead {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 6px;
+}
+.itin-ticket-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.itin-ticket-result .itin-ticket-warning {
+  display: flex;
+}
+.itin-ticket-warning > svg {
+  flex: none;
 }
 .itin-ticket-retry[hidden] {
   display: none;
 }
-.itin-ticket-options-body {
-  padding-bottom: 8px;
+.itin-ticket-retry > svg {
+  vertical-align: middle;
+  margin-inline-end: 4px;
 }
-.itin-ticket-options-body h4 {
-  margin: 8px 0 3px;
-  font-size: inherit;
+.itin-ticket-options-body {
+  padding: 0 0 4px 22px;
 }
 .itin-ticket-options-body p {
   margin: 2px 0;
@@ -4789,22 +4813,40 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   padding: 0;
   margin: 0;
 }
-.itin-ticket-options-list li {
+.itin-ticket-options-list li + li,
+.itin-ticket-group {
   border-top: 1px solid var(--grey);
-  padding: 5px 0;
+}
+.itin-ticket-options-list li {
+  padding: 3px 0;
+}
+.itin-ticket-fare-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
 }
 .itin-ticket-options-body .itin-ticket-link {
-  display: block;
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.itin-ticket-options-body .itin-ticket-sub,
-.itin-ticket-options-body .itin-ticket-quote {
-  display: block;
-}
 .itin-ticket-quote {
+  max-width: 14ch;
   font-weight: 500;
+  text-align: end;
   font-variant-numeric: tabular-nums;
+}
+@media (pointer: coarse) {
+  .itin-ticket-options .itin-ticket-summary,
+  .itin-ticket-options-body .itin-ticket-link {
+    min-height: var(--target-touch);
+    align-content: center;
+  }
+  .itin-ticket-options-body .itin-ticket-link {
+    display: block;
+  }
 }
 
 .itin-reliability {

@@ -2740,6 +2740,45 @@ function fareBadgeText(fare: FareDisplay): string {
   return s.planPriceEstBadge(formatted);
 }
 
+const journeyFares = new Map<string, BookingPrice>();
+let journeyFareTimer: number | undefined;
+
+function journeyFareKey(itinerary: Itinerary, legs: Leg[]): string {
+  return JSON.stringify([
+    journeyIdentity(itinerary),
+    legs.map((leg) => leg.intermediateStops.map((call) => [call.stopId, call.scheduled])),
+  ]);
+}
+
+function expireJourneyFares(): void {
+  window.clearTimeout(journeyFareTimer);
+  for (const [key, price] of journeyFares) {
+    if (!freshBookingPrice(price)) journeyFares.delete(key);
+  }
+  const earliest = Math.min(
+    ...[...journeyFares.values()].map(({ capturedAt }) => Date.parse(capturedAt)),
+  );
+  if (Number.isFinite(earliest)) {
+    journeyFareTimer = window.setTimeout(
+      () => {
+        expireJourneyFares();
+        if (mount?.isConnected) keepingPlace(redrawInPlace);
+      },
+      earliest + BOOKING_QUOTE_WINDOW - Date.now() + 1,
+    );
+  }
+}
+
+function rememberJourneyFare(key: string, prices: BookingPrice[]): void {
+  const fare = prices.find((price) => price.coverage !== 'partial' && freshBookingPrice(price));
+  if (!fare) return;
+  journeyFares.delete(key);
+  journeyFares.set(key, fare);
+  if (journeyFares.size > 40) journeyFares.delete(journeyFares.keys().next().value!);
+  expireJourneyFares();
+  if (mount?.isConnected) keepingPlace(redrawInPlace);
+}
+
 function reliabilityPanel(
   reliability: JourneyReliability,
   meta: PunctualityFile,
@@ -2948,12 +2987,34 @@ function itineraryRow(
   const cancelled = itinerary.legs.some(
     (leg) => leg.cancelled || leg.from.cancelled || leg.to.cancelled,
   );
+  const railLegs = bookingRailLegs(itinerary);
+  const fareKey =
+    railLegs.length && state?.kind !== 'gone' ? journeyFareKey(itinerary, railLegs) : null;
+  const lookedUpFare = fareKey ? journeyFares.get(fareKey) : undefined;
+  // DB quotes use a fixed, undiscounted profile. Keep the rider's fare if it uses another profile.
+  const exactFare =
+    bahnCard === 'none' &&
+    fareDisplay?.kind !== 'published' &&
+    lookedUpFare &&
+    freshBookingPrice(lookedUpFare)
+      ? lookedUpFare
+      : null;
+  const listedFare = exactFare?.coverage === 'list';
+  const quotedAmount = exactFare ? formatFareAmount(exactFare.cents / 100, 'EUR') : '';
   const now = Date.now();
   const pending = !cancelled && itinerary.legs.some((leg) => pendingDeparture(leg, now));
   const reliability = cancelled || pending ? null : reliabilityOf(itinerary);
   if (!itinerary.direct) {
     const tags: HTMLElement[] = [];
-    if (fareDisplay) {
+    if (exactFare) {
+      const badge = el(
+        'span',
+        'itin-fare',
+        listedFare ? s.planPriceFrom(quotedAmount) : quotedAmount,
+      );
+      if (exactFare.product) badge.title = exactFare.product;
+      tags.push(badge);
+    } else if (fareDisplay) {
       const badge = el(
         'span',
         `itin-fare${fareDisplay.kind === 'estimated' ? ' is-estimated' : ''}`,
@@ -3135,12 +3196,14 @@ function itineraryRow(
 
     if (
       !itinerary.direct &&
-      (ticket || fareDisplay || itinerary.legs.some((leg) => leg.mode === 'COACH'))
+      (ticket || fareDisplay || exactFare || itinerary.legs.some((leg) => leg.mode === 'COACH'))
     ) {
       const bar = el('div', 'itin-ticket');
       const costWrap = el('div', 'itin-ticket-info');
       let costText: string;
-      if (fareDisplay?.kind === 'published') {
+      if (exactFare) {
+        costText = listedFare ? s.planLongerTicketListPrice(quotedAmount) : quotedAmount;
+      } else if (fareDisplay?.kind === 'published') {
         const formatted = formatFareAmount(fareDisplay.amount, fareDisplay.currency);
         costText = fareDisplay.partial ? s.planPricePartial(formatted) : s.planPriceFrom(formatted);
       } else if (fareDisplay?.kind === 'estimated') {
@@ -3161,10 +3224,12 @@ function itineraryRow(
               : s.planPriceCheckOperator;
       }
       costWrap.appendChild(el('span', 'itin-ticket-cost', costText));
-      if (dTicket && fareDisplay) {
+      if (dTicket && (fareDisplay || exactFare)) {
         costWrap.appendChild(el('span', 'itin-ticket-sub', s.planDTicketAlso));
       }
-      if (fareDisplay?.kind === 'estimated') {
+      if (exactFare?.product) {
+        costWrap.appendChild(el('span', 'itin-ticket-sub', exactFare.product));
+      } else if (!exactFare && fareDisplay?.kind === 'estimated') {
         costWrap.appendChild(el('span', 'itin-ticket-sub', s.planPriceEstNote));
       }
       bar.appendChild(costWrap);
@@ -3180,9 +3245,8 @@ function itineraryRow(
         bar.appendChild(a);
       }
       detail.appendChild(bar);
-      const railLegs = bookingRailLegs(itinerary);
-      if (ticket?.provider === 'bahn' && !cancelled && state?.kind !== 'gone' && railLegs.length) {
-        detail.appendChild(ticketComparison(itinerary, railLegs));
+      if (ticket?.provider === 'bahn' && fareKey) {
+        detail.appendChild(ticketComparison(itinerary, railLegs, fareKey));
       }
     }
 
@@ -3217,7 +3281,7 @@ function cancelClosedTicketComparison(results: HTMLElement): void {
   }
 }
 
-function ticketComparison(itinerary: Itinerary, legs: Leg[]): HTMLElement {
+function ticketComparison(itinerary: Itinerary, legs: Leg[], fareKey: string): HTMLElement {
   const s = t();
   const splits = findBookingSplits(itinerary);
   const key = JSON.stringify([
@@ -3233,23 +3297,28 @@ function ticketComparison(itinerary: Itinerary, legs: Leg[]): HTMLElement {
     splits.map(({ halves }) => halves.map(({ url }) => url)),
   ]);
   const section = el('div', 'itin-ticket-options');
-  const status = el('p', 'itin-ticket-result');
+  const status = el('span', 'itin-ticket-result');
   status.setAttribute('role', 'status');
-  const profile = el('p', 'itin-ticket-sub itin-ticket-profile', s.planFareComparisonProfile);
   const details = el('details', 'itin-ticket-details');
-  const summary = el('summary', '', s.planFareComparisonDetails);
+  const summary = el('summary', 'itin-ticket-summary');
+  const summaryCopy = el('span', 'itin-ticket-summary-copy');
+  summaryCopy.append(el('span', 'itin-ticket-label', s.planFareComparisonDetails), status);
+  summary.append(icon('ticket', 16), summaryCopy, icon('chevron-down', 14));
   summary.dataset.keep = 'fare-details';
   const content = el('div', 'itin-ticket-options-body');
   details.append(summary, content);
   keepFold(details, foldKey(itinerary, 'fare-details'));
+  const retryNote = el('p', 'itin-ticket-sub', s.planFareComparisonIncomplete);
+  retryNote.hidden = true;
   const retryButton = el('button', 'plan-chip itin-ticket-retry', s.planFareComparisonRetry);
   retryButton.type = 'button';
   retryButton.hidden = true;
+  retryButton.prepend(icon('refresh', 14));
   retryButton.onclick = () => {
     summary.focus({ preventScroll: true });
     search(true);
   };
-  section.append(status, profile, retryButton, details);
+  section.append(details);
 
   const price = (cents: number) => formatFareAmount(cents / 100, 'EUR');
   const priceText = (offer: BookingPrice) => {
@@ -3269,10 +3338,21 @@ function ticketComparison(itinerary: Itinerary, legs: Leg[]): HTMLElement {
     return a;
   };
   const note = (text: string) => el('p', 'itin-ticket-sub', text);
-  const offerNote = (offer: BookingPrice) => el('span', 'itin-ticket-sub', timeText(offer));
-  const quoteText = (offer: BookingPrice) => el('span', 'itin-ticket-quote', priceText(offer));
-
-  const exactDetails = el('div', 'itin-ticket-exact');
+  const line = (label: HTMLElement, amount?: string) => {
+    const row = el('div', 'itin-ticket-fare-row');
+    row.append(label);
+    if (amount) row.append(el('span', 'itin-ticket-quote', amount));
+    return row;
+  };
+  const group = (name: string, key: string, glyph: 'route' | 'train' | 'ticket') => {
+    const fold = el('details', 'itin-ticket-group');
+    const toggle = el('summary', 'itin-ticket-summary');
+    toggle.dataset.keep = `fare-${key}`;
+    toggle.append(icon(glyph, 14), el('span', 'itin-ticket-label', name), icon('chevron-down', 14));
+    fold.append(toggle);
+    keepFold(fold, foldKey(itinerary, `fare-${key}`));
+    return fold;
+  };
   const options = el('div', 'itin-ticket-alternatives');
   let checking = false;
   const first = legs[0].from;
@@ -3285,9 +3365,6 @@ function ticketComparison(itinerary: Itinerary, legs: Leg[]): HTMLElement {
         : leg.line;
     return `${clockAt(leg.from.scheduled!, leg.from.tz)} ${name || leg.operator} from ${leg.from.name}`;
   });
-  if (exact) exactDetails.append(link(exact.url, s.planFareComparisonExact, 'fare-exact'));
-  exactDetails.append(note(s.planLongerTicketRide(trains.join(', '))));
-
   function render(comparison: BookingComparison) {
     const baselines = comparison.exact.filter(freshBookingPrice);
     const leads = fareLeads(comparison);
@@ -3323,24 +3400,55 @@ function ticketComparison(itinerary: Itinerary, legs: Leg[]): HTMLElement {
           longer.some((row) => !row.comparable) ||
           splits.some((row) => !row.comparable)));
 
+    const baseline =
+      baselines.find((offer) => offer.coverage === lead?.price.coverage) ?? baselines[0];
+    const quotes = [
+      ...baselines,
+      ...comparison.longer.flatMap(({ prices }) => prices),
+      ...comparison.splits.flatMap(({ prices }) => prices.flat()),
+    ].filter(freshBookingPrice);
+    const checkedTimes = new Set(quotes.map(timeText));
+    const checkedTogether = checkedTimes.size === 1;
+    const warn = (message: string) => {
+      const warning = el('span', 'itin-ticket-warning itin-ticket-sub');
+      warning.append(icon('alert-triangle', 13), message);
+      return warning;
+    };
+    const checkingText = bookingQuoteEndpoint
+      ? s.planFareComparisonLoading
+      : s.planFareComparisonTimetable;
+
     if (checking) {
-      status.textContent = bookingQuoteEndpoint
-        ? s.planFareComparisonLoading
-        : s.planFareComparisonTimetable;
+      status.textContent = checkingText;
     } else if (lead) {
-      const strategy =
-        lead.kind === 'split' ? s.planFareComparisonSplit : s.planFareComparisonLonger;
-      status.textContent = lead.verified
-        ? s.planFareComparisonSaving(price(lead.difference), strategy)
-        : lead.price.coverage === 'list'
-          ? s.planFareComparisonListLead(price(lead.price.cents), strategy)
-          : s.planFareComparisonOfferLead(price(lead.price.cents), strategy);
-      if (lead.kind === 'split' && splits[lead.index].split.transfer) {
-        status.append(el('span', 'itin-ticket-sub', s.planFareComparisonTransfer));
-      } else if (lead.kind === 'longer' && lead.price.omission === 'unknown') {
-        status.append(el('span', 'itin-ticket-sub', s.planLongerTicketOmission.unknown));
+      const option = lead.kind === 'longer' ? longer[lead.index].option : null;
+      const strategy = option
+        ? option.fromId === first.stopId
+          ? s.planFareComparisonLongerTo(option.to)
+          : s.planFareComparisonLongerFrom(option.from)
+        : s.planFareComparisonSplitAt(splits[lead.index].split.station);
+      const amount = price(lead.price.cents);
+      const value = lead.price.coverage === 'list' ? s.planLongerTicketListPrice(amount) : amount;
+      const leadText = el('span', 'itin-ticket-lead');
+      leadText.append(el('span', '', strategy), ' ', el('strong', '', value));
+      status.replaceChildren(leadText);
+      if (baseline) {
+        const reference = s.planFareComparisonBaseline(
+          baseline.coverage === 'list' ? price(baseline.cents) : priceText(baseline),
+          baseline.coverage === 'list',
+        );
+        const qualification = lead.verified
+          ? ` ${s.planFareComparisonSaving(price(lead.difference))}.`
+          : '';
+        status.append(el('span', 'itin-ticket-sub', reference + qualification));
       }
-      if (incomplete) status.append(el('span', 'itin-ticket-sub', s.planFareComparisonIncomplete));
+      if (lead.kind === 'split' && splits[lead.index].split.transfer) {
+        status.append(warn(s.planFareComparisonTransfer));
+      } else if (lead.kind === 'longer' && lead.price.omission === 'unknown') {
+        status.append(warn(s.planLongerTicketOmission.unknown));
+      }
+      if (bahnCard !== 'none')
+        status.append(el('span', 'itin-ticket-sub', s.planFareComparisonBahnCard));
     } else {
       status.textContent = !bookingQuoteEndpoint
         ? s.planLongerTicketQuotesUnavailable
@@ -3351,63 +3459,128 @@ function ticketComparison(itinerary: Itinerary, legs: Leg[]): HTMLElement {
             : longer.length || splits.length
               ? s.planFareComparisonNoCheaper
               : s.planFareComparisonNoOptions;
-      if (!anyPrices && comparison.incomplete)
-        status.append(el('span', 'itin-ticket-sub', s.planFareComparisonIncomplete));
     }
     retryButton.hidden = checking || !incomplete;
+    retryNote.hidden = checking || !incomplete || !lead;
 
-    exactDetails.replaceChildren();
-    if (exact) exactDetails.append(link(exact.url, s.planFareComparisonExact, 'fare-exact'));
-    exactDetails.append(note(s.planLongerTicketRide(trains.join(', '))));
-    for (const coverage of ['full', 'list', 'partial'] as const) {
-      const offer = baselines.find((price) => price.coverage === coverage);
-      if (offer) exactDetails.append(quoteText(offer), offerNote(offer));
-    }
-    if (!baselines.length && bookingQuoteEndpoint)
-      exactDetails.append(note(s.planLongerTicketNoMatch));
+    const longerRows = longer.map(({ option, offer }, i) => {
+      const row = el('li');
+      const label = `${option.from} → ${option.to}`;
+      const title =
+        offer?.omission === 'prohibited'
+          ? el('strong', '', label)
+          : link(option.url, label, `fare-longer-${i}`);
+      row.append(line(title, offer ? priceText(offer) : undefined));
+      if (option.extra)
+        row.append(note(s.planLongerTicketVia(option.extra.train, option.extra.via)));
+      if (offer) {
+        if (!checkedTogether) row.append(note(timeText(offer)));
+        if (offer.omission !== 'unknown') {
+          row.append(note(s.planLongerTicketOmission[offer.omission]));
+        }
+      } else if (bookingQuoteEndpoint) {
+        row.append(note(s.planLongerTicketNoMatch));
+      }
+      return row;
+    });
+    const splitRows = splits.map(({ split, offer, prices }, i) => {
+      const row = el('li');
+      const title = el('strong', '', s.planFareComparisonSplitAt(split.station));
+      const total = offer
+        ? offer.coverage === 'list'
+          ? s.planLongerTicketListPrice(price(offer.cents))
+          : price(offer.cents)
+        : undefined;
+      const featured = lead?.kind === 'split' && lead.index === i;
+      if (!featured) row.append(line(title, total));
+      for (const [side, half] of split.halves.entries()) {
+        const from = half.legs[0].from;
+        const to = half.legs[half.legs.length - 1].to;
+        const label = `${clockAt(from.scheduled!, from.tz)} ${from.name} → ${to.name}`;
+        const halfPrice = offer?.halves[side] ?? prices[side].find(freshBookingPrice);
+        const amount =
+          halfPrice?.coverage === 'list'
+            ? s.planPriceFrom(price(halfPrice.cents))
+            : halfPrice
+              ? priceText(halfPrice)
+              : bookingQuoteEndpoint
+                ? s.planLongerTicketNoMatch
+                : undefined;
+        row.append(line(link(half.url, label, `fare-split-${i}-${side}`), amount));
+        if (halfPrice && !checkedTogether) row.append(note(timeText(halfPrice)));
+      }
+      if (split.transfer && !featured) {
+        row.append(warn(s.planFareComparisonTransfer));
+      }
+      return row;
+    });
+    const list = (items: HTMLLIElement[]) => {
+      const ul = el('ul', 'itin-ticket-options-list');
+      ul.append(...items);
+      return ul;
+    };
 
     options.replaceChildren();
-    if (longer.length) {
-      const list = el('ul', 'itin-ticket-options-list');
+    if (lead) {
+      const rows = lead.kind === 'longer' ? longerRows : splitRows;
+      options.append(list(rows.splice(lead.index, 1)));
+    }
+    if (exact) {
       options.append(
-        el('h4', '', s.planFareComparisonLongerHeading),
-        note(s.planLongerTicketCheck),
-        list,
+        line(
+          link(exact.url, s.planFareComparisonExact, 'fare-exact'),
+          baseline ? priceText(baseline) : undefined,
+        ),
       );
-      for (const [i, { option, offer }] of longer.entries()) {
-        const row = el('li');
-        const label = `${option.from} → ${option.to}`;
-        row.append(
-          offer?.omission === 'prohibited'
-            ? el('strong', '', label)
-            : link(option.url, label, `fare-longer-${i}`),
-          el(
-            'span',
-            'itin-ticket-sub',
-            option.extra
-              ? s.planLongerTicketVia(option.extra.train, option.extra.via)
-              : s.planLongerTicketSameTrain,
+    }
+    if (longerRows.length) {
+      const fold = group(s.planFareComparisonLongerHeading, 'longer', 'train');
+      fold.append(list(longerRows));
+      if (
+        longer.some(
+          ({ offer }, i) =>
+            (lead?.kind !== 'longer' || lead.index !== i) &&
+            (!offer || offer.omission === 'unknown'),
+        )
+      )
+        fold.append(warn(s.planLongerTicketOmission.unknown));
+      options.append(fold);
+    }
+    if (splitRows.length) {
+      const fold = group(s.planFareComparisonSplitHeading, 'splits', 'route');
+      fold.append(list(splitRows));
+      options.append(fold);
+    }
+    const notes = group(s.planFareComparisonNotes, 'notes', 'ticket');
+    notes.append(
+      note(s.planLongerTicketRide(trains.join(', '))),
+      note(s.planFareComparisonProfile),
+    );
+    for (const coverage of ['full', 'list', 'partial'] as const) {
+      if (coverage === baseline?.coverage) continue;
+      const alternativeBaseline = baselines.find((offer) => offer.coverage === coverage);
+      if (alternativeBaseline) {
+        notes.append(
+          note(
+            s.planFareComparisonBaseline(
+              coverage === 'list'
+                ? price(alternativeBaseline.cents)
+                : priceText(alternativeBaseline),
+              coverage === 'list',
+            ),
           ),
         );
-        if (offer) {
-          row.append(
-            quoteText(offer),
-            offerNote(offer),
-            note(s.planLongerTicketOmission[offer.omission]),
-          );
-        } else if (bookingQuoteEndpoint) {
-          row.append(note(s.planLongerTicketNoMatch));
-        }
-        list.append(row);
       }
     }
+    if (quotes.some((offer) => offer.coverage === 'list')) {
+      notes.append(note(s.planFareComparisonListNote));
+    }
+    if (checkedTogether) notes.append(note([...checkedTimes][0]));
+    if (baseline && !checkedTogether) notes.append(note(timeText(baseline)));
+    options.append(notes);
+
     if (section.isConnected && bookingQuoteEndpoint) {
       window.clearTimeout(ticketExpiryTimer);
-      const quotes = [
-        ...baselines,
-        ...comparison.longer.flatMap(({ prices }) => prices),
-        ...comparison.splits.flatMap(({ prices }) => prices.flat()),
-      ].filter(freshBookingPrice);
       const expiresAt = Math.min(...quotes.map((offer) => Date.parse(offer.capturedAt)));
       if (Number.isFinite(expiresAt)) {
         ticketExpiryTimer = window.setTimeout(
@@ -3416,43 +3589,6 @@ function ticketComparison(itinerary: Itinerary, legs: Leg[]): HTMLElement {
           },
           expiresAt + BOOKING_QUOTE_WINDOW - Date.now() + 1,
         );
-      }
-    }
-
-    if (splits.length) {
-      const list = el('ul', 'itin-ticket-options-list');
-      options.append(el('h4', '', s.planFareComparisonSplitHeading), list);
-      for (const [i, { split, offer, prices }] of splits.entries()) {
-        const row = el('li');
-        row.append(el('strong', '', s.planFareComparisonSplitAt(split.station, split.transfer)));
-        if (offer) {
-          row.append(
-            el(
-              'span',
-              'itin-ticket-quote',
-              offer.coverage === 'list'
-                ? s.planFareComparisonListTotal(price(offer.cents))
-                : s.planFareComparisonTotal(price(offer.cents)),
-            ),
-          );
-        } else if (bookingQuoteEndpoint) {
-          row.append(note(s.planFareComparisonSplitNoTotal));
-        }
-        for (const [side, half] of split.halves.entries()) {
-          const from = half.legs[0].from;
-          const to = half.legs[half.legs.length - 1].to;
-          row.append(
-            link(
-              half.url,
-              `${clockAt(from.scheduled!, from.tz)} ${from.name} → ${to.name}`,
-              `fare-split-${i}-${side}`,
-            ),
-          );
-          const halfPrice = offer?.halves[side] ?? prices[side].find(freshBookingPrice);
-          if (halfPrice) row.append(el('span', 'itin-ticket-sub', priceText(halfPrice)));
-        }
-        if (split.transfer) row.append(note(s.planFareComparisonTransfer));
-        list.append(row);
       }
     }
   }
@@ -3465,7 +3601,9 @@ function ticketComparison(itinerary: Itinerary, legs: Leg[]): HTMLElement {
         key,
         started: Date.now(),
         controller,
-        pending: compareBookingPrices(itinerary, splits, controller.signal),
+        pending: compareBookingPrices(itinerary, splits, controller.signal, (prices) =>
+          rememberJourneyFare(fareKey, prices),
+        ),
         result: undefined as BookingComparison | undefined,
       };
       ticketSearch = current;
@@ -3484,6 +3622,7 @@ function ticketComparison(itinerary: Itinerary, legs: Leg[]): HTMLElement {
       ? s.planFareComparisonLoading
       : s.planFareComparisonTimetable;
     retryButton.hidden = true;
+    retryNote.hidden = true;
     void current.pending.then((comparison) => {
       if (current === ticketSearch && section.isConnected) {
         checking = false;
@@ -3492,7 +3631,7 @@ function ticketComparison(itinerary: Itinerary, legs: Leg[]): HTMLElement {
     });
   }
 
-  content.append(exactDetails, options);
+  content.append(options, retryNote, retryButton);
   if (!bookingQuoteEndpoint) {
     render({
       exact: [],
