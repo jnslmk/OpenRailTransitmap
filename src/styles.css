@@ -5146,24 +5146,21 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   outline-offset: 2px;
 }
 @media (pointer: coarse) {
+  .leg-boarding-more,
   .leg-boarding-link {
-    position: relative;
-  }
-  /* Keep the strip compact while both footer actions take a full tap. */
-  .leg-boarding-more::after,
-  .leg-boarding-link::after {
-    content: '';
-    position: absolute;
-    inset-inline: -4px;
-    top: 50%;
-    height: var(--target-touch);
-    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target-touch);
   }
   .leg-boarding-more::after {
-    inset-inline: -6px;
+    content: none;
   }
-  .leg-boarding + .plan-view-trip {
-    margin-top: 9px;
+  .leg-boarding-meta {
+    row-gap: 4px;
+  }
+  .leg-boarding-handoff {
+    align-items: center;
+    row-gap: 4px;
   }
 }
 

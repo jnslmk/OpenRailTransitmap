@@ -1942,6 +1942,15 @@ async function liveJourney(browser) {
       await page.keyboard.press('Escape');
       check(!(await leg3Tip.isVisible()), 'Escape closes a focused tooltip');
 
+      const moreBox = await leg3More.boundingBox();
+      await page.mouse.move(moreBox.x + moreBox.width / 2, moreBox.y + moreBox.height / 2);
+      check(await leg3Tip.isVisible(), 'hovering the focused trigger keeps it open');
+      await page.keyboard.press('Enter');
+      check(
+        !(await leg3Tip.isVisible()),
+        'keyboard activation closes while the pointer rests on Details',
+      );
+
       await leg3More.click();
       check(await leg3Tip.isVisible(), 'click pins the tooltip open');
       await page.mouse.click(400, 300);
@@ -2089,12 +2098,60 @@ async function liveJourney(browser) {
       );
       const db = handoff.locator('.leg-boarding-link', { hasText: 'Check on bahn.de' });
       eq(await db.count(), 1, 'the DB handoff is still offered for a German leg');
-      await page.locator(`${leg} .leg-boarding-more`).click();
-      const tip = await text(`${leg} .leg-boarding-tip`);
+
+      await page.setViewportSize({ width: 320, height: 844 });
+      await page.locator(`${leg} .leg-boarding`).scrollIntoViewIfNeeded();
+      await page.waitForTimeout(100);
+      const more = page.locator(`${leg} .leg-boarding-more`);
+      const moreBox = await more.boundingBox();
+      const routeBox = await route.boundingBox();
+      const dbBox = await db.boundingBox();
       check(
-        /Operator WestfalenBahn/.test(tip),
+        routeBox.y >= moreBox.y + moreBox.height - 1,
+        'wrapped coarse-pointer controls sit on separate rows',
+        JSON.stringify({ moreBox, routeBox, dbBox }),
+      );
+      for (const [name, box, selector, label] of [
+        ['Details', moreBox, '.leg-boarding-more', 'Details'],
+        ['route link', routeBox, '.leg-boarding-link', 'WestfalenBahn'],
+        ['DB handoff', dbBox, '.leg-boarding-link', 'Check on bahn.de'],
+      ]) {
+        check(box.height >= 44, `${name} reserves a 44 px tap target`, String(box.height));
+        const hits = await page.evaluate(
+          ({ box, selector, label }) => {
+            const x = box.x + box.width / 2;
+            return [box.y + 2, box.y + box.height / 2, box.y + box.height - 2].map((y) => {
+              const hit = document.elementFromPoint(x, y);
+              const target = hit?.closest(selector);
+              return !!target && target.textContent.includes(label);
+            });
+          },
+          { box, selector, label },
+        );
+        check(
+          hits.every(Boolean),
+          `${name} takes the tap over its whole height`,
+          JSON.stringify(box),
+        );
+      }
+
+      await more.hover();
+      const tip = page.locator(`${leg} .leg-boarding-tip`);
+      check(await tip.isVisible(), 'hover opens the tooltip on the wrapped strip');
+      await page.mouse.move(routeBox.x + routeBox.width / 2, routeBox.y + routeBox.height / 2);
+      await page.waitForTimeout(250);
+      check(await tip.isVisible(), 'hover stays open across a wrapped handoff row');
+      await tip.hover();
+      check(await tip.isVisible(), 'hover then reaches the tooltip itself');
+      await page.keyboard.press('Escape');
+      check(!(await tip.isVisible()), 'Escape closes the hovered tooltip');
+
+      await page.locator(`${leg} .leg-boarding-more`).click();
+      const tipText = await text(`${leg} .leg-boarding-tip`);
+      check(
+        /Operator WestfalenBahn/.test(tipText),
         'the operator stays in the tooltip with a route link',
-        tip,
+        tipText,
       );
     },
   );

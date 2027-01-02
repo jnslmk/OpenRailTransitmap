@@ -2289,7 +2289,7 @@ function bindBoardingTipDismissal(): void {
 }
 
 /** One open tooltip at a time, with hover, focus, click, tap and Escape. */
-function bindBoardingTooltip(more: HTMLButtonElement, tip: HTMLElement): void {
+function bindBoardingTooltip(root: HTMLElement, more: HTMLButtonElement, tip: HTMLElement): void {
   bindBoardingTipDismissal();
   let open = false;
   let pinned = false;
@@ -2330,31 +2330,33 @@ function bindBoardingTooltip(more: HTMLButtonElement, tip: HTMLElement): void {
     render();
     if (activeBoardingTip === controller) activeBoardingTip = null;
   };
-  const enter = (event: PointerEvent) => {
-    if (event.pointerType !== 'mouse') return;
-    clearTimer();
-    pointerInside = true;
-    if (!open) show();
-  };
-  const leave = (event: PointerEvent) => {
-    if (event.pointerType !== 'mouse') return;
-    pointerInside = false;
+  const scheduleHide = () => {
     clearTimer();
     hideTimer = window.setTimeout(() => {
       hideTimer = undefined;
       hideIfIdle();
     }, 150);
   };
-  more.onpointerenter = enter;
-  more.onpointerleave = leave;
-  tip.onpointerenter = enter;
-  tip.onpointerleave = leave;
+  root.onpointerenter = (event) => {
+    if (event.pointerType !== 'mouse') return;
+    clearTimer();
+    pointerInside = true;
+  };
+  root.onpointerleave = (event) => {
+    if (event.pointerType !== 'mouse') return;
+    pointerInside = false;
+    scheduleHide();
+  };
+  more.onpointerenter = (event) => {
+    if (event.pointerType !== 'mouse') return;
+    clearTimer();
+    pointerInside = true;
+    if (!open) show();
+  };
   tip.onpointerdown = (event) => event.preventDefault();
-  more.onclick = () => {
-    if (!open) {
-      pinned = true;
-      show();
-    } else if (pointerInside && !pinned) {
+  more.onclick = (event) => {
+    const fromKeyboard = event.detail === 0;
+    if (!open || (!fromKeyboard && pointerInside && !pinned)) {
       pinned = true;
       show();
     } else {
@@ -2453,7 +2455,7 @@ function boardingDetail(leg: Leg, details: BoardingDetails): HTMLElement {
   more.setAttribute('aria-controls', tipId);
   more.setAttribute('aria-describedby', tipId);
   more.append(icon('info-circle', 13), el('span', '', s.planBoardingDetails));
-  bindBoardingTooltip(more, tip);
+  bindBoardingTooltip(section, more, tip);
   const moreWrap = el('div', 'leg-boarding-more-wrap');
   moreWrap.append(more, tip);
   const meta = el('div', 'leg-boarding-meta');
