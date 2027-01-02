@@ -379,6 +379,15 @@ export function formatDuration(seconds: number): string {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
+/** Compact duration for narrow travel-mode buttons so multi-hour trips stay single-line. */
+function formatCompactDuration(seconds: number): string {
+  const mins = Math.round(seconds / 60);
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
+
 /**
  * `<input type="date">` and `<input type="time">` want wall-clock in the fixed
  * shapes `2026-08-25` and `07:12`. It is German wall-clock, as results are. That
@@ -541,6 +550,7 @@ function paintSubmit(form: ParentNode | null | undefined): void {
   const note = form?.querySelector<HTMLElement>('.plan-submit-note');
   if (!button || !note) return;
   button.disabled = !!lookup || !!skippedTime() || !canResolve('from') || !canResolve('to');
+  button.classList.toggle('is-dirty', isTyped('from') || isTyped('to') || !result);
   // After a failed search "Try again" stands in, but it would repeat the old places.
   button.hidden = status === 'error' && !isTyped('from') && !isTyped('to');
   note.textContent = lookupNote;
@@ -1299,7 +1309,9 @@ function syncTravelDurations(picker: HTMLElement): void {
     const index = status === 'idle' && result ? firstModeResult(mode, result.itineraries) : null;
     const itinerary = index === null ? null : result?.itineraries[index];
     const duration =
-      itinerary && !journeyTiming(itinerary)?.broken ? formatDuration(itinerary.seconds) : '';
+      itinerary && !journeyTiming(itinerary)?.broken
+        ? formatCompactDuration(itinerary.seconds)
+        : '';
     label.textContent = duration;
     label.hidden = !duration;
   }
@@ -1310,19 +1322,21 @@ function buildTravelModes(): HTMLElement {
   const picker = el('div', 'plan-travel-modes');
   picker.setAttribute('role', 'group');
   picker.setAttribute('aria-label', s.planTravelMode);
-  const glyphs = { transit: 'train', bike: 'bike', walk: 'walk' } as const;
+  const glyphs = { transit: 'train', bike: 'bike', walk: 'walk', compare: 'layout-grid' } as const;
   for (const mode of TRAVEL_MODES) {
     const button = el('button', 'plan-travel-mode');
     button.type = 'button';
     button.dataset.keep = `travel:${mode}`;
+    button.title = s.planTravelModes[mode];
     button.setAttribute('aria-pressed', String(mode === host.state.travelMode));
-    const label = el('span', 'plan-travel-label', s.planTravelModes[mode]);
-    if (mode !== 'compare') label.prepend(icon(glyphs[mode], 14));
-    button.append(label);
+    button.append(
+      icon(glyphs[mode], 18),
+      el('span', 'plan-travel-label sr-only', s.planTravelModes[mode]),
+    );
     if (mode !== 'compare') {
       const duration = el('span', 'plan-travel-duration');
       duration.dataset.travelDuration = mode;
-      button.append(duration);
+      button.append(document.createTextNode(' '), duration);
     }
     button.onclick = () => selectTravelMode(mode);
     picker.append(button);
@@ -1656,7 +1670,7 @@ function buildForm(): HTMLElement {
   fareHeading.id = 'plan-fare-label';
   const help = el('details', 'plan-fare-help');
   const helpSummary = el('summary', '');
-  helpSummary.append(fareHeading, el('span', '', s.planFareHelp));
+  helpSummary.append(fareHeading, document.createTextNode(' '), el('span', '', s.planFareHelp));
   help.append(helpSummary, el('p', '', s.planFareCoverage));
   const fares = el('div', 'row');
   fares.setAttribute('role', 'radiogroup');
@@ -1738,7 +1752,7 @@ function buildForm(): HTMLElement {
   const bikeLabel = el('span', 'plan-disclosure-label');
   bikeLabel.append(icon('bike', 16), el('span', '', s.planBikeLabel));
   const bikeSummaryText = el('span', 'plan-disclosure-summary');
-  const bikeChevron = icon('chevron-down', 16);
+  const bikeChevron = icon('chevron-down', 14);
   bikeChevron.classList.add('plan-disclosure-chevron');
   bikeSummary.append(bikeLabel, document.createTextNode(' '), bikeSummaryText, bikeChevron);
   const syncBikeSummary = () => {
@@ -2941,7 +2955,12 @@ function itineraryRow(
     const struck = timing?.from.state === 'late' || timing?.from.state === 'early';
     const start = (struck && timing?.from.planned) || itinerary.start;
     const day = dayLabel(start, result?.queryTime ?? start, from?.tz ?? null);
-    if (day) head.append(el('span', 'itin-day', day));
+    if (day || onMap) {
+      const top = el('span', 'itin-top');
+      if (day) top.append(el('span', 'itin-day', day));
+      if (onMap) top.append(onMap);
+      head.append(top);
+    }
     // A broken journey ends by the timetable, so its day is counted from that too.
     const over = daysAfter(start, timing?.to.time ?? itinerary.end, to?.tz ?? null);
     const span = el('span', 'itin-span');
@@ -2952,16 +2971,17 @@ function itineraryRow(
       over ? ` +${over}` : '',
     );
     head.append(span);
-    if (onMap) head.append(onMap);
   }
   const dTicket = isDeutschlandTicketEligible(itinerary);
   const fareDisplay = resolveItineraryFare(itinerary, bahnCard);
   // A broken journey's two ends are no longer one trip, so it has no length.
   const duration = timing?.broken ? '' : formatDuration(itinerary.seconds);
-  head.append(el('span', 'itin-dur', duration));
+  const end = el('span', 'itin-end');
+  end.append(el('span', 'itin-dur', duration));
   const chevron = icon('chevron-down', 16);
   chevron.classList.add('itin-chevron');
-  head.appendChild(chevron);
+  end.appendChild(chevron);
+  head.appendChild(end);
   row.appendChild(head);
   if (itinerary.direct && (host.state.time || replayTime || onMap)) {
     const meta = el('span', 'itin-direct-meta');
@@ -4178,7 +4198,7 @@ function redraw(): void {
   if (formCollapsed) {
     const summary = el('div', 'panel plan-trip-summary');
     summary.appendChild(
-      el('strong', '', `${host.state.from?.name ?? ''} → ${host.state.to?.name ?? ''}`),
+      el('strong', '', `${host.state.from?.name ?? ''}\u00A0→ ${host.state.to?.name ?? ''}`),
     );
     const s = t();
     const summaryTime = replayTime ?? host.state.time;
