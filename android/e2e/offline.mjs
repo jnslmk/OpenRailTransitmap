@@ -205,6 +205,10 @@ let page;
 try {
   page = await connect();
   await waitForMap(page);
+  assert.equal(
+    await page.evaluate("getComputedStyle(document.querySelector('#bike-panel')).display"),
+    'none',
+  );
   console.log(
     `PASS fresh offline launch and rendered rail (${Math.round(performance.now() - started)} ms wall clock)`,
   );
