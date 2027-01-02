@@ -53,6 +53,8 @@ jobs:
       contents: read
       pages: read # configure-pages looks the site up
     env:
+      # Enable after the public bike API passes HTTPS, CORS, and routing checks.
+      ENABLE_BROUTER: 'false'
       # Everything the site takes from the data build. One list, because a cache
       # is only found again under the same paths it was saved with.
       SITE_DATA: |
@@ -303,6 +305,7 @@ jobs:
         env:
           PAGES_BASE: /${{ github.event.repository.name }}/
           VITE_RAIL_FARE_QUOTES_URL: https://rail-api.lemke.dev/fare-quotes
+          VITE_BIKE_API_URL: ${{ env.ENABLE_BROUTER == 'true' && vars.VITE_BIKE_API_URL || '' }}
 
       - name: Report artifact size
         run: du -sh dist && du -sh dist/tiles
