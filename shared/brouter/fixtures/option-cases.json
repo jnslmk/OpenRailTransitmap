@@ -1,0 +1,550 @@
+[
+  {
+    "name": "default commute empty input",
+    "input": {},
+    "expected": {
+      "preset": "commute",
+      "surface": "mixed",
+      "bikeRoutes": "prefer",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": {},
+    "profileName": "everyline-commute",
+    "keyValues": {
+      "surface_mode": "1",
+      "bike_route_pref": "1",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "shortest preset defaults",
+    "input": { "preset": "shortest" },
+    "expected": {
+      "preset": "shortest",
+      "surface": "mixed",
+      "bikeRoutes": "ignore",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bpreset": "shortest" },
+    "profileName": "everyline-shortest",
+    "keyValues": {
+      "surface_mode": "1",
+      "bike_route_pref": "0",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "road preset defaults",
+    "input": { "preset": "road" },
+    "expected": {
+      "preset": "road",
+      "surface": "paved",
+      "bikeRoutes": "ignore",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bpreset": "road" },
+    "profileName": "everyline-road",
+    "keyValues": {
+      "surface_mode": "0",
+      "bike_route_pref": "0",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "gravel preset defaults",
+    "input": { "preset": "gravel" },
+    "expected": {
+      "preset": "gravel",
+      "surface": "gravel",
+      "bikeRoutes": "prefer",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bpreset": "gravel" },
+    "profileName": "everyline-gravel",
+    "keyValues": {
+      "surface_mode": "2",
+      "bike_route_pref": "1",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "commute with paved surface",
+    "input": { "preset": "commute", "surface": "paved" },
+    "expected": {
+      "preset": "commute",
+      "surface": "paved",
+      "bikeRoutes": "prefer",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bsurface": "paved" },
+    "profileName": "everyline-commute",
+    "keyValues": {
+      "surface_mode": "0",
+      "bike_route_pref": "1",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "commute with gravel surface",
+    "input": { "preset": "commute", "surface": "gravel" },
+    "expected": {
+      "preset": "commute",
+      "surface": "gravel",
+      "bikeRoutes": "prefer",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bsurface": "gravel" },
+    "profileName": "everyline-commute",
+    "keyValues": {
+      "surface_mode": "2",
+      "bike_route_pref": "1",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "commute ignoring bike routes",
+    "input": { "preset": "commute", "bikeRoutes": "ignore" },
+    "expected": {
+      "preset": "commute",
+      "surface": "mixed",
+      "bikeRoutes": "ignore",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "broutes": "ignore" },
+    "profileName": "everyline-commute",
+    "keyValues": {
+      "surface_mode": "1",
+      "bike_route_pref": "0",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "commute sticking to bike routes",
+    "input": { "preset": "commute", "bikeRoutes": "stick" },
+    "expected": {
+      "preset": "commute",
+      "surface": "mixed",
+      "bikeRoutes": "stick",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "broutes": "stick" },
+    "profileName": "everyline-commute",
+    "keyValues": {
+      "surface_mode": "1",
+      "bike_route_pref": "2",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "commute avoiding signals",
+    "input": { "preset": "commute", "avoidSignals": "avoid" },
+    "expected": {
+      "preset": "commute",
+      "surface": "mixed",
+      "bikeRoutes": "prefer",
+      "avoidSignals": "avoid",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bsignals": "avoid" },
+    "profileName": "everyline-commute",
+    "keyValues": {
+      "surface_mode": "1",
+      "bike_route_pref": "1",
+      "avoid_signals": "1",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "commute avoiding hills",
+    "input": { "preset": "commute", "avoidHills": "avoid" },
+    "expected": {
+      "preset": "commute",
+      "surface": "mixed",
+      "bikeRoutes": "prefer",
+      "avoidSignals": "normal",
+      "avoidHills": "avoid"
+    },
+    "urlParams": { "bhills": "avoid" },
+    "profileName": "everyline-commute",
+    "keyValues": {
+      "surface_mode": "1",
+      "bike_route_pref": "1",
+      "avoid_signals": "0",
+      "avoid_hills": "1"
+    }
+  },
+  {
+    "name": "commute paved + avoid signals",
+    "input": { "preset": "commute", "surface": "paved", "avoidSignals": "avoid" },
+    "expected": {
+      "preset": "commute",
+      "surface": "paved",
+      "bikeRoutes": "prefer",
+      "avoidSignals": "avoid",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bsurface": "paved", "bsignals": "avoid" },
+    "profileName": "everyline-commute",
+    "keyValues": {
+      "surface_mode": "0",
+      "bike_route_pref": "1",
+      "avoid_signals": "1",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "gravel avoiding hills",
+    "input": { "preset": "gravel", "avoidHills": "avoid" },
+    "expected": {
+      "preset": "gravel",
+      "surface": "gravel",
+      "bikeRoutes": "prefer",
+      "avoidSignals": "normal",
+      "avoidHills": "avoid"
+    },
+    "urlParams": { "bpreset": "gravel", "bhills": "avoid" },
+    "profileName": "everyline-gravel",
+    "keyValues": {
+      "surface_mode": "2",
+      "bike_route_pref": "1",
+      "avoid_signals": "0",
+      "avoid_hills": "1"
+    }
+  },
+  {
+    "name": "gravel sticking to bike routes and avoiding signals",
+    "input": { "preset": "gravel", "bikeRoutes": "stick", "avoidSignals": "avoid" },
+    "expected": {
+      "preset": "gravel",
+      "surface": "gravel",
+      "bikeRoutes": "stick",
+      "avoidSignals": "avoid",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bpreset": "gravel", "broutes": "stick", "bsignals": "avoid" },
+    "profileName": "everyline-gravel",
+    "keyValues": {
+      "surface_mode": "2",
+      "bike_route_pref": "2",
+      "avoid_signals": "1",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "road with mixed surface and prefer bike routes",
+    "input": { "preset": "road", "surface": "mixed", "bikeRoutes": "prefer" },
+    "expected": {
+      "preset": "road",
+      "surface": "mixed",
+      "bikeRoutes": "prefer",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bpreset": "road", "bsurface": "mixed", "broutes": "prefer" },
+    "profileName": "everyline-road",
+    "keyValues": {
+      "surface_mode": "1",
+      "bike_route_pref": "1",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "road avoiding signals and hills",
+    "input": { "preset": "road", "avoidSignals": "avoid", "avoidHills": "avoid" },
+    "expected": {
+      "preset": "road",
+      "surface": "paved",
+      "bikeRoutes": "ignore",
+      "avoidSignals": "avoid",
+      "avoidHills": "avoid"
+    },
+    "urlParams": { "bpreset": "road", "bsignals": "avoid", "bhills": "avoid" },
+    "profileName": "everyline-road",
+    "keyValues": {
+      "surface_mode": "0",
+      "bike_route_pref": "0",
+      "avoid_signals": "1",
+      "avoid_hills": "1"
+    }
+  },
+  {
+    "name": "shortest with paved surface and avoid signals",
+    "input": { "preset": "shortest", "surface": "paved", "avoidSignals": "avoid" },
+    "expected": {
+      "preset": "shortest",
+      "surface": "paved",
+      "bikeRoutes": "ignore",
+      "avoidSignals": "avoid",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bpreset": "shortest", "bsurface": "paved", "bsignals": "avoid" },
+    "profileName": "everyline-shortest",
+    "keyValues": {
+      "surface_mode": "0",
+      "bike_route_pref": "0",
+      "avoid_signals": "1",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "shortest sticking to bike routes and avoiding hills",
+    "input": { "preset": "shortest", "bikeRoutes": "stick", "avoidHills": "avoid" },
+    "expected": {
+      "preset": "shortest",
+      "surface": "mixed",
+      "bikeRoutes": "stick",
+      "avoidSignals": "normal",
+      "avoidHills": "avoid"
+    },
+    "urlParams": { "bpreset": "shortest", "broutes": "stick", "bhills": "avoid" },
+    "profileName": "everyline-shortest",
+    "keyValues": {
+      "surface_mode": "1",
+      "bike_route_pref": "2",
+      "avoid_signals": "0",
+      "avoid_hills": "1"
+    }
+  },
+  {
+    "name": "gravel overridden to paved and ignore bike routes",
+    "input": { "preset": "gravel", "surface": "paved", "bikeRoutes": "ignore" },
+    "expected": {
+      "preset": "gravel",
+      "surface": "paved",
+      "bikeRoutes": "ignore",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bpreset": "gravel", "bsurface": "paved", "broutes": "ignore" },
+    "profileName": "everyline-gravel",
+    "keyValues": {
+      "surface_mode": "0",
+      "bike_route_pref": "0",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    }
+  },
+  {
+    "name": "all non-default overrides on commute",
+    "input": {
+      "preset": "commute",
+      "surface": "gravel",
+      "bikeRoutes": "stick",
+      "avoidSignals": "avoid",
+      "avoidHills": "avoid"
+    },
+    "expected": {
+      "preset": "commute",
+      "surface": "gravel",
+      "bikeRoutes": "stick",
+      "avoidSignals": "avoid",
+      "avoidHills": "avoid"
+    },
+    "urlParams": {
+      "bsurface": "gravel",
+      "broutes": "stick",
+      "bsignals": "avoid",
+      "bhills": "avoid"
+    },
+    "profileName": "everyline-commute",
+    "keyValues": {
+      "surface_mode": "2",
+      "bike_route_pref": "2",
+      "avoid_signals": "1",
+      "avoid_hills": "1"
+    }
+  },
+  {
+    "name": "all non-default overrides on road",
+    "input": {
+      "preset": "road",
+      "surface": "gravel",
+      "bikeRoutes": "stick",
+      "avoidSignals": "avoid",
+      "avoidHills": "avoid"
+    },
+    "expected": {
+      "preset": "road",
+      "surface": "gravel",
+      "bikeRoutes": "stick",
+      "avoidSignals": "avoid",
+      "avoidHills": "avoid"
+    },
+    "urlParams": {
+      "bpreset": "road",
+      "bsurface": "gravel",
+      "broutes": "stick",
+      "bsignals": "avoid",
+      "bhills": "avoid"
+    },
+    "profileName": "everyline-road",
+    "keyValues": {
+      "surface_mode": "2",
+      "bike_route_pref": "2",
+      "avoid_signals": "1",
+      "avoid_hills": "1"
+    }
+  },
+  {
+    "name": "unknown preset falls back to commute",
+    "input": { "preset": "mtb-pro" },
+    "expected": {
+      "preset": "commute",
+      "surface": "mixed",
+      "bikeRoutes": "prefer",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": {},
+    "profileName": "everyline-commute",
+    "keyValues": {
+      "surface_mode": "1",
+      "bike_route_pref": "1",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    },
+    "strictInvalid": true
+  },
+  {
+    "name": "unknown surface falls back to preset default",
+    "input": { "preset": "road", "surface": "cobbles" },
+    "expected": {
+      "preset": "road",
+      "surface": "paved",
+      "bikeRoutes": "ignore",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bpreset": "road" },
+    "profileName": "everyline-road",
+    "keyValues": {
+      "surface_mode": "0",
+      "bike_route_pref": "0",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    },
+    "strictInvalid": true
+  },
+  {
+    "name": "unknown bikeRoutes falls back to preset default",
+    "input": { "preset": "gravel", "bikeRoutes": "always" },
+    "expected": {
+      "preset": "gravel",
+      "surface": "gravel",
+      "bikeRoutes": "prefer",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bpreset": "gravel" },
+    "profileName": "everyline-gravel",
+    "keyValues": {
+      "surface_mode": "2",
+      "bike_route_pref": "1",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    },
+    "strictInvalid": true
+  },
+  {
+    "name": "unknown avoidSignals falls back to normal",
+    "input": { "preset": "commute", "avoidSignals": "never" },
+    "expected": {
+      "preset": "commute",
+      "surface": "mixed",
+      "bikeRoutes": "prefer",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": {},
+    "profileName": "everyline-commute",
+    "keyValues": {
+      "surface_mode": "1",
+      "bike_route_pref": "1",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    },
+    "strictInvalid": true
+  },
+  {
+    "name": "unknown avoidHills falls back to normal",
+    "input": { "preset": "shortest", "avoidHills": "extreme" },
+    "expected": {
+      "preset": "shortest",
+      "surface": "mixed",
+      "bikeRoutes": "ignore",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bpreset": "shortest" },
+    "profileName": "everyline-shortest",
+    "keyValues": {
+      "surface_mode": "1",
+      "bike_route_pref": "0",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    },
+    "strictInvalid": true
+  },
+  {
+    "name": "raw brf injection attempt in preset rejected",
+    "input": { "preset": "../custom.brf" },
+    "expected": {
+      "preset": "commute",
+      "surface": "mixed",
+      "bikeRoutes": "prefer",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": {},
+    "profileName": "everyline-commute",
+    "keyValues": {
+      "surface_mode": "1",
+      "bike_route_pref": "1",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    },
+    "strictInvalid": true
+  },
+  {
+    "name": "explicit preset default values omitted from URL",
+    "input": {
+      "preset": "road",
+      "surface": "paved",
+      "bikeRoutes": "ignore",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "expected": {
+      "preset": "road",
+      "surface": "paved",
+      "bikeRoutes": "ignore",
+      "avoidSignals": "normal",
+      "avoidHills": "normal"
+    },
+    "urlParams": { "bpreset": "road" },
+    "profileName": "everyline-road",
+    "keyValues": {
+      "surface_mode": "0",
+      "bike_route_pref": "0",
+      "avoid_signals": "0",
+      "avoid_hills": "0"
+    }
+  }
+]

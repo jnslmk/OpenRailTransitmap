@@ -18,9 +18,12 @@ Always capture before/after screenshots for user-visible changes (including rele
 
 In T3 Code, always show screenshots inline, never only as file links:
 
-- Build a self-contained HTML page that references the screenshots by absolute local path. In restricted threads or when local paths are rejected, embed display copies as base64 data URIs and keep the original screenshots.
-- Run `html_preview` on the HTML, check that the images load, and read its `contentHeight`.
-- Call `html_render` with that height and confirm it succeeds before reporting delivery. If the preview exceeds the tool limit, split the screenshots across renders or compress display copies to WebP.
+- **Full-access threads only:** You may pass `path` to `html_preview` / `html_render` with absolute local image paths in the HTML.
+- **Non-full-access / restricted threads (default):** Never pass `path` — `html_preview` and `html_render` require inline `html` (`Pass html instead of path: only full-access threads may pass a path`). Embed display copies as base64 data URIs (`data:image/webp;base64,...` or PNG) while keeping the original full-resolution screenshots on disk.
+- Stay within the 512 KB inline `html` limit by compressing display copies to WebP and/or splitting comparisons across separate renders.
+- Use T3 theme CSS variables for text (`var(--foreground)` and `var(--muted-foreground)` — not `var(--muted)`, which is a surface color) with no page background.
+- Run `html_preview` on the inline `html`, inspect the returned preview image to verify all screenshots load and captions are readable, and read `contentHeight`.
+- Call `html_render` with the same inline `html` and that `contentHeight`, and confirm every render succeeds before reporting delivery.
 - Markdown file links alone do not display screenshots.
 
 ### Branch base & freshness

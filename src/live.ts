@@ -79,13 +79,25 @@ export class LiveDataError extends Error {
     readonly reason: LiveDataReason = 'other',
     /** First and last day with a timetable, for `out-of-range`. */
     readonly window?: [string, string],
+    /** Maximum allowed straight-line distance in km, for `too-far`. */
+    readonly maxDistanceKm?: number,
+    /** Missing offline regional `.rd5` tiles, for `out-of-coverage`. */
+    readonly missingTiles?: string[],
   ) {
     super(message);
   }
 }
 
 /** Why a request failed, as far as a rider could act on it differently. */
-export type LiveDataReason = 'unreachable' | 'rate-limit' | 'out-of-range' | 'server' | 'other';
+export type LiveDataReason =
+  | 'unreachable'
+  | 'rate-limit'
+  | 'out-of-range'
+  | 'too-far'
+  | 'out-of-coverage'
+  | 'timeout'
+  | 'server'
+  | 'other';
 
 /** MOTIS refuses a time it has no timetable for, naming the days it has. */
 const OUTSIDE_WINDOW =

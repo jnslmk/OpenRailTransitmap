@@ -12,6 +12,7 @@ import {
   upsertSavedJourney,
   type SavedJourney,
 } from './saved-journeys.ts';
+import { DEFAULT_BIKE_ROUTE_OPTIONS, normalizeBikeRouteOptions } from '../shared/bike-routing.ts';
 import { defaultPlannerState } from './planner.ts';
 import type { Itinerary, Leg, LegPlace, Place } from './routing.ts';
 
@@ -253,5 +254,32 @@ describe('saved journeys', () => {
     const state = defaultPlannerState();
     state.from = place('Göttingen', 'de:1', 51.5, 9.9);
     assert.equal(buildSavedJourney(sampleItinerary(), state, new Date()), null);
+  });
+
+  it('persists and restores bikeRoute options while defaulting older records cleanly', () => {
+    const storage = memoryStorage();
+    const state = defaultPlannerState();
+    state.from = place('Hannover Hbf', null, 52.3767, 9.741);
+    state.to = place('Herrenhäuser Gärten', null, 52.3912, 9.6982);
+    state.travelMode = 'bike';
+    state.bikeRoute = normalizeBikeRouteOptions({ preset: 'gravel', avoidHills: 'avoid' });
+
+    const entry = buildSavedJourney(sampleItinerary(), state, new Date('2026-11-18T10:00:00Z'));
+    assert.ok(entry);
+    assert.deepEqual(entry.bikeRoute, state.bikeRoute);
+    saveSavedJourneys([entry], storage);
+
+    const [loaded] = loadSavedJourneys(storage);
+    assert.deepEqual(loaded.bikeRoute, state.bikeRoute);
+
+    const restored = defaultPlannerState();
+    applySavedJourney(restored, loaded, 'open');
+    assert.deepEqual(restored.bikeRoute, state.bikeRoute);
+
+    // Older record without bikeRoute falls back to DEFAULT_BIKE_ROUTE_OPTIONS
+    const legacy = { ...loaded };
+    delete legacy.bikeRoute;
+    applySavedJourney(restored, legacy, 'open');
+    assert.deepEqual(restored.bikeRoute, DEFAULT_BIKE_ROUTE_OPTIONS);
   });
 });

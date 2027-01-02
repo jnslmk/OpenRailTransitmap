@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LiveDataError, request } from './live.ts';
-import { planFailure } from './plan-failure.ts';
+import { isRetryablePlanFailure, planFailure } from './plan-failure.ts';
 import { t } from './strings.ts';
 
 /** What the planner makes of a request answered by `fetcher`. */
@@ -45,4 +45,21 @@ test('names the days with a timetable when the chosen time is outside them', asy
   const failure = await failureOf(answers(400, body));
   assert.deepEqual(failure, { kind: 'out-of-range', from: '2026-11-22', to: '2027-03-12' });
   assert.match(t().planFailure(failure), /from 22 Nov 2026 to 12 Mar 2027\.$/);
+});
+
+test('maps bike-routing distance, coverage, and timeout failures with honest retryability', () => {
+  const tooFar = planFailure(new LiveDataError('too far', 'too-far', undefined, 150), true);
+  assert.deepEqual(tooFar, { kind: 'too-far', maxDistanceKm: 150 });
+  assert.equal(isRetryablePlanFailure(tooFar), false);
+  assert.match(t().planFailure(tooFar), /150 km/);
+
+  const outside = planFailure(new LiveDataError('outside', 'out-of-coverage'), true);
+  assert.deepEqual(outside, { kind: 'out-of-coverage' });
+  assert.equal(isRetryablePlanFailure(outside), false);
+  assert.match(t().planFailure(outside), /not available for this area/i);
+
+  const timeout = planFailure(new LiveDataError('slow', 'timeout'), true);
+  assert.deepEqual(timeout, { kind: 'timeout' });
+  assert.equal(isRetryablePlanFailure(timeout), true);
+  assert.match(t().planFailure(timeout), /took too long/i);
 });

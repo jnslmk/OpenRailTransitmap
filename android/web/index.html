@@ -12,7 +12,10 @@
   <body>
     <div id="map" aria-label="Rail map"></div>
     <header>
-      <label for="station-search"><img src="../../public/logo.svg" alt="Everyline Maps" /></label>
+      <div class="header-top">
+        <label for="station-search"><img src="../../public/logo.svg" alt="Everyline Maps" /></label>
+        <button id="bike-toggle" type="button" aria-expanded="false">Bike plan</button>
+      </div>
       <input
         id="station-search"
         type="search"
@@ -24,10 +27,26 @@
       <p id="status" role="status">Loading offline map…</p>
       <ul id="results" aria-label="Matching stations" hidden></ul>
     </header>
+    <section id="bike-panel" aria-label="Offline bike plan" hidden>
+      <div class="bike-panel-head">
+        <strong>Offline bike route</strong>
+        <button id="bike-clear" type="button">Clear</button>
+      </div>
+      <p id="bike-endpoints" class="muted">
+        Pick start and destination from stations or long-press the map.
+      </p>
+      <div id="bike-controls"></div>
+      <div id="bike-coverage" hidden></div>
+      <div id="bike-output"></div>
+    </section>
     <section id="selection" aria-label="Selected station" hidden>
       <button id="close" type="button" aria-label="Close station">×</button>
       <h1 id="station-name"></h1>
       <p id="services"></p>
+      <div class="station-actions">
+        <button id="station-from" type="button">Bike from here</button>
+        <button id="station-to" type="button">Bike to here</button>
+      </div>
     </section>
     <script type="module" src="./main.ts"></script>
   </body>

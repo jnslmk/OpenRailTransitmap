@@ -1,0 +1,161 @@
+/* Shared cycling-style controls and route summary bar used by both the web
+   planner (`src/styles.css`) and the offline Android bike panel (`android/web/style.css`). */
+
+.plan-bike-style-card {
+  padding: 8px 10px;
+}
+.plan-bike-style {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.plan-bike-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.plan-bike-presets .chip {
+  padding: 4px 7px;
+  font-size: 12px;
+}
+.plan-bike-style-options {
+  border-top: 1px solid var(--grey);
+  padding-top: 4px;
+}
+.plan-bike-style-options > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--muted);
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.plan-bike-style-options > summary::-webkit-details-marker {
+  display: none;
+}
+.plan-bike-style-options.is-active > summary {
+  color: var(--accent);
+  font-weight: 500;
+}
+.plan-bike-style-options[open] > summary .plan-disclosure-chevron {
+  transform: rotate(180deg);
+}
+.plan-bike-style-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--field-tint);
+}
+.plan-bike-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--grey);
+  border-radius: var(--radius-sm);
+  background: var(--ground);
+}
+.plan-bike-seg-btn {
+  min-height: 28px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.plan-bike-seg-btn.on {
+  border-color: var(--accent);
+  background: var(--panel);
+  color: var(--accent);
+}
+.plan-bike-seg-btn:hover:not(.on) {
+  background: color-mix(in srgb, var(--panel) 75%, transparent);
+}
+.plan-bike-toggle {
+  margin: 0;
+  font-size: 12px;
+}
+.plan-bike-style-disclosure {
+  width: 100%;
+}
+.plan-bike-style-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  font-size: 12px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.plan-bike-style-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.plan-bike-style-disclosure[open] > summary .plan-disclosure-chevron {
+  transform: rotate(180deg);
+}
+.bike-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 6px;
+  border-bottom: 1px solid var(--grey);
+  font-size: var(--text-support);
+}
+.bike-summary-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--ink);
+}
+.bike-summary-elev {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.bike-summary-fact {
+  color: var(--muted);
+}
+.bike-surface-bar {
+  display: flex;
+  height: 6px;
+  border-radius: var(--radius-band);
+  overflow: hidden;
+  background: var(--ground);
+  gap: 1px;
+}
+.bike-surface-seg.is-paved {
+  background: var(--bike-colour);
+}
+.bike-surface-seg.is-compacted {
+  background: #7c90a0;
+}
+.bike-surface-seg.is-unpaved {
+  background: #b09a7e;
+}
+.bike-surface-seg.is-unknown {
+  background: var(--grey);
+}
+.bike-surface-legend {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+}
+@media (pointer: coarse) {
+  .plan-bike-presets .chip,
+  .plan-bike-seg-btn,
+  .plan-bike-style-options > summary,
+  .plan-bike-style-disclosure > summary {
+    min-height: var(--target-touch);
+  }
+}

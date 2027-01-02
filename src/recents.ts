@@ -6,6 +6,13 @@
  * disabled storage (private mode, quota errors, or corrupted entries).
  */
 
+import {
+  bikeRouteOptionsEqual,
+  DEFAULT_BIKE_ROUTE_OPTIONS,
+  isDefaultBikeRouteOptions,
+  normalizeBikeRouteOptions,
+  type BikeRouteOptions,
+} from '../shared/bike-routing.ts';
 import { defaultStorage, isStoredPlace } from './planner-storage.ts';
 import { readTravelMode, type Place, type TravelMode } from './routing.ts';
 
@@ -20,6 +27,7 @@ export interface RecentTrip {
   bikeMinutes: number;
   carriage: boolean;
   travelMode?: TravelMode;
+  bikeRoute?: BikeRouteOptions;
   at: number;
 }
 
@@ -103,7 +111,17 @@ export function loadRecentTrips(store: Storage | null = defaultStorage()): Recen
         );
       })
       .slice(0, MAX_TRIPS)
-      .map((trip) => ({ ...trip, travelMode: readTravelMode(trip.travelMode) }));
+      .map((trip) => ({
+        ...trip,
+        travelMode: readTravelMode(trip.travelMode),
+        ...(trip.bikeRoute && typeof trip.bikeRoute === 'object'
+          ? {
+              bikeRoute: normalizeBikeRouteOptions(
+                trip.bikeRoute as Partial<Record<keyof BikeRouteOptions, unknown>>,
+              ),
+            }
+          : {}),
+      }));
   } catch {
     return [];
   }
@@ -115,16 +133,30 @@ export function recordRecentTrip(
   store: Storage | null = defaultStorage(),
 ): RecentTrip[] {
   if (!isValidPlace(trip.from) || !isValidPlace(trip.to)) return loadRecentTrips(store);
+  const nextBikeRoute = trip.bikeRoute ? normalizeBikeRouteOptions(trip.bikeRoute) : undefined;
   const existing = loadRecentTrips(store).filter(
     (entry) =>
       !(
         sameRecentPlace(entry.from, trip.from) &&
         sameRecentPlace(entry.to, trip.to) &&
         entry.bikeMinutes === trip.bikeMinutes &&
-        entry.carriage === trip.carriage
+        entry.carriage === trip.carriage &&
+        entry.travelMode === trip.travelMode &&
+        bikeRouteOptionsEqual(
+          entry.bikeRoute ?? DEFAULT_BIKE_ROUTE_OPTIONS,
+          nextBikeRoute ?? DEFAULT_BIKE_ROUTE_OPTIONS,
+        )
       ),
   );
-  const next: RecentTrip[] = [{ ...trip, at: now }, ...existing].slice(0, MAX_TRIPS);
+  const storedTrip: RecentTrip = {
+    ...trip,
+    ...(nextBikeRoute && !isDefaultBikeRouteOptions(nextBikeRoute)
+      ? { bikeRoute: nextBikeRoute }
+      : { bikeRoute: undefined }),
+    at: now,
+  };
+  if (!storedTrip.bikeRoute) delete storedTrip.bikeRoute;
+  const next: RecentTrip[] = [storedTrip, ...existing].slice(0, MAX_TRIPS);
   if (store) {
     try {
       store.setItem(RECENT_TRIPS_KEY, JSON.stringify(next));

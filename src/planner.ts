@@ -12,6 +12,17 @@ import {
   type BookingComparison,
 } from './booking-comparison.ts';
 import { findBookingSplits } from './booking-splits.ts';
+import {
+  DEFAULT_BIKE_ROUTE_OPTIONS,
+  normalizeBikeRouteOptions,
+  type BikeRouteOptions,
+} from '../shared/bike-routing.ts';
+import { isBikeRoutingEnabled } from './bike-routing.ts';
+import {
+  bikeStyleSummaryText,
+  renderBikeRouteSummaryDetail,
+  renderBikeStyleControls,
+} from './planner-bike-controls.ts';
 import { el } from './dom.ts';
 import { berlinDate, berlinInstant, formatClock, noticeInstant } from './timetable.ts';
 /**
@@ -159,7 +170,7 @@ import {
   walkMinutes,
   type JourneyProblem,
 } from './journey-status.ts';
-import { planFailure } from './plan-failure.ts';
+import { isRetryablePlanFailure, planFailure } from './plan-failure.ts';
 import { journeyNow, type JourneyNow } from './journey-now.ts';
 import {
   canRefresh,
@@ -207,6 +218,7 @@ export interface PlannerState {
   travelMode: TravelMode;
   bikeMinutes: number;
   carriage: boolean;
+  bikeRoute: BikeRouteOptions;
   /** Index into the current result. Local to this page of this response. */
   selected: number | null;
   sharedJourney: SharedJourney | 'legacy' | null;
@@ -223,6 +235,7 @@ export function defaultPlannerState(): PlannerState {
     travelMode: 'transit',
     bikeMinutes: 0,
     carriage: false,
+    bikeRoute: { ...DEFAULT_BIKE_ROUTE_OPTIONS },
     selected: null,
     sharedJourney: null,
   };
@@ -277,7 +290,33 @@ let focusedPart: JourneyFocus = null;
 let bahnCard: BahnCard = 'none';
 let optionsOpen = false;
 let bikeOpen = false;
+let bikeStyleOpen = false;
+let bikeCustomizeOpen = false;
 let formCollapsed = false;
+
+function buildBikeStylePanel(compact: boolean): HTMLElement {
+  return renderBikeStyleControls({
+    options: host.state.bikeRoute,
+    compact,
+    disclosureOpen: bikeStyleOpen,
+    onToggleDisclosure: (open) => {
+      bikeStyleOpen = open;
+    },
+    customizeOpen: bikeCustomizeOpen,
+    onToggleCustomize: (open) => {
+      bikeCustomizeOpen = open;
+    },
+    onChange: (next) => {
+      host.state.bikeRoute = next;
+      host.persist();
+      if (fieldPlace('from') && host.state.to) {
+        runPlan(undefined, { collapse: formCollapsed });
+      } else {
+        redraw();
+      }
+    },
+  });
+}
 let savedStart: Place | null = null;
 let savedJourneys: SavedJourney[] = [];
 /** null = auto (open when no search results are on screen, folded when results show). */
@@ -466,13 +505,43 @@ function rememberTrip(state: PlannerState): void {
     bikeMinutes: state.bikeMinutes,
     carriage: state.carriage,
     travelMode: state.travelMode,
+    bikeRoute: state.bikeRoute,
   });
+}
+
+function needsRequeryForMode(
+  previousMode: TravelMode,
+  nextMode: TravelMode,
+  currentResult: PlanResult | null,
+): boolean {
+  if (!isBikeRoutingEnabled()) return false;
+  if (!currentResult) return false;
+  const hasBRouterBike = currentResult.itineraries.some(
+    (it) => it.direct && it.legs.some((leg) => Boolean(leg.bikeSummary)),
+  );
+  const hadBikeAttempt = hasBRouterBike || currentResult.bikeError !== undefined;
+  // Switching from bike-only (no Transitous call) to any transit/walk/compare mode needs Transitous.
+  if (previousMode === 'bike' && nextMode !== 'bike') return true;
+  // Switching into bike or compare without a BRouter result/attempt needs BRouter.
+  if ((nextMode === 'bike' || nextMode === 'compare') && !hadBikeAttempt) return true;
+  return false;
 }
 
 function selectTravelMode(mode: TravelMode): void {
   const state = host.state;
   if (state.travelMode === mode) return;
+  const previousMode = state.travelMode;
   state.travelMode = mode;
+  if (
+    state.from &&
+    state.to &&
+    (status === 'error' || needsRequeryForMode(previousMode, mode, result))
+  ) {
+    state.selected = expanded = null;
+    host.persist();
+    runPlan(undefined, { collapse: formCollapsed });
+    return;
+  }
   const current = state.selected === null ? null : result?.itineraries[state.selected];
   if (status === 'idle' && result) {
     if (!current || !matchesMode(mode, current)) {
@@ -662,6 +731,8 @@ function runPlan(
       arriveBy: s.arriveBy,
       modes,
       bike: { maxRideSeconds: s.bikeMinutes * 60, carriage: s.carriage },
+      travelMode: s.travelMode,
+      bikeRoute: s.bikeRoute,
       pageCursor: cursor,
     },
     ac.signal,
@@ -757,10 +828,11 @@ function runPlan(
       // its one quiet note.
       retryCursor = cursor;
       retryRestore = restore;
+      const failure = planFailure(err, navigator.onLine);
       statusDetail = failureText(err);
-      // Asking again for a day without a timetable can only fail again.
-      const noTimetable = planFailure(err, navigator.onLine).kind === 'out-of-range';
-      statusRetry = !noTimetable;
+      // Asking again for a day without a timetable, >150 km bike trip, or uncovered area cannot help.
+      const noTimetable = failure.kind === 'out-of-range';
+      statusRetry = isRetryablePlanFailure(failure);
       // A saved "leave now" journey shows no date to change: offer today instead.
       if (noTimetable && restore && host.state.time === null) {
         statusDetail = t().planSavedExpired;
@@ -979,6 +1051,9 @@ function placeField(
     state.travelMode = trip.travelMode ?? 'transit';
     state.bikeMinutes = trip.bikeMinutes;
     state.carriage = trip.carriage;
+    state.bikeRoute = trip.bikeRoute
+      ? normalizeBikeRouteOptions(trip.bikeRoute)
+      : { ...DEFAULT_BIKE_ROUTE_OPTIONS };
     fieldText.from = trip.from.name;
     fieldText.to = trip.to.name;
     recordRecentPlace(trip.from);
@@ -1823,8 +1898,15 @@ function buildForm(): HTMLElement {
   bike.appendChild(note);
   bikeDisclosure.appendChild(bike);
   disclosures.appendChild(bikeDisclosure);
-  if (state.travelMode === 'transit' || state.travelMode === 'compare')
+  if (state.travelMode === 'compare' && isBikeRoutingEnabled()) {
+    disclosures.appendChild(buildBikeStylePanel(true));
+  }
+  if (state.travelMode === 'transit' || state.travelMode === 'compare') {
     box.appendChild(disclosures);
+  }
+  if (state.travelMode === 'bike' && isBikeRoutingEnabled()) {
+    box.appendChild(buildBikeStylePanel(false));
+  }
 
   // --- go ------------------------------------------------------------------
   // Picking a place or changing an option already searches, so this is only the
@@ -2944,9 +3026,14 @@ function itineraryRow(
   const onMap = selected ? el('span', 'itin-on-map', s.planOnMap) : null;
   if (itinerary.direct) {
     const bike = itinerary.legs.some(isBike);
+    const bikeSummary = itinerary.legs.find((leg) => leg.bikeSummary)?.bikeSummary;
+    const presetSuffix =
+      bike && bikeSummary && bikeSummary.options.preset !== 'commute'
+        ? ` · ${s.planBikePresets[bikeSummary.options.preset]}`
+        : '';
     head.append(
       icon(bike ? 'bike' : 'walk', 16),
-      el('span', '', bike ? s.planBikeLeg : s.planWalk),
+      el('span', '', bike ? `${s.planBikeLeg}${presetSuffix}` : s.planWalk),
     );
   } else {
     const from = itinerary.legs[0]?.from;
@@ -2983,9 +3070,16 @@ function itineraryRow(
   end.appendChild(chevron);
   head.appendChild(end);
   row.appendChild(head);
-  if (itinerary.direct && (host.state.time || replayTime || onMap)) {
+  const directBikeSummary = itinerary.direct
+    ? itinerary.legs.find((leg) => leg.bikeSummary)?.bikeSummary
+    : undefined;
+  if (itinerary.direct && (directBikeSummary || host.state.time || replayTime || onMap)) {
     const meta = el('span', 'itin-direct-meta');
-    if (host.state.time || replayTime) {
+    if (directBikeSummary) {
+      const dist = formatDistance(directBikeSummary.distanceM);
+      const parts = [dist, s.planBikeAscentShort(directBikeSummary.ascentM)].filter(Boolean);
+      meta.append(el('span', 'itin-bike-sub', parts.join(' · ')));
+    } else if (host.state.time || replayTime) {
       const arrive = host.state.arriveBy;
       const at = arrive ? itinerary.end : itinerary.start;
       const tz = (arrive ? itinerary.legs.at(-1)?.to.tz : itinerary.legs[0]?.from.tz) ?? null;
@@ -3138,6 +3232,10 @@ function itineraryRow(
     const nowBox = el('div', 'journey-now');
     nowBox.hidden = true;
     detail.appendChild(nowBox);
+
+    if (directBikeSummary) {
+      detail.appendChild(renderBikeRouteSummaryDetail(directBikeSummary));
+    }
 
     const list = el('ul', 'leg-list');
     const legRelByIndex = new Map(reliability?.legs.map((l) => [l.legIndex, l]) ?? []);
@@ -3974,14 +4072,28 @@ function buildResults(): HTMLElement {
     });
     if (cycling || walking) direct.append(streetRows);
     if (streetDetail.childElementCount) direct.append(streetDetail);
+    if (result.bikeError !== undefined && (mode === 'compare' || mode === 'bike')) {
+      const bikeFail = planFailure(result.bikeError, navigator.onLine);
+      const errBox = el('div', 'plan-street-error');
+      errBox.append(el('p', 'muted plan-street-note', failureText(result.bikeError)));
+      if (isRetryablePlanFailure(bikeFail)) {
+        const retryBike = el('button', 'plan-page plan-retry', s.planTryAgain);
+        retryBike.type = 'button';
+        retryBike.onclick = () => {
+          runPlan(resultCursor, { refresh: true, collapse: formCollapsed });
+        };
+        errBox.append(retryBike);
+      }
+      direct.append(errBox);
+    }
     const notice =
       mode === 'bike'
-        ? !cycling && s.planNoBikeRoute
+        ? !cycling && result.bikeError === undefined && s.planNoBikeRoute
         : mode === 'walk'
           ? !walking && s.planNoWalkRoute
-          : !cycling && !walking
+          : !cycling && !walking && result.bikeError === undefined
             ? s.planNoStreetRoutes
-            : !cycling
+            : !cycling && result.bikeError === undefined
               ? s.planNoBikeRoute
               : !walking && s.planNoWalkRoute;
     if (notice) {
@@ -4210,12 +4322,20 @@ function redraw(): void {
     const bike =
       host.state.bikeMinutes && (mode === 'transit' || mode === 'compare')
         ? s.planBikeSummary(host.state.bikeMinutes)
-        : '';
+        : mode === 'bike' && isBikeRoutingEnabled()
+          ? bikeStyleSummaryText(host.state.bikeRoute)
+          : '';
     summary.appendChild(el('p', 'muted', [when, bike].filter(Boolean).join(', ')));
     if (status !== 'error' && status !== 'empty') {
       summary.append(editTripButton(), routeRefreshButton());
     } else if (status === 'error') summary.append(editTripButton(true));
-    mount.append(summary, buildTravelModes(), results);
+    if (isBikeRoutingEnabled() && (mode === 'bike' || mode === 'compare')) {
+      const stylePanel = el('div', 'panel plan-bike-style-card');
+      stylePanel.appendChild(buildBikeStylePanel(mode === 'compare'));
+      mount.append(summary, buildTravelModes(), stylePanel, results);
+    } else {
+      mount.append(summary, buildTravelModes(), results);
+    }
   } else mount.append(buildForm(), results);
   const savedSection = buildSavedJourneys();
   if (savedSection) {

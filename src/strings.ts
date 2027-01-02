@@ -617,12 +617,55 @@ const STRINGS = {
         return 'Too many requests to the routing service. Wait a minute, then try again.';
       case 'out-of-range':
         return `No timetable for that time. Choose a date from ${dayMonthYear(failure.from)} to ${dayMonthYear(failure.to)}.`;
+      case 'too-far':
+        return `Bike routes are limited to ${failure.maxDistanceKm ?? 150} km. Try a shorter distance or combine with transit.`;
+      case 'out-of-coverage':
+        return failure.missingTiles?.length
+          ? `Bike routing tiles missing for this area (${failure.missingTiles.join(', ')}).`
+          : 'Bike routing is not available for this area yet.';
+      case 'timeout':
+        return 'Bike route calculation took too long. Try a shorter trip or fewer avoidances.';
       case 'server':
         return 'The routing service has a problem. Try again in a few minutes.';
       case 'other':
         return 'The routing service could not answer. Try again, or change the trip.';
     }
   },
+  planBikeStyle: 'Cycling style',
+  planBikePresets: {
+    commute: 'Commute',
+    shortest: 'Shortest',
+    road: 'Road',
+    gravel: 'Gravel',
+  } satisfies Record<'commute' | 'shortest' | 'road' | 'gravel', string>,
+  planBikeCustomize: 'Customize',
+  planBikeSurface: 'Surface',
+  planBikeSurfaces: {
+    paved: 'Paved',
+    mixed: 'Mixed',
+    gravel: 'Gravel',
+  } satisfies Record<'paved' | 'mixed' | 'gravel', string>,
+  planBikeRoutes: 'Bike routes',
+  planBikeRoutePrefs: {
+    ignore: 'Ignore',
+    prefer: 'Prefer',
+    stick: 'Stick',
+  } satisfies Record<'ignore' | 'prefer' | 'stick', string>,
+  planBikeAvoidSignals: 'Avoid traffic lights & stops',
+  planBikeAvoidHills: 'Avoid steep hills',
+  planBikeAvoidSignalsShort: 'Avoid signals',
+  planBikeAvoidHillsShort: 'Avoid hills',
+  planBikeElevation: (ascentM: number, descentM: number) => `↗ ${ascentM} m · ↘ ${descentM} m`,
+  planBikeAscentShort: (ascentM: number) => `↗ ${ascentM} m`,
+  planBikeSurfacePaved: (pct: number) => `${pct}% paved`,
+  planBikeSurfaceCompacted: (pct: number) => `${pct}% compacted`,
+  planBikeSurfaceUnpaved: (pct: number) => `${pct}% unpaved`,
+  planBikeSurfaceUnknown: (pct: number) => `${pct}% other`,
+  planBikeRouteShare: (pct: number) => `${pct}% cycleways & signed bike routes`,
+  planBikeSignalCount: (n: number) =>
+    n === 1 ? '1 traffic light or stop' : `${n} traffic lights & stops`,
+  planBikeAttribution:
+    'Bike routing by <a href="https://brouter.de">BRouter</a> (MIT) using © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (ODbL)',
   planTimeSkipped: (clock: string, day: string) =>
     `${clock} does not exist on ${dayMonthYear(day)}: German clocks skip forward. Choose another time.`,
   planTimeRepeated: (clock: string, day: string, second: boolean) =>

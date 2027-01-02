@@ -21,11 +21,19 @@ done
 node --import tsx pipeline/fonts.ts
 EVERYLINE_BUNDLE_BASEMAP=$([[ -n "$basemap" ]] && echo 1 || echo 0) \
   npx --no-install vite build --configLoader runner --config android/vite.config.ts
-mkdir -p "$assets/tiles" "$assets/overview"
+mkdir -p "$assets/tiles" "$assets/overview" "$assets/brouter"
 for file in "${files[@]}"; do
   cp "$data/$file" "$assets/$file"
 done
 if [[ -n "$basemap" ]]; then cp "$basemap" "$assets/tiles/basemap.pmtiles"; fi
+# Bundle curated MIT BRouter templates + lookups.dat (<150 KB). Never bundle .rd5 tiles into APK.
+cp shared/brouter/lookups.dat shared/brouter/bike-profiles.json shared/brouter/profiles/*.brf "$assets/brouter/"
+if [[ -n "${4:-}" ]]; then
+  rd5_dir="$(realpath "$4")"
+  if [[ -d "$rd5_dir" ]]; then
+    echo "Note: .rd5 tiles in $rd5_dir are kept external to the APK; push to device filesDir/brouter/segments4/ via adb."
+  fi
+fi
 cp -R public/fonts "$assets/fonts"
 cp pipeline/fonts/OFL.txt "$assets/OFL.txt"
 python3 - "$overview" "$assets" <<'PY'

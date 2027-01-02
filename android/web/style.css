@@ -1,9 +1,26 @@
+@import '../../src/bike-controls.css';
+
 :root {
+  --ground: #f2f2f2;
+  --grey: #dadad9;
+  --ink: #1a1a1a;
+  --muted: #6b6b6b;
+  --accent: #014895;
+  --bike-colour: #3b5266;
+  --panel: #ffffff;
+  --field-tint: #f4f5f6;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-pill: 999px;
+  --radius-band: 2px;
+  --text-support: 12px;
+  --target-touch: 44px;
   font:
-    16px system-ui,
+    14px 'IBM Plex Sans',
+    system-ui,
     sans-serif;
-  color: #17342e;
-  background: #e4eced;
+  color: var(--ink);
+  background: var(--ground);
 }
 
 body {
@@ -15,44 +32,71 @@ body {
 }
 
 header,
-#selection {
+#selection,
+#bike-panel {
   position: absolute;
   z-index: 1;
-  left: 12px;
-  right: 12px;
-  max-width: 440px;
-  background: #fff;
-  padding: 12px;
-  border-radius: 12px;
-  box-shadow: 0 2px 12px #17342e33;
+  left: 10px;
+  right: 10px;
+  max-width: 400px;
+  background: var(--panel);
+  padding: 10px 12px;
+  border: 1px solid var(--grey);
+  border-radius: var(--radius-md);
+  box-shadow: 0 2px 10px #1a1a1a1a;
 }
 
 header {
-  top: 12px;
+  top: 10px;
+}
+.header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 header img {
-  width: 100px;
+  width: 96px;
   display: block;
-  margin-bottom: 8px;
 }
 
 input,
 button {
   font: inherit;
 }
-input {
+input[type='search'] {
   width: 100%;
   box-sizing: border-box;
-  min-height: 44px;
-  padding: 8px 12px;
+  min-height: var(--target-touch);
+  padding: 8px 10px;
   color: inherit;
-  border: 1px solid #6c8982;
-  border-radius: 8px;
+  border: 1px solid var(--grey);
+  border-radius: var(--radius-sm);
+}
+
+#bike-toggle,
+#bike-clear,
+.station-actions button,
+.bike-import-btn {
+  min-height: var(--target-touch);
+  padding: 6px 10px;
+  border: 1px solid var(--grey);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+}
+#bike-toggle[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--panel);
 }
 
 #status {
-  font-size: 13px;
-  margin: 7px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 6px 0 0;
 }
 #results {
   list-style: none;
@@ -64,31 +108,100 @@ input {
 #results button {
   display: block;
   width: 100%;
-  background: white;
+  background: var(--panel);
   color: inherit;
   border: 0;
-  border-top: 1px solid #dfe8e6;
-  min-height: 44px;
+  border-top: 1px solid var(--grey);
+  min-height: var(--target-touch);
   text-align: left;
 }
 
+#bike-panel {
+  bottom: 34px;
+  max-height: 46vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bike-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.muted {
+  margin: 0;
+  font-size: var(--text-support);
+  color: var(--muted);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.chip {
+  min-height: var(--target-touch);
+  padding: 4px 10px;
+  border: 1px solid var(--grey);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
+}
+.chip.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--panel);
+}
+.plan-option-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.plan-option-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--target-touch);
+}
+.bike-summary {
+  padding: 6px 0 0;
+  border-bottom: 0;
+  border-top: 1px solid var(--grey);
+}
+.bike-route-headline {
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
 #selection {
-  bottom: 30px;
+  bottom: 34px;
 }
 #selection h1 {
-  font-size: 20px;
-  margin: 0 44px 4px 0;
+  font-size: 18px;
+  margin: 0 48px 4px 0;
 }
 #selection p {
   margin: 0;
-  max-height: 22vh;
+  max-height: 20vh;
   overflow: auto;
+}
+.station-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
 }
 #close {
   float: right;
-  min-width: 44px;
-  min-height: 44px;
-  border: 0;
-  border-radius: 8px;
-  background: #e8f1ef;
+  min-width: var(--target-touch);
+  min-height: var(--target-touch);
+  border: 1px solid var(--grey);
+  border-radius: var(--radius-sm);
+  background: var(--field-tint);
 }

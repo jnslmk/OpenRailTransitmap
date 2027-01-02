@@ -157,3 +157,43 @@ test('explore is the default tab, trip links open plan, and URL persistence roun
   assert.equal(exploreWithDraftUrl.searchParams.get('tab'), 'explore');
   assert.equal(restored(exploreWithDraftUrl.search).tab, 'explore');
 });
+
+test('bike routing options round-trip through the URL and omit defaults', (t) => {
+  const replaceState = t.mock.fn((_state: unknown, _unused: string, _url: string) => {});
+  Object.defineProperty(globalThis, 'history', { configurable: true, value: { replaceState } });
+
+  const defaultBike = restored('?travel=bike');
+  assert.deepEqual(defaultBike.plan.bikeRoute, {
+    preset: 'commute',
+    surface: 'mixed',
+    bikeRoutes: 'prefer',
+    avoidSignals: 'normal',
+    avoidHills: 'normal',
+  });
+  writeState(defaultBike);
+  const defaultUrl = new URL(replaceState.mock.calls[0].arguments[2], 'https://example.test');
+  assert.equal(defaultUrl.searchParams.get('travel'), 'bike');
+  assert.equal(defaultUrl.searchParams.has('bpreset'), false);
+  assert.equal(defaultUrl.searchParams.has('bsurface'), false);
+
+  const custom = restored('?travel=bike&bpreset=gravel&bhills=avoid&bsignals=avoid');
+  assert.deepEqual(custom.plan.bikeRoute, {
+    preset: 'gravel',
+    surface: 'gravel',
+    bikeRoutes: 'prefer',
+    avoidSignals: 'avoid',
+    avoidHills: 'avoid',
+  });
+  writeState(custom);
+  const customUrl = new URL(replaceState.mock.calls[1].arguments[2], 'https://example.test');
+  assert.equal(customUrl.searchParams.get('bpreset'), 'gravel');
+  assert.equal(customUrl.searchParams.has('bsurface'), false);
+  assert.equal(customUrl.searchParams.get('bhills'), 'avoid');
+  assert.equal(customUrl.searchParams.get('bsignals'), 'avoid');
+  assert.deepEqual(restored(customUrl.search).plan.bikeRoute, custom.plan.bikeRoute);
+
+  // Unknown query values fall back safely to preset defaults
+  const malformed = restored('?travel=bike&bpreset=bogus&bsurface=lava');
+  assert.equal(malformed.plan.bikeRoute.preset, 'commute');
+  assert.equal(malformed.plan.bikeRoute.surface, 'mixed');
+});
