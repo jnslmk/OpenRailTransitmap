@@ -396,9 +396,10 @@ async function main() {
     showUserLocation: true,
     showAccuracyCircle: true,
   });
-  const trainAttribution = document.createElement('span');
-  trainAttribution.hidden = true;
-  trainAttribution.innerHTML = '<a href="https://transitous.org/sources/">Transitous</a>';
+  const transitousAttribution = document.createElement('span');
+  transitousAttribution.hidden = true;
+  transitousAttribution.innerHTML = '<a href="https://transitous.org/sources/">Transitous</a>';
+  let routingUsed = false;
   // VBN's licence asks for its name wherever its delays move a tram.
   const vbnAttribution = document.createElement('span');
   vbnAttribution.hidden = true;
@@ -415,7 +416,7 @@ async function main() {
       return line && !operatorShown(state.operators, line.operator) ? null : badge;
     },
     (visible) => {
-      trainAttribution.hidden = !visible;
+      transitousAttribution.hidden = !visible && !routingUsed;
       if (visible) void loadStationIndex();
       else vbnAttribution.hidden = true;
     },
@@ -482,7 +483,7 @@ async function main() {
     'bottom-right',
   );
   const credits = attribution.querySelector('details')!;
-  attribution.insertBefore(trainAttribution, credits);
+  attribution.insertBefore(transitousAttribution, credits);
   attribution.insertBefore(vbnAttribution, credits);
   credits.classList.add('map-credits-more');
   document.addEventListener('keydown', (e) => {
@@ -3631,6 +3632,8 @@ async function main() {
     onHover: showHoverRoute,
     persist,
     onRoutingUsed: (itineraries) => {
+      routingUsed = true;
+      transitousAttribution.hidden = false;
       setRoutingAttributionUsed();
       refreshCoverage();
       void scoreJourneys(itineraries);

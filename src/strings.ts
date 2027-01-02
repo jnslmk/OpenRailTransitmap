@@ -119,6 +119,12 @@ const dayMonthYear = (day: string) =>
     timeZone: 'UTC',
   }).format(new Date(`${day}T00:00:00Z`));
 
+const dbPunctualitySource =
+  '<a href="https://huggingface.co/datasets/piebro/deutsche-bahn-data">Deutsche Bahn open data</a> (CC BY 4.0)';
+const longDistanceSource = '<a href="https://gtfs.de/">DELFI e.V. via gtfs.de</a> (CC BY 4.0)';
+const liveEstimatesSource =
+  '<a href="https://gtfs.de/de/realtime/">gtfs.de live data</a> (CC BY-SA 4.0) via <a href="https://mirror.traines.eu/">mirror.traines.eu</a>';
+
 const STRINGS = {
   search: 'Station, line or address…',
   linesInView: 'Lines in view',
@@ -267,8 +273,12 @@ const STRINGS = {
   stationTimetable: (name: string) => `View timetable from ${name}`,
   stationSwatchKey: 'Swatch: green ≥95%, amber ~75%, red ≤50%',
   noPunctuality: 'No punctuality record for this line',
-  punctualityAttribution:
-    'Punctuality and delay estimates: <a href="https://huggingface.co/datasets/piebro/deutsche-bahn-data">Deutsche Bahn open data</a> (CC BY 4.0), long-distance lines: <a href="https://gtfs.de/">DELFI e.V. via gtfs.de</a> (CC BY 4.0), estimates: <a href="https://gtfs.de/de/realtime/">gtfs.de live data</a> (CC BY-SA 4.0) via <a href="https://mirror.traines.eu/">mirror.traines.eu</a>',
+  punctualityAttribution: `Punctuality and delay estimates: ${dbPunctualitySource}, long-distance lines: ${longDistanceSource}, estimates: ${liveEstimatesSource}`,
+  punctualitySourceRows: [
+    `Punctuality and delay estimates: ${dbPunctualitySource}`,
+    `Long-distance lines: ${longDistanceSource}`,
+    `Estimates from live predictions: ${liveEstimatesSource}`,
+  ],
   punctualityWindow: (months: number, to: string) =>
     `${months} month${months === 1 ? '' : 's'} to ${to}`,
   punctualityRange: (from: string, to: string) => (from === to ? to : `${from} – ${to}`),
@@ -875,7 +885,7 @@ const STRINGS = {
   planSavedRemove: (label: string) => `Remove saved journey ${label}`,
   planSavedClearAll: 'Clear all',
   planSavedNote: 'Stored in this browser only.',
-  planAttribution: 'Routing: <a href="https://transitous.org">Transitous</a>',
+  planAttribution: 'Journey planning by <a href="https://transitous.org">Transitous</a>',
 };
 
 export const t = () => STRINGS;
