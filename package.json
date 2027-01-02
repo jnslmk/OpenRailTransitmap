@@ -36,7 +36,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test:db": "DB_LIVE=1 node --test --import tsx src/iris.live.test.ts",
-    "test": "node --test --import tsx 'pipeline/*.test.ts' 'proxy/*.test.ts' 'src/*.test.ts'",
+    "test": "node --test --import tsx 'pipeline/*.test.ts' 'proxy/*.test.ts' 'shared/*.test.ts' 'src/*.test.ts'",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",

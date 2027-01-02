@@ -1,0 +1,66 @@
+[
+  {
+    "id": "hannover-urban-signals",
+    "label": "Hannover Hbf to Herrenhäuser Gärten (signal-dense urban corridor)",
+    "from": { "lat": 52.3767, "lon": 9.7410 },
+    "to": { "lat": 52.3912, "lon": 9.6982 },
+    "tiles": ["E5_N50"],
+    "expectedTraits": ["avoidSignals reduces signalCount vs normal", "commute uses cycleways/greenways over shortest"]
+  },
+  {
+    "id": "hamburg-veloroute",
+    "label": "Hamburg Hbf to Altona via Veloroute/cycleway corridor",
+    "from": { "lat": 53.5529, "lon": 10.0067 },
+    "to": { "lat": 53.5521, "lon": 9.9355 },
+    "tiles": ["E5_N50", "E10_N50"],
+    "expectedTraits": ["bikeRoutes=stick increases bikeRoutePct vs ignore"]
+  },
+  {
+    "id": "niedersachsen-gravel",
+    "label": "Lüneburg to Amelinghausen (rural gravel & forest track corridor)",
+    "from": { "lat": 53.2494, "lon": 10.4193 },
+    "to": { "lat": 53.1264, "lon": 10.2145 },
+    "tiles": ["E10_N50"],
+    "expectedTraits": ["gravel increases compactedPct/unpavedPct vs road", "road keeps pavedPct high"]
+  },
+  {
+    "id": "weserbergland-hills",
+    "label": "Hameln to Bad Pyrmont (hilly Weserbergland corridor)",
+    "from": { "lat": 52.1031, "lon": 9.3574 },
+    "to": { "lat": 51.9854, "lon": 9.2571 },
+    "tiles": ["E5_N50"],
+    "expectedTraits": ["avoidHills=avoid reduces ascentM vs normal"]
+  },
+  {
+    "id": "regional-commute-25km",
+    "label": "Hannover Hbf to Hildesheim Hbf (~25–30 km regional commute)",
+    "from": { "lat": 52.3767, "lon": 9.7410 },
+    "to": { "lat": 52.1604, "lon": 9.9532 },
+    "tiles": ["E5_N50"],
+    "expectedTraits": ["completes under 1.0s warm server / 1.5s warm Android"]
+  },
+  {
+    "id": "long-ride-80km",
+    "label": "Bremen Hbf to Hamburg Hbf (~80–100 km long inter-city ride)",
+    "from": { "lat": 53.0831, "lon": 8.8138 },
+    "to": { "lat": 53.5529, "lon": 10.0067 },
+    "tiles": ["E5_N50", "E10_N50"],
+    "expectedTraits": ["completes within timeout budget", "identical output between brouter-server and brouter-core"]
+  },
+  {
+    "id": "elbe-ferry-crossing",
+    "label": "Glückstadt to Wischhafen (Elbe river ferry edge case)",
+    "from": { "lat": 53.7908, "lon": 9.4234 },
+    "to": { "lat": 53.7712, "lon": 9.3177 },
+    "tiles": ["E5_N50"],
+    "expectedTraits": ["ferry allowed and produces valid geometry"]
+  },
+  {
+    "id": "border-crossing-de-nl",
+    "label": "Aachen Hbf to Vaals / Maastricht border corridor",
+    "from": { "lat": 50.7678, "lon": 6.0914 },
+    "to": { "lat": 50.7704, "lon": 6.0176 },
+    "tiles": ["E5_N50"],
+    "expectedTraits": ["crosses DE/NL border cleanly within E5_N50 tile"]
+  }
+]

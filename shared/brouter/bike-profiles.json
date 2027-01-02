@@ -1,0 +1,155 @@
+{
+  "profileVersion": "2026-01-v1",
+  "brouterVersion": "1.7.10",
+  "brouterCommit": "4d2639af77ea5ed9c30d3e400764eb6f9e8522da",
+  "presets": {
+    "commute": {
+      "profileName": "everyline-commute",
+      "profileFile": "everyline-commute.brf",
+      "defaults": {
+        "surface": "mixed",
+        "bikeRoutes": "prefer",
+        "avoidSignals": "normal",
+        "avoidHills": "normal"
+      }
+    },
+    "shortest": {
+      "profileName": "everyline-shortest",
+      "profileFile": "everyline-shortest.brf",
+      "defaults": {
+        "surface": "mixed",
+        "bikeRoutes": "ignore",
+        "avoidSignals": "normal",
+        "avoidHills": "normal"
+      }
+    },
+    "road": {
+      "profileName": "everyline-road",
+      "profileFile": "everyline-road.brf",
+      "defaults": {
+        "surface": "paved",
+        "bikeRoutes": "ignore",
+        "avoidSignals": "normal",
+        "avoidHills": "normal"
+      }
+    },
+    "gravel": {
+      "profileName": "everyline-gravel",
+      "profileFile": "everyline-gravel.brf",
+      "defaults": {
+        "surface": "gravel",
+        "bikeRoutes": "prefer",
+        "avoidSignals": "normal",
+        "avoidHills": "normal"
+      }
+    }
+  },
+  "keyValueMappings": {
+    "surface": {
+      "key": "surface_mode",
+      "values": {
+        "paved": "0",
+        "mixed": "1",
+        "gravel": "2"
+      }
+    },
+    "bikeRoutes": {
+      "key": "bike_route_pref",
+      "values": {
+        "ignore": "0",
+        "prefer": "1",
+        "stick": "2"
+      }
+    },
+    "avoidSignals": {
+      "key": "avoid_signals",
+      "values": {
+        "normal": "0",
+        "avoid": "1"
+      }
+    },
+    "avoidHills": {
+      "key": "avoid_hills",
+      "values": {
+        "normal": "0",
+        "avoid": "1"
+      }
+    }
+  },
+  "tagClassification": {
+    "surfaces": {
+      "paved": [
+        "asphalt",
+        "concrete",
+        "concrete:lanes",
+        "concrete:plates",
+        "paved",
+        "paving_stones",
+        "sett",
+        "cobblestone:flattened",
+        "metal",
+        "wood"
+      ],
+      "compacted": [
+        "compacted",
+        "fine_gravel",
+        "gravel",
+        "pebblestone",
+        "tartan"
+      ],
+      "unpaved": [
+        "unpaved",
+        "dirt",
+        "earth",
+        "grass",
+        "grass_paver",
+        "ground",
+        "mud",
+        "sand",
+        "cobblestone",
+        "unhewn_cobblestone",
+        "rock",
+        "woodchips"
+      ]
+    },
+    "tracktypeFallback": {
+      "grade1": "paved",
+      "grade2": "compacted",
+      "grade3": "unpaved",
+      "grade4": "unpaved",
+      "grade5": "unpaved"
+    },
+    "bikeRouteTags": [
+      "highway=cycleway",
+      "bicycle_road=yes",
+      "bicycle_road=designated",
+      "cyclestreet=yes",
+      "cyclestreet=designated",
+      "route_bicycle_icn=yes",
+      "route_bicycle_ncn=yes",
+      "route_bicycle_rcn=yes",
+      "route_bicycle_lcn=yes",
+      "icn=yes",
+      "ncn=yes",
+      "rcn=yes",
+      "lcn=yes"
+    ],
+    "cyclewayKeys": [
+      "cycleway",
+      "cycleway:left",
+      "cycleway:right",
+      "cycleway:both"
+    ],
+    "cyclewayExcludedValues": [
+      "no",
+      "none",
+      "separate"
+    ],
+    "signalNodeTags": [
+      "highway=traffic_signals",
+      "crossing=traffic_signals",
+      "highway=stop",
+      "railway=level_crossing"
+    ]
+  }
+}
