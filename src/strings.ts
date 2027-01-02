@@ -156,8 +156,7 @@ const STRINGS = {
   anotherDay: 'Try another day above.',
   noTrainChanges: 'No train changes confirmed. Check timetable.',
   coverageUnknown: 'Punctuality data unavailable',
-  stationScore: (threshold: number, period: string) =>
-    `Under ${threshold} min late, excl. cancellations (${period}).`,
+  stationScore: (threshold: number) => `Under ${threshold} min late, excl. cancellations.`,
   stationShare: (pct: number) => `${pct}% on time`,
   noStationScore: 'No station record',
   scheduled: (n: number) => `${n.toLocaleString('en')} scheduled departures`,
@@ -370,6 +369,7 @@ const STRINGS = {
     // DB's categories. Anything it adds later is shown as it arrives.
     cause: {
       'Störung am Fahrweg': 'Track fault',
+      'Störung an Oberleitungsanlagen': 'Overhead line fault',
       'Störung an Signalanlagen': 'Signal fault',
       'Gefährliches Ereignis': 'Dangerous incident',
       'Behördliche Maßnahme': 'Police or official action',
@@ -388,13 +388,14 @@ const STRINGS = {
       other: 'Restriction',
     } satisfies Record<DisruptionEffect, string>,
     mode: {
-      'long-distance': 'long-distance',
-      regional: 'regional',
-      freight: 'freight',
+      'long-distance': 'Long-distance',
+      regional: 'Regional',
+      freight: 'Freight',
     } satisfies Record<DisruptionMode, string>,
     since: 'Since',
     until: 'Expected until',
-    line: 'Line',
+    infrastructure: 'Infrastructure details',
+    routeNumbers: (numbers: string) => `Infrastructure routes ${numbers}`,
     affectedLines: 'Likely affected lines',
     bypassHeading: 'Possible rail bypass',
     bypassDistance: (detourKm: number, directKm: number) =>

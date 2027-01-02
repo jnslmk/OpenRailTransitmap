@@ -96,13 +96,13 @@ Update the frontmatter here alongside changes to the shared values.
 
 Everyline Maps is an information-dense, light railway workbench: a geographic map remains the working surface while compact controls and evidence panels make the network legible. Its incumbent LNVG-inspired character is practical rather than ornamental—light-grey ground, white working surfaces, a restrained blue interface accent, and workhorse sans typography sit beside the many route colours required by the map itself. The product preserves geographic route geometry and railway marks rather than turning the network into a schematic.
 
-Desktop Plan uses a floating white planner card over the full map. Selected evidence takes the same slot while Plan is active. Explore opens full-screen and docks selected evidence on the right at widths of 1200px and above or in a left drawer on compact desktop (821–1199px). On phones (up to 820px), Plan and selected evidence share a contextual bottom sheet with peek, working, and expanded reading modes.
+Desktop Plan uses a floating white planner card over the full map. Selected evidence takes the same slot while Plan is active. Explore keeps the full map under a floating inspector on the right at widths of 1200px and above or on the left on compact desktop (821–1199px). On phones (up to 820px), Plan and selected evidence share a contextual bottom sheet with peek, working, and expanded reading modes.
 
 **Key Characteristics:**
 - Map-first and geographically grounded.
 - Compact, workhorse controls; information before decoration.
 - Neutral application chrome alongside data-driven railway colours.
-- One active compact-desktop drawer or phone content sheet, with visible access to map controls.
+- One active compact-desktop card or phone content sheet, with visible access to map controls.
 
 ## Colors
 
@@ -148,15 +148,15 @@ hatch visible at small sizes so a cancellation has a distinct texture.
 
 ## Layout
 
-Explore opens with a full-width map and **Lines in view** collapsed. On desktop, **Plan** opens a 288px floating card by default, with a 10px left inset and a separate **Explore map** control above it. Selecting evidence in Plan replaces the contents of that slot. The card fits its content up to the available viewport height. Longer results and evidence scroll within the card. Journey fits reserve room for the visible card and map controls. Short landscape windows use a left drawer. On phones, Plan and evidence share a content slot below the map, with shared controls for peek, working, and expanded reading modes. Map-only viewing folds away the chrome and retains the selection and its highlight.
+Explore opens with a full-width map and **Lines in view** collapsed. On desktop, **Plan** opens a 288px floating card by default, with a 10px left inset and a separate **Explore map** control above it. Selecting evidence in Plan replaces the contents of that slot. The card fits its content up to the available viewport height. Longer results and evidence scroll within the card. Journey fits reserve room for the visible card and map controls. In short landscape windows Explore keeps a floating inspector and Plan uses a left drawer. On phones, Plan and evidence share a content slot below the map, with shared controls for peek, working, and expanded reading modes. Map-only viewing folds away the chrome and retains the selection and its highlight.
 
-When a left panel is open on desktop (the Plan card or the compact Explore drawer), its right edge is a drag handle (a separator with a small grip): dragging sets the panel width between 260px and 560px, with a tighter limit as the window narrows. Dragging most of the way shut collapses to map-only. In map-only mode the grip stays at the window's left edge to drag chrome back; double-click or Enter toggles, and the arrow, Home and End keys resize and collapse. The chosen width is remembered per browser, not shared in the URL. On phones the sheet handle plays this part whenever a sheet is active or in map-only mode: a centered grabber with no Minimize label or Expand button drags smoothly to any height without snapping to fixed positions, collapsing when dragged below the floor (and hiding to map-only when swiped down again from peek); ArrowUp, ArrowDown, Home and End resize and collapse it.
+When a left panel is open on desktop (the Plan card or the compact Explore card), its right edge is a drag handle (a separator with a small grip): dragging sets the panel width between 260px and 560px, with a tighter limit as the window narrows. Dragging most of the way shut collapses to map-only. In map-only mode the grip stays at the window's left edge to drag chrome back; double-click or Enter toggles, and the arrow, Home and End keys resize and collapse. The chosen width is remembered per browser, not shared in the URL. On phones the sheet handle plays this part whenever a sheet is active or in map-only mode: a centered grabber with no Minimize label or Expand button drags smoothly to any height without snapping to fixed positions, collapsing when dragged below the floor (and hiding to map-only when swiped down again from peek); ArrowUp, ArrowDown, Home and End resize and collapse it.
 
 Shared URLs retain a line selection only while that line exists in the loaded registry and remains visible under the URL's mode and operator filters. On restore or a filter change, an unknown or filtered-out selection is removed from both the view and its URL so the network returns to normal emphasis and station visibility.
 
 Keep layer controls and the collapsed view-scoped **Lines in view** disclosure in the collapsible **Map layers** control during exploring, planning and selection. In desktop Plan, anchor **Map layers** at the top right, level with **Explore map**. It opens downwards and stays clear of the planner as it resizes. The legend scrolls independently and opens over the phone sheet without changing its size. In the inspector, keep the selection identity/header fixed and let evidence scroll. The mobile sheet controls remain visible between map and content when a sheet is active; scrolling belongs to the active panel, not the page. Preserve comfortable touch targets on coarse pointers and allow long evidence to scroll within its panel.
 
-Map attribution is a quiet, minimal text strip flush at the map's bottom-right edge over a soft feathered translucent backing, with no border or shadow. The linked OpenStreetMap credit is always visible (shortened to `© OpenStreetMap` on phones); a native **Credits** disclosure opens other map-source links, build metadata, and the source repository link above the strip. It remains accessible in map-only view, stays above the phone sheet, and gives touch links comfortable 44px-high targets extending upward from the bottom edge. The Plan workspace groups live train data, journey planning, licences and build metadata in the **Sources & info** disclosure. Departure attribution sits above it, and Transitous is credited on the map while live vehicles are visible or after routing results have been shown.
+In desktop Explore, keep **Map layers** at the bottom left and navigation at the bottom right, both 10px from the map edges. Map attribution sits along the bottom just left of navigation over a soft feathered translucent backing. Short map views stack navigation above attribution. The linked OpenStreetMap credit is always visible (shortened to `© OpenStreetMap` on phones); a native **Credits** disclosure opens other map-source links, build metadata, and the source repository link above the strip. It remains accessible in map-only view, stays above the phone sheet, and gives touch links comfortable 44px-high targets extending upward from the bottom edge. The Plan workspace groups live train data, journey planning, licences and build metadata in the **Sources & info** disclosure. Departure attribution sits above it, and Transitous is credited on the map while live vehicles are visible or after routing results have been shown.
 
 At regional zooms, larger cities are geographic anchors above the railway bands:
 IBM Plex Sans Bold, dark ink and a white text halo, with collision placement favouring
@@ -208,7 +208,7 @@ Compact, familiar controls keep their labels visible. Outlined controls use a wh
 Filter chips are white, grey-outlined pills with dark text; hover shifts the border to blue. An active chip becomes blue with white text so selected filters remain unambiguous.
 
 ### Cards / Containers
-Panels are white with a 1px grey border, 6px corners, and 12px internal padding. The inspector is a full-height white surface with a dividing edge; its fixed heading is separated from the independently scrolling evidence body.
+Panels are white with a 1px grey border, 6px corners, and 12px internal padding. The Explore inspector sits 10px from the top and side of the map and fits its contents. Long reports keep the heading fixed while the body scrolls. Leave at least 10px clear below the card.
 
 ### Inputs / Fields
 Search and select fields use white fill, a 1px grey border, 4px corners, 7px by 10px padding and a 36px minimum height. Selects reserve 32px on the right for the arrow. Focus receives a 2px blue outline inset by 1px. Keep native input semantics and visible focus.
@@ -220,10 +220,12 @@ In Plan, focusing an empty From or To field opens current location, pick on the 
 
 ### Plan card and mobile sheet
 
-On desktop the planner floats over the map and shares its slot with selected evidence. The form has a compact wordmark. Once results replace the form, the route summary leads the card and the journey rows use its full inner width. The station name and Back control share one row. On phones, a shared control row appears between the map and the active sheet whenever Plan or a selection is open. Closing evidence restores the planner’s filters, disclosures, inputs, scroll and visible focus. Collapsing and reopening the chrome retains selected evidence and its map highlight. Sheet sizing transitions briefly unless reduced motion is requested.
+On desktop the planner floats over the map and shares its slot with selected evidence. The form has a compact wordmark. Once results replace the form, the route summary leads the card and the journey rows use its full inner width. The borderless Back chevron shares a row with the selection title and keeps its accessible name and keyboard focus ring. On phones, a shared control row appears between the map and the active sheet whenever Plan or a selection is open. Closing evidence restores the planner’s filters, disclosures, inputs, scroll and visible focus. Collapsing and reopening the chrome retains selected evidence and its map highlight. Sheet sizing transitions briefly unless reduced motion is requested.
 
 ### Evidence inspector
 Keep selected identity before evidence. Pin the header while evidence scrolls, and keep dates, coverage, snapshot qualifications, and unavailable/error/empty states close to the claims they qualify. Native disclosures hold secondary metadata and explanatory legends without displacing the primary evidence.
+
+For live disruptions, pair each service type with its impact. Keep the time window and freshness visible before likely affected lines and possible bypasses. Fold the original German report and infrastructure route numbers into a disclosure.
 
 A line's punctuality and its timetable take turns behind a segmented control (a
 grey bed with the chosen tab raised in white), below the line's identity. The
@@ -234,7 +236,12 @@ A station uses the same control for **Departures** and **Lines & punctuality**,
 under its From here and To here buttons, and opens on departures. Where a
 departure's line has a score, a dot in the punctuality colour and the share in
 words sit under its destination, saying whether it is this station's or the
-whole line's; the threshold and period are stated once above the board.
+whole line's. Show the threshold and cancellation exclusion once above the board.
+Hovering or focusing that note reveals the recorded period. In **Lines & punctuality**,
+show only the line count above one scrollable list of all services. Hovering over
+a station record or focusing its row reveals the score definition and period.
+Hovering or focusing the station name reveals its UIC and stop identifiers.
+Back from a line restores the row and scroll position.
 
 ### Line timetable
 Controls run in the order of the questions: day, direction, departure, then the
@@ -386,7 +393,7 @@ URL state. Added map fitting is immediate for reduced-motion users.
 ### Do:
 - **Do** preserve the LNVG-inspired workhorse map identity, geographic routes, and station marks.
 - **Do** use the exact light-ground, grey-divider, ink, muted, blue-accent, and white-panel roles documented above.
-- **Do** open Explore full-screen without a default sidebar; use one floating slot for desktop Plan and one content slot on phones. Dock Explore evidence on wide and compact desktops.
+- **Do** open Explore full-screen without a default sidebar; use one floating slot for desktop Plan and one content slot on phones. Float Explore evidence over the full desktop map.
 - **Do** keep focus visible, controls labelled, touch targets comfortable, and long evidence independently scrollable.
 - **Do** state evidence dates and source coverage limits beside the relevant facts.
 

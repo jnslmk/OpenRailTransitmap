@@ -9,6 +9,9 @@
   --sheet-h: calc(var(--app-height, 100dvh) * 0.46);
   /* Floating search bar and collapsed phone legend share one top-row height. */
   --map-bar-h: 48px;
+  --map-gap: 10px;
+  --map-button-size: 29px; /* MapLibre navigation button */
+  --layers-height: 42px;
   --map-surface-radius: 10px;
   --map-surface-shadow: 0 1px 5px #18232824;
 }
@@ -214,8 +217,8 @@ body.rail-dragging #map {
 
 details.filter-disclosure {
   position: absolute;
-  left: 10px;
-  bottom: 40px;
+  left: var(--layers-left, var(--map-gap));
+  bottom: var(--map-gap);
   max-width: min(340px, 100% - 78px);
   pointer-events: auto;
   box-shadow: 0 2px 8px #0003;
@@ -228,7 +231,7 @@ details.filter-disclosure > summary {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: calc(var(--layers-height) - 2px);
   padding: 10px 12px;
   cursor: pointer;
   list-style: none;
@@ -475,7 +478,6 @@ details.filter-disclosure[open] {
 .legend-disclosure[open] > summary {
   margin-bottom: 6px;
 }
-.back-chevron,
 .close svg {
   display: flex;
 }
@@ -639,35 +641,71 @@ h2 {
     #c4122f;
 }
 .disruption-badge {
-  background: #c4122f;
-  color: #fff;
+  display: grid;
+  place-items: center;
+  color: #c4122f;
 }
-.disruption-effects {
-  padding-left: 18px;
+.disruption-body {
+  overflow-wrap: anywhere;
 }
-.disruption-effects span {
-  display: block;
+.disruption-body p {
+  margin: 0 0 var(--space-md);
+}
+.disruption-body .detail-meta {
+  grid-template-columns: fit-content(40%) 1fr;
+  margin: 0;
+  font-size: var(--text-control);
+  gap: var(--space-sm) var(--space-lg);
+}
+.disruption-body .snapshot {
+  margin: var(--space-md) 0 0;
+  font-size: var(--text-support);
+  color: var(--muted);
+}
+.disruption-body h3 {
+  margin: var(--space-lg) 0 var(--space-sm);
+  font-size: var(--text-control);
+  font-weight: 500;
+}
+.disruption-body .meta-disclosure {
+  border-top: 1px solid var(--grey);
+  margin-top: var(--space-md);
+  padding-top: var(--space-sm);
+}
+.disruption-body .meta-disclosure > summary {
+  font-size: var(--text-control);
 }
 .disruption-text {
   white-space: pre-line;
-  overflow-wrap: anywhere;
+  line-height: 1.4;
 }
 .disruption-lines {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 10px;
 }
 .disruption-line-btn {
+  display: grid;
+  place-items: center;
+  min-height: 28px;
+  padding: 0;
   border: 0;
+  background: none;
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
 }
-.disruption-line-btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.disruption-line-btn .badge {
+  padding: 4px 7px;
+  font-size: var(--text-support);
+}
+.disruption-line-btn:hover .badge {
+  text-decoration: underline;
+}
+@media (pointer: coarse), (max-width: 820px) {
+  .disruption-line-btn {
+    min-height: var(--target-touch);
+    min-width: var(--target-touch);
+  }
 }
 .disruption-bypasses {
   display: flex;
@@ -1202,9 +1240,9 @@ h2 {
 
 /* --- detail inspector ----------------------------------------------------- */
 
-/* The third desktop column, only present when a selection is open. Head and
-   identity stay put; the evidence scrolls under them. */
+/* The header stays put while the evidence scrolls underneath it. */
 #detail {
+  position: relative;
   grid-column: 3;
   grid-row: 1;
   display: none;
@@ -1218,13 +1256,84 @@ h2 {
 #detail.open {
   display: flex;
 }
-/* Wide Explore docks evidence beside the map. */
-@media (min-width: 1200px) {
-  body:not(.chrome-hidden):not(.tab-plan) #app:has(#detail.open) {
-    grid-template-columns: minmax(0, 1fr) var(--detail-w);
+/* Only the controls share the inspector's grid. The map fills the viewport
+   even as the inspector opens, grows or closes. */
+@media (min-width: 821px), (max-height: 500px) {
+  body:not(.chrome-hidden, .tab-plan) #app:has(#detail.open) #map {
+    grid-column: 1 / -1;
   }
-  body:not(.chrome-hidden):not(.tab-plan) #detail {
+  body:not(.chrome-hidden, .tab-plan) #detail.open {
+    --card-height: calc(var(--app-height, 100dvh) - 2 * var(--map-gap) - var(--controls-h, 0px));
+    align-self: start;
+    z-index: 4;
+    margin-top: var(--map-gap);
+    max-height: var(--card-height);
+    border: 1px solid var(--grey);
+    border-radius: var(--map-surface-radius);
+    box-shadow: var(--map-surface-shadow);
+  }
+  body:not(.tab-plan) #detail .inspector-head {
+    max-height: calc(var(--card-height) * 0.48);
+  }
+}
+@media (min-width: 821px) and (max-width: 1199px), (max-width: 820px) and (max-height: 500px) {
+  body:not(.chrome-hidden, .tab-plan) #app:has(#detail.open) {
+    grid-template-columns: calc(var(--rail-w) + var(--map-gap)) minmax(0, 1fr);
+  }
+  body:not(.chrome-hidden, .tab-plan) #detail.open {
+    margin-left: var(--map-gap);
+  }
+  body:not(.chrome-hidden, .tab-plan) #app:has(#detail.open) .rail-resizer {
+    align-self: start;
+    height: var(--rail-panel-height);
+    margin-top: var(--map-gap);
+  }
+  /* Let the train control collapse when the space beside the card is narrow. */
+  body:not(.chrome-hidden, .tab-plan) #app:has(#detail.open) .maplibregl-ctrl-top-right {
+    container-type: size;
+    height: 100%;
+    width: calc(100% - var(--rail-w) - var(--map-gap));
+  }
+}
+
+/* Search stays beside the card. Layers stays at the map's bottom left,
+   opening above the card, with the optional zoom readout just above it. */
+@media (min-width: 821px) and (min-height: 501px) {
+  body:not(.tab-plan, .chrome-hidden) .maplibregl-ctrl-bottom-left {
+    bottom: calc(var(--layers-height) + var(--map-gap));
+  }
+  body:not(.tab-plan) .map-tools:has(.filter-disclosure[open]) {
+    z-index: 7;
+  }
+  @media (max-width: 1199px) {
+    body:not(.tab-plan) #app:has(#detail.open) {
+      --layers-left: calc(-1 * var(--rail-w));
+      --controls-h: calc(var(--layers-height) + var(--map-gap));
+    }
+    #app:has(.maplibregl-ctrl-zoom-readout) #detail {
+      --controls-h: calc(var(--layers-height) + 2 * var(--map-gap) + 26px);
+    }
+  }
+}
+
+@media (min-width: 1200px) {
+  body:not(.chrome-hidden, .tab-plan) #app:has(#detail.open) {
+    grid-template-columns: minmax(0, 1fr) calc(var(--detail-w) + var(--map-gap));
+    /* Zoom, location and, when turned, the compass. */
+    --controls-h: calc(var(--button-count, 3) * var(--map-button-size) + 2 * var(--map-gap));
+  }
+  #app:has(.map-turned) {
+    --button-count: 4;
+  }
+  body:not(.chrome-hidden, .tab-plan) #detail {
     grid-column: 2;
+    margin-right: var(--map-gap);
+  }
+  body:not(.chrome-hidden, .tab-plan) #app:has(#detail.open) .maplibregl-ctrl-top-right {
+    right: calc(var(--detail-w) + var(--map-gap));
+  }
+  body:not(.chrome-hidden, .tab-plan) #app:has(#detail.open) .map-credits-sources {
+    right: var(--detail-w);
   }
 }
 
@@ -1241,24 +1350,24 @@ h2 {
   border-bottom: 1px solid var(--grey);
 }
 
-/* Shared drawers and phone sheets return to their workspace with Back. */
+/* Keep the Back icon compact without shrinking its hit area. */
 .inspector-back {
   display: none;
-  align-self: flex-start;
+  flex: none;
+  align-self: center;
   align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 6px 10px;
-  border: 1px solid var(--grey);
-  border-radius: 4px;
-  background: var(--panel);
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--accent);
-  font: inherit;
-  font-size: 12px;
   cursor: pointer;
 }
 .inspector-back:hover {
-  border-color: var(--accent);
   background: var(--ground);
 }
 
@@ -1266,6 +1375,7 @@ h2 {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: 12px;
 }
 
@@ -2277,17 +2387,18 @@ body.chrome-hidden .rail-resizer {
   }
 }
 
+/* The control group supplies the right inset, including on touch screens. */
 .map-credits {
   position: absolute;
-  right: 0;
+  right: 100%;
   bottom: 0;
   z-index: 5;
   display: flex;
   align-items: flex-end;
   gap: 6px;
   width: max-content;
-  max-width: calc(100cqw - 8px);
-  padding: 0 6px 2px 14px;
+  max-width: calc(100cqw - 64px);
+  padding: 0 var(--map-gap) 2px 14px;
   /* Keep the strip subtle and flush to the map edge so routes show through. */
   color: rgb(26 26 26 / 62%);
   text-shadow:
@@ -2316,9 +2427,6 @@ body.chrome-hidden .rail-resizer {
     display: none;
   }
 }
-.maplibregl-ctrl-bottom-right {
-  padding-bottom: 24px;
-}
 .maplibregl-ctrl-bottom-right .map-credits {
   margin: 0;
 }
@@ -2346,7 +2454,7 @@ body.chrome-hidden .rail-resizer {
 }
 .map-credits-sources {
   position: absolute;
-  right: 56px;
+  right: 0;
   bottom: calc(100% + 4px);
   width: 280px;
   max-width: max(0px, calc(100cqw - 64px));
@@ -2386,9 +2494,6 @@ body.chrome-hidden .rail-resizer {
   font-size: 11px;
 }
 @media (pointer: coarse) {
-  .maplibregl-ctrl-bottom-right {
-    padding-bottom: 38px;
-  }
   .map-credits > span a,
   .map-credits summary {
     display: inline-flex;
@@ -2423,8 +2528,8 @@ body.chrome-hidden .rail-resizer {
 /* MapLibre's 29px buttons are below the comfortable touch target on a phone. */
 @media (pointer: coarse) {
   .maplibregl-ctrl-group button {
-    width: 44px;
-    height: 44px;
+    width: var(--map-button-size);
+    height: var(--map-button-size);
   }
 }
 
@@ -2467,6 +2572,38 @@ body.chrome-hidden .rail-resizer {
   line-height: 1.4;
   margin: 0 0 6px;
 }
+/* Let the service list take the remaining sheet space, keeping the tabs and
+   line count in view. Only very short sheets need to scroll the body. */
+.inspector-body:has(.station-lines:not([hidden])),
+.station-lines {
+  display: flex;
+  flex-direction: column;
+}
+.inspector-body:has(.station-lines) > :not(.station-lines) {
+  flex-shrink: 0;
+}
+.inspector-body:has(.station-lines) .pop-actions {
+  margin: 0 0 var(--space-md);
+}
+.station-lines {
+  position: relative;
+  min-height: 0;
+}
+.pop-lines {
+  min-height: 32px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: var(--space-sm);
+}
+@media (max-width: 820px) and (min-height: 501px) {
+  .pop-lines {
+    min-height: var(--target-touch);
+    max-height: none;
+  }
+}
+.pop-lines .line-row:focus-visible {
+  outline-offset: -2px;
+}
 .pop-lines .line-row {
   flex-wrap: wrap;
   row-gap: 3px;
@@ -2498,6 +2635,48 @@ body.chrome-hidden .rail-resizer {
   color: var(--muted);
   line-height: 1.4;
   margin: 6px 0 2px;
+}
+.inspector-tip {
+  cursor: help;
+}
+span.inspector-tip {
+  display: inline-block;
+  position: relative;
+}
+.inspector-tip:is(:hover, :focus-visible)::after,
+.pop-lines .line-row[aria-description]:is(:has(.coverage:hover), :focus-visible)::after {
+  content: attr(aria-description);
+  box-sizing: border-box;
+  position: absolute;
+  z-index: 1;
+  display: block;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-lg));
+  margin-top: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: var(--panel);
+  white-space: pre-line;
+  font-size: var(--text-support);
+  font-weight: 400;
+  line-height: 1.4;
+  pointer-events: none;
+}
+span.inspector-tip::after {
+  top: 100%;
+  left: 0;
+}
+.detail-title.inspector-tip::after {
+  left: var(--space-lg);
+}
+.pop-lines .line-row[aria-description] .coverage {
+  cursor: help;
+}
+/* Anchor outside the scroller so even the first and last rows can show the tip. */
+.pop-lines .line-row[aria-description]::after {
+  right: 0;
+  bottom: calc(100% - 24px);
 }
 .dep-score {
   display: flex;
@@ -2632,19 +2811,12 @@ body.chrome-hidden .rail-resizer {
   .inspector-head .line-location {
     flex: 1 0 100%;
   }
-  .inspector-head .inspector-back {
-    flex: none;
-    align-self: center;
-  }
 }
 /* --- responsive ----------------------------------------------------------- */
 
 @media (min-width: 821px) and (max-width: 1199px) {
-  /* Plan and evidence take turns in one left drawer; Explore opens full-screen. */
-  body:not(.chrome-hidden) #app:has(#detail.open) {
-    grid-template-columns: var(--rail-w) minmax(0, 1fr);
-  }
-  body:not(.chrome-hidden):not(.tab-plan) #app:has(#detail.open) :is(#map, .map-tools) {
+  /* Search uses the space beside the compact Explore card. */
+  body:not(.chrome-hidden, .tab-plan) #app:has(#detail.open) .map-tools {
     grid-column: 2;
   }
   body:not(.chrome-hidden) #app:has(#detail.open) .rail-resizer {
@@ -2840,6 +3012,7 @@ body.chrome-hidden .rail-resizer {
     min-height: var(--target-touch);
     padding: 4px 0;
   }
+  .inspector-back,
   .close,
   .search-go {
     min-width: var(--target-touch);
@@ -2863,7 +3036,7 @@ body.chrome-hidden .rail-resizer {
   align-items: center;
   width: min(390px, calc(100% - var(--map-bar-h) - 28px));
   height: var(--map-bar-h);
-  margin: 10px;
+  margin: var(--map-gap);
   padding: 3px;
   background: var(--panel);
   border: 1px solid var(--grey);
@@ -2927,6 +3100,8 @@ body.chrome-hidden .rail-resizer {
 @media (pointer: coarse) {
   :root {
     --map-bar-h: 50px;
+    --map-button-size: var(--target-touch);
+    --layers-height: calc(var(--target-touch) + 2px);
   }
   .map-search {
     padding: 2px;
@@ -5647,7 +5822,12 @@ details.filter-disclosure > summary:focus-visible,
 
 /* The sheet and on-screen keyboard both change the available map height. */
 @container (max-height: 332px) {
+  .map-credits {
+    right: 0;
+    max-width: calc(100cqw - 8px);
+  }
   .maplibregl-ctrl-bottom-right {
+    padding-bottom: 24px;
     display: flex;
     flex-direction: row-reverse;
     align-items: center;
@@ -5715,8 +5895,7 @@ details.filter-disclosure > summary:focus-visible,
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
   }
-  body.tab-plan:not(.chrome-hidden) #app,
-  body:not(.chrome-hidden) #app:has(#detail.open) {
+  body.tab-plan:not(.chrome-hidden) #app {
     grid-template-columns: var(--rail-w) minmax(0, 1fr);
   }
   #sidebar,
@@ -5732,7 +5911,7 @@ details.filter-disclosure > summary:focus-visible,
     grid-row: 1;
   }
   body.tab-plan:not(.chrome-hidden) :is(#map, .map-tools),
-  body:not(.chrome-hidden) #app:has(#detail.open) :is(#map, .map-tools) {
+  body:not(.chrome-hidden) #app:has(#detail.open) .map-tools {
     grid-column: 2;
   }
   .sheet-controls,
@@ -6195,7 +6374,7 @@ body:not(.chrome-hidden) #map:not(.map-turned) .maplibregl-ctrl-compass {
     margin-block-start: var(--plan-card-top);
     margin-right: -10px;
   }
-  body.tab-plan:not(.chrome-hidden) .rail-resizer::before {
+  body:not(.chrome-hidden) .rail-resizer::before {
     content: '';
     width: 4px;
     height: 32px;

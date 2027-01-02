@@ -18,6 +18,17 @@ const KEY_STEP = 16;
 const DRAG_SLOP = 3;
 const STORAGE_KEY = 'ortm.railWidth';
 
+/** The Explore controls occupy the part of the map beside a floating inspector.
+ * Use that same area for explicit camera moves. A phone sheet already sits
+ * outside the map, and hidden controls reserve no space. */
+export function inspectorPadding(map: HTMLElement, gap = 0) {
+  const view = map.getBoundingClientRect();
+  const tools = document.querySelector('.map-tools')?.getBoundingClientRect();
+  const left = tools?.width ? Math.max(0, tools.left - view.left) : 0;
+  const right = tools?.width ? Math.max(0, view.right - tools.right) : 0;
+  return { left: left + gap, right: right + gap, top: gap, bottom: gap };
+}
+
 /** The widest the rail may be beside `inspector` pixels of right-hand column. */
 export function railMax(viewport: number, inspector = 0): number {
   return Math.max(RAIL_MIN, Math.min(RAIL_MAX, viewport - inspector - MAP_MIN));
@@ -92,19 +103,17 @@ export function mountRail(
 
   /** The painted width: whichever of the two panels holds the left column. */
   function currentWidth(): number {
-    const left = app.getBoundingClientRect().left;
     const panel = panels.find((p) => {
       const box = p.getBoundingClientRect();
-      return box.width > 0 && (document.body.classList.contains('tab-plan') || box.left === left);
+      return box.width > 0 && getComputedStyle(p).gridColumnStart === '1';
     });
     return panel ? Math.round(panel.getBoundingClientRect().width) : 0;
   }
 
   function maxWidth(): number {
-    if (document.body.classList.contains('tab-plan')) return railMax(app.clientWidth);
     const detail = document.getElementById('detail');
-    const box = detail?.getBoundingClientRect();
-    const beside = box && box.left > app.getBoundingClientRect().left ? box.width : 0;
+    const beside =
+      detail && getComputedStyle(detail).gridColumnStart === '2' ? detail.offsetWidth : 0;
     return railMax(app.clientWidth, beside);
   }
 

@@ -1,5 +1,6 @@
 import maplibregl, { type Marker, type Map as RailMap, type GeoJSONSource } from 'maplibre-gl';
 import type { LineRecord } from './registry.ts';
+import { inspectorPadding } from './rail.ts';
 import type { Position, TrainNotice } from '../shared/construction.ts';
 import type { Diversion } from './service-plans.ts';
 import { FONT_BOLD, cityLabelFilter } from './style.ts';
@@ -215,12 +216,14 @@ export function drawConstruction(
   if (chosen) data.setData(trace(chosen.train, chosen.line.colour));
   const fit = () => {
     map.resize();
+    const container = map.getContainer();
+    const gap = Math.min(
+      diversion ? 58 : 80,
+      container.clientHeight / 4,
+      container.clientWidth / 4,
+    );
     const camera = map.cameraForBounds(bounds, {
-      padding: Math.min(
-        diversion ? 58 : 80,
-        map.getContainer().clientHeight / 4,
-        map.getContainer().clientWidth / 4,
-      ),
+      padding: inspectorPadding(container, gap),
       maxZoom: 14,
     });
     if (camera) map.jumpTo(camera);
@@ -230,6 +233,8 @@ export function drawConstruction(
   // Stop following once the rider takes control of the camera.
   const resize = new ResizeObserver(fit);
   resize.observe(map.getContainer());
+  const tools = document.querySelector('.map-tools');
+  if (tools) resize.observe(tools);
   const onMove = (event: { originalEvent?: unknown }) => {
     if (event.originalEvent) resize.disconnect();
   };

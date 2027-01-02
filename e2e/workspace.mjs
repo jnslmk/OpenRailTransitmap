@@ -9,7 +9,7 @@
  * The cases pin down the things this layout exists to get right and that are
  * easy to lose without noticing: phones and compact desktops show one content
  * slot; Back restores the query, filters, disclosure, scroll and visible focus;
- * compact drawers leave an interactive map and survive collapse and resizing;
+ * compact cards leave an interactive map and survive collapse and resizing;
  * the rail's edge and the sheet's handle drag to resize and collapse;
  * the phone fold survives shared links; and filter summaries name restrictions.
  */
@@ -295,30 +295,29 @@ async function openStationFromSearch(page) {
   return name;
 }
 
-/** The painted drawer and map must share the viewport, not overlap. */
-async function compactGeometry(page, panel) {
-  const geometry = await page.evaluate((selector) => {
-    const drawer = document.querySelector(selector).getBoundingClientRect();
-    const map = document.querySelector('#map').getBoundingClientRect();
-    return {
-      left: drawer.left,
-      width: drawer.width,
-      right: drawer.right,
-      mapLeft: map.left,
-      mapWidth: map.width,
-      mapRight: map.right,
-      viewport: innerWidth,
-    };
-  }, panel);
+/** The active inspector floats over an unchanged canvas, clear of search. */
+async function inspectorGeometry(page) {
+  const panel = await page.locator('#detail').boundingBox();
+  const map = await page.locator('#map').boundingBox();
+  const search = await page.locator('.map-search').boundingBox();
+  const { width, height } = page.viewportSize();
+  eq(map.width, width, 'the map still fills the viewport');
+  const layers = await page.locator('details.filter-disclosure').boundingBox();
+  const locate = await page.locator('.maplibregl-ctrl-geolocate').boundingBox();
+  const credits = await page.locator('.map-credits').boundingBox();
+  eq(layers.x, panel.y, 'Map layers stays at the left map inset');
+  eq(height - layers.y - layers.height, panel.y, 'Map layers uses the same bottom inset');
+  eq(width - locate.x - locate.width, panel.y, 'location stays at the right map inset');
+  eq(height - locate.y - locate.height, panel.y, 'location uses the same bottom inset');
+  check(credits.x + credits.width <= locate.x, 'credits stay left of location');
   check(
-    Math.abs(geometry.left) <= 1 &&
-      geometry.width >= 320 &&
-      geometry.width <= 340 &&
-      Math.abs(geometry.mapLeft - geometry.right) <= 1 &&
-      Math.abs(geometry.mapRight - geometry.viewport) <= 1 &&
-      geometry.mapWidth >= geometry.viewport - 341,
-    'one 320–340px left drawer leaves the remaining width to the map',
-    JSON.stringify(geometry),
+    panel.y > 0 &&
+      panel.y + panel.height < height &&
+      (width < 1200
+        ? panel.x > 0 && panel.x + panel.width < search.x
+        : panel.x > search.x + search.width && panel.x + panel.width < width),
+    'the inspector is inset on the expected side, clear of search',
+    JSON.stringify({ panel, search }),
   );
 }
 
@@ -1009,7 +1008,65 @@ async function run(page) {
     );
   }
 
-  // --- compact desktop: one drawer, with the map still usable ---------------
+  await testCase('a disruption card fits its summary and scrolls a long report', async () => {
+    const url = '**/disruptions';
+    const disruption = {
+      id: 'test',
+      section: 'Berlin Hbf',
+      cause: 'Störung an Oberleitungsanlagen',
+      subcause: '',
+      effects: [{ effect: 'diverted', modes: ['regional'] }],
+      begin: '2027-01-01T10:00',
+      end: '2027-01-01T12:00',
+      text: 'Umleitung über Berlin Gesundbrunnen. '.repeat(100),
+      lines: [6100],
+      geometry: [{ type: 'Point', coordinates: [13.3694, 52.5251] }],
+      severe: true,
+    };
+    await page.route(url, (route) =>
+      route.fulfill({ json: { fetchedAt: new Date().toISOString(), disruptions: [disruption] } }),
+    );
+    try {
+      await goto(page, BERLIN, '', COMPACT);
+      await openFilters(page);
+      await page.getByText('1 disruption in view', { exact: true }).click();
+      await page.locator('button[data-disruption="test"]').click();
+      await inspectorGeometry(page);
+      const panel = page.locator('#detail');
+      const body = panel.locator('.inspector-body');
+      const report = body.locator('details');
+      const back = panel.getByRole('button', { name: 'Back', exact: true });
+      check(await back.locator('svg').isVisible(), 'the Back icon retains its accessible name');
+      const short = await panel.boundingBox();
+      check(short.height < COMPACT.height * 0.6, 'the folded report leaves map visible below');
+      check(
+        await page.evaluate(
+          ({ x, y, height }) =>
+            Boolean(document.elementFromPoint(x + 50, y + height + 40)?.closest('#map')),
+          short,
+        ),
+        'the exposed map accepts clicks',
+      );
+      await report.locator('summary').click();
+      await inspectorGeometry(page);
+      check(
+        await body.evaluate((el) => el.scrollHeight > el.clientHeight),
+        'long text scrolls inside the card',
+      );
+      const head = panel.locator('.inspector-head');
+      const top = (await head.boundingBox()).y;
+      await body.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      eq((await head.boundingBox()).y, top, 'the title stays pinned');
+      await page.keyboard.press('Escape');
+      check(!(await shown(page, '#detail')), 'Escape closes the card');
+    } finally {
+      await page.unroute(url);
+    }
+  });
+
+  // --- compact desktop: one card, with the map still usable -----------------
 
   await testCase(
     'compact evidence survives map interaction, collapse and layout boundaries',
@@ -1026,7 +1083,7 @@ async function run(page) {
         !(await shown(page, '#sidebar')),
         'evidence replaces browse rather than adding a column',
       );
-      await compactGeometry(page, '#detail');
+      await inspectorGeometry(page);
       const selection = await page.evaluate(() => new URLSearchParams(location.search).get('line'));
       check(!!selection, 'the selected line is shareable');
       const waitForEvidence = () =>
@@ -1075,7 +1132,7 @@ async function run(page) {
       await dragRail(page, 20);
       check(
         !(await shown(page, '#detail')) && !(await shown(page, '#sidebar')),
-        'collapse hides the drawer rather than clearing the selection',
+        'collapse hides the card rather than clearing the selection',
       );
       eq(
         await page.evaluate(() => new URLSearchParams(location.search).get('line')),
@@ -1104,7 +1161,7 @@ async function run(page) {
       eq(page.url(), sharedURL, 'the actual shared selection URL survives reload');
       check(
         (await shown(page, '#detail')) && !(await shown(page, '#sidebar')),
-        'the shared URL restores evidence in the compact drawer',
+        'the shared URL restores evidence in the compact card',
       );
       await waitForEvidence();
       eq(
@@ -1136,7 +1193,6 @@ async function run(page) {
           selection,
           `resizing to ${viewport.width}px preserves selection`,
         );
-        const wide = viewport.width >= 1200;
         eq(
           await shown(page, '#sidebar'),
           false,
@@ -1157,14 +1213,7 @@ async function run(page) {
             'phone evidence sits in a full-width bottom sheet below the map',
           );
         }
-        if (viewport.width > 820 && !wide) await compactGeometry(page, '#detail');
-        if (wide) {
-          const right = await page.locator('#detail').boundingBox();
-          check(
-            Math.abs(right.x + right.width - viewport.width) <= 1,
-            'wide evidence occupies the right edge',
-          );
-        }
+        if (viewport.width > 820) await inspectorGeometry(page);
       }
       await page.click('#detail .inspector-back');
       check(
@@ -1183,12 +1232,12 @@ async function run(page) {
       const station = await openStationFromSearch(page);
       check(!!station, `a real station is available for Directions-${direction}`);
       if (!station) return;
-      check(!(await shown(page, '#sidebar')), 'station evidence owns the compact drawer');
+      check(!(await shown(page, '#sidebar')), 'station evidence owns the compact card');
       await page.click(`#detail .pop-actions .pop-action:nth-child(${i + 1})`);
       await page.waitForTimeout(300);
       check(
         !(await shown(page, '#detail')) && (await shown(page, '#sidebar .plan-form')),
-        `Directions-${direction} hands the drawer to the visible planner`,
+        `Directions-${direction} hands the card to the visible planner`,
       );
       check(
         !(await shown(page, '.map-search')),
@@ -1498,6 +1547,59 @@ async function run(page) {
     check((await chrome(page)).hidden, 'ArrowDown from peek hides to map-only');
     await page.keyboard.press('Enter');
     check(!(await chrome(page)).hidden, 'and Enter brings it back');
+  });
+
+  await testCase('station lines scroll and Back restores the selected row', async () => {
+    await goto(page, BERLIN, '', COMPACT);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    try {
+      await page.locator('.map-search .search').fill('Berlin Hbf');
+      await page.locator('.station-matches button[data-stop]').first().click();
+      await page.locator('#station-lines').waitFor();
+      const stationX = await page.evaluate(() => window.__map.project([13.3694, 52.5251]).x);
+      const panel = await page.locator('#detail').boundingBox();
+      const middle = (panel.x + panel.width + COMPACT.width) / 2;
+      check(Math.abs(stationX - middle) < 30, 'reduced motion centers Berlin Hbf beside the card');
+    } finally {
+      await page.emulateMedia({ reducedMotion: null });
+    }
+    await page.locator('#station-lines').click();
+    const list = page.locator('#detail .pop-lines');
+    const last = list.locator('[data-line]').last();
+    check(await list.evaluate((el) => el.scrollHeight > el.clientHeight), 'the list scrolls');
+    eq(await list.locator('details').count(), 0, 'all lines are available without expanding');
+    const record = list
+      .locator('.coverage')
+      .filter({ hasText: /% on time|No station record/ })
+      .first();
+    await record.waitFor();
+    check(
+      !(await shown(page, '#detail .station-note')),
+      'the score definition stays out of the list header',
+    );
+    const tip = () =>
+      record.evaluate((el) => getComputedStyle(el.closest('.line-row'), '::after').content);
+    await record.hover();
+    check(
+      /under \d+ min late/i.test(await tip()),
+      'hovering the station record explains the score',
+    );
+    await page.mouse.move(5, 5);
+    eq(await tip(), 'none', 'the explanation hides on mouseout');
+    const name = page.locator('#detail .detail-title');
+    check(!!(await name.getAttribute('aria-description')), 'station identifiers describe the name');
+    const id = await last.getAttribute('data-line');
+    await last.scrollIntoViewIfNeeded();
+    await last.press('Enter');
+    await page.locator('#detail .detail-punctuality').waitFor({ state: 'attached' });
+    await page.locator('.inspector-back').click();
+    await list.waitFor();
+    eq(
+      await page.evaluate(() => document.activeElement.dataset.line),
+      id,
+      'Back focuses the same line',
+    );
+    check(await list.evaluate((el) => el.scrollTop > 0), 'the list keeps its scroll position');
   });
 
   await testCase('Plan clears a line opened from a station', async () => {

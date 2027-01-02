@@ -140,7 +140,7 @@ import {
 import { changeMinutes, shorterThanWalk } from './journey-compare.ts';
 import { walkMinutes } from './journey-status.ts';
 import { labelControls, ZoomReadoutControl, DEBUG } from './controls.ts';
-import { mountRail } from './rail.ts';
+import { inspectorPadding, mountRail } from './rail.ts';
 import {
   departureUnconfirmed,
   fetchDepartures,
@@ -960,6 +960,21 @@ async function main() {
 
   type BoundsIndex = Record<string, [number, number, number, number]>;
   let boundsIndex: BoundsIndex | undefined;
+  function inspectorOffset(): [number, number] {
+    const { left, right } = inspectorPadding(map.getContainer());
+    return [(left - right) / 2, 0];
+  }
+
+  function focusSearchResult(center: [number, number], minZoom: number, duration?: number) {
+    const camera = { center, zoom: Math.max(map.getZoom(), minZoom), offset: inspectorOffset() };
+    // In reduced motion flyTo falls back to jumpTo, which drops the offset.
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      map.easeTo({ ...camera, duration: 0 });
+    } else {
+      map.flyTo(duration === undefined ? camera : { ...camera, duration });
+    }
+  }
+
   async function locateLine(line: LineRecord) {
     let bounds = busLineBounds.get(line.id);
     if (!bounds) {
@@ -981,7 +996,10 @@ async function main() {
       if (state.selected !== line.id) return false;
       map.resize();
     }
-    const camera = map.cameraForBounds(bounds, { padding: 36, maxZoom: 14 });
+    const camera = map.cameraForBounds(bounds, {
+      padding: inspectorPadding(map.getContainer(), 36),
+      maxZoom: 14,
+    });
     if (!camera?.center || camera.zoom === undefined) return false;
     map.easeTo({
       center: camera.center,
@@ -1020,6 +1038,7 @@ async function main() {
     }
     map.easeTo({
       center: match.at,
+      offset: inspectorOffset(),
       zoom: Math.max(map.getZoom(), Math.max(14, MODE_SPECS[line.mode].minzoom)),
       duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 450,
     });
@@ -3463,15 +3482,6 @@ async function main() {
     shownClosure = null;
     shownStation = station;
     if (hadSelection) applySelection();
-    if (centerMap) {
-      map.flyTo({
-        center: station.at,
-        zoom: Math.max(map.getZoom(), 12),
-        // An explicit `duration: undefined` would overwrite flyTo's default and
-        // turn the zoom into NaN, so the key is only present when it is wanted.
-        ...(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? { duration: 0 } : {}),
-      });
-    }
     renderStationPanel(station, {
       onClose: closeStation,
       onDirections: (dir, st) => planFrom(st, dir),
@@ -3479,6 +3489,7 @@ async function main() {
       loadFacilities: (container) => loadFacilities(container, station),
     });
     revealSheet();
+    if (centerMap) focusSearchResult(station.at, 12);
     persist();
   }
 
@@ -3783,12 +3794,7 @@ async function main() {
       });
     },
     onOpenPlace: (place) => {
-      const targetZoom = Math.max(map.getZoom(), 13);
-      map.flyTo({
-        center: [place.lon, place.lat],
-        zoom: targetZoom,
-        duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500,
-      });
+      focusSearchResult([place.lon, place.lat], 13, 500);
       if (
         window.matchMedia('(max-width: 820px)').matches &&
         (state.tab === 'plan' || document.querySelector('#detail.open'))

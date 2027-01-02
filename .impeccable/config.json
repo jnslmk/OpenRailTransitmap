@@ -17,5 +17,12 @@
         "reason": "Agent: .impact-row uses the blue inset only for hover and aria-pressed on a flat button row, consistent with DESIGN.md's interaction state guidance."
       }
     ]
+  },
+  "hook": {
+    "enabled": true,
+    "limits": {
+      "maxFindings": 5,
+      "maxChars": 8000
+    }
   }
 }
