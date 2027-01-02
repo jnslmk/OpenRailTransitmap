@@ -166,7 +166,7 @@ async function parseRelations(path: string): Promise<Relation[]> {
 // Mode classification
 // ---------------------------------------------------------------------------
 
-const LONG_DISTANCE_REFS = /^(ICE|IC|EC|ECE|NJ|EN|RJ|TGV|THA|FLX|D|CNL)\s*\d*/i;
+const LONG_DISTANCE_REFS = /^(?:ICE|IC|EC|ECE|NJ|EN|RJ|RJX|TGV|THA|FLX|CNL)(?:\s*\d|$)/i;
 
 export function classify(tags: Record<string, string>): Mode | null {
   const route = tags.route;
@@ -190,11 +190,44 @@ export function classify(tags: Record<string, string>): Mode | null {
   if (service === 'commuter') return 'suburban';
   if (
     LONG_DISTANCE_REFS.test(ref) ||
+    // D-numbered trains can be long-distance, but regional networks use them too.
+    (service !== 'regional' && /^D\s*\d/i.test(ref)) ||
     /\b(?:ICE\s*\d+|European Sleeper)\b/i.test([ref, tags.name, tags.operator].join(' '))
   )
     return 'longdistance';
   if (service === 'regional' || service === 'night') return 'regional';
   return ref ? 'regional' : null;
+}
+
+/**
+ * A regional extract can retain small pieces of a cross-border route. Require
+ * sparse way coverage, a short total length and no known stop in the region
+ * before discarding it. A long through service can have no stops here.
+ */
+function isLongDistanceStub(
+  relation: Pick<Relation, 'wayIds' | 'stopIds'>,
+  geometry: ReadonlyMap<string, Coord[]>,
+  hasStop: (id: string) => boolean,
+): boolean {
+  if (
+    relation.stopIds.length === 0 ||
+    relation.wayIds.length < 10 ||
+    relation.stopIds.some(hasStop)
+  ) {
+    return false;
+  }
+  const ways = new Set(relation.wayIds);
+  let present = 0;
+  let lengthM = 0;
+  for (const id of ways) {
+    const coords = geometry.get(id);
+    if (!coords) continue;
+    present++;
+    if (present * 10 > ways.size) return false;
+    lengthM += chainLengthM(coords);
+    if (lengthM > 10_000) return false;
+  }
+  return present > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -279,7 +312,14 @@ interface RegionsConfig {
   active: string;
   regions: Record<
     string,
-    { name: string; url: string; bbox: number[]; center: Coord; zoom: number }
+    {
+      name: string;
+      url: string;
+      bbox: number[];
+      center: Coord;
+      zoom: number;
+      externalStopIds?: string[];
+    }
   >;
 }
 
@@ -541,12 +581,94 @@ async function main() {
     : undefined;
   const overrides: Record<string, { colour?: string; name?: string }> = overridesFile?.lines ?? {};
 
+  // --- way geometry ---------------------------------------------------------
+  // Heavy-rail ways are collected as they go past, with the two tags the
+  // closure router reads: `ref`, which on a German railway way is its VzG line
+  // number, and `service`, which marks a siding or yard. They share the
+  // coordinate arrays with `geom`, so the second list costs a pointer each.
+  const geom = new Map<string, Coord[]>();
+  const railWays: RailWay[] = [];
+  const lightRailWays = new Set<string>();
+  {
+    const rl = createInterface({
+      input: createReadStream(`${EXTRACT}/rail-ways.geojsonseq`),
+      crlfDelay: Infinity,
+    });
+    for await (const raw of rl) {
+      // geojsonseq record separator
+      const text = (raw.startsWith('\x1e') ? raw.slice(1) : raw).trim();
+      if (!text) continue;
+      const f = JSON.parse(text) as OsmFeature;
+      if (f.geometry?.type === 'LineString' && typeof f.id === 'string' && f.id[0] === 'w') {
+        const id = f.id.slice(1);
+        const coords = f.geometry.coordinates as Coord[];
+        geom.set(id, coords);
+        if (f.properties?.railway === 'light_rail') lightRailWays.add(id);
+        // Only `railway=rail`: closures are DB InfraGO's, and a tram or metro
+        // way is not track its restrictions can be on.
+        if (f.properties?.railway === 'rail') {
+          railWays.push({ id, coords, ref: f.properties.ref, service: f.properties.service });
+        }
+      }
+    }
+  }
+  console.log(`==> ${geom.size} way geometries (${railWays.length} heavy rail)`);
+
+  // --- stations -------------------------------------------------------------
+  // Read the station points first; each one becomes a bucket that nearby stop
+  // positions are snapped into.
+  interface Station {
+    id: string;
+    geometry: { type: 'Point'; coordinates: Coord };
+    props: Record<string, string>;
+    served: Set<string>;
+  }
+
+  const stations: Station[] = [];
+  const stationByNode = new Map<string, Station>();
+
+  for await (const raw of createInterface({
+    input: createReadStream(`${EXTRACT}/stations.geojsonseq`),
+    crlfDelay: Infinity,
+  })) {
+    const text = (raw.startsWith('\x1e') ? raw.slice(1) : raw).trim();
+    if (!text) continue;
+    const f = JSON.parse(text) as OsmFeature;
+    if (f.geometry?.type !== 'Point' || !f.properties?.name) continue;
+    const st: Station = {
+      id: String(f.id),
+      geometry: { type: 'Point', coordinates: f.geometry.coordinates as Coord },
+      props: f.properties,
+      served: new Set<string>(),
+    };
+    stations.push(st);
+    if (st.id[0] === 'n') stationByNode.set(st.id.slice(1), st);
+  }
+
+  // Stop-position coordinates, so relation stop members can be located.
+  const stopCoords = new Map<string, Coord>();
+  for await (const raw of createInterface({
+    input: createReadStream(`${EXTRACT}/stops.geojsonseq`),
+    crlfDelay: Infinity,
+  })) {
+    const text = (raw.startsWith('\x1e') ? raw.slice(1) : raw).trim();
+    if (!text) continue;
+    const f = JSON.parse(text) as OsmFeature;
+    if (f.geometry?.type === 'Point' && typeof f.id === 'string' && f.id[0] === 'n') {
+      stopCoords.set(f.id.slice(1), f.geometry.coordinates as Coord);
+    }
+  }
+
   // --- relations -> lines ---------------------------------------------------
   const relations = await parseRelations(`${EXTRACT}/routes.opl`);
   console.log(`==> parsed ${relations.length} relations`);
 
   const lines = new Map<string, Line>();
   let skipped = 0;
+  let clippedStubs = 0;
+  const externalStopIds = new Set(region.externalStopIds);
+  const hasStopInRegion = (id: string) =>
+    !externalStopIds.has(id) && (stationByNode.has(id) || stopCoords.has(id));
   for (const rel of relations) {
     if (rel.tags.type !== 'route') {
       skipped++;
@@ -555,6 +677,11 @@ async function main() {
     const mode = classify(rel.tags);
     if (!mode || rel.wayIds.length === 0) {
       skipped++;
+      continue;
+    }
+
+    if (mode === 'longdistance' && isLongDistanceStub(rel, geom, hasStopInRegion)) {
+      clippedStubs++;
       continue;
     }
 
@@ -594,6 +721,9 @@ async function main() {
     }
   }
 
+  if (clippedStubs > 0)
+    console.log(`==> omitted ${clippedStubs} long-distance relations clipped to short fragments`);
+
   // --- long-distance coach --------------------------------------------------
   // Read from the snapshot pipeline/coach.ts writes, exactly as closures are.
   // Null when that stage has not run or its feed was unavailable, in which case
@@ -627,39 +757,6 @@ async function main() {
   }
 
   console.log(`==> ${lines.size} logical line entries (${skipped} non-rail relations skipped)`);
-
-  // --- way geometry ---------------------------------------------------------
-  // Heavy-rail ways are collected as they go past, with the two tags the
-  // closure router reads: `ref`, which on a German railway way is its VzG line
-  // number, and `service`, which marks a siding or yard. They share the
-  // coordinate arrays with `geom`, so the second list costs a pointer each.
-  const geom = new Map<string, Coord[]>();
-  const railWays: RailWay[] = [];
-  const lightRailWays = new Set<string>();
-  {
-    const rl = createInterface({
-      input: createReadStream(`${EXTRACT}/rail-ways.geojsonseq`),
-      crlfDelay: Infinity,
-    });
-    for await (const raw of rl) {
-      // geojsonseq record separator
-      const text = (raw.startsWith('\x1e') ? raw.slice(1) : raw).trim();
-      if (!text) continue;
-      const f = JSON.parse(text) as OsmFeature;
-      if (f.geometry?.type === 'LineString' && typeof f.id === 'string' && f.id[0] === 'w') {
-        const id = f.id.slice(1);
-        const coords = f.geometry.coordinates as Coord[];
-        geom.set(id, coords);
-        if (f.properties?.railway === 'light_rail') lightRailWays.add(id);
-        // Only `railway=rail`: closures are DB InfraGO's, and a tram or metro
-        // way is not track its restrictions can be on.
-        if (f.properties?.railway === 'rail') {
-          railWays.push({ id, coords, ref: f.properties.ref, service: f.properties.service });
-        }
-      }
-    }
-  }
-  console.log(`==> ${geom.size} way geometries (${railWays.length} heavy rail)`);
 
   const relationById = new Map(relations.map((rel) => [rel.id, rel]));
   let splitEntries = 0;
@@ -1177,37 +1274,7 @@ async function main() {
     console.log(`==> ${coach.lines.length} coach route features`);
   }
 
-  // --- stations -------------------------------------------------------------
-  // Read the station points first; each one becomes a bucket that nearby stop
-  // positions are snapped into.
-  interface Station {
-    id: string;
-    geometry: { type: 'Point'; coordinates: Coord };
-    props: Record<string, string>;
-    served: Set<string>;
-  }
-
-  const stations: Station[] = [];
-  const stationByNode = new Map<string, Station>();
-
-  for await (const raw of createInterface({
-    input: createReadStream(`${EXTRACT}/stations.geojsonseq`),
-    crlfDelay: Infinity,
-  })) {
-    const text = (raw.startsWith('\x1e') ? raw.slice(1) : raw).trim();
-    if (!text) continue;
-    const f = JSON.parse(text) as OsmFeature;
-    if (f.geometry?.type !== 'Point' || !f.properties?.name) continue;
-    const st: Station = {
-      id: String(f.id),
-      geometry: { type: 'Point', coordinates: f.geometry.coordinates as Coord },
-      props: f.properties,
-      served: new Set<string>(),
-    };
-    stations.push(st);
-    if (st.id[0] === 'n') stationByNode.set(st.id.slice(1), st);
-  }
-
+  // --- station matching ------------------------------------------------------
   // Grid index over station points. Cell ~0.01deg, so a 3x3 neighbourhood
   // always covers the snap radius.
   const CELL = 0.01;
@@ -1252,20 +1319,6 @@ async function main() {
       }
     }
     return best;
-  }
-
-  // Stop-position coordinates, so relation stop members can be located.
-  const stopCoords = new Map<string, Coord>();
-  for await (const raw of createInterface({
-    input: createReadStream(`${EXTRACT}/stops.geojsonseq`),
-    crlfDelay: Infinity,
-  })) {
-    const text = (raw.startsWith('\x1e') ? raw.slice(1) : raw).trim();
-    if (!text) continue;
-    const f = JSON.parse(text) as OsmFeature;
-    if (f.geometry?.type === 'Point' && typeof f.id === 'string' && f.id[0] === 'n') {
-      stopCoords.set(f.id.slice(1), f.geometry.coordinates as Coord);
-    }
   }
 
   let direct = 0,
