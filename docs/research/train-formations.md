@@ -30,8 +30,26 @@ the passenger product and supplies a comparison point for future API checks.
 [DB Regio accessibility information](https://www.bahn.de/service/individuelle-reise/barrierefrei/eingeschraenkte-mobilitaet)
 
 The community `db-vendo-client` inventory documents a departure-keyed coach
-sequence used by DB's passenger clients. It provides a lead for comparison,
-with production access and arrival support still unverified for Everyline.
+sequence used by DB's passenger clients. The direct probe on 30 December 2026
+is recorded in [DB Vendo / Movas passenger data](db-vendo.md#formation-accessibility-and-occupancy).
+Keyless `GET /mob/zuglaeufe/{train}/halte/by-abfahrt/{eva}_{planned departure}/wagenreihung`
+(`wagenreihung.v3`) returned an empty 404 for ICE 572, RE8 4428 and RE2 82836,
+despite `wagenreihung: true` on the departure board. Reproducing ICE 572 with
+literal `risZuglaufId` and `risAbfahrtId` values also returned 404; the cause
+remained unknown.
+
+The newer `GET https://www.bahn.de/web/api/reisebegleitung/wagenreihung/vehicle-sequence`
+returned `403 OPS_BLOCKED` to a direct anonymous request for ICE 572. In the
+bahn.de website session, the same route returned HTTP 200 JSON for ICE 1284
+with `departureID`, `departurePlatform`, `groups[].transport` and
+`groups[].vehicles[]` carrying `type.category`, `vehicleID`, `orientation`,
+`status`, `platformPosition.start/end/sector` and `amenities[].type/status`.
+The rendered view for Hannover Hbf platform 8 showed seven coaches numbered
+21–28 in sectors B–E, direction BACKWARDS, a first-class control car in
+sector E, a dining car in D and bicycle spaces on coach 24. ICE 1176 showed no
+formation and `Sitzplätze aktuell nicht reservierbar`. Access therefore
+depended on the website session. Production access, reuse terms and arrival
+support remain unverified.
 [DB API inventory](https://github.com/public-transport/db-vendo-client/blob/main/docs/db-apis.md)
 
 ## ICE 1 layout variants

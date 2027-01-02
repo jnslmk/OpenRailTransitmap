@@ -68,7 +68,7 @@ Report the VBN overlap to the Transitous maintainers before adding another sourc
 
 ## RIS::Maps journey positions
 
-**Decision (2026-12-30).** Keep the Transitous estimator as the position source. DB describes a partner maps API and says its passenger train map uses GPS where available. The access plan and coordinate provenance for the specific RIS::Maps v2 routes remain unverified. DB advertises the public Verkehrslage map as a passenger feature. [DB maps services](https://mobilitaetgestalten.deutschebahn.com/portfolio/reisendeninteraktion/reisendeninformation/karten-services), [DB train position FAQ](https://www.bahn.de/faq/echtzeit-position-zug), [Earlier access probes](research/bahn-apis.md#train-positions)
+**Decision (2026-12-30).** Keep the Transitous estimator as the position source. DB describes a partner maps API and says its passenger train map uses GPS where available. The access plan and coordinate provenance for the specific RIS::Maps v2 routes remain unverified. The [Vendo run probe](research/db-vendo.md#stopovers-geometry-and-train-position) found source-labelled individual-run points for two of three sampled trains, not an area-wide feed. DB advertises the public Verkehrslage map as a passenger feature. [DB maps services](https://mobilitaetgestalten.deutschebahn.com/portfolio/reisendeninteraktion/reisendeninformation/karten-services), [DB train position FAQ](https://www.bahn.de/faq/echtzeit-position-zug), [Earlier access probes](research/bahn-apis.md#train-positions)
 
 | Probe on 2026-12-30 | Result |
 | --- | --- |
