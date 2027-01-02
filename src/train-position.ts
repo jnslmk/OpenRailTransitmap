@@ -74,12 +74,7 @@ export async function askTrainPosition(
     });
     if (!res.ok) throw new LiveDataError(`/train-position responded ${res.status}`);
     const body = (await res.json()) as unknown;
-    if (
-      typeof body !== 'object' ||
-      body === null ||
-      Array.isArray(body) ||
-      !('position' in body)
-    )
+    if (typeof body !== 'object' || body === null || Array.isArray(body) || !('position' in body))
       throw new LiveDataError('invalid train position response');
     const raw = (body as { position?: unknown }).position;
     if (raw === null) return null;

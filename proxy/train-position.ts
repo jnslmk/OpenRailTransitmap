@@ -203,10 +203,7 @@ function sameStationName(a: string, b: string): boolean {
   const [x, y] = [nameKey(a), nameKey(b)];
   if (x && x === y) return true;
   const [wa, wb] = [words(a), words(b)];
-  return (
-    (wa.length > 3 && wb.endsWith(` ${wa}`)) ||
-    (wb.length > 3 && wa.endsWith(` ${wb}`))
-  );
+  return (wa.length > 3 && wb.endsWith(` ${wa}`)) || (wb.length > 3 && wa.endsWith(` ${wb}`));
 }
 
 function normalizeNumber(value: string): string | null {
@@ -311,10 +308,7 @@ export function selectBoardEntry(
     }
 
     const index = path.findIndex((stop) => sameStationName(stop, query.beyond));
-    const strong =
-      query.side === 'dp'
-        ? index > 0
-        : index >= 0 && index < path.length - 1;
+    const strong = query.side === 'dp' ? index > 0 : index >= 0 && index < path.length - 1;
     // A stop on the wrong side of the path is a contradictory direction.
     if (index >= 0 && !strong) continue;
 
@@ -393,11 +387,7 @@ function parseReportedPosition(raw: unknown): ReportedPosition | null {
   return { lat, lon, timestamp };
 }
 
-async function getJson(
-  get: DbWebGet,
-  path: string,
-  signal: AbortSignal,
-): Promise<DbWebResponse> {
+async function getJson(get: DbWebGet, path: string, signal: AbortSignal): Promise<DbWebResponse> {
   try {
     return await get(path, signal);
   } catch (err) {

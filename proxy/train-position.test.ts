@@ -225,11 +225,7 @@ test('a board entry matches by product, number, line, minute and direction', () 
   );
   // A train departing for the opposite direction does not match.
   assert.equal(
-    selectBoardEntry(
-      boardEntries(),
-      query({ beyond: 'Hannover Hbf' }),
-      'Hannover Hbf',
-    ),
+    selectBoardEntry(boardEntries(), query({ beyond: 'Hannover Hbf' }), 'Hannover Hbf'),
     null,
   );
   // The wrong minute, product or station does not match.
@@ -237,10 +233,7 @@ test('a board entry matches by product, number, line, minute and direction', () 
     selectBoardEntry(boardEntries(), query({ at: AT + 6 * 60_000 }), 'Hannover Hbf'),
     null,
   );
-  assert.equal(
-    selectBoardEntry(boardEntries(), query({ label: 'ICE 999' }), 'Hannover Hbf'),
-    null,
-  );
+  assert.equal(selectBoardEntry(boardEntries(), query({ label: 'ICE 999' }), 'Hannover Hbf'), null);
   assert.equal(
     selectBoardEntry(
       boardEntries().map((entry) => ({ ...entry, bahnhofsId: '612467' })),
@@ -366,7 +359,10 @@ test('the lookup resolves a station, reads its board and returns the fresh posit
     timestamp: POSITION.timestamp,
   });
   assert.equal(db.calls.length, 3);
-  assert.match(db.calls[0], /^\/web\/api\/reiseloesung\/orte\?suchbegriff=8000152&typ=ALL&limit=10$/);
+  assert.match(
+    db.calls[0],
+    /^\/web\/api\/reiseloesung\/orte\?suchbegriff=8000152&typ=ALL&limit=10$/,
+  );
   const board = new URL(db.calls[1], 'https://www.bahn.de');
   assert.equal(board.pathname, '/web/api/reiseloesung/abfahrten');
   assert.equal(board.searchParams.get('datum'), '2027-01-02');

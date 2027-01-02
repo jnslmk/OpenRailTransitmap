@@ -265,10 +265,14 @@ export function createApp(
       if (!query) return send(400, { error: 'invalid train position query' }, cors);
       return void trainPositions(query).then(
         (position) =>
-          send(200, { position }, {
-            ...cors,
-            'Cache-Control': position ? 'public, max-age=15' : 'no-store',
-          }),
+          send(
+            200,
+            { position },
+            {
+              ...cors,
+              'Cache-Control': position ? 'public, max-age=15' : 'no-store',
+            },
+          ),
         (err) => {
           console.error(err);
           send(502, { error: 'train position unavailable' }, cors);

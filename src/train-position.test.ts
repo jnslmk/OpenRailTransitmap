@@ -2,12 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { setNearbyStations } from './iris.ts';
 import { LiveDataError } from './live.ts';
-import {
-  askTrainPosition,
-  positionKey,
-  reportedAgeMs,
-  reportedAgeText,
-} from './train-position.ts';
+import { askTrainPosition, positionKey, reportedAgeMs, reportedAgeText } from './train-position.ts';
 import type { TrainPosition } from './train-positions.ts';
 
 afterEach(() => setNearbyStations(() => Promise.resolve([])));
@@ -60,9 +55,7 @@ test('the position key names one train at one scheduled stop', () => {
 test('the proxy is asked about the stop ahead or the stop a train waits at', async () => {
   setNearbyStations((lon) =>
     Promise.resolve([
-      lon === 9.7
-        ? { eva: '8000701', name: 'Bdorf' }
-        : { eva: '8000702', name: 'Astadt' },
+      lon === 9.7 ? { eva: '8000701', name: 'Bdorf' } : { eva: '8000702', name: 'Astadt' },
     ]),
   );
   const now = Date.now();

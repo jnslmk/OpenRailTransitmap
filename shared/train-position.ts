@@ -25,13 +25,7 @@ const FUTURE_TOLERANCE_MS = 60_000;
  * The number behind a label: `ICE 570`, `RB38 (14438)`. The one in `RE60` is the
  * line's, and a train without a number of its own is found by line, minute and way.
  */
-export function labelNumber({
-  label,
-  mode,
-}: {
-  label: string;
-  mode: string;
-}): string | null {
+export function labelNumber({ label, mode }: { label: string; mode: string }): string | null {
   const digits =
     /\((\d+)\)\s*$/.exec(label) ?? (mode === 'longdistance' ? /^[A-Z]+ (\d+)$/.exec(label) : null);
   return digits?.[1].replace(/^0+/, '') || null;
