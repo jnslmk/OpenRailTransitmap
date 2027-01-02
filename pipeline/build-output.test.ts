@@ -56,8 +56,8 @@ const station = (id: number, name: string, coord: Point) => ({
   geometry: { type: 'Point', coordinates: coord },
   properties: { name, uic_ref: `u${id}` },
 });
-const relation = (id: number, ref: string, ways: number[], stops: number[] = []) =>
-  `r${id} Ttype=route,route=train,ref=${ref} M${[...ways.map((w) => `w${w}@`), ...stops.map((s) => `n${s}@stop`)].join(',')}`;
+const relation = (id: number, ref: string, ways: number[], stops: number[] = [], extra = '') =>
+  `r${id} Ttype=route,route=train,ref=${ref.replaceAll(' ', '%20%')}${extra} M${[...ways.map((w) => `w${w}@`), ...stops.map((s) => `n${s}@stop`)].join(',')}`;
 const tramRelation = (id: number, ref: string, ways: number[], stops: number[] = [], extra = '') =>
   `r${id} Ttype=route,route=tram,ref=${ref}${extra} M${[...ways.map((w) => `w${w}@`), ...stops.map((s) => `n${s}@stop`)].join(',')}`;
 /** The station index as the app reads it once both files are in. */
@@ -71,7 +71,7 @@ function build(
   routes: string[],
   ways: ReturnType<typeof way>[],
   stations: ReturnType<typeof station>[] = [],
-  snapshot?: unknown,
+  { snapshot, externalStopIds = [] }: { snapshot?: unknown; externalStopIds?: string[] } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'build-test-'));
   try {
@@ -79,7 +79,7 @@ function build(
     mkdirSync(`${dir}/.work/extract`, { recursive: true });
     writeFileSync(
       `${dir}/config/regions.yaml`,
-      'active: test\nregions:\n  test:\n    name: Test\n',
+      `active: test\nregions:\n  test:\n    name: Test\n    externalStopIds: ${JSON.stringify(externalStopIds)}\n`,
     );
     writeFileSync(`${dir}/.work/extract/routes.opl`, routes.join('\n'));
     for (const [name, rows] of Object.entries({
@@ -152,6 +152,81 @@ function build(
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test('omits a lone border way without local stops and keeps services serving the extract', () => {
+  const foreignWays = Array.from({ length: 10 }, (_, i) => i + 10);
+  const result = build(
+    [
+      relation(1, 'KDPN', [1, ...foreignWays], [999], ',service=long_distance'),
+      relation(2, 'EC 57', [1, ...foreignWays], [2, 999]),
+      relation(3, 'ICE 50', [1, ...foreignWays]),
+      relation(4, 'IC 55', [1], [999]),
+      relation(5, 'D25', [1, ...foreignWays], [2, 999], ',service=regional'),
+      relation(6, '8358', [1, ...foreignWays], [999], ',service=long_distance'),
+    ],
+    [
+      way(1, [
+        [14.64, 52.5],
+        [14.66, 52.57],
+      ]),
+    ],
+    [station(2, 'Border station', [14.64, 52.5])],
+  );
+  const expected = [
+    'longdistance||ec 57',
+    'longdistance||ic 55',
+    'longdistance||ice 50',
+    'regional||d25',
+  ];
+  assert.deepEqual(result.lines.map((line) => line.id).sort(), expected);
+  assert.deepEqual(
+    [...new Set(result.routes.map((route) => route.properties.line))].sort(),
+    expected,
+  );
+});
+
+test('omits short clipped services and retains through routes and local terminals', () => {
+  const outsideWays = Array.from({ length: 160 }, (_, i) => i + 100);
+  const borderWays = Array.from({ length: 29 }, (_, i) =>
+    way(i + 1, [
+      [8 + i * 0.002, 47.6],
+      [8 + (i + 1) * 0.002, 47.6],
+    ]),
+  );
+  const clipped = (count: number) => [
+    ...borderWays.slice(0, count).map((_, i) => i + 1),
+    ...outsideWays,
+  ];
+  const result = build(
+    [
+      relation(1, 'RE20', clipped(3), [999], ',service=long_distance'),
+      relation(2, 'IR36', clipped(5), [999], ',service=long_distance'),
+      relation(3, '1632', clipped(7), [2, 3, 999], ',service=long_distance'),
+      relation(4, 'IC 4', clipped(29), [999]),
+      relation(5, 'IR75', clipped(4), [4, 999], ',service=long_distance'),
+      relation(6, 'EN 414', [50, ...outsideWays], [999]),
+    ],
+    [
+      ...borderWays,
+      way(50, [
+        [8, 47.61],
+        [8.2, 47.61],
+      ]),
+    ],
+    [
+      station(2, 'Zgorzelec', [8, 47.6]),
+      station(3, 'Pieńsk', [8.01, 47.6]),
+      station(4, 'Konstanz', [8.004, 47.6]),
+    ],
+    { externalStopIds: ['2', '3'] },
+  );
+  const expected = ['longdistance||en 414', 'longdistance||ic 4', 'longdistance||ir75'];
+  assert.deepEqual(result.lines.map((line) => line.id).sort(), expected);
+  assert.deepEqual(
+    [...new Set(result.routes.map((route) => route.properties.line))].sort(),
+    expected,
+  );
+});
 
 test('emits fallback stubs across the gap cut for a higher-zoom taper', () => {
   const result = build(
@@ -502,29 +577,31 @@ test('the build preserves train evidence separately from shared OSM ways', () =>
     ],
     [],
     {
-      day,
-      closures: [
-        {
-          id: 'work',
-          effect: 'single-track',
-          begin: day,
-          end: day,
-          routes: [],
-          from: { name: 'A', lat: 52, lon: 10 },
-          to: { name: 'B', lat: 52, lon: 10.01 },
-          windows: [],
-        },
-      ],
-      notices: {
-        work: [
+      snapshot: {
+        day,
+        closures: [
           {
-            line: 'regional||re1',
-            departure: '08:30',
-            usual,
-            source: 'Fixture',
-            change: { kind: 'slower', minutes: 5 },
+            id: 'work',
+            effect: 'single-track',
+            begin: day,
+            end: day,
+            routes: [],
+            from: { name: 'A', lat: 52, lon: 10 },
+            to: { name: 'B', lat: 52, lon: 10.01 },
+            windows: [],
           },
         ],
+        notices: {
+          work: [
+            {
+              line: 'regional||re1',
+              departure: '08:30',
+              usual,
+              source: 'Fixture',
+              change: { kind: 'slower', minutes: 5 },
+            },
+          ],
+        },
       },
     },
   );

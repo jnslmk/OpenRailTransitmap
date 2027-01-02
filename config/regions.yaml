@@ -24,3 +24,8 @@ regions:
     bbox: [5.87, 47.27, 15.04, 55.06]
     center: [10.45, 51.16]
     zoom: 5.6
+    # Polish stop positions that the Germany extract retains around the border.
+    # Ignore them only when deciding whether a clipped train serves the region.
+    externalStopIds:
+      - '4023243121' # Zgorzelec
+      - '4052947162' # Pieńsk
