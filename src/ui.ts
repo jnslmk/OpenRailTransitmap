@@ -1846,10 +1846,10 @@ function updateCoverage(row: HTMLElement) {
     } else row.removeAttribute('aria-description');
   } else {
     const scored = !!score || missing;
-    const sample = !scored && lineDepartureSample(row.dataset.line!);
     // Not before the key can explain it: samples alone would mark a few lines
     // and say nothing about the rest.
-    mark.classList.toggle('measured', !!coverage && !!(scored || sample));
+    const sample = !!coverage && !scored && lineDepartureSample(row.dataset.line!);
+    mark.classList.toggle('measured', !!(scored || sample));
     mark.title = scored
       ? s.coverage
       : sample

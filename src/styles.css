@@ -739,10 +739,7 @@ h2 {
   flex-wrap: wrap;
   gap: 6px;
 }
-.bypass-via-btn {
-  flex: 0 1 auto;
-}
-@media (pointer: coarse), (max-width: 820px) {
+@media (max-width: 820px) {
   .bypass-via-btn {
     min-height: 44px;
   }
@@ -1603,18 +1600,13 @@ h2 {
 }
 .tt-week {
   display: grid;
-  grid-template-columns: repeat(7, minmax(36px, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
 }
-/* The 288px Plan card still fits a whole week on one row. */
+/* The 288px Plan card fits a whole week on one row, even beside a scrollbar. */
 @container (width < 276px) {
   .tt-week {
     gap: 2px;
-  }
-}
-@container (width < 264px) {
-  .tt-week {
-    grid-template-columns: repeat(4, 1fr);
   }
 }
 @media (pointer: coarse) {
@@ -4165,8 +4157,7 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   margin-block-start: 2px;
 }
 @media (pointer: coarse) {
-  .plan-view-trip,
-  .plan-trip-stops :is(button, summary) {
+  .plan-trip-stops summary {
     min-height: var(--target-touch);
   }
 }
