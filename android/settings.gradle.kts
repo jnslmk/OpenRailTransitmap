@@ -10,11 +10,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // Scoped exclusively to upstream MIT BRouter (not published on Maven Central).
-        maven("https://jitpack.io") {
-            content {
-                includeGroup("com.github.abrensch.brouter")
-            }
+        ivy("https://github.com/abrensch/brouter/releases/download") {
+            patternLayout { artifact("v[revision]/[artifact]-[revision].[ext]") }
+            metadataSources { artifact() }
+            content { includeModule("com.github.abrensch", "brouter") }
         }
     }
 }

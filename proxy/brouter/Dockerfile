@@ -13,8 +13,8 @@ WORKDIR /tmp/build
 RUN apk add --no-cache curl unzip \
     && curl -fLsS "${BROUTER_ZIP_URL}" -o brouter.zip \
     && echo "${BROUTER_ZIP_SHA256}  brouter.zip" | sha256sum -c - \
-    && unzip -q brouter.zip -d /opt/brouter \
-    && if [ ! -f /opt/brouter/brouter.jar ]; then mv /opt/brouter/brouter-*-all.jar /opt/brouter/brouter.jar; fi
+    && mkdir -p /opt/brouter \
+    && unzip -p brouter.zip "brouter-${BROUTER_VERSION}/brouter-${BROUTER_VERSION}-all.jar" > /opt/brouter/brouter.jar
 
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /opt/brouter

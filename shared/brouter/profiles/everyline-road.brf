@@ -52,14 +52,14 @@ assign any_cycleroute =
 assign nodeaccessgranted = or any_cycleroute lcn=yes
 
 assign hascycleway = not
-  and ( or cycleway= cycleway=no|none|separate )
-  and ( or cycleway:left= cycleway:left=no|none|separate )
-  and ( or cycleway:right= cycleway:right=no|none|separate )
-      ( or cycleway:both= cycleway:both=no|none|separate )
+  and ( or cycleway= cycleway=no|none )
+  and ( or cycleway:left= cycleway:left=no|sidepath )
+  and ( or cycleway:right= cycleway:right=no|sidepath )
+      ( or cycleway:both= cycleway:both=no|separate )
 
 assign is_dedicated_bike = or highway=cycleway or bicycle_road=yes|designated or cyclestreet=yes|designated hascycleway
 
-assign ispaved = or surface=paved|asphalt|concrete|concrete:lanes|concrete:plates|paving_stones|sett smoothness=excellent|good
+assign ispaved = or surface=paved|asphalt|concrete|paving_stones|sett smoothness=excellent|good
 assign is_compacted = surface=compacted|fine_gravel|gravel
 assign isunpaved = not or ispaved or ( and surface= smoothness= ) or surface=fine_gravel|cobblestone smoothness=intermediate
 

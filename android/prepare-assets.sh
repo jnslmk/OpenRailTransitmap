@@ -28,6 +28,7 @@ done
 if [[ -n "$basemap" ]]; then cp "$basemap" "$assets/tiles/basemap.pmtiles"; fi
 # Bundle curated MIT BRouter templates + lookups.dat (<150 KB). Never bundle .rd5 tiles into APK.
 cp shared/brouter/lookups.dat shared/brouter/bike-profiles.json shared/brouter/profiles/*.brf "$assets/brouter/"
+cp shared/brouter/PROVENANCE.md "$assets/brouter/"
 if [[ -n "${4:-}" ]]; then
   rd5_dir="$(realpath "$4")"
   if [[ -d "$rd5_dir" ]]; then
