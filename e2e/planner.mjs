@@ -1908,6 +1908,44 @@ async function liveJourney(browser) {
         'false',
         'the trigger reports the tooltip closed',
       );
+
+      await page.mouse.move(400, 300);
+      await leg3More.hover();
+      check(await leg3Tip.isVisible(), 'hover opens the tooltip');
+      await leg3Tip.hover();
+      check(await leg3Tip.isVisible(), 'hover stays open across the gap onto the tooltip');
+      await page.mouse.move(400, 300);
+      await page.waitForTimeout(200);
+      check(!(await leg3Tip.isVisible()), 'leaving the tooltip closes it');
+      await leg3More.hover();
+      check(await leg3Tip.isVisible(), 'hover opens it again');
+      await page.keyboard.press('Escape');
+      check(!(await leg3Tip.isVisible()), 'Escape dismisses a hover-only tooltip');
+      await page.mouse.move(400, 300);
+
+      await page.locator(`${LEG(3)} .plan-view-trip`).focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Shift+Tab');
+      check(
+        await leg3More.evaluate((node) => document.activeElement === node),
+        'keyboard focus lands on Details',
+      );
+      check(await leg3Tip.isVisible(), 'focus opens the tooltip');
+      await page.keyboard.press('Enter');
+      check(!(await leg3Tip.isVisible()), 'Enter closes an open tooltip');
+      await page.keyboard.press('Enter');
+      check(await leg3Tip.isVisible(), 'Enter reopens the tooltip');
+      await page.keyboard.press('Space');
+      check(!(await leg3Tip.isVisible()), 'Space closes an open tooltip');
+      await page.keyboard.press('Space');
+      check(await leg3Tip.isVisible(), 'Space reopens the tooltip');
+      await page.keyboard.press('Escape');
+      check(!(await leg3Tip.isVisible()), 'Escape closes a focused tooltip');
+
+      await leg3More.click();
+      check(await leg3Tip.isVisible(), 'click pins the tooltip open');
+      await page.mouse.click(400, 300);
+      check(!(await leg3Tip.isVisible()), 'outside pointer dismissal closes it');
       eq(
         await page.locator(`${LEG(3)} .leg-note`).count(),
         0,
@@ -2025,6 +2063,38 @@ async function liveJourney(browser) {
         ),
         'absence never becomes a negative or a demand',
         boardingTip,
+      );
+    },
+  );
+
+  await journeyCase(
+    'live boarding: supplied route link and DB handoff both stay available',
+    '17:40',
+    plan({ re60: { routeUrl: 'https://www.westfalenbahn.de/' } }),
+    async ({ page, text }) => {
+      const leg = LEG(3);
+      const handoff = page.locator(`${leg} .leg-boarding-handoff`);
+      await handoff.waitFor({ timeout: 10000 });
+      eq(
+        await handoff.locator('.leg-boarding-link').count(),
+        2,
+        'the supplied route link and DB handoff both show',
+      );
+      const route = handoff.locator('.leg-boarding-link', { hasText: 'WestfalenBahn' });
+      eq(await route.count(), 1, 'the supplied link keeps the operator label');
+      eq(
+        await route.getAttribute('href'),
+        'https://www.westfalenbahn.de/',
+        'the supplied route URL is kept',
+      );
+      const db = handoff.locator('.leg-boarding-link', { hasText: 'Check on bahn.de' });
+      eq(await db.count(), 1, 'the DB handoff is still offered for a German leg');
+      await page.locator(`${leg} .leg-boarding-more`).click();
+      const tip = await text(`${leg} .leg-boarding-tip`);
+      check(
+        /Operator WestfalenBahn/.test(tip),
+        'the operator stays in the tooltip with a route link',
+        tip,
       );
     },
   );

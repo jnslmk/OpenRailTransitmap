@@ -5095,6 +5095,14 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 .leg-boarding-tip.is-open {
   display: block;
 }
+/* Keep hover alive across the gap between the strip and its tooltip. */
+.leg-boarding-tip::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: 8px;
+}
 .leg-boarding-tip .leg-boarding-list {
   gap: 4px;
 }
