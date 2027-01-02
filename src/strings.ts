@@ -201,7 +201,7 @@ const STRINGS = {
   back: 'Back',
   filters: 'Map layers',
   allFilters: 'All modes & operators, works on',
-  modesOff: (names: string) => `${names} off`,
+  modesOff: (names: string) => `Off: ${names}`,
   operatorsOff: (n: number) => `${n} operator${n === 1 ? '' : 's'} off`,
   operatorsAllOff: 'All operators off',
   closuresOff: 'Closures off',

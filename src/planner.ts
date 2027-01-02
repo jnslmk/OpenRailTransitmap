@@ -3973,10 +3973,10 @@ function buildResults(): HTMLElement {
 
   const transit = el('section', 'plan-transit-routes');
   const heading = el('div', 'plan-results-head');
-  const transitTitle = el('h2', '', s.planConnections);
+  const transitTitle = el('h2', mode === 'compare' ? '' : 'sr-only', s.planConnections);
   transitTitle.id = 'plan-transit-heading';
   transit.setAttribute('aria-labelledby', transitTitle.id);
-  heading.append(transitTitle);
+  (mode === 'compare' ? heading : transit).append(transitTitle);
   if (result.earlierCursor) {
     const earlier = el('button', 'plan-page', s.planEarlier);
     earlier.prepend(icon('chevron-left', 16));
@@ -3984,7 +3984,7 @@ function buildResults(): HTMLElement {
     earlier.onclick = () => runPlan(result!.earlierCursor!);
     heading.appendChild(earlier);
   }
-  transit.appendChild(heading);
+  if (heading.hasChildNodes()) transit.appendChild(heading);
   if (!hasTransit) transit.append(el('p', 'muted plan-street-note', s.planNoTransitRoutes));
 
   result.itineraries.forEach((it, i) => {

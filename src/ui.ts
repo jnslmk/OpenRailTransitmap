@@ -1500,7 +1500,7 @@ function syncFilterSummary() {
 
   if (!opts.state.closures) parts.push(s.closuresOff);
 
-  filterSummaryEl.textContent = parts.join(', ') || s.allFilters;
+  filterSummaryEl.textContent = parts.join(' · ') || s.allFilters;
   filterSummaryEl.classList.toggle('sr-only', !parts.length);
   filterSummaryEl.title = filterSummaryEl.textContent;
 }
