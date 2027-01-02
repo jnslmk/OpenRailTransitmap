@@ -6,8 +6,8 @@
  * signal failure is often over within hours, so the build would be too late.
  */
 import type { ExpressionSpecification, LayerSpecification } from 'maplibre-gl';
-import type { Disruption, DisruptionFeed } from '../shared/disruptions.ts';
-import type { Mode } from '../shared/lnvg.ts';
+import type { Disruption, DisruptionFeed, DisruptionGeometry } from '../shared/disruptions.ts';
+import { MODE_SPECS, type Mode } from '../shared/lnvg.ts';
 import { t } from './strings.ts';
 
 export const DISRUPTIONS_URL =
@@ -81,16 +81,31 @@ export function watchDisruptions(
   return { sync };
 }
 
-export function disruptionFeatures(disruptions: Disruption[]): GeoJSON.FeatureCollection {
+export function disruptionFeatures<T extends AffectedLine>(
+  disruptions: Disruption[],
+  stations: readonly MatchStation[],
+  byId: ReadonlyMap<string, T>,
+  lineShown: (line: T) => boolean,
+): GeoJSON.FeatureCollection<DisruptionGeometry, { id: string; minZoom: number }> {
   return {
     type: 'FeatureCollection',
-    features: disruptions.flatMap((d) =>
-      d.geometry.map((geometry) => ({
-        type: 'Feature' as const,
-        geometry,
-        properties: { id: d.id },
-      })),
-    ),
+    features: disruptions.flatMap((d) => {
+      const modes = new Set(d.effects.flatMap((effect) => effect.modes));
+      return d.geometry.flatMap((geometry) => {
+        const lines = matchLines([geometry], stations, byId, (line) =>
+          modes.has(line.mode === 'longdistance' ? 'long-distance' : 'regional'),
+        );
+        const zooms = lines.filter(lineShown).map((line) => MODE_SPECS[line.mode].minzoom);
+        if (!zooms.length) return [];
+        return [
+          {
+            type: 'Feature' as const,
+            geometry,
+            properties: { id: d.id, minZoom: Math.min(...zooms) },
+          },
+        ];
+      });
+    }),
   };
 }
 
@@ -118,6 +133,8 @@ export interface AffectedLine {
   mode: Mode;
 }
 
+type MatchStation = { at: [number, number]; lines: string[] };
+
 /**
  * Match passenger heavy-rail lines whose stations sit on the disrupted section.
  * For routed sections, prefers lines touching at least two stations along the
@@ -125,13 +142,22 @@ export interface AffectedLine {
  */
 export function matchAffectedLines(
   disruption: Disruption,
-  stations: readonly { at: [number, number]; lines: string[] }[],
+  stations: readonly MatchStation[],
   byId: ReadonlyMap<string, AffectedLine>,
   maxLines = 12,
 ): AffectedLine[] {
+  return matchLines(disruption.geometry, stations, byId, () => true).slice(0, maxLines);
+}
+
+function matchLines<T extends AffectedLine>(
+  geometry: readonly DisruptionGeometry[],
+  stations: readonly MatchStation[],
+  byId: ReadonlyMap<string, T>,
+  eligible: (line: T) => boolean,
+): T[] {
   const vertices: [number, number][] = [];
   let hasLine = false;
-  for (const g of disruption.geometry) {
+  for (const g of geometry) {
     if (g.type === 'Point') vertices.push(g.coordinates);
     else {
       hasLine = true;
@@ -161,7 +187,7 @@ export function matchAffectedLines(
     if (!vertices.some((v) => approxMetres(st.at, v) <= 500)) continue;
     for (const lineId of st.lines) {
       const line = byId.get(lineId);
-      if (!line || !HEAVY_RAIL_MODES.has(line.mode)) continue;
+      if (!line || !HEAVY_RAIL_MODES.has(line.mode) || !eligible(line)) continue;
       hits.set(lineId, (hits.get(lineId) ?? 0) + 1);
     }
   }
@@ -176,8 +202,7 @@ export function matchAffectedLines(
       const mb = MODE_ORDER[b.mode] ?? 9;
       if (ma !== mb) return ma - mb;
       return a.ref.localeCompare(b.ref, 'de', { numeric: true });
-    })
-    .slice(0, maxLines);
+    });
 }
 
 /** `2026-12-23T10:44:02`, Berlin wall clock as DB states it, as `23 Dec, 10:44`. */
@@ -231,8 +256,17 @@ const width = (scale: number): ExpressionSpecification => [
   9 * scale,
 ];
 
-const LINES: ExpressionSpecification = ['==', ['geometry-type'], 'LineString'];
-const POINTS: ExpressionSpecification = ['==', ['geometry-type'], 'Point'];
+const AT_CONNECTION_ZOOM: ExpressionSpecification = ['>=', ['zoom'], ['get', 'minZoom']];
+const LINES: ExpressionSpecification = [
+  'all',
+  ['==', ['geometry-type'], 'LineString'],
+  AT_CONNECTION_ZOOM,
+];
+const POINTS: ExpressionSpecification = [
+  'all',
+  ['==', ['geometry-type'], 'Point'],
+  AT_CONNECTION_ZOOM,
+];
 
 export const disruptionLayers = (font: string[]): LayerSpecification[] => [
   {
