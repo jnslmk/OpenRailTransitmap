@@ -2125,7 +2125,11 @@ async function liveJourney(browser) {
       check(asked.trip.length > tried, 'but on request');
       const newDuration = await duration.textContent();
       check(newDuration !== oldDuration, 'the selector reflects the changed journey duration');
-      eq(newDuration, await text('.itin .itin-dur'), 'the selector and transit result agree');
+      // The narrow selector writes "3h 33m" where the result row has "3 h 33 min".
+      const compact = (await text('.itin .itin-dur'))
+        .replace(/(\d+) h/, '$1h')
+        .replace(/h (\d+) min/, 'h $1m');
+      eq(newDuration, compact, 'the selector and transit result agree');
     },
   );
 

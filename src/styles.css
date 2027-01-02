@@ -83,6 +83,10 @@ body.tab-plan:not(.chrome-hidden) .map-tools {
   .brand {
     display: none;
   }
+  #sidebar .workspace-body {
+    padding-top: 8px;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
 }
 
 .workspace-body {
@@ -3132,23 +3136,6 @@ body.chrome-hidden .map-tools {
   flex-direction: column;
   gap: 10px;
 }
-.plan-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.plan-head-title {
-  margin: 0;
-  min-width: 0;
-}
-/* Once a trip summary is shown, the summary itself labels the planner. */
-#sidebar:has(.plan-trip-summary) .plan-head {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
 .plan-back {
   display: inline-flex;
   align-items: center;
@@ -3221,13 +3208,17 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   padding-left: 24px;
 }
 .plan-field + .plan-field {
-  border-top: 1px solid var(--grey);
+  background: linear-gradient(var(--grey), var(--grey)) 28px top / calc(100% - 28px) 1px no-repeat;
 }
 .plan-field .search {
   border-color: transparent;
   background: transparent;
   padding-inline: 6px;
   min-height: 40px;
+}
+.plan-field .search::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 /* The route rail: a ring at the origin, dots down, a pin at the destination. */
 .plan-field::before {
@@ -3643,14 +3634,22 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 }
 .plan-at .select {
   min-width: 0;
-  padding-inline: 5px;
+  padding-inline: 8px;
   border-color: transparent;
   background-color: var(--field-tint);
   font-size: 13px;
 }
-.plan-preset {
+.plan-at .select:hover {
+  border-color: var(--accent);
+}
+.plan-at .plan-preset {
+  padding-right: 24px;
   text-align: left;
   cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b6b6b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6 -6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 14px 14px;
 }
 .plan-date,
 .plan-at .plan-preset:first-child {
@@ -3678,7 +3677,8 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 .plan-disclosures {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  align-items: flex-start;
+  gap: 6px;
 }
 .plan-disclosures > details {
   min-width: 0;
@@ -3690,7 +3690,7 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 .plan-disclosures > details > summary {
   display: flex;
   align-items: center;
-  min-height: 32px;
+  min-height: 28px;
   color: var(--ink);
   font-size: 12px;
   list-style: none;
@@ -3702,13 +3702,14 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 }
 .plan-disclosure-summary {
   display: inline-flex;
+  align-items: center;
   gap: 4px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .plan-chip,
 .plan-bike-disclosure > summary {
-  padding: 3px 6px;
+  padding: 3px 8px;
   border: 1px solid transparent;
   border-radius: 999px;
   background: var(--field-tint);
@@ -3723,12 +3724,17 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   min-height: 28px;
 }
 .plan-bahncard {
+  appearance: none;
   align-self: flex-start;
   max-width: 100%;
-  margin-block: 2px;
+  padding: 3px 24px 3px 8px;
   color: var(--ink);
   font: inherit;
   font-size: 12px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b6b6b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6 -6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 14px 14px;
   cursor: pointer;
 }
 .plan-bahncard:hover {
@@ -3768,10 +3774,8 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   color: var(--muted);
   transition: transform 0.15s ease;
 }
-.plan-bike-disclosure .plan-disclosure-chevron {
-  display: none;
-}
-.plan-options[open] > summary .plan-disclosure-chevron {
+.plan-options[open] > summary .plan-disclosure-chevron,
+.plan-bike-disclosure[open] > summary .plan-disclosure-chevron {
   transform: rotate(180deg);
 }
 .plan-disclosures > details[open] > summary .plan-chip,
@@ -3873,19 +3877,32 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 .plan-submit {
   margin-left: auto;
   min-height: 32px;
-  padding: 5px 14px;
+  padding: 5px 12px;
   font: inherit;
   font-size: 13px;
   font-weight: 500;
-  color: #fff;
-  background: var(--accent);
-  border: 0;
+  color: var(--accent);
+  background: var(--panel);
+  border: 1px solid var(--grey);
   border-radius: 4px;
   cursor: pointer;
+}
+.plan-submit:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--field-tint);
+}
+.plan-submit.is-dirty:not(:disabled) {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.plan-submit.is-dirty:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, #000);
 }
 
 .plan-submit:disabled {
   background: var(--grey);
+  border-color: var(--grey);
   color: color-mix(in srgb, var(--muted) 75%, var(--ink));
   cursor: default;
 }
@@ -3978,7 +3995,7 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 }
 .plan-travel-modes {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 3.75rem), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
   border: 1px solid var(--grey);
@@ -3986,50 +4003,59 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   background: var(--ground);
 }
 .plan-travel-mode {
-  display: grid;
-  grid-template-rows: auto auto;
-  align-content: center;
-  justify-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   gap: 2px;
   min-width: 0;
-  min-height: var(--target-touch);
-  padding: 3px;
+  min-height: 40px;
+  padding: 5px 4px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: none;
   color: var(--ink);
   font: inherit;
-  line-height: 1.2;
+  line-height: 1.15;
   cursor: pointer;
+}
+.plan-travel-mode > svg {
+  flex: none;
+}
+/* Once any mode has a duration, top-align them all so the icons stay level. */
+.plan-travel-modes:has(.plan-travel-duration:not([hidden])) .plan-travel-mode {
+  justify-content: flex-start;
 }
 .plan-travel-mode[aria-pressed='true'] {
   border-color: var(--accent);
   background: var(--panel);
   color: var(--accent);
+  box-shadow: 0 1px 2px #18232814;
 }
-.plan-travel-mode:hover {
-  background: var(--panel);
+.plan-travel-mode:hover:not([aria-pressed='true']) {
+  background: color-mix(in srgb, var(--panel) 75%, transparent);
 }
 .plan-travel-mode:focus-visible {
   outline: var(--focus-ring);
   outline-offset: -2px;
 }
-.plan-travel-label {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 2px 4px;
-  font-size: var(--text-control);
-  font-weight: 600;
-}
 .plan-travel-duration {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
-  font-size: var(--text-support);
+  font-size: var(--text-badge);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.plan-travel-modes:has(.plan-travel-duration:not([hidden])) .plan-travel-mode {
-  grid-template-rows: auto 1em;
+.plan-travel-mode[aria-pressed='true'] .plan-travel-duration {
+  color: var(--accent);
+}
+@media (pointer: coarse) {
+  .plan-travel-mode {
+    min-height: var(--target-touch);
+  }
 }
 .plan-street-routes,
 .plan-transit-routes {
@@ -4214,7 +4240,15 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 8px;
+  gap: 2px 6px;
+}
+.itin-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  white-space: nowrap;
+  flex: none;
 }
 .itin-direct {
   min-height: var(--target-touch);
@@ -4228,6 +4262,10 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 }
 .itin-direct .itin-head > svg:first-child {
   color: var(--muted);
+}
+/* The grid places duration and chevron itself, so unwrap their group. */
+.itin-direct .itin-end {
+  display: contents;
 }
 .itin-direct .itin-chevron {
   grid-area: 1 / 4;
@@ -4246,6 +4284,16 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   font-size: var(--text-support);
   font-weight: 400;
 }
+.itin-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex-basis: 100%;
+}
+.itin-top > .itin-on-map {
+  margin-left: auto;
+}
 .itin-on-map {
   color: var(--accent);
   font-size: var(--text-support);
@@ -4253,13 +4301,11 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   white-space: nowrap;
 }
 .itin-day {
-  flex-basis: 100%;
   font-size: 12px;
   font-weight: 600;
 }
 .itin-chevron {
-  align-self: center;
-  margin-left: -4px;
+  flex: none;
   color: var(--muted);
 }
 .itin-wrap.selected .itin-chevron {
@@ -4269,7 +4315,6 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   transform: rotate(180deg);
 }
 .itin-dur {
-  margin-left: auto;
   font-size: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -6368,24 +6413,31 @@ body:not(.chrome-hidden) #map:not(.map-turned) .maplibregl-ctrl-compass {
     display: none;
   }
   #sidebar .workspace-body {
-    padding: 8px;
+    padding: 10px;
   }
   #sidebar .brand {
-    padding: 8px 8px 0;
+    display: flex;
+    justify-content: flex-start;
+    padding: 10px 10px 2px;
   }
   #sidebar .brand img {
-    width: 116px;
+    width: 120px;
     height: auto;
   }
-  #sidebar:has(.plan-trip-summary) .brand {
+  #sidebar:has(.plan-trip-summary, .plan-results:not(:empty)) .brand {
     display: none;
   }
-  #sidebar:has(.plan-trip-summary) .plan-root {
+  #sidebar .plan-root {
     gap: 0;
   }
-  #sidebar :is(.plan-trip-summary, .plan-results) {
+  #sidebar :is(.plan-form, .plan-trip-summary, .plan-results) {
     padding: 0;
     border: 0;
+  }
+  #sidebar .plan-form:has(~ .plan-results:not(:empty)) {
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--grey);
+    border-radius: 0;
   }
   #sidebar .plan-trip-summary {
     padding: 0 2px 8px;

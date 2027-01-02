@@ -1365,13 +1365,13 @@ function buildSidebar() {
   planRoot = el('div', 'plan-root');
   planRoot.id = 'panel-plan';
 
-  const planHead = el('div', 'plan-head');
+  const planHead = el('div', 'sr-only');
   planBackButton = el('button', 'plan-back', s.planBack);
   planBackButton.type = 'button';
   planBackButton.prepend(icon('chevron-left', 18));
   planBackButton.onclick = leavePlan;
   searchBox.after(planBackButton, buildLegend(searchBox));
-  planHead.append(el('h2', 'plan-head-title', s.sheetPlan));
+  planHead.append(el('h2', '', s.sheetPlan));
 
   const planContent = el('div', 'plan-content');
   planRoot.append(planHead, planContent);
