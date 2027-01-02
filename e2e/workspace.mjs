@@ -1232,28 +1232,39 @@ async function run(page) {
       await settle(page, n0);
 
       // A query with floating results, then select a line and press Back.
-      await page.click('.legend-lines > summary');
-      const query = await page.evaluate(
-        () =>
-          document.querySelector('.legend-lines .line-list .line-row .line-name')?.textContent ??
-          '',
-      );
-      await page.locator('.map-search .search').first().fill(query.slice(0, 4));
-      await page.locator('#search-results .line-row').first().waitFor({ timeout: 10000 });
+      await page.locator('.map-search .search').first().fill('RE 1');
+      const lineResult = page.locator('#search-results .line-matches .line-row').first();
 
       const modesBefore = await modeState(page);
       const before = await page.evaluate(() => ({
         query: document.querySelector('.map-search .search').value,
       }));
 
-      await page.locator('#search-results .line-matches .line-row').first().click();
+      await lineResult.click({ timeout: 10000 });
       await page.waitForTimeout(250);
       check(await shown(page, '#detail'), 'the line opens the inspector');
       check(!(await shown(page, '#search-results')), 'picking a result closes the search dropdown');
 
+      const anchor = await page.evaluate(() => {
+        const map = window.__map;
+        const { left, top } = map.getContainer().getBoundingClientRect();
+        const center = map.getCenter();
+        const { x, y } = map.project(center);
+        return { coordinates: center.toArray(), x: left + x, y: top + y, zoom: map.getZoom() };
+      });
+
       await page.click('#detail .inspector-back');
       await page.waitForTimeout(300);
       await settle(page, -1);
+
+      const camera = await page.evaluate(({ coordinates }) => {
+        const map = window.__map;
+        const { left, top } = map.getContainer().getBoundingClientRect();
+        const { x, y } = map.project(coordinates);
+        return { x: left + x, y: top + y, zoom: map.getZoom() };
+      }, anchor);
+      check(Math.hypot(camera.x - anchor.x, camera.y - anchor.y) <= 1, 'the map stays in place');
+      eq(camera.zoom, anchor.zoom, 'the map zoom is still the same');
 
       const modesAfter = await modeState(page);
       const after = await page.evaluate(() => ({

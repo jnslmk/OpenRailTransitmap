@@ -884,14 +884,7 @@ async function main() {
     const line = state.selected ? (byId.get(state.selected) ?? null) : null;
     if (line) refreshCoverage();
     renderLinePanel(line, {
-      onClose: () => {
-        const previous = returnStation;
-        returnStation = null;
-        if (previous) {
-          openStation(previous.station);
-          restoreStationServicePosition(previous.services);
-        } else select(null);
-      },
+      onClose: closeLine,
       stationName,
       onEvidence: (evidence) => {
         state.evidence = evidence;
@@ -1676,6 +1669,25 @@ async function main() {
     if (id) revealSheet();
     else restoreSheet();
     persist();
+  }
+
+  function closeLine() {
+    map.stop();
+    const previous = returnStation;
+    if (previous) {
+      openStation(previous.station, { centerMap: false });
+      restoreStationServicePosition(previous.services);
+      return;
+    }
+
+    const container = map.getContainer();
+    const before = container.getBoundingClientRect();
+    select(null);
+    const after = container.getBoundingClientRect();
+    // Keep the old map midpoint at the same screen position as the panel closes.
+    const dx = after.left + after.width / 2 - (before.left + before.width / 2);
+    const dy = after.top + after.height / 2 - (before.top + before.height / 2);
+    if (dx || dy) map.resize().panBy([dx, dy], { duration: 0 });
   }
 
   const persist = () => writeState(state);
@@ -3395,11 +3407,11 @@ async function main() {
   }
 
   /**
-   * Open a station in the inspector: fly to it, then fill the same column a
+   * Open a station in the inspector and fill the same column a
    * line or a closure would use. `revealSheet` brings a map-only phone back to
    * the peek, so the panel it just built is one tap from being read.
    */
-  function openStation(station: StationRecord) {
+  function openStation(station: StationRecord, { centerMap = true } = {}) {
     stationRequest++;
     refreshCoverage();
     hideHoverTip();
@@ -3420,13 +3432,15 @@ async function main() {
     shownClosure = null;
     shownStation = station;
     if (hadSelection) applySelection();
-    map.flyTo({
-      center: station.at,
-      zoom: Math.max(map.getZoom(), 12),
-      // An explicit `duration: undefined` would overwrite flyTo's default and
-      // turn the zoom into NaN, so the key is only present when it is wanted.
-      ...(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? { duration: 0 } : {}),
-    });
+    if (centerMap) {
+      map.flyTo({
+        center: station.at,
+        zoom: Math.max(map.getZoom(), 12),
+        // An explicit `duration: undefined` would overwrite flyTo's default and
+        // turn the zoom into NaN, so the key is only present when it is wanted.
+        ...(window.matchMedia('(prefers-reduced-motion: reduce)').matches ? { duration: 0 } : {}),
+      });
+    }
     renderStationPanel(station, {
       onClose: closeStation,
       onDirections: (dir, st) => planFrom(st, dir),
