@@ -425,6 +425,52 @@ const routeResponse = (line: string) => ({
   nextPageCursor: 'later',
 });
 
+test('boarding fields keep missing and nominal values apart', async (t) => {
+  const q = routeQuery('Boarding');
+  q.from.lon = 9.737;
+  const rawLeg = (extra: Record<string, unknown>) => ({
+    mode: 'REGIONAL_RAIL',
+    routeShortName: 'RE1',
+    from: { departure: '2026-10-03T09:00:00Z' },
+    to: { arrival: '2026-10-03T10:00:00Z' },
+    ...extra,
+  });
+  t.mock.method(globalThis, 'fetch', () =>
+    Promise.resolve(
+      Response.json({
+        itineraries: [
+          {
+            startTime: '2026-10-03T09:00:00Z',
+            endTime: '2026-10-03T10:00:00Z',
+            legs: [
+              rawLeg({
+                bikesAllowed: true,
+                wheelchairAccessible: 'ACCESSIBLE',
+                reservation: 'NONE',
+              }),
+              rawLeg({
+                bikesAllowed: false,
+                wheelchairAccessible: 'NOT_ACCESSIBLE',
+                reservation: 'COMPULSORY',
+              }),
+              rawLeg({}),
+            ],
+          },
+        ],
+      }),
+    ),
+  );
+  const legs = (await plan(q, new AbortController().signal, true)).itineraries[0].legs;
+  assert.deepEqual(
+    legs.map((leg) => [leg.bikesAllowed, leg.wheelchairAccessible, leg.reservation]),
+    [
+      [true, true, 'not_required'],
+      [null, null, 'may_be_required'],
+      [null, null, null],
+    ],
+  );
+});
+
 test('route cache expires exactly two minutes after the response body completes', async (t) => {
   // Distinct coordinates keep these public-interface tests independent of the cache.
   const q = routeQuery('TTL');

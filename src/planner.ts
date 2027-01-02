@@ -59,6 +59,7 @@ import { berlinDate, berlinInstant, formatClock, noticeInstant } from './timetab
 
 import { noteTexts, t } from './strings.ts';
 import { icon } from './icons.ts';
+import { boardingDetails, isGermanStop, type BoardingDetails } from './boarding.ts';
 import {
   BIKE_MODES,
   bookingLink,
@@ -2261,6 +2262,80 @@ function stopsOnTheWay(leg: Leg, key: string): HTMLElement {
 
 const lineName = (leg: Leg) => leg.line || leg.mode;
 
+/**
+ * Boarding facts for a rail leg: availability, conditions, equipment and the
+ * operator/DB handoff, kept apart from each other and from the general notes.
+ */
+function boardingDetail(leg: Leg, details: BoardingDetails): HTMLElement {
+  const s = t();
+  const section = el('section', 'leg-boarding');
+  section.setAttribute('aria-label', s.planBoarding);
+  const list = el('dl', 'leg-boarding-list');
+  const addRow = (label: string, value: string | HTMLElement, valueClass = '') => {
+    const row = el('div', 'leg-boarding-row');
+    const dd = el('dd', valueClass);
+    if (typeof value === 'string') dd.textContent = value;
+    else dd.append(value);
+    row.append(el('dt', '', label), dd);
+    list.appendChild(row);
+  };
+  const chip = (text: string, kind: string) => el('span', `leg-boarding-status is-${kind}`, text);
+
+  const bikes = details.bikes.conflict
+    ? chip(s.planBikesConflict, 'warn')
+    : details.bikes.status === 'yes'
+      ? chip(s.planBikesCarried, 'yes')
+      : details.bikes.status === 'no'
+        ? chip(s.planBikesNotCarried, 'no')
+        : chip(s.planBikesUnknown, 'unknown');
+  addRow(s.planBoardingBikes, bikes);
+
+  const wheelchair =
+    details.wheelchair.status === 'yes'
+      ? chip(s.planWheelchairAccessible, 'yes')
+      : chip(s.planWheelchairUnknown, 'unknown');
+  addRow(s.planBoardingWheelchair, wheelchair);
+
+  const reservation =
+    details.reservation === 'not_required'
+      ? s.planReservationNotRequired
+      : details.reservation === 'may_be_required'
+        ? s.planReservation
+        : s.planReservationUnknown;
+  addRow(s.planBoardingConditions, [reservation, ...noteTexts(details.conditions)].join(', '));
+
+  const equipment = noteTexts(details.equipment);
+  addRow(
+    s.planBoardingEquipment,
+    equipment.length ? equipment.join(', ') : s.planBoardingNotPublished,
+    equipment.length ? '' : 'is-missing',
+  );
+  section.appendChild(list);
+
+  const handoff = el('div', 'leg-boarding-handoff');
+  const link = (url: string, label: string) => {
+    const a = document.createElement('a');
+    a.className = 'leg-boarding-link';
+    a.href = url;
+    a.rel = 'noopener noreferrer';
+    a.target = '_blank';
+    a.textContent = label;
+    return a;
+  };
+  if (leg.url) {
+    handoff.appendChild(link(leg.url, leg.operator || leg.url));
+  } else if (isGermanStop(leg.from) && isGermanStop(leg.to)) {
+    const departure = leg.from.actual ?? leg.from.scheduled;
+    const search = departure ? dbBookingSearch(leg.from, leg.to, departure) : null;
+    if (leg.operator) handoff.appendChild(el('span', 'leg-boarding-operator', leg.operator));
+    if (search) handoff.appendChild(link(search.url, s.planBoardingCheck));
+  } else if (leg.operator) {
+    handoff.appendChild(el('span', 'leg-boarding-operator', leg.operator));
+  }
+  if (handoff.childElementCount) section.appendChild(handoff);
+  return section;
+}
+
 function legDetail(
   { leg, index, number, colour, textColour }: JourneyLeg,
   /** Whether to say where it arrives. The last leg leaves that to the journey's end. */
@@ -2328,6 +2403,7 @@ function legDetail(
   // The facts a rider with a bike actually needs, and the one the API
   // cannot give honestly is said as not-given rather than as no.
   if (leg.transit) {
+    const boarding = boardingDetails(leg);
     const facts = el('div', 'leg-facts');
     facts.appendChild(
       leg.intermediateStops.length
@@ -2341,10 +2417,14 @@ function legDetail(
     const flags = el('div', 'leg-flags');
     if (leg.cancelled) flags.appendChild(el('span', 'flag flag-bad', s.planCancelled));
     else if (pending) flags.appendChild(el('span', 'flag', s.departureUnconfirmed));
-    if (leg.bikesAllowed === true)
-      flags.appendChild(el('span', 'flag flag-yes', s.planBikesCarried));
-    else if (host.state.bikeMinutes > 0) flags.appendChild(el('span', 'flag', s.planBikesUnknown));
-    if (leg.reservationRequired) flags.appendChild(el('span', 'flag', s.planReservation));
+    if (!boarding) {
+      if (leg.bikesAllowed === true)
+        flags.appendChild(el('span', 'flag flag-yes', s.planBikesCarried));
+      else if (host.state.bikeMinutes > 0)
+        flags.appendChild(el('span', 'flag', s.planBikesUnknown));
+      if (leg.reservation === 'may_be_required')
+        flags.appendChild(el('span', 'flag', s.planReservation));
+    }
     if (rel?.scored && rel.onTime !== null) {
       const pct = Math.round(rel.onTime * 100);
       const pill = el('span', 'flag flag-reliability');
@@ -2357,26 +2437,29 @@ function legDetail(
       if (stationHint) pill.title = stationHint;
       flags.appendChild(pill);
     }
-    if (leg.url) {
-      const a = document.createElement('a');
-      a.className = 'flag flag-link';
-      a.href = leg.url;
-      a.rel = 'noopener';
-      a.target = '_blank';
-      a.textContent = leg.operator || leg.url;
-      flags.appendChild(a);
-    } else if (leg.operator) {
-      flags.appendChild(el('span', 'flag flag-quiet', leg.operator));
+    if (!boarding) {
+      if (leg.url) {
+        const a = document.createElement('a');
+        a.className = 'flag flag-link';
+        a.href = leg.url;
+        a.rel = 'noopener';
+        a.target = '_blank';
+        a.textContent = leg.operator || leg.url;
+        flags.appendChild(a);
+      } else if (leg.operator) {
+        flags.appendChild(el('span', 'flag flag-quiet', leg.operator));
+      }
     }
     if (flags.childElementCount) facts.appendChild(flags);
     body.appendChild(facts);
+    if (boarding) body.appendChild(boardingDetail(leg, boarding));
     const trip = el('button', 'button plan-view-trip', s.planViewTripStops);
     trip.type = 'button';
     trip.dataset.keep = `trip-open:${index}`;
     trip.onclick = () => openTripStops(index, trip.dataset.keep!);
     body.appendChild(trip);
-    const notes = noteTexts(leg.notes);
-    if (notes.length) body.appendChild(el('div', 'leg-note', notes.join(' · ')));
+    const notes = noteTexts(boarding ? boarding.otherNotes : leg.notes);
+    if (notes.length) body.appendChild(el('div', 'leg-note', notes.join(', ')));
     for (const d of onLeg(leg)) body.append(disruptionFold(leg, d, `${stopsKey}:${d.id}`));
   }
 
@@ -3901,6 +3984,8 @@ function buildTripStops(itinerary: Itinerary, view: TripView): HTMLElement {
     panel.append(tabs);
   }
   if (leg.cancelled) panel.append(el('p', 'flag flag-bad', s.planCancelled));
+  const boarding = boardingDetails(leg);
+  if (boarding) panel.append(boardingDetail(leg, boarding));
   const stops = view.stops.get(view.index);
   if (!stops) {
     const note = el(

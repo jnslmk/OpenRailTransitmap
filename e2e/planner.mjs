@@ -1831,6 +1831,155 @@ async function liveJourney(browser) {
     },
   );
 
+  const boardingIris = (raw) => {
+    const url = decodeURIComponent(raw);
+    const [, kind, key, hour] = /timetable\/(\w+)\/([^/]+)(?:\/\d+\/(\d+))?/.exec(url) ?? [];
+    if (kind === 'station') {
+      const stations = {
+        'Braunschweig Hbf': '8000049',
+        'Hannover Hbf': '8000152',
+      };
+      const [name, eva] =
+        Object.entries(stations).find(([entry, number]) => entry === key || number === key) ?? [];
+      return `<stations>${name ? `<station name="${name}" eva="${eva}"/>` : ''}</stations>`;
+    }
+    if (key === '8000049') {
+      if (kind === 'fchg')
+        return `<timetable><s id="re60-2611181817-1" eva="8000049"><dp pt="2611181817" pp="5" l="RE60" ppth="Peine|Hannover Hbf|Rheine"><m id="q91" t="q" c="91" ts="2611181700"/><m id="q96" t="q" c="96" ts="2611181700"/><m id="q79" t="q" c="79" ts="2611181700"/><m id="q83" t="q" c="83" ts="2611181700"/></dp></s></timetable>`;
+      if (hour !== '18') return '<timetable/>';
+      return '<timetable><s id="re60-2611181817-1"><tl c="RE" o="WFB" n="95784"/><dp pt="2611181817" pp="5" l="RE60" ppth="Peine|Hannover Hbf|Rheine"/></s></timetable>';
+    }
+    if (key === '8000152') {
+      if (kind === 'fchg') return '<timetable/>';
+      if (hour !== '19') return '<timetable/>';
+      return '<timetable><s id="re60-2611181817-2"><tl c="RE" o="WFB" n="95784"/><ar pt="2611181902" pp="9" l="RE60" ppth="Braunschweig Hbf|Peine"/></s></timetable>';
+    }
+    return '<timetable/>';
+  };
+
+  await journeyCase(
+    'live boarding: availability, conditions and equipment stay separate',
+    '17:40',
+    plan(),
+    async ({ page, text }) => {
+      await page.locator(`${LEG(3)} .leg-boarding-status.is-warn`).waitFor({ timeout: 10000 });
+      const re60 = await text(`${LEG(3)} .leg-boarding`);
+      check(
+        /Bikes Unknown \(sources disagree\)/.test(re60),
+        'conflicting bike data is unknown',
+        re60,
+      );
+      check(/Wheelchair Wheelchair accessible/.test(re60), 'explicit access is shown', re60);
+      check(
+        /Conditions Reservation may be required, No bicycles carried, Boarding not guaranteed/.test(
+          re60,
+        ),
+        'reservation and conditions are named separately',
+        re60,
+      );
+      check(
+        /Equipment No multi-purpose area, No boarding aid on the train/.test(re60),
+        'equipment is named as equipment',
+        re60,
+      );
+      check(!/\u00b7/.test(re60), 'boarding copy uses no middle-dot separators', re60);
+      check(!/Booking required/.test(re60), 'missing certainty never becomes a booking demand');
+      eq(
+        await page.locator(`${LEG(3)} .leg-note`).count(),
+        0,
+        'boarding notes are not repeated as a general note',
+      );
+      const handoff = page.locator(`${LEG(3)} .leg-boarding-link`, { hasText: 'Check on bahn.de' });
+      check((await handoff.count()) === 1, 'a handoff is offered');
+      check(
+        /bahn\.de/.test((await handoff.getAttribute('href')) ?? ''),
+        'the handoff goes to bahn.de',
+      );
+      check(
+        /WestfalenBahn/.test(await text(`${LEG(3)} .leg-boarding-handoff`)),
+        'the operator is named beside it',
+      );
+      const flags = await text(`${LEG(3)} .leg-flags`);
+      check(
+        !/Bikes carried|Reservation/.test(flags),
+        'rail flags do not duplicate boarding details',
+        flags,
+      );
+
+      const re1 = await text(`${LEG(5)} .leg-boarding`);
+      check(/Bikes Bikes carried/.test(re1), 'a stated bike policy is shown', re1);
+      check(
+        /Wheelchair Wheelchair access not published/.test(re1),
+        'NOT_ACCESSIBLE is not rendered as a refusal',
+        re1,
+      );
+      check(
+        /Conditions Reservation not required/.test(re1),
+        'NONE is rendered as not required',
+        re1,
+      );
+      check(/Equipment Not published/.test(re1), 'missing equipment is said as unpublished', re1);
+      eq(
+        await page.locator(`${LEG(1)} .leg-boarding`).count(),
+        0,
+        'the bus leg has no rail boarding section',
+      );
+
+      await page.locator(`${LEG(3)} .plan-view-trip`).click();
+      await page.locator('.plan-trip-stops').waitFor();
+      await page
+        .locator('.plan-trip-stops .leg-boarding-status.is-warn')
+        .waitFor({ timeout: 10000 });
+      const trip = await text('.plan-trip-stops .leg-boarding');
+      eq(
+        await page.locator('.plan-trip-stops .leg-boarding').count(),
+        1,
+        'the trip view keeps the section',
+      );
+      check(
+        /No boarding aid on the train/.test(trip),
+        'the trip view carries the same facts',
+        trip,
+      );
+    },
+    { db: true, iris: boardingIris },
+  );
+
+  await journeyCase(
+    'live boarding: unpublished fields stay unknown rather than becoming refusals',
+    '17:40',
+    plan({
+      re60: { bikesAllowed: undefined, wheelchairAccessible: undefined, reservation: undefined },
+      re1: { bikesAllowed: undefined, wheelchairAccessible: undefined, reservation: undefined },
+    }),
+    async ({ text }) => {
+      const boarding = await text(`${LEG(3)} .leg-boarding`);
+      check(
+        /Bikes Bike carriage not published/.test(boarding),
+        'missing bikes are unknown',
+        boarding,
+      );
+      check(
+        /Wheelchair Wheelchair access not published/.test(boarding),
+        'missing wheelchair data is unknown',
+        boarding,
+      );
+      check(
+        /Conditions Reservation status not published/.test(boarding),
+        'missing reservation data is unknown',
+        boarding,
+      );
+      check(/Equipment Not published/.test(boarding), 'missing equipment is explained', boarding);
+      check(
+        !/Bikes not carried|Booking required|Reservation may be required|Wheelchair not accessible/.test(
+          boarding,
+        ),
+        'absence never becomes a negative or a demand',
+        boarding,
+      );
+    },
+  );
+
   await journeyCase(
     'live B: late, on time, and stops on the way by keyboard',
     '17:50',
@@ -3184,14 +3333,20 @@ async function run(page) {
   await testCase('a leg says what it cannot promise about bikes', async () => {
     if (!(await page.locator('.leg-list').count())) await page.locator('.itin').first().click();
     await page.waitForSelector('.leg-list .leg', { timeout: 10000 });
-    const flags = await page.$$eval('.leg-flags', (n) => n.map((x) => x.textContent).join(' | '));
+    const boarding = await page.$$eval('.leg-boarding', (n) =>
+      n.map((x) => x.textContent).join(' | '),
+    );
     // `bikesAllowed: false` and "the feed did not say" are indistinguishable in
-    // the API, so the UI must never render the first as a refusal. See the note
-    // in src/routing.ts.
+    // the API, so the UI must never render the first as a refusal, and a
+    // conflicting IRIS restriction is shown as unknown. See src/boarding.ts.
     check(
-      /not published|Bikes carried/.test(flags),
+      /not published|Bikes carried|sources disagree|Bikes not carried/.test(boarding),
       'bike carriage is stated honestly',
-      flags.slice(0, 200),
+      boarding.slice(0, 300),
+    );
+    check(
+      !/Booking required/.test(await page.locator('.leg-list').innerText()),
+      'reservation is not overstated as a booking demand',
     );
   });
 

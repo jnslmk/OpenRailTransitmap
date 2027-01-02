@@ -12,7 +12,7 @@
  * encoded polyline, or that the mode vocabulary of the request does not match
  * the mode vocabulary of the response.
  *
- * ## Two things the API says that are not quite true
+ * ## Fields the API collapses
  *
  * **`bikesAllowed: false` means "the feed did not say".** MOTIS reports the
  * GTFS `bikes_allowed` value, and where the field is absent - which is most of
@@ -21,6 +21,17 @@
  * deliberately narrows the type to `true | null`: a promise where the feed makes
  * one, and silence otherwise. Rendering `false` as "no bikes" would be inventing
  * a refusal the operator never published.
+ *
+ * **`wheelchairAccessible: NOT_ACCESSIBLE` means "not stated".** MOTIS reports
+ * `ACCESSIBLE` only when both the boarding and alighting stops carry the
+ * wheelchair flag; otherwise it reports `NOT_ACCESSIBLE`, including when the
+ * feed has no flag at all. It is narrowed to `true | null` for the same reason.
+ *
+ * **`reservation: COMPULSORY` means "not stated as unnecessary".** MOTIS returns
+ * `NONE` only where both stops set `reservation_not_required`; everything else,
+ * including absent data, becomes `COMPULSORY`. The trip is kept as
+ * `not_required | may_be_required | null` so the UI can say "may be required"
+ * rather than turning missing data into a booking demand.
  *
  * **`routeShortName` is not a badge.** It comes back as `RE8 (14045)` - the line
  * and the trip number together - so the trailing number is stripped for display.
@@ -448,6 +459,8 @@ export interface LegPlace {
   cancelled?: boolean;
 }
 
+export type ReservationStatus = 'not_required' | 'may_be_required' | null;
+
 export interface Leg {
   /** The response's own mode string, e.g. `BIKE`, `WALK`, `REGIONAL_RAIL`. */
   mode: string;
@@ -481,8 +494,10 @@ export interface Leg {
    * neither can this.
    */
   bikesAllowed: true | null;
-  /** The service must be booked ahead - every coach, and rural Rufbus. */
-  reservationRequired: boolean;
+  /** `true` only when the feed explicitly marks both stops wheelchair accessible. */
+  wheelchairAccessible: true | null;
+  /** Motis's `NONE` / `COMPULSORY`, without reading absence as a requirement. */
+  reservation: ReservationStatus;
   /** Where it calls in between, for the "11 stops" fold; timed by departure. */
   intermediateStops: LegPlace[];
   /** The operator's page for this service, where the feed gives one. */
@@ -625,6 +640,7 @@ interface RawLeg {
   realTime?: boolean;
   cancelled?: boolean;
   bikesAllowed?: boolean;
+  wheelchairAccessible?: string;
   reservation?: string;
   intermediateStops?: RawLegPlace[];
   legGeometry?: RawGeometry;
@@ -731,9 +747,15 @@ function toLeg(raw: RawLeg): Leg {
     realTime: !!raw.realTime,
     // A service that skips the stop you board or leave at is no use to you either.
     cancelled: !!(raw.cancelled || raw.from?.cancelled || raw.to?.cancelled),
-    // Narrowed to `true | null` on purpose - see the module note.
+    // Narrowed on purpose - see the module note on what MOTIS collapses.
     bikesAllowed: raw.bikesAllowed === true ? true : null,
-    reservationRequired: raw.reservation === 'COMPULSORY',
+    wheelchairAccessible: raw.wheelchairAccessible === 'ACCESSIBLE' ? true : null,
+    reservation:
+      raw.reservation === 'NONE'
+        ? 'not_required'
+        : raw.reservation === 'COMPULSORY'
+          ? 'may_be_required'
+          : null,
     intermediateStops: (raw.intermediateStops ?? []).map(toStopOnTheWay),
     url: raw.routeUrl ?? '',
     path: geometry?.points ? decodePolyline(geometry.points, geometry.precision ?? 7) : [],
