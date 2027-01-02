@@ -1,5 +1,6 @@
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import { LD_COLLAPSE_END, MODES, MODE_SPECS } from '../shared/lnvg.ts';
+import { indexTaperBandEnds, joinTaperToBands } from './taper-joins.ts';
 import { drawTaper, mergeTaperPieces, type LngLat, type TaperPath } from './tapers.ts';
 import { zoomTapers, zoomGeometry, type ZoomGeometry } from './zoom-tapers.ts';
 
@@ -498,6 +499,12 @@ export function installRailTapers(
       }
     }
 
+    const bandEnds = await indexTaperBandEnds(
+      piecesByTaperId.size ? map.querySourceFeatures('rail', { sourceLayer: 'routes' }) : [],
+      new Set(Array.from(piecesByTaperId.values(), ({ p }) => p.line)),
+      stillWanted,
+    );
+    if (!bandEnds) return;
     const geometry: ZoomGeometry | undefined =
       preview.available() &&
       canBuffer(zoom) &&
@@ -548,13 +555,14 @@ export function installRailTapers(
         },
       };
       if (coords.length < 2) continue;
-      paths.push(path);
+      const joined = joinTaperToBands(path, bandEnds, tileGrid);
+      paths.push(joined);
       if (live && !geometry) continue;
-      for (const curve of drawTaper(path, zoom)) {
+      for (const curve of drawTaper(joined, zoom)) {
         features.push(curve);
         if (geometry && curve.properties?.frame !== 'expanded') {
           const line = curve.geometry.coordinates as LngLat[];
-          geometry.points.set(line, zoomGeometry(coords, line, zoom));
+          geometry.points.set(line, zoomGeometry(joined.coords, line, zoom));
         }
       }
     }

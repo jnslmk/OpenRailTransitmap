@@ -1,9 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUNDLE_PITCH_PX, spreadAt } from '../shared/lnvg.ts';
+import { BUNDLE_PITCH_PX, paintedSpreadAt, spreadAt } from '../shared/lnvg.ts';
+import { indexTaperBandEnds, joinTaperToBands } from './taper-joins.ts';
 import {
   buildSmoothTaperCurve,
   cosineEase,
+  drawTaper,
+  type LngLat,
+  type TaperPath,
   fromMercatorPx,
   mergeTaperPieces,
   taperOffsetAtZoom,
@@ -519,4 +523,43 @@ test('taper offsets follow the same whole-zoom interpolation as route bands', ()
   assert.equal(taperOffsetAtZoom(-3, 5, 15.75, 'expanded'), 5);
   const pitch = taperOffsetAtZoom(1, 1, 7.2, 'compact') * spreadAt(7.2);
   assert.ok(Math.abs(pitch - (0.8 * spreadAt(7) + 0.2 * spreadAt(8))) < 1e-10);
+});
+
+test('a simplified Hannover taper lands on its offset route bands at regional zoom', async () => {
+  const zoom = 8.6;
+  const start: LngLat = [9.739723, 52.377695];
+  const end: LngLat = [9.741783, 52.376647];
+  const routeA: LngLat = [9.73938, 52.378114];
+  const routeB: LngLat = [9.746933, 52.37497];
+  const path: TaperPath = {
+    coords: [start, end],
+    anchorA: [9.739890299724966, 52.37775034541786],
+    anchorB: [9.74178529274013, 52.37665399779517],
+    properties: { line: 'suburban|gvh|s51', mode: 'suburban', taperId: 3034 },
+    offsets: [-7.5, -14.5, -4, -7.5],
+  };
+  const bands = [
+    { coordinates: [start, routeA], offset: 7.5, compact: 4 },
+    { coordinates: [routeB, end], offset: 14.5, compact: 7.5 },
+  ];
+  const index = await indexTaperBandEnds(
+    bands.map(({ coordinates, offset, compact }) => ({
+      type: 'Feature',
+      geometry: { type: 'LineString', coordinates },
+      properties: { line: path.properties.line, offset, offsetC: compact },
+    })),
+    new Set([path.properties.line]),
+    () => true,
+  );
+  assert.ok(index);
+  const joined = joinTaperToBands(path, index, 1 / (4096 * 2 ** 8));
+  const curve = drawTaper(joined, zoom)[0].geometry.coordinates;
+  for (const [i, band] of bands.entries()) {
+    const [a, b] = band.coordinates.map((point) => toMercatorPx(point, zoom));
+    const [x, y] = i === 0 ? a : b;
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const shift = (band.compact * BUNDLE_PITCH_PX * paintedSpreadAt(zoom)) / Math.hypot(dx, dy);
+    const [cx, cy] = toMercatorPx((i === 0 ? curve[0] : curve.at(-1)) as LngLat, zoom);
+    assert.ok(Math.hypot(cx - (x - dy * shift), cy - (y + dx * shift)) < 1e-6);
+  }
 });
