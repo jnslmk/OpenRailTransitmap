@@ -397,6 +397,8 @@ export function buildSmoothTaperCurve(
   zoom: number,
   anchorA?: LngLat,
   anchorB?: LngLat,
+  startBand?: LngLat,
+  endBand?: LngLat,
 ): LngLat[] {
   if (coords.length < 2) return [];
   const pxPts = coords.map((c) => toMercatorPx(c, zoom));
@@ -435,12 +437,14 @@ export function buildSmoothTaperCurve(
   const startT = total > 0 ? startDistance / total : 0;
   const endT = total > 0 ? (startDistance + pieceLength) / total : 1;
 
-  // Raw unresampled endpoint tangents keep end normals strictly perpendicular
-  // to the upstream/downstream parent bands even on short-trim bridges.
-  const rawStartDx = pxPts[1][0] - pxPts[0][0];
-  const rawStartDy = pxPts[1][1] - pxPts[0][1];
-  const rawEndDx = pxPts[pxPts.length - 1][0] - pxPts[pxPts.length - 2][0];
-  const rawEndDy = pxPts[pxPts.length - 1][1] - pxPts[pxPts.length - 2][1];
+  // The bands and the connector are simplified separately in the tiles.
+  // At a known join, use the band's own tangent to match its painted offset.
+  const [sx, sy] = startBand ? toMercatorPx(startBand, zoom) : pxPts[1];
+  const [ex, ey] = endBand ? toMercatorPx(endBand, zoom) : pxPts[pxPts.length - 2];
+  const rawStartDx = startBand ? pxPts[0][0] - sx : sx - pxPts[0][0];
+  const rawStartDy = startBand ? pxPts[0][1] - sy : sy - pxPts[0][1];
+  const rawEndDx = endBand ? ex - last[0] : last[0] - ex;
+  const rawEndDy = endBand ? ey - last[1] : last[1] - ey;
 
   const chordDx = last[0] - pxPts[0][0];
   const chordDy = last[1] - pxPts[0][1];
@@ -511,7 +515,11 @@ export function buildSmoothTaperCurve(
     // travelling east (1, 0) -> right is south (0, +1) = (-dy, dx).
     let nx = len > 1e-9 ? -dy / len : (previousNormal?.[0] ?? 0);
     let ny = len > 1e-9 ? dx / len : (previousNormal?.[1] ?? 0);
-    if (previousNormal && nx * previousNormal[0] + ny * previousNormal[1] < -0.5) {
+    if (
+      previousNormal &&
+      !(endBand && i === sampled.length - 1) &&
+      nx * previousNormal[0] + ny * previousNormal[1] < -0.5
+    ) {
       [nx, ny] = previousNormal;
     }
     previousNormal = [nx, ny];
@@ -535,12 +543,15 @@ export type TaperPath = {
   coords: LngLat[];
   anchorA: LngLat | undefined;
   anchorB: LngLat | undefined;
+  /** Adjacent vertex on the route band, pointing away from the join. */
+  startBand?: LngLat;
+  endBand?: LngLat;
   properties: Record<string, unknown>;
   offsets: [number, number, number, number];
 };
 
 export function drawTaper(
-  { coords, anchorA, anchorB, properties, offsets }: TaperPath,
+  { coords, anchorA, anchorB, startBand, endBand, properties, offsets }: TaperPath,
   zoom: number,
 ): GeoJSON.Feature<GeoJSON.LineString>[] {
   const mode = properties.mode as Mode;
@@ -550,7 +561,16 @@ export function drawTaper(
     down: number,
     frame: 'compact' | 'expanded' | 'both',
   ): GeoJSON.Feature<GeoJSON.LineString>[] => {
-    const smooth = buildSmoothTaperCurve(coords, up, down, zoom, anchorA, anchorB);
+    const smooth = buildSmoothTaperCurve(
+      coords,
+      up,
+      down,
+      zoom,
+      anchorA,
+      anchorB,
+      startBand,
+      endBand,
+    );
     if (smooth.length < 2) return [];
     return [
       {

@@ -91,6 +91,7 @@ test('a pan hands off to the settled layers after tiles load and after a pinch e
     }),
     querySourceFeatures: (source: string, options: { sourceLayer: string }) => {
       assert.equal(source, 'rail');
+      if (options.sourceLayer === 'routes') return [];
       assert.equal(options.sourceLayer, 'tapers');
       reads++;
       return Array.from({ length: pathCount }, (_, index) => ({
@@ -176,6 +177,7 @@ test('a pan hands off to the settled layers after tiles load and after a pinch e
   pathCount = 40;
   tiles = ['berlin', 'charlottenburg'];
   events.emit('render');
+  await setImmediate();
   assert.equal(reads, 2);
   assert.equal(writes, 2, 'the dense native pass yielded before publishing');
   assert.equal(callbacks.length, 1);
