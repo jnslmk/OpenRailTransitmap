@@ -1566,6 +1566,7 @@ function buildFooter(): HTMLElement {
           <strong class="attrib-heading">${s.dataSources}</strong>
           <span class="db-live-attrib" hidden>${s.dbLiveAttribution}</span>
           <span class="routing-attrib" hidden>${s.planAttribution}</span>
+          <span class="bike-routing-attrib" hidden>${s.planBikeAttribution}</span>
           <div class="punct-attrib" hidden>
             ${s.punctualitySourceRows.map((row) => `<span>${row}</span>`).join('')}
           </div>
@@ -1604,6 +1605,8 @@ function buildFooter(): HTMLElement {
   logoAttribEl!.hidden = !logosUsed;
   routingAttribEl = footer.querySelector('.routing-attrib');
   routingAttribEl!.hidden = !routingUsed;
+  bikeRoutingAttribEl = footer.querySelector('.bike-routing-attrib');
+  bikeRoutingAttribEl!.hidden = !bikeRoutingUsed;
   return footer;
 }
 
@@ -1725,6 +1728,16 @@ export function setRoutingAttributionUsed() {
   if (routingUsed) return;
   routingUsed = true;
   if (routingAttribEl) routingAttribEl.hidden = false;
+}
+
+/** Include BRouter + ODbL attribution after the first BRouter bike itinerary. */
+let bikeRoutingAttribEl: HTMLElement | null = null;
+let bikeRoutingUsed = false;
+
+export function setBikeRoutingAttributionUsed() {
+  if (bikeRoutingUsed) return;
+  bikeRoutingUsed = true;
+  if (bikeRoutingAttribEl) bikeRoutingAttribEl.hidden = false;
 }
 
 /**

@@ -91,6 +91,7 @@ import {
   setClosureAttributionUsed,
   setCoachAttributionUsed,
   setBusAttributionUsed,
+  setBikeRoutingAttributionUsed,
   setRoutingAttributionUsed,
 } from './ui.ts';
 import {
@@ -399,6 +400,10 @@ async function main() {
   const transitousAttribution = document.createElement('span');
   transitousAttribution.hidden = true;
   transitousAttribution.innerHTML = '<a href="https://transitous.org/sources/">Transitous</a>';
+  const brouterAttribution = document.createElement('span');
+  brouterAttribution.hidden = true;
+  brouterAttribution.innerHTML =
+    '<a href="https://brouter.de" title="Bike routing by BRouter (MIT) using OpenStreetMap (ODbL)">BRouter</a>';
   let routingUsed = false;
   // VBN's licence asks for its name wherever its delays move a tram.
   const vbnAttribution = document.createElement('span');
@@ -484,6 +489,7 @@ async function main() {
   );
   const credits = attribution.querySelector('details')!;
   attribution.insertBefore(transitousAttribution, credits);
+  attribution.insertBefore(brouterAttribution, credits);
   attribution.insertBefore(vbnAttribution, credits);
   credits.classList.add('map-credits-more');
   document.addEventListener('keydown', (e) => {
@@ -503,12 +509,28 @@ async function main() {
 
   // Credits are earned once data is shown; adding one leaves the disclosure alone.
   const earned = new Set<
-    'live' | 'dbLive' | 'punctuality' | 'closures' | 'disruptions' | 'coach' | 'bus' | 'vbn'
+    | 'live'
+    | 'dbLive'
+    | 'punctuality'
+    | 'closures'
+    | 'disruptions'
+    | 'coach'
+    | 'bus'
+    | 'vbn'
+    | 'bikeRouting'
   >();
 
   function credit(
     source:
-      'live' | 'dbLive' | 'punctuality' | 'closures' | 'disruptions' | 'coach' | 'bus' | 'vbn',
+      | 'live'
+      | 'dbLive'
+      | 'punctuality'
+      | 'closures'
+      | 'disruptions'
+      | 'coach'
+      | 'bus'
+      | 'vbn'
+      | 'bikeRouting',
   ) {
     if (earned.has(source)) return;
     earned.add(source);
@@ -522,6 +544,7 @@ async function main() {
       coach: s.coachAttribution,
       bus: s.busAttribution,
       vbn: s.vbnAttribution,
+      bikeRouting: s.planBikeAttribution,
     };
     const row = document.createElement('p');
     row.innerHTML = credits[source];
@@ -3706,9 +3729,20 @@ async function main() {
     onHover: showHoverRoute,
     persist,
     onRoutingUsed: (itineraries) => {
-      routingUsed = true;
-      transitousAttribution.hidden = false;
-      setRoutingAttributionUsed();
+      const hasBRouter = itineraries.some((it) => it.legs.some((leg) => Boolean(leg.bikeSummary)));
+      const hasTransitous = itineraries.some((it) =>
+        it.legs.some((leg) => !leg.bikeSummary),
+      );
+      if (hasTransitous) {
+        routingUsed = true;
+        transitousAttribution.hidden = false;
+        setRoutingAttributionUsed();
+      }
+      if (hasBRouter) {
+        brouterAttribution.hidden = false;
+        credit('bikeRouting');
+        setBikeRoutingAttributionUsed();
+      }
       refreshCoverage();
       void scoreJourneys(itineraries);
     },

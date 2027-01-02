@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { normalizeBikeRouteOptions } from '../shared/bike-routing.ts';
+import { clearBikeRouteCache, setBikeApiUrlForTest } from './bike-routing.ts';
 import {
   bookingLink,
   geocode,
@@ -817,4 +819,128 @@ test('a feed that is gone takes its stop id out of the plan', async (t) => {
     new AbortController().signal,
   );
   assert.deepEqual(asked, ['ch-old_1', '47,8']);
+});
+
+test('standalone bike mode routes through BRouter without calling Transitous', async (t) => {
+  setBikeApiUrlForTest('https://bike-api.example');
+  clearBikeRouteCache();
+  const requestedUrls: string[] = [];
+  t.mock.method(globalThis, 'fetch', (input: string | URL) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    return Promise.resolve(
+      Response.json({
+        summary: {
+          engine: 'brouter',
+          profileVersion: '2026-01-v1',
+          options: normalizeBikeRouteOptions({ preset: 'gravel', avoidHills: 'avoid' }),
+          distanceM: 12400,
+          durationS: 2520,
+          ascentM: 145,
+          descentM: 130,
+          surface: { pavedPct: 40, compactedPct: 50, unpavedPct: 10, unknownPct: 0 },
+          bikeRoutePct: 72,
+          signalCount: 3,
+        },
+        geometry: [
+          [9.741, 52.3767],
+          [9.6982, 52.3912],
+        ],
+      }),
+    );
+  });
+
+  try {
+    const res = await plan(
+      {
+        from: placeFromLonLat(9.741, 52.3767, 'Hannover Hbf'),
+        to: placeFromLonLat(9.6982, 52.3912, 'Herrenhäuser Gärten'),
+        time: new Date('2026-11-18T10:00:00Z'),
+        arriveBy: false,
+        modes: new Set(['REGIONAL_RAIL']),
+        bike: NO_BIKE,
+        travelMode: 'bike',
+        bikeRoute: normalizeBikeRouteOptions({ preset: 'gravel', avoidHills: 'avoid' }),
+      },
+      new AbortController().signal,
+      true,
+    );
+    assert.equal(requestedUrls.length, 1);
+    assert.ok(requestedUrls[0].startsWith('https://bike-api.example/bike-route?'));
+    assert.equal(res.itineraries.length, 1);
+    assert.equal(res.itineraries[0].direct, true);
+    assert.equal(res.itineraries[0].legs[0].bikeSummary?.ascentM, 145);
+    assert.match(journeyIdentity(res.itineraries[0]), /"brouter","gravel:gravel:prefer:normal:avoid"/);
+  } finally {
+    setBikeApiUrlForTest(undefined);
+    clearBikeRouteCache();
+  }
+});
+
+test('compare mode calls Transitous with directModes=WALK in parallel with BRouter and keeps transit on bike error', async (t) => {
+  setBikeApiUrlForTest('https://bike-api.example');
+  clearBikeRouteCache();
+  const seenUrls: string[] = [];
+  const start = '2026-11-18T10:00:00Z';
+  const end = '2026-11-18T10:25:00Z';
+  const from = placeFromLonLat(9.741, 52.3767, 'Hannover Hbf');
+  const to = placeFromLonLat(9.6982, 52.3912, 'Herrenhäuser Gärten');
+
+  t.mock.method(globalThis, 'fetch', (input: string | URL) => {
+    const url = String(input);
+    seenUrls.push(url);
+    if (url.startsWith('https://bike-api.example/bike-route')) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ reason: 'too-far', maxDistanceKm: 150, error: 'too far' }), {
+          status: 422,
+        }),
+      );
+    }
+    return Promise.resolve(
+      Response.json({
+        itineraries: [
+          {
+            startTime: start,
+            endTime: end,
+            duration: 1500,
+            legs: [{ mode: 'REGIONAL_RAIL', duration: 1500, from, to }],
+          },
+        ],
+        direct: [
+          {
+            startTime: start,
+            endTime: end,
+            duration: 3000,
+            legs: [{ mode: 'WALK', duration: 3000, from, to }],
+          },
+        ],
+      }),
+    );
+  });
+
+  try {
+    const res = await plan(
+      {
+        from,
+        to,
+        time: new Date(start),
+        arriveBy: false,
+        modes: new Set(['REGIONAL_RAIL']),
+        bike: NO_BIKE,
+        travelMode: 'compare',
+        bikeRoute: normalizeBikeRouteOptions({ preset: 'road' }),
+      },
+      new AbortController().signal,
+      true,
+    );
+    const transitUrl = seenUrls.find((u) => u.includes('api.transitous.org'));
+    assert.ok(transitUrl, 'expected Transitous call in compare mode');
+    assert.equal(new URL(transitUrl).searchParams.get('directModes'), 'WALK');
+    assert.equal(res.itineraries.length, 2);
+    assert.ok(res.bikeError instanceof LiveDataError);
+    assert.equal(res.bikeError.reason, 'too-far');
+  } finally {
+    setBikeApiUrlForTest(undefined);
+    clearBikeRouteCache();
+  }
 });

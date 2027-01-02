@@ -35,6 +35,18 @@
  * Debouncing the geocoder is the UI's job, because only the UI knows what a keystroke is.
  */
 
+import {
+  DEFAULT_BIKE_ROUTE_OPTIONS,
+  bikeRouteFingerprint,
+  normalizeBikeRouteOptions,
+  type BikeRouteOptions,
+  type BikeRouteSummary,
+} from '../shared/bike-routing.ts';
+import {
+  bikeResponseToItinerary,
+  fetchBikeRoute,
+  isBikeRoutingEnabled,
+} from './bike-routing.ts';
 import type { DelayEstimate } from './delay-estimate.ts';
 import { deadStops, request, trainNumber, LiveDataError } from './live.ts';
 import { normaliseColour } from '../shared/lnvg.ts';
@@ -393,6 +405,10 @@ export interface PlanQuery {
   arriveBy: boolean;
   modes: Set<TransitMode>;
   bike: BikeProfile;
+  /** Active travel view; drives whether standalone cycling routes through BRouter. */
+  travelMode?: TravelMode;
+  /** Whole-trip cycling preferences for BRouter (`bike` and `compare` modes). */
+  bikeRoute?: BikeRouteOptions;
   /** From a previous result, for Earlier / Later. */
   pageCursor?: string;
   /**
@@ -477,6 +493,8 @@ export interface Leg {
   url: string;
   /** Decoded `[lon, lat]`, ready for GeoJSON. */
   path: [number, number][];
+  /** Present on whole-trip cycling legs routed via BRouter. */
+  bikeSummary?: BikeRouteSummary;
 }
 
 export interface ItineraryFare {
@@ -508,6 +526,8 @@ export interface PlanResult {
   queryTime: Date;
   /** When the answer came in, which is how old its live times are. Kept on cache hits. */
   fetchedAt: Date;
+  /** In `compare` mode, a BRouter failure is kept inline so transit/walk remain interactive. */
+  bikeError?: unknown;
 }
 
 /** Match the service and leg sequence across responses even if live times change. */
@@ -524,9 +544,11 @@ export function journeyIdentity(itinerary: Itinerary): string {
             (leg.from.scheduled ?? leg.from.actual)?.getTime(),
             (leg.to.scheduled ?? leg.to.actual)?.getTime(),
           ]
-        : // The shared query already fixes both ends, and transit legs identify
-          // the connection stops. A different street path is the same journey.
-          [leg.mode],
+        : leg.bikeSummary
+          ? [leg.mode, 'brouter', bikeRouteFingerprint(leg.bikeSummary.options)]
+          : // The shared query already fixes both ends, and transit legs identify
+            // the connection stops. A different street path is the same journey.
+            [leg.mode],
     ),
   );
 }
@@ -911,10 +933,15 @@ async function requestPlan(
   q: PlanQuery,
   signal: AbortSignal,
   minTransferMinutes = 4,
+  directModes = 'WALK,BIKE',
 ): Promise<RawPlanResponse> {
   for (;;) {
     try {
-      return await request<RawPlanResponse>('/plan', planParams(q, minTransferMinutes), signal);
+      return await request<RawPlanResponse>(
+        '/plan',
+        planParams(q, minTransferMinutes, directModes),
+        signal,
+      );
     } catch (err) {
       if (!(err instanceof LiveDataError && err.unknownStop)) throw err;
       // It names the stop, or for a whole feed that is gone only the feed.
@@ -931,7 +958,11 @@ async function requestPlan(
   }
 }
 
-function planParams(q: PlanQuery, minTransferMinutes: number): Record<string, string> {
+function planParams(
+  q: PlanQuery,
+  minTransferMinutes: number,
+  directModes = 'WALK,BIKE',
+): Record<string, string> {
   const params: Record<string, string> = {
     fromPlace: endParam(q.from),
     toPlace: endParam(q.to),
@@ -941,7 +972,7 @@ function planParams(q: PlanQuery, minTransferMinutes: number): Record<string, st
     minTransferTime: String(minTransferMinutes),
     withFares: 'true',
     transitModes: [...q.modes].join(','),
-    directModes: 'WALK,BIKE',
+    directModes,
     maxDirectTime: '3600',
   };
 
@@ -1073,7 +1104,11 @@ const planCache = new Map<string, { result: PlanResult; completedAt: number }>()
 const PLAN_CACHE_MAX = 24;
 const PLAN_CACHE_TTL = 120_000;
 
-function cacheKey(q: PlanQuery): string {
+function cacheKey(q: PlanQuery, useBRouter: boolean): string {
+  const mode = q.travelMode ?? 'transit';
+  const bikeRoute = useBRouter
+    ? bikeRouteFingerprint(normalizeBikeRouteOptions(q.bikeRoute ?? DEFAULT_BIKE_ROUTE_OPTIONS))
+    : '';
   return JSON.stringify([
     placeParam(q.from),
     placeParam(q.to),
@@ -1085,6 +1120,8 @@ function cacheKey(q: PlanQuery): string {
     q.bike.maxRideSeconds,
     q.bike.carriage,
     q.pageCursor ?? '',
+    mode,
+    bikeRoute,
   ]);
 }
 
@@ -1106,12 +1143,56 @@ export async function plan(
   refresh = false,
 ): Promise<PlanResult> {
   signal.throwIfAborted();
-  const key = cacheKey(q);
+  const mode = q.travelMode ?? 'transit';
+  const brouterEnabled = isBikeRoutingEnabled();
+  const useBRouter = brouterEnabled && (mode === 'bike' || mode === 'compare');
+  const bikeOptions = normalizeBikeRouteOptions(q.bikeRoute ?? DEFAULT_BIKE_ROUTE_OPTIONS);
+
+  // Standalone bike mode routes exclusively via BRouter (time-independent cache
+  // inside `fetchBikeRoute`, removing Transitous's 1-hour direct cap).
+  if (mode === 'bike' && useBRouter) {
+    const { response, fetchedAt } = await fetchBikeRoute(
+      q.from,
+      q.to,
+      bikeOptions,
+      signal,
+      refresh,
+    );
+    signal.throwIfAborted();
+    return {
+      itineraries: [bikeResponseToItinerary(response, q.from, q.to, q.time, q.arriveBy)],
+      earlierCursor: null,
+      laterCursor: null,
+      queryTime: q.time,
+      fetchedAt,
+    };
+  }
+
+  const key = cacheKey(q, useBRouter);
   const hit = planCache.get(key);
   if (!refresh && hit && Date.now() - hit.completedAt < PLAN_CACHE_TTL) return copyOf(hit.result);
   planCache.delete(key);
 
-  const data = await requestPlan(q, signal);
+  const directModes =
+    mode === 'walk' || (mode === 'compare' && useBRouter) ? 'WALK' : 'WALK,BIKE';
+
+  const bikePromise: Promise<{ itinerary: Itinerary | null; error?: unknown }> =
+    mode === 'compare' && useBRouter
+      ? fetchBikeRoute(q.from, q.to, bikeOptions, signal, refresh).then(
+          ({ response }) => ({
+            itinerary: bikeResponseToItinerary(response, q.from, q.to, q.time, q.arriveBy),
+          }),
+          (error: unknown) => {
+            if (error instanceof DOMException && error.name === 'AbortError') throw error;
+            return { itinerary: null, error };
+          },
+        )
+      : Promise.resolve({ itinerary: null });
+
+  const [data, bikeOutcome] = await Promise.all([
+    requestPlan(q, signal, 4, directModes),
+    bikePromise,
+  ]);
   signal.throwIfAborted();
   const completedAt = Date.now();
 
@@ -1124,7 +1205,11 @@ export async function plan(
   // Street routes share the same selection and deep-link machinery.
   const direct = (data.direct ?? [])
     .map((raw, i) => toItinerary(raw, rawItineraries.length + Number(!!alternative) + i))
-    .filter((i): i is Itinerary => !!i);
+    .filter(
+      (i): i is Itinerary =>
+        !!i && !(mode === 'compare' && useBRouter && i.legs.some((leg) => BIKE_MODES.has(leg.mode))),
+    );
+  if (bikeOutcome.itinerary) direct.unshift(bikeOutcome.itinerary);
 
   const result: PlanResult = {
     itineraries: [...itineraries, ...(alternative ? [alternative] : []), ...direct].sort(
@@ -1134,12 +1219,16 @@ export async function plan(
     laterCursor: data.nextPageCursor ?? null,
     queryTime: q.time,
     fetchedAt: new Date(completedAt),
+    ...(bikeOutcome.error !== undefined ? { bikeError: bikeOutcome.error } : {}),
   };
   if (q.arriveBy && !q.pageCursor) recommendArrival(result.itineraries, q.time);
 
-  planCache.set(key, { result, completedAt });
-  if (planCache.size > PLAN_CACHE_MAX) {
-    planCache.delete(planCache.keys().next().value!);
+  // Do not cache partial compare results when BRouter failed so Retry/re-queries recover cleanly.
+  if (bikeOutcome.error === undefined) {
+    planCache.set(key, { result, completedAt });
+    if (planCache.size > PLAN_CACHE_MAX) {
+      planCache.delete(planCache.keys().next().value!);
+    }
   }
   return copyOf(result);
 }

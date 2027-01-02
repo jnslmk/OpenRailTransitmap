@@ -21,6 +21,11 @@
  *   ?journey=               selected journey's query time, page and leg identity
  */
 
+import {
+  isDefaultBikeRouteOptions,
+  readBikeRouteUrlParams,
+  writeBikeRouteUrlParams,
+} from '../shared/bike-routing.ts';
 import { MODES, type Mode } from '../shared/lnvg.ts';
 import { operatorShown, readOperators, writeOperators, type OperatorFilter } from './operators.ts';
 import { MODE_GROUPS, readTravelMode, type Place } from './routing.ts';
@@ -193,6 +198,7 @@ export function readState(fallback: { center: [number, number]; zoom: number }):
   }
   plan.carriage = plan.bikeMinutes > 0 && q.get('carry') === '1';
   plan.travelMode = readTravelMode(q.get('travel')) ?? plan.travelMode;
+  plan.bikeRoute = readBikeRouteUrlParams(q);
   plan.sharedJourney = readSharedJourney(q);
 
   const tabParam = q.get('tab');
@@ -262,6 +268,13 @@ export function writeState(s: ViewState) {
   // to a link that is mostly about the map.
   if (p.bikeMinutes !== defaultPlannerState().bikeMinutes) q.set('bike', String(p.bikeMinutes));
   if (p.bikeMinutes > 0 && p.carriage) q.set('carry', '1');
+  if (
+    p.travelMode === 'bike' ||
+    p.travelMode === 'compare' ||
+    !isDefaultBikeRouteOptions(p.bikeRoute)
+  ) {
+    writeBikeRouteUrlParams(q, p.bikeRoute);
+  }
   if (p.sharedJourney === 'legacy') q.set('itin', '');
   else if (p.sharedJourney) {
     const { time, cursor, identity } = p.sharedJourney;

@@ -6,6 +6,12 @@
  * parameters and journey identity needed to reopen or live-recheck them.
  */
 
+import {
+  DEFAULT_BIKE_ROUTE_OPTIONS,
+  isDefaultBikeRouteOptions,
+  normalizeBikeRouteOptions,
+  type BikeRouteOptions,
+} from '../shared/bike-routing.ts';
 import { defaultStorage, isStoredPlace } from './planner-storage.ts';
 import {
   journeyIdentity,
@@ -51,6 +57,7 @@ export interface SavedJourney {
   travelMode: TravelMode;
   bikeMinutes: number;
   carriage: boolean;
+  bikeRoute?: BikeRouteOptions;
   summary: SavedJourneySummary;
 }
 
@@ -77,6 +84,7 @@ export function buildSavedJourney(
     | 'bikeMinutes'
     | 'carriage'
     | 'travelMode'
+    | 'bikeRoute'
   >,
   queryTime: Date,
   cursor?: string,
@@ -105,6 +113,9 @@ export function buildSavedJourney(
     travelMode: state.travelMode,
     bikeMinutes: state.bikeMinutes,
     carriage: state.bikeMinutes > 0 && state.carriage,
+    ...(state.bikeRoute && !isDefaultBikeRouteOptions(state.bikeRoute)
+      ? { bikeRoute: normalizeBikeRouteOptions(state.bikeRoute) }
+      : {}),
     summary: {
       start: itinerary.start.toISOString(),
       scheduledStart: (first?.scheduled ?? itinerary.start).toISOString(),
@@ -196,6 +207,11 @@ function parseSavedJourney(value: unknown): SavedJourney | null {
       (s.direct ? (s.bikeSeconds > 0 ? 'bike' : 'walk') : 'transit'),
     bikeMinutes: Math.max(0, v.bikeMinutes),
     carriage: v.bikeMinutes > 0 && v.carriage,
+    ...(v.bikeRoute && typeof v.bikeRoute === 'object'
+      ? {
+          bikeRoute: normalizeBikeRouteOptions(v.bikeRoute),
+        }
+      : {}),
     summary: {
       start: s.start,
       ...(isValidIso(s.scheduledStart) ? { scheduledStart: s.scheduledStart } : {}),
@@ -287,6 +303,9 @@ export function applySavedJourney(
   state.travelMode = saved.travelMode;
   state.bikeMinutes = saved.bikeMinutes;
   state.carriage = saved.bikeMinutes > 0 && saved.carriage;
+  state.bikeRoute = saved.bikeRoute
+    ? normalizeBikeRouteOptions(saved.bikeRoute)
+    : { ...DEFAULT_BIKE_ROUTE_OPTIONS };
   state.selected = null;
   state.sharedJourney = {
     time: replayDate,

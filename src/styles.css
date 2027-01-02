@@ -1,4 +1,5 @@
 @import './design-system.css';
+@import './bike-controls.css';
 
 :root {
   --sidebar-default-w: 320px;
@@ -3881,6 +3882,16 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 
 .plan-bike {
   gap: 8px;
+}
+.plan-street-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--grey);
+  border-radius: var(--radius-md);
+  background: var(--panel);
 }
 .plan-bike-hint {
   margin: 0;
