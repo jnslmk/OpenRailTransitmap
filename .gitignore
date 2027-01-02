@@ -22,6 +22,7 @@ public/stations-details.json
 .implement-review/
 
 # Impeccable: share project configuration, not local/session artifacts.
+.agents/skills/impeccable
 .impeccable/*
 !.impeccable/config.json
 !.impeccable/live/

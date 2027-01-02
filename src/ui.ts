@@ -815,34 +815,56 @@ export function renderDisruptionPanel(
   const key = `disruption:${d.id}:${reading.feed?.fetchedAt}:${reading.failed}:${affectedKey}`;
   if (key === shownKey) return;
 
+  // The feed and station matches can arrive while someone is reading a report.
+  const previous = document.querySelector<HTMLElement>('#detail .disruption-body');
+  const refresh = previous?.dataset.disruption === d.id;
+  const scroll = refresh ? previous.scrollTop : 0;
+  const expanded = refresh && previous.querySelector('details')?.open;
+  const active = document.activeElement;
+  const focusKey =
+    refresh && active instanceof HTMLElement && previous.contains(active)
+      ? active.dataset.action
+      : undefined;
+
   const s = t().disruptions;
-  const badge = el('span', 'badge big disruption-badge');
+  const badge = el('span', 'disruption-badge');
   badge.appendChild(icon('alert-triangle'));
   const cause = disruptionCause(d);
-  const body = openInspector(d.section || cause, [badge, el('h2', 'detail-title', cause)]);
+  const title = el('h2', 'detail-title', cause);
+  if (d.cause && cause === d.cause) title.lang = 'de';
+  const body = openInspector(d.section || cause, [badge, title]);
   shownKey = key;
-  body.appendChild(el('p', 'closure-section', d.section));
+  body.classList.add('disruption-body');
+  body.dataset.disruption = d.id;
+  if (d.section) body.appendChild(el('p', 'closure-section', d.section));
   if (d.subcause) {
     const sub = el('p', '', d.subcause);
     sub.lang = 'de';
     body.appendChild(sub);
   }
-  const effects = el('ul', 'disruption-effects');
+
+  const facts = el('dl', 'detail-meta');
+  const add = (term: string, value: string) =>
+    facts.append(el('dt', '', term), el('dd', '', value));
   for (const { effect, modes } of d.effects) {
-    const item = el('li', '', s.effect[effect]);
-    item.appendChild(el('span', 'muted', modes.map((m) => s.mode[m]).join(', ')));
-    effects.appendChild(item);
+    add(modes.map((m) => s.mode[m]).join(', '), s.effect[effect]);
   }
-  body.appendChild(effects);
+  if (d.begin) add(s.since, formatWallClock(d.begin));
+  if (d.end) add(s.until, formatWallClock(d.end));
+  body.appendChild(facts);
+  if (reading.feed) body.appendChild(el('p', 'snapshot', readingAge(reading.feed, reading.failed)));
 
   if (extras.affectedLines?.length) {
     body.appendChild(el('h3', '', s.affectedLines));
     const list = el('div', 'disruption-lines');
     for (const line of extras.affectedLines) {
-      const btn = el('button', 'badge disruption-line-btn', line.ref);
+      const btn = el('button', 'disruption-line-btn');
       btn.type = 'button';
-      btn.style.background = line.colour;
-      btn.style.color = textOn(line.colour);
+      btn.dataset.action = 'line:' + line.id;
+      const label = el('span', 'badge', line.ref);
+      label.style.background = line.colour;
+      label.style.color = textOn(line.colour);
+      btn.appendChild(label);
       btn.onclick = () => extras.onSelectLine?.(line.id);
       list.appendChild(btn);
     }
@@ -860,13 +882,14 @@ export function renderDisruptionPanel(
         el(
           'p',
           'disruption-bypass-meta muted small',
-          multi ? `${bypass.from} – ${bypass.to} · ${distText}` : distText,
+          multi ? `${bypass.from} – ${bypass.to}, ${distText}` : distText,
         ),
       );
       const vias = el('div', 'disruption-bypass-vias');
       for (const via of bypass.via) {
         const btn = el('button', 'pop-action bypass-via-btn', s.bypassVia(via.name));
         btn.type = 'button';
+        btn.dataset.action = 'via:' + via.ril100;
         btn.onclick = () => extras.onBypassVia?.(via);
         vias.appendChild(btn);
       }
@@ -876,19 +899,25 @@ export function renderDisruptionPanel(
     body.appendChild(wrap);
   }
 
-  const meta = el('dl', 'detail-meta');
-  const add = (term: string, value: string) => meta.append(el('dt', '', term), el('dd', '', value));
-  add(s.since, formatWallClock(d.begin));
-  add(s.until, formatWallClock(d.end));
-  if (d.lines.length) add(s.line, d.lines.join(', '));
-  body.appendChild(meta);
-
-  if (d.text) {
-    const message = el('p', 'disruption-text', d.text);
-    message.lang = 'de';
-    body.append(el('h3', '', s.message), message);
+  if (d.text || d.lines.length) {
+    const details = el('details', 'meta-disclosure');
+    const summary = el('summary', '', d.text ? s.message : s.infrastructure);
+    summary.dataset.action = 'source';
+    details.appendChild(summary);
+    if (d.lines.length) details.appendChild(el('p', '', s.routeNumbers(d.lines.join(', '))));
+    if (d.text) {
+      const message = el('p', 'disruption-text', d.text);
+      message.lang = 'de';
+      details.appendChild(message);
+    }
+    details.open = !!expanded;
+    body.appendChild(details);
   }
-  if (reading.feed) body.appendChild(el('p', 'snapshot', readingAge(reading.feed, reading.failed)));
+  if (focusKey) {
+    const actions = body.querySelectorAll<HTMLElement>('[data-action]');
+    [...actions].find((item) => item.dataset.action === focusKey)?.focus({ preventScroll: true });
+  }
+  if (scroll) body.scrollTop = scroll;
 }
 
 function buildClosures(): HTMLElement {
@@ -1808,6 +1837,13 @@ function updateCoverage(row: HTMLElement) {
         : name && score
           ? s.stationShare(formatOnTimePercent(score.stations[name].onTime))
           : s.noStationScore;
+    if (coverage && !missing) {
+      const threshold = coverage.onTimeThresholdMin;
+      const description = score?.sampled
+        ? s.departureEstimateNote(threshold)
+        : `${s.stationScore(threshold)}\n${recordedPeriod(coverage)}`;
+      row.setAttribute('aria-description', description);
+    } else row.removeAttribute('aria-description');
   } else {
     const scored = !!score || missing;
     const sample = !scored && lineDepartureSample(row.dataset.line!);
@@ -1823,20 +1859,35 @@ function updateCoverage(row: HTMLElement) {
   }
 }
 
+function inspectorTip(target: HTMLElement, description: string) {
+  target.classList.add('inspector-tip');
+  target.tabIndex = 0;
+  target.setAttribute('aria-description', description);
+}
+
+/** The measurement window belongs only to recorded scores, never to estimates. */
+function recordedPeriod(file: PunctualityFile) {
+  return t().punctualityWindow(file.window.months, formatMonth(file.window.to));
+}
+
+function recordedScoreNote(file: PunctualityFile) {
+  const note = el('span', '', t().stationScore(file.onTimeThresholdMin));
+  inspectorTip(note, recordedPeriod(file));
+  return note;
+}
+
 function updateStationNote() {
   const note = document.querySelector<HTMLElement>('.station-note');
   if (!note) return;
+  note.hidden = !!coverage;
+  if (coverage) return;
   const s = t();
-  note.textContent = coverage
-    ? s.stationScore(
-        coverage.onTimeThresholdMin,
-        s.punctualityWindow(coverage.window.months, formatMonth(coverage.window.to)),
-      )
-    : coverage === undefined
-      ? coverageLoading
+  note.textContent =
+    coverage === null
+      ? s.coverageUnknown
+      : coverageLoading
         ? s.loadingPunctuality
-        : s.punctualityInDetails
-      : s.coverageUnknown;
+        : s.punctualityInDetails;
 }
 
 /**
@@ -1869,17 +1920,10 @@ export function updateDepartureScores() {
   if (!note) return;
   note.hidden = !coverage || !(recorded || estimated);
   if (!coverage) return;
-  // The recorded period describes recorded figures only.
-  const measured = s.stationScore(
-    coverage.onTimeThresholdMin,
-    s.punctualityWindow(coverage.window.months, formatMonth(coverage.window.to)),
-  );
-  note.textContent = [
-    recorded ? measured : '',
-    estimated ? s.departureEstimateNote(coverage.onTimeThresholdMin) : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  note.replaceChildren();
+  if (recorded) note.appendChild(recordedScoreNote(coverage));
+  if (estimated)
+    note.append(recorded ? ' ' : '', s.departureEstimateNote(coverage.onTimeThresholdMin));
 }
 
 export function setCoverageLoading() {
@@ -2222,9 +2266,9 @@ function openInspector(
   const head = el('div', 'inspector-head');
   const back = el('button', 'inspector-back');
   back.type = 'button';
-  const chevron = el('span', 'back-chevron');
-  chevron.appendChild(icon('chevron-left'));
-  back.append(chevron, el('span', '', s.back));
+  back.title = s.back;
+  back.setAttribute('aria-label', s.back);
+  back.appendChild(icon('chevron-left'));
   back.onclick = () => inspectorClose?.();
 
   const row = el('div', 'detail-head');
@@ -3486,7 +3530,7 @@ export function renderStationFacilities(container: HTMLElement, data: StationFac
 
 export interface StationServicePosition {
   lineId: string;
-  expanded: boolean;
+  listScrollTop: number;
   scrollTop: number;
 }
 
@@ -3494,7 +3538,7 @@ export function stationServicePosition(lineId: string): StationServicePosition {
   const body = document.querySelector<HTMLElement>('#detail .inspector-body');
   return {
     lineId,
-    expanded: body?.querySelector<HTMLDetailsElement>('.pop-lines .more-services')?.open ?? false,
+    listScrollTop: body?.querySelector('.pop-lines')?.scrollTop ?? 0,
     scrollTop: body?.scrollTop ?? 0,
   };
 }
@@ -3504,19 +3548,16 @@ export function restoreStationServicePosition(position: StationServicePosition):
   if (!body) return;
   // The row being returned to lives behind the lines tab.
   body.querySelector<HTMLButtonElement>('#station-lines')?.click();
-  const more = body.querySelector<HTMLDetailsElement>('.pop-lines .more-services');
-  if (more) more.open = position.expanded;
+  const list = body.querySelector<HTMLElement>('.pop-lines');
+  if (!list) return;
   body.scrollTop = position.scrollTop;
-  const row = Array.from(body.querySelectorAll<HTMLButtonElement>('.pop-lines [data-line]')).find(
+  list.scrollTop = position.listScrollTop;
+  const row = Array.from(list.querySelectorAll<HTMLButtonElement>('[data-line]')).find(
     (button) => button.dataset.line === position.lineId,
   );
   if (row?.getClientRects().length) {
     row.focus({ preventScroll: true });
-    const bounds = row.getBoundingClientRect();
-    const viewport = body.getBoundingClientRect();
-    if (bounds.top < viewport.top || bounds.bottom > viewport.bottom) {
-      row.scrollIntoView({ block: 'nearest' });
-    }
+    row.scrollIntoView({ block: 'nearest' });
   }
 }
 
@@ -3525,7 +3566,7 @@ export function restoreStationServicePosition(position: StationServicePosition):
  *
  * Identity first, then what serves it, then what is about to leave it. The
  * departure board is the evidence and states its own loading, empty and error
- * cases; the station's own codes are metadata and fold away. Line badges are
+ * cases. Hover or focus the station name for its identifiers. Line badges are
  * the same buttons the map has always opened a line from, and the two action
  * buttons are the reason the planner lives inside the map rather than beside
  * it.
@@ -3546,20 +3587,16 @@ export function renderStationPanel(station: StationRecord, handlers: StationHand
 
   const s = t();
   const title = el('h2', 'detail-title', station.name);
+  const identifiers = [];
+  if (station.uicRef) identifiers.push(`${s.uicRef} ${station.uicRef}`);
+  if (station.stopId) identifiers.push(`${s.stopRef} ${station.stopId}`);
+  if (identifiers.length) inspectorTip(title, identifiers.join('\n'));
   const body = openInspector(station.name, [title]);
   shownKey = key;
 
   const services = el('div', 'pop-lines');
   if (station.lines.length) {
-    const more = el('details', 'more-services');
-    const limit = 3;
-    if (station.lines.length > limit)
-      more.appendChild(el('summary', '', s.moreMatches(station.lines.length - limit)));
-    station.lines.forEach((line, i) => {
-      const row = lineRow(line, station.name);
-      (i < limit ? services : more).appendChild(row);
-    });
-    if (station.lines.length > limit) services.appendChild(more);
+    for (const line of station.lines) services.appendChild(lineRow(line, station.name));
   } else services.appendChild(el('p', 'muted', s.noLinesInView));
 
   const actions = el('div', 'pop-actions');
@@ -3609,9 +3646,4 @@ export function renderStationPanel(station: StationRecord, handlers: StationHand
     handlers.loadDepartures(live);
   } else body.appendChild(lines);
   updateStationNote();
-
-  const rows: [string, string][] = [];
-  if (station.uicRef) rows.push([s.uicRef, station.uicRef]);
-  if (station.stopId) rows.push([s.stopRef, station.stopId]);
-  if (rows.length) body.appendChild(metaDisclosure(rows));
 }
