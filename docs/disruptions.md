@@ -113,5 +113,17 @@ lose the last good answer.
 ## Release
 
 `.github/workflows/proxy.yml` pushes `ghcr.io/jnslmk/openrail-disruptions` from
-`main`, tagged with `proxy/VERSION`. Bump that file to release. The deployment
-is pinned in the `nas-ansible` repository.
+`main`, tagged with `proxy/VERSION`. To release, merge a new
+`MAJOR.MINOR.PATCH` version into `main`. A manual run on `main` can publish
+a missing tag. An existing tag is left alone.
+
+The hourly Forgejo Renovate workflow checks the public GHCR tags and proposes
+the latest eligible version for `rail_api_version` in `nas-ansible`. Patch and minor updates
+merge after Forgejo CI passes. Major updates follow the existing review gate.
+The VPS auto-deploy controller applies the merged pin.
+
+To reconcile sooner, run **Renovate** on `nas-ansible`'s `main` with
+`rail_api_release` enabled. Check the pin PR, then verify the deployed image tag
+and request `https://rail-api.lemke.dev/healthz` and the changed route.
+GitHub uses its existing package-publish token. Forgejo keeps the merge and
+deployment credentials.
