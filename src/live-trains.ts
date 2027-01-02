@@ -203,7 +203,7 @@ export function mountLiveTrains(
   control.className = 'maplibregl-ctrl live-trains';
   control.innerHTML = `
     <button type="button" class="live-trains-toggle" aria-pressed="false" aria-describedby="live-trains-status">
-      <span>Train &amp; tram positions</span>
+      <span>Live positions</span>
     </button>
     <span id="live-trains-status" class="live-trains-status sr-only" role="status"></span>`;
   const button = control.querySelector<HTMLButtonElement>('button')!;

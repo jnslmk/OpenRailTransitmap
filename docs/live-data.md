@@ -183,7 +183,7 @@ from, and overrules Transitous there; see
 
 ## 2. Trains moving along the lines — `/api/v1/map/trips`
 
-**Current overlay.** Explore's **Train & tram positions** control uses
+**Current overlay.** Explore's **Live positions** control uses
 `/api/v6/map/trips` to estimate positions from live stop times for regional rail,
 S-Bahn, long-distance rail and trams. Vehicles appear as dots on nearby drawn
 routes as soon as the route mode is visible. Full labels appear at the line's
