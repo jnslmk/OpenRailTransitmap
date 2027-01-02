@@ -8,8 +8,7 @@ import { icon, type IconName } from './icons.ts';
 /**
  * MapLibre's own control labels are close but not ours - the compass reads
  * "Reset bearing to north" whatever the map is for - so relabel them from the
- * DOM once they are added. Missing buttons (fullscreen is unsupported on some
- * browsers) are simply skipped.
+ * DOM once they are added.
  */
 let controlObserver: MutationObserver | undefined;
 
@@ -22,8 +21,6 @@ function updateControlIcon(button: HTMLElement): void {
   else if (button.classList.contains('maplibregl-ctrl-compass')) name = 'navigation';
   else if (button.classList.contains('maplibregl-ctrl-geolocate'))
     name = (button as HTMLButtonElement).disabled ? 'current-location-off' : 'current-location';
-  else if (button.classList.contains('maplibregl-ctrl-shrink')) name = 'minimize';
-  else if (button.classList.contains('maplibregl-ctrl-fullscreen')) name = 'maximize';
   else return;
   if (span.dataset.icon !== name) {
     span.replaceChildren(icon(name));
@@ -38,8 +35,6 @@ export function labelControls(): void {
     ['.maplibregl-ctrl-zoom-out', s.zoomOut],
     ['.maplibregl-ctrl-compass', s.northUp],
     ['.maplibregl-ctrl-geolocate', s.locate],
-    ['.maplibregl-ctrl-fullscreen', s.fullscreen],
-    ['.maplibregl-ctrl-shrink', s.exitFullscreen],
   ];
   for (const [selector, label] of labels) {
     document.querySelectorAll<HTMLElement>(selector).forEach((btn) => {

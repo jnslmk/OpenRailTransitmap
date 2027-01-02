@@ -438,11 +438,6 @@ async function main() {
     new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }),
     'bottom-right',
   );
-  if (document.fullscreenEnabled) {
-    // Fullscreen the whole document, not just the canvas: the detail panel and
-    // the status toast live outside the map container and would be hidden.
-    map.addControl(new maplibregl.FullscreenControl({ container: document.body }), 'bottom-right');
-  }
   // The compass shows only while there is something for it to undo.
   const markTurned = () => {
     const turned = map.getBearing() !== 0 || map.getPitch() !== 0;
@@ -544,8 +539,6 @@ async function main() {
     setDbLiveAttributionUsed();
   }
   labelControls();
-  // MapLibre rewrites the fullscreen button's own title when it flips state.
-  document.addEventListener('fullscreenchange', () => labelControls());
 
   // --- selection & filtering ------------------------------------------------
 

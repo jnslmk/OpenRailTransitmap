@@ -1428,7 +1428,7 @@ function buildLegend(searchBox: HTMLElement): HTMLDetailsElement {
   return details;
 }
 
-/** Full screen, and zoom for a finger that cannot pinch (CSS shows zoom on phones). */
+/** Zoom buttons for touch phones, where CSS hides the corner zoom controls. */
 function buildMapActions(): HTMLElement {
   const s = t();
   const row = el('div', 'map-actions');
@@ -1437,19 +1437,9 @@ function buildMapActions(): HTMLElement {
     b.type = 'button';
     b.onclick = run;
     row.appendChild(b);
-    return b;
   };
-  button(s.zoomIn, () => opts.onZoom(1)).classList.add('map-zoom');
-  button(s.zoomOut, () => opts.onZoom(-1)).classList.add('map-zoom');
-  if (document.fullscreenEnabled) {
-    const full = button(s.fullscreen, () => {
-      if (document.fullscreenElement) void document.exitFullscreen();
-      else void document.body.requestFullscreen();
-    });
-    document.addEventListener('fullscreenchange', () => {
-      full.textContent = document.fullscreenElement ? s.exitFullscreen : s.fullscreen;
-    });
-  }
+  button(s.zoomIn, () => opts.onZoom(1));
+  button(s.zoomOut, () => opts.onZoom(-1));
   return row;
 }
 

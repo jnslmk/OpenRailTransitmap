@@ -156,7 +156,7 @@ Shared URLs retain a line selection only while that line exists in the loaded re
 
 Keep layer controls and the collapsed view-scoped **Lines in view** disclosure in the collapsible **Map layers** control during exploring, planning and selection. In desktop Plan, anchor **Map layers** at the top right, level with **Explore map**. It opens downwards and stays clear of the planner as it resizes. The legend scrolls independently and opens over the phone sheet without changing its size. In the inspector, keep the selection identity/header fixed and let evidence scroll. The mobile sheet controls remain visible between map and content when a sheet is active; scrolling belongs to the active panel, not the page. Preserve comfortable touch targets on coarse pointers and allow long evidence to scroll within its panel.
 
-Map attribution is a quiet, minimal text strip flush at the map's bottom-right edge over a soft feathered translucent backing, with no border or shadow. The linked OpenStreetMap credit is always visible (shortened to `© OpenStreetMap` on phones); a native **Credits** disclosure opens other map-source links, build metadata, and the source repository link above the strip. It remains accessible in map-only and fullscreen views, stays above the phone sheet, and gives touch links comfortable 44px-high targets extending upward from the bottom edge. Secondary planner-rail metadata (data sources, build counts, and source link) sits behind one compact **Sources & info** disclosure at the bottom of the Plan workspace, while active live-data attributions remain directly visible above it.
+Map attribution is a quiet, minimal text strip flush at the map's bottom-right edge over a soft feathered translucent backing, with no border or shadow. The linked OpenStreetMap credit is always visible (shortened to `© OpenStreetMap` on phones); a native **Credits** disclosure opens other map-source links, build metadata, and the source repository link above the strip. It remains accessible in map-only view, stays above the phone sheet, and gives touch links comfortable 44px-high targets extending upward from the bottom edge. Secondary planner-rail metadata (data sources, build counts, and source link) sits behind one compact **Sources & info** disclosure at the bottom of the Plan workspace, while active live-data attributions remain directly visible above it.
 
 At regional zooms, larger cities are geographic anchors above the railway bands:
 IBM Plex Sans Bold, dark ink and a white text halo, with collision placement favouring
@@ -330,10 +330,11 @@ it and credits the data.
 old times and says so beside their age.
 
 On a touch phone the form folds as soon as both places are chosen. The map
-corner keeps the location button, and the compass only while turned; full screen
-sits in the legend panel. A desktop also keeps zoom buttons, which a touch phone
-moves to that panel. Up to 820px wide the legend is an icon at the head of the
-right-hand column. Map-only view keeps every corner button.
+corner keeps the location button and shows the compass while turned. Desktop
+keeps zoom buttons in the map corner, and touch phones put them under
+**Map layers**. Up to 820px wide the legend is an icon at the head of the
+right-hand column. Map-only view keeps the zoom, location and compass controls
+in the map corner.
 
 ### Journey legibility
 In Plan, a selected journey is the foreground: keep its bold white casing, hide

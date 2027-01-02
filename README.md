@@ -206,8 +206,7 @@ GitHub Pages and rebuilt nightly.
   `?ui=expanded`).
 - **Own location**, with an accuracy circle and continuous tracking, and a
   compass, shown while the map is turned, that puts it back to north after an
-  accidental twist. Full screen is under **Layers & legend**, as are the zoom
-  buttons on a touch phone, which leaves zooming to the pinch.
+  accidental twist. On touch phones, zoom buttons are under **Map layers**.
 - **A minimal OpenFreeMap vector basemap underneath**, tuned to the light-grey
   ground so the rail bands dominate, with classic dashed railway tracks beneath
   the routes and muted street names at high zoom (so a tram stop can be placed
@@ -603,8 +602,8 @@ licensed under the **ODbL**. The vector basemap uses
 schema).
 The map keeps its OSM credit visible in a quiet bottom-right text strip. Its
 keyboard-accessible **Credits** disclosure lists other map sources without
-covering the map on load, including in map-only and fullscreen views. Journey
-routing is credited to Transitous in the sidebar rather than repeated on the map.
+covering the map on load, including in map-only view. The sidebar credits
+Transitous for journey routing.
 
 Live data for trains in Germany comes first from **Deutsche Bahn**'s public
 station timetables ([IRIS](https://iris.noncd.db.de)): platforms and platform

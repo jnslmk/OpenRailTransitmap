@@ -209,8 +209,6 @@ const STRINGS = {
   // Said instead of going quiet: a score file that failed to load is a fact
   // about the panel, and an empty section reads as "nothing to say".
   punctualityUnavailable: 'Punctuality unavailable. Check connection and retry.',
-  fullscreen: 'Fullscreen',
-  exitFullscreen: 'Exit fullscreen',
   locate: 'Show my location',
   locateDenied: 'Location access denied',
   locateError: 'Location unavailable',
