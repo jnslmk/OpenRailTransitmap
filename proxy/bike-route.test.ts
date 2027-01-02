@@ -33,8 +33,36 @@ function sampleBRouterGeoJson() {
               'Time',
               'Energy',
             ],
-            ['9741000', '52376700', '55', '4800', '1000', '0', '0', '0', '0', 'highway=cycleway surface=asphalt', 'highway=traffic_signals', '900', '0'],
-            ['9710000', '52388000', '67', '1620', '1100', '0', '0', '0', '0', 'highway=track surface=compacted route_bicycle_lcn=yes', '', '360', '0'],
+            [
+              '9741000',
+              '52376700',
+              '55',
+              '4800',
+              '1000',
+              '0',
+              '0',
+              '0',
+              '0',
+              'highway=cycleway surface=asphalt',
+              'highway=traffic_signals',
+              '900',
+              '0',
+            ],
+            [
+              '9710000',
+              '52388000',
+              '67',
+              '1620',
+              '1100',
+              '0',
+              '0',
+              '0',
+              '0',
+              'highway=track surface=compacted route_bicycle_lcn=yes',
+              '',
+              '360',
+              '0',
+            ],
           ],
         },
         geometry: {
@@ -88,12 +116,15 @@ describe('proxy/bike-route hardened endpoint', () => {
       brouterUrl: 'http://brouter.internal:17777',
       fetchImpl: () => {
         upstreamCalls++;
-        return Promise.resolve(new Response(JSON.stringify(sampleBRouterGeoJson()), { status: 200 }));
+        return Promise.resolve(
+          new Response(JSON.stringify(sampleBRouterGeoJson()), { status: 200 }),
+        );
       },
     });
     const app = createApp(
       () => Promise.resolve(null),
       ['https://jnslmk.github.io'],
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -232,7 +263,9 @@ describe('proxy/bike-route hardened endpoint', () => {
         }
         // Stall until aborted by timeout
         await new Promise((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+            once: true,
+          });
         });
         return new Response('', { status: 500 });
       },

@@ -42,11 +42,7 @@ import {
   type BikeRouteOptions,
   type BikeRouteSummary,
 } from '../shared/bike-routing.ts';
-import {
-  bikeResponseToItinerary,
-  fetchBikeRoute,
-  isBikeRoutingEnabled,
-} from './bike-routing.ts';
+import { bikeResponseToItinerary, fetchBikeRoute, isBikeRoutingEnabled } from './bike-routing.ts';
 import type { DelayEstimate } from './delay-estimate.ts';
 import { deadStops, request, trainNumber, LiveDataError } from './live.ts';
 import { normaliseColour } from '../shared/lnvg.ts';
@@ -1173,8 +1169,7 @@ export async function plan(
   if (!refresh && hit && Date.now() - hit.completedAt < PLAN_CACHE_TTL) return copyOf(hit.result);
   planCache.delete(key);
 
-  const directModes =
-    mode === 'walk' || (mode === 'compare' && useBRouter) ? 'WALK' : 'WALK,BIKE';
+  const directModes = mode === 'walk' || (mode === 'compare' && useBRouter) ? 'WALK' : 'WALK,BIKE';
 
   const bikePromise: Promise<{ itinerary: Itinerary | null; error?: unknown }> =
     mode === 'compare' && useBRouter
@@ -1207,7 +1202,8 @@ export async function plan(
     .map((raw, i) => toItinerary(raw, rawItineraries.length + Number(!!alternative) + i))
     .filter(
       (i): i is Itinerary =>
-        !!i && !(mode === 'compare' && useBRouter && i.legs.some((leg) => BIKE_MODES.has(leg.mode))),
+        !!i &&
+        !(mode === 'compare' && useBRouter && i.legs.some((leg) => BIKE_MODES.has(leg.mode))),
     );
   if (bikeOutcome.itinerary) direct.unshift(bikeOutcome.itinerary);
 

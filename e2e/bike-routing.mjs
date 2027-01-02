@@ -25,7 +25,11 @@ function check(ok, what, detail = '') {
 }
 
 const eq = (actual, expected, what) =>
-  check(Object.is(actual, expected), what, `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+  check(
+    Object.is(actual, expected),
+    what,
+    `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+  );
 
 async function testCase(name, fn) {
   currentCase = { name, checks: [], failed: false };
@@ -38,13 +42,17 @@ async function testCase(name, fn) {
 }
 
 function startVite() {
-  const proc = spawn('npx', ['vite', '--port', String(PORT), '--host', '127.0.0.1', '--strictPort'], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: {
-      ...process.env,
-      VITE_BIKE_API_URL: `http://127.0.0.1:${PORT}/mock-bike-api`,
+  const proc = spawn(
+    'npx',
+    ['vite', '--port', String(PORT), '--host', '127.0.0.1', '--strictPort'],
+    {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        VITE_BIKE_API_URL: `http://127.0.0.1:${PORT}/mock-bike-api`,
+      },
     },
-  });
+  );
   return new Promise((resolveReady, reject) => {
     let out = '';
     const onData = (chunk) => {
@@ -157,7 +165,10 @@ function mockBikeResponse(url) {
   };
 }
 
-async function attachMockNetwork(page, { bikeCalls = [], transitCalls = [], failBike = false } = {}) {
+async function attachMockNetwork(
+  page,
+  { bikeCalls = [], transitCalls = [], failBike = false } = {},
+) {
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (
@@ -172,7 +183,9 @@ async function attachMockNetwork(page, { bikeCalls = [], transitCalls = [], fail
       const reqHeaders = { 'accept-encoding': 'identity' };
       const range = route.request().headers()['range'];
       if (range) reqHeaders['range'] = range;
-      const upstream = await fetch(`${PROD_DATA}${url.pathname}${url.search}`, { headers: reqHeaders });
+      const upstream = await fetch(`${PROD_DATA}${url.pathname}${url.search}`, {
+        headers: reqHeaders,
+      });
       const buf = Buffer.from(await upstream.arrayBuffer());
       const respHeaders = {};
       for (const h of ['content-type', 'content-range', 'accept-ranges', 'etag']) {
@@ -223,140 +236,165 @@ const browser = await chromium.launch({
 });
 
 try {
-  await testCase('switching Transit -> Bike -> Compare -> Explore preserves trip and routes via BRouter', async () => {
-    const bikeCalls = [];
-    const transitCalls = [];
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    await attachMockNetwork(page, { bikeCalls, transitCalls });
-    try {
-      await page.goto(`${BASE}${tripParams}&travel=transit#12.00/52.3830/9.7200`);
-      await page.waitForSelector('.plan-results .itin', { timeout: 25000 });
-      eq(bikeCalls.length, 0, 'transit mode does not call BRouter');
-      eq(await page.locator('.plan-bike-presets').count(), 0, 'cycling style hidden in transit mode');
+  await testCase(
+    'switching Transit -> Bike -> Compare -> Explore preserves trip and routes via BRouter',
+    async () => {
+      const bikeCalls = [];
+      const transitCalls = [];
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      await attachMockNetwork(page, { bikeCalls, transitCalls });
+      try {
+        await page.goto(`${BASE}${tripParams}&travel=transit#12.00/52.3830/9.7200`);
+        await page.waitForSelector('.plan-results .itin', { timeout: 25000 });
+        eq(bikeCalls.length, 0, 'transit mode does not call BRouter');
+        eq(
+          await page.locator('.plan-bike-presets').count(),
+          0,
+          'cycling style hidden in transit mode',
+        );
 
-      await page.locator('.plan-travel-mode[title="Bike"]').click();
-      await page.waitForSelector('.bike-summary', { timeout: 15000 });
-      check(bikeCalls.length >= 1, 'switching to bike mode queries BRouter');
-      eq(await page.locator('.plan-bike-presets').count(), 1, 'cycling style visible in bike mode');
-      check(
-        (await page.locator('.bike-summary').textContent()).includes('84% paved'),
-        'bike summary renders surface breakdown',
-      );
-      check(
-        (await page.locator('.bike-summary').textContent()).includes('62% cycleways'),
-        'bike summary renders cycleway share',
-      );
+        await page.locator('.plan-travel-mode[title="Bike"]').click();
+        await page.waitForSelector('.bike-summary', { timeout: 15000 });
+        check(bikeCalls.length >= 1, 'switching to bike mode queries BRouter');
+        eq(
+          await page.locator('.plan-bike-presets').count(),
+          1,
+          'cycling style visible in bike mode',
+        );
+        check(
+          (await page.locator('.bike-summary').textContent()).includes('84% paved'),
+          'bike summary renders surface breakdown',
+        );
+        check(
+          (await page.locator('.bike-summary').textContent()).includes('62% cycleways'),
+          'bike summary renders cycleway share',
+        );
 
-      // Switch preset Commute -> Gravel and toggle Avoid signals
-      await page.locator('button[data-bike-preset="gravel"]').click();
-      await page.waitForFunction(() => location.search.includes('bpreset=gravel'));
-      await page.locator('.plan-bike-style-options > summary').click();
-      await page.locator('input[data-bike-avoid-signals]').check();
-      await page.waitForFunction(() => location.search.includes('bsignals=avoid'));
-      await page.waitForFunction(() =>
-        (document.querySelector('.bike-summary')?.textContent ?? '').includes('54% compacted'),
-      );
-      check(
-        (await page.locator('.bike-summary').textContent()).includes('2 traffic lights'),
-        'avoidSignals updates route signal count',
-      );
+        // Switch preset Commute -> Gravel and toggle Avoid signals
+        await page.locator('button[data-bike-preset="gravel"]').click();
+        await page.waitForFunction(() => location.search.includes('bpreset=gravel'));
+        await page.locator('.plan-bike-style-options > summary').click();
+        await page.locator('input[data-bike-avoid-signals]').check();
+        await page.waitForFunction(() => location.search.includes('bsignals=avoid'));
+        await page.waitForFunction(() =>
+          (document.querySelector('.bike-summary')?.textContent ?? '').includes('54% compacted'),
+        );
+        check(
+          (await page.locator('.bike-summary').textContent()).includes('2 traffic lights'),
+          'avoidSignals updates route signal count',
+        );
 
-      // Switch to Compare mode
-      await page.locator('.plan-travel-mode[title="Compare"]').click();
-      await page.waitForSelector('.plan-transit-routes .itin', { timeout: 15000 });
-      eq(
-        await page.locator('.plan-bike-style-disclosure').count(),
-        1,
-        'compare mode shows collapsed cycling style disclosure',
-      );
+        // Switch to Compare mode
+        await page.locator('.plan-travel-mode[title="Compare"]').click();
+        await page.waitForSelector('.plan-transit-routes .itin', { timeout: 15000 });
+        eq(
+          await page.locator('.plan-bike-style-disclosure').count(),
+          1,
+          'compare mode shows collapsed cycling style disclosure',
+        );
 
-      // Attribution visible in Sources & info and map credits
-      check(
-        await page.locator('.bike-routing-attrib').evaluate((el) => !el.hidden),
-        'BRouter attribution enabled in Sources & info',
-      );
+        // Attribution visible in Sources & info and map credits
+        check(
+          await page.locator('.bike-routing-attrib').evaluate((el) => !el.hidden),
+          'BRouter attribution enabled in Sources & info',
+        );
 
-      // Switch back to Explore without breaking map or losing trip params
-      await page.getByRole('button', { name: 'Explore map' }).click();
-      await page.waitForFunction(() => !document.body.classList.contains('tab-plan'));
-      check(
-        page.url().includes('from=') && page.url().includes('to='),
-        'trip endpoints survive return to Explore',
-      );
-    } finally {
-      await page.close();
-    }
-  });
+        // Switch back to Explore without breaking map or losing trip params
+        await page.getByRole('button', { name: 'Explore map' }).click();
+        await page.waitForFunction(() => !document.body.classList.contains('tab-plan'));
+        check(
+          page.url().includes('from=') && page.url().includes('to='),
+          'trip endpoints survive return to Explore',
+        );
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
-  await testCase('reloading shared ?travel=bike&bpreset=gravel&bhills=avoid URL restores exact controls', async () => {
-    const bikeCalls = [];
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    await attachMockNetwork(page, { bikeCalls });
-    try {
-      await page.goto(`${BASE}${tripParams}&travel=bike&bpreset=gravel&bhills=avoid#12.00/52.3830/9.7200`);
-      await page.waitForSelector('.bike-summary', { timeout: 25000 });
-      eq(
-        await page.locator('button[data-bike-preset="gravel"]').getAttribute('aria-pressed'),
-        'true',
-        'gravel preset restored from URL',
-      );
-      eq(
-        await page.locator('input[data-bike-avoid-hills]').isChecked(),
-        true,
-        'avoidHills toggle restored from URL',
-      );
-      check(
-        (await page.locator('.bike-summary').textContent()).includes('↗ 78 m'),
-        'restored avoidHills route renders lower ascent',
-      );
-      check(
-        bikeCalls.some((u) => u.includes('preset=gravel') && u.includes('hills=avoid')),
-        'BRouter received preset=gravel and hills=avoid on initial load',
-      );
-    } finally {
-      await page.close();
-    }
-  });
+  await testCase(
+    'reloading shared ?travel=bike&bpreset=gravel&bhills=avoid URL restores exact controls',
+    async () => {
+      const bikeCalls = [];
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      await attachMockNetwork(page, { bikeCalls });
+      try {
+        await page.goto(
+          `${BASE}${tripParams}&travel=bike&bpreset=gravel&bhills=avoid#12.00/52.3830/9.7200`,
+        );
+        await page.waitForSelector('.bike-summary', { timeout: 25000 });
+        eq(
+          await page.locator('button[data-bike-preset="gravel"]').getAttribute('aria-pressed'),
+          'true',
+          'gravel preset restored from URL',
+        );
+        eq(
+          await page.locator('input[data-bike-avoid-hills]').isChecked(),
+          true,
+          'avoidHills toggle restored from URL',
+        );
+        check(
+          (await page.locator('.bike-summary').textContent()).includes('↗ 78 m'),
+          'restored avoidHills route renders lower ascent',
+        );
+        check(
+          bikeCalls.some((u) => u.includes('preset=gravel') && u.includes('hills=avoid')),
+          'BRouter received preset=gravel and hills=avoid on initial load',
+        );
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
-  await testCase('BRouter error in Compare mode still displays transit itineraries + honest inline error', async () => {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    await attachMockNetwork(page, { failBike: true });
-    try {
-      await page.goto(`${BASE}${tripParams}&travel=compare#12.00/52.3830/9.7200`);
-      await page.waitForSelector('.plan-transit-routes .itin', { timeout: 25000 });
-      await page.waitForSelector('.plan-street-error', { timeout: 10000 });
-      const errText = (await page.locator('.plan-street-error').textContent()) ?? '';
-      check(errText.includes('150 km'), `inline bike error names distance cap (got: ${errText})`);
-      eq(
-        await page.locator('.plan-street-error .plan-retry').count(),
-        0,
-        'non-retryable too-far error omits Retry button',
-      );
-      check(
-        (await page.locator('.plan-transit-routes .itin').count()) >= 1,
-        'transit itineraries stay interactive when BRouter fails',
-      );
-    } finally {
-      await page.close();
-    }
-  });
+  await testCase(
+    'BRouter error in Compare mode still displays transit itineraries + honest inline error',
+    async () => {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      await attachMockNetwork(page, { failBike: true });
+      try {
+        await page.goto(`${BASE}${tripParams}&travel=compare#12.00/52.3830/9.7200`);
+        await page.waitForSelector('.plan-transit-routes .itin', { timeout: 25000 });
+        await page.waitForSelector('.plan-street-error', { timeout: 10000 });
+        const errText = (await page.locator('.plan-street-error').textContent()) ?? '';
+        check(errText.includes('150 km'), `inline bike error names distance cap (got: ${errText})`);
+        eq(
+          await page.locator('.plan-street-error .plan-retry').count(),
+          0,
+          'non-retryable too-far error omits Retry button',
+        );
+        check(
+          (await page.locator('.plan-transit-routes .itin').count()) >= 1,
+          'transit itineraries stay interactive when BRouter fails',
+        );
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
-  await testCase('mobile bottom sheet meets 44px touch target requirement on bike presets', async () => {
-    const page = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-      hasTouch: true,
-      isMobile: true,
-    });
-    await attachMockNetwork(page);
-    try {
-      await page.goto(`${BASE}${tripParams}&travel=bike#12.00/52.3830/9.7200`);
-      await page.waitForSelector('.plan-bike-presets .chip', { timeout: 25000 });
-      const box = await page.locator('button[data-bike-preset="commute"]').boundingBox();
-      check(box && box.height >= 44, `coarse-pointer preset chip height >= 44px (got ${box?.height})`);
-    } finally {
-      await page.close();
-    }
-  });
+  await testCase(
+    'mobile bottom sheet meets 44px touch target requirement on bike presets',
+    async () => {
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+      });
+      await attachMockNetwork(page);
+      try {
+        await page.goto(`${BASE}${tripParams}&travel=bike#12.00/52.3830/9.7200`);
+        await page.waitForSelector('.plan-bike-presets .chip', { timeout: 25000 });
+        const box = await page.locator('button[data-bike-preset="commute"]').boundingBox();
+        check(
+          box && box.height >= 44,
+          `coarse-pointer preset chip height >= 44px (got ${box?.height})`,
+        );
+      } finally {
+        await page.close();
+      }
+    },
+  );
 } finally {
   await browser.close();
   vite.kill('SIGTERM');

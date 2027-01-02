@@ -870,7 +870,10 @@ test('standalone bike mode routes through BRouter without calling Transitous', a
     assert.equal(res.itineraries.length, 1);
     assert.equal(res.itineraries[0].direct, true);
     assert.equal(res.itineraries[0].legs[0].bikeSummary?.ascentM, 145);
-    assert.match(journeyIdentity(res.itineraries[0]), /"brouter","gravel:gravel:prefer:normal:avoid"/);
+    assert.match(
+      journeyIdentity(res.itineraries[0]),
+      /"brouter","gravel:gravel:prefer:normal:avoid"/,
+    );
   } finally {
     setBikeApiUrlForTest(undefined);
     clearBikeRouteCache();

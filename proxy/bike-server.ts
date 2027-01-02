@@ -15,10 +15,7 @@ import {
   type BikeRouteService,
 } from './bike-route.ts';
 
-export function createBikeApp(
-  bikeRoute: BikeRouteService,
-  allowedOrigins: string[],
-): Server {
+export function createBikeApp(bikeRoute: BikeRouteService, allowedOrigins: string[]): Server {
   return createServer((req, res) => {
     const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
     const send = (status: number, body: unknown, headers: Record<string, string> = {}) => {

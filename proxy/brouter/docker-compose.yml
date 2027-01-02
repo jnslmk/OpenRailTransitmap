@@ -25,17 +25,17 @@ services:
     build:
       context: ../..
       dockerfile: proxy/Dockerfile
-    command: ["node", "proxy/bike-server.ts"]
+    command: ['node', 'proxy/bike-server.ts']
     restart: unless-stopped
     environment:
       # Keep PORT=8080 so proxy/Dockerfile's HEALTHCHECK targets :8080/healthz.
-      PORT: "8080"
-      ALLOWED_ORIGINS: "https://jnslmk.github.io"
-      BROUTER_URL: "http://brouter:17777"
-      BIKE_MAX_DISTANCE_KM: "150"
-      BIKE_ROUTE_TIMEOUT_MS: "8000"
-      BIKE_MAX_CONCURRENT: "4"
-      BIKE_SEGMENTS_MANIFEST: "/segments/manifest.json"
+      PORT: '8080'
+      ALLOWED_ORIGINS: 'https://jnslmk.github.io'
+      BROUTER_URL: 'http://brouter:17777'
+      BIKE_MAX_DISTANCE_KM: '150'
+      BIKE_ROUTE_TIMEOUT_MS: '8000'
+      BIKE_MAX_CONCURRENT: '4'
+      BIKE_SEGMENTS_MANIFEST: '/segments/manifest.json'
     volumes:
       - /srv/everyline/brouter-segments:/segments:ro
     depends_on:
@@ -44,7 +44,7 @@ services:
       - brouter-internal
       - bike-edge
     ports:
-      - "127.0.0.1:8081:8080"
+      - '127.0.0.1:8081:8080'
     mem_limit: 256m
 
 networks:

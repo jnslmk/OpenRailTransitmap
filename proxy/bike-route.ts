@@ -61,13 +61,7 @@ export interface BikeRouteServiceConfig {
 }
 
 export type BikeRouteErrorKind =
-  | 'invalid'
-  | 'out-of-coverage'
-  | 'too-far'
-  | 'rate-limit'
-  | 'timeout'
-  | 'server'
-  | 'unconfigured';
+  'invalid' | 'out-of-coverage' | 'too-far' | 'rate-limit' | 'timeout' | 'server' | 'unconfigured';
 
 export interface BikeRouteResultOk {
   ok: true;
@@ -248,7 +242,10 @@ export function parseBikeRouteQuery(
     };
   }
 
-  if (!isWithinCoverageBounds(from, coverageBounds) || !isWithinCoverageBounds(to, coverageBounds)) {
+  if (
+    !isWithinCoverageBounds(from, coverageBounds) ||
+    !isWithinCoverageBounds(to, coverageBounds)
+  ) {
     return {
       ok: false,
       status: 422,
@@ -464,7 +461,9 @@ export function createBikeRouteService(config: BikeRouteServiceConfig | null): B
             ok: false,
             status: res.status >= 500 ? 502 : 422,
             reason: res.status >= 500 ? 'server' : 'invalid',
-            error: text ? `bike router rejected route: ${text.slice(0, 160)}` : `bike router responded ${res.status}`,
+            error: text
+              ? `bike router rejected route: ${text.slice(0, 160)}`
+              : `bike router responded ${res.status}`,
           };
         }
 

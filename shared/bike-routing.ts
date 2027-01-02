@@ -352,8 +352,7 @@ export function classifyWayTags(wayTags: string): { surface: SurfaceBucket; bike
     else if (UNPAVED_SURFACES.has(surfaceTag)) surface = 'unpaved';
   } else if (tracktypeTag && tracktypeTag in TRACKTYPE_FALLBACK) {
     const mapped = TRACKTYPE_FALLBACK[tracktypeTag];
-    surface =
-      mapped === 'pavedPct' ? 'paved' : mapped === 'compactedPct' ? 'compacted' : 'unpaved';
+    surface = mapped === 'pavedPct' ? 'paved' : mapped === 'compactedPct' ? 'compacted' : 'unpaved';
   }
 
   return { surface, bikeRoute };
@@ -368,7 +367,9 @@ export function isSignalNodeTags(nodeTags: string): boolean {
 }
 
 /** Round non-negative weights to integer percentages summing to 100 (or all 0 if total is 0). */
-function toRoundedPercentages(values: readonly [number, number, number, number]): [number, number, number, number] {
+function toRoundedPercentages(
+  values: readonly [number, number, number, number],
+): [number, number, number, number] {
   const total = values[0] + values[1] + values[2] + values[3];
   if (total <= 0) return [0, 0, 0, 0];
   const exact = values.map((v) => (v / total) * 100);
@@ -456,7 +457,11 @@ export function parseBRouterGeoJson(
 ): BikeRouteResponse {
   const fc = raw as RawBRouterFeatureCollection | null;
   const feature = fc?.features?.[0];
-  if (!feature || feature.geometry?.type !== 'LineString' || !Array.isArray(feature.geometry.coordinates)) {
+  if (
+    !feature ||
+    feature.geometry?.type !== 'LineString' ||
+    !Array.isArray(feature.geometry.coordinates)
+  ) {
     throw new Error('BRouter response missing LineString geometry');
   }
 

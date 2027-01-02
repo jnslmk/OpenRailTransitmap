@@ -100,7 +100,11 @@ describe('src/bike-routing client seam', () => {
   it('maps proxy error payloads to typed LiveDataError reasons', async (t) => {
     setBikeApiUrlForTest('https://bike-api.example');
     const cases: { status: number; body: Record<string, unknown>; expected: string }[] = [
-      { status: 422, body: { reason: 'too-far', maxDistanceKm: 150, error: 'too far' }, expected: 'too-far' },
+      {
+        status: 422,
+        body: { reason: 'too-far', maxDistanceKm: 150, error: 'too far' },
+        expected: 'too-far',
+      },
       {
         status: 422,
         body: { reason: 'out-of-coverage', missingTiles: ['E10_N45'], error: 'outside area' },
@@ -115,7 +119,8 @@ describe('src/bike-routing client seam', () => {
         Promise.resolve(new Response(JSON.stringify(tc.body), { status: tc.status })),
       );
       await assert.rejects(
-        () => fetchBikeRoute(from, to, DEFAULT_BIKE_ROUTE_OPTIONS, new AbortController().signal, true),
+        () =>
+          fetchBikeRoute(from, to, DEFAULT_BIKE_ROUTE_OPTIONS, new AbortController().signal, true),
         (err: unknown) => err instanceof LiveDataError && err.reason === tc.expected,
       );
     }
@@ -142,7 +147,13 @@ describe('src/bike-routing client seam', () => {
     const ac = new AbortController();
     const pending = fetchBikeRoute(from, to, DEFAULT_BIKE_ROUTE_OPTIONS, ac.signal, true);
     ac.abort();
-    await assert.rejects(() => pending, (err: unknown) => err instanceof DOMException && err.name === 'AbortError');
-    assert.ok(urls.some((u) => u.includes('/bike-route/cancel?reqId=')), `expected cancel call, got ${urls.join(', ')}`);
+    await assert.rejects(
+      () => pending,
+      (err: unknown) => err instanceof DOMException && err.name === 'AbortError',
+    );
+    assert.ok(
+      urls.some((u) => u.includes('/bike-route/cancel?reqId=')),
+      `expected cancel call, got ${urls.join(', ')}`,
+    );
   });
 });

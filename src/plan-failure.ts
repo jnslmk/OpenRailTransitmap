@@ -19,7 +19,9 @@ export function planFailure(err: unknown, online: boolean): PlanFailure {
   }
   if (reason === 'out-of-coverage') {
     const missingTiles = (err as LiveDataError).missingTiles;
-    return missingTiles?.length ? { kind: 'out-of-coverage', missingTiles } : { kind: 'out-of-coverage' };
+    return missingTiles?.length
+      ? { kind: 'out-of-coverage', missingTiles }
+      : { kind: 'out-of-coverage' };
   }
   return { kind: reason === 'unreachable' && !online ? 'offline' : reason };
 }

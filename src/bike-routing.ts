@@ -213,7 +213,9 @@ export async function fetchBikeRoute(
 }
 
 /** Query installed regional tile coverage (used by offline Android UI). */
-export async function fetchBikeCoverage(signal?: AbortSignal): Promise<BikeCoverageResponse | null> {
+export async function fetchBikeCoverage(
+  signal?: AbortSignal,
+): Promise<BikeCoverageResponse | null> {
   const baseUrl = bikeApiBaseUrl();
   if (!baseUrl) return null;
   try {

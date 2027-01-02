@@ -3730,9 +3730,7 @@ async function main() {
     persist,
     onRoutingUsed: (itineraries) => {
       const hasBRouter = itineraries.some((it) => it.legs.some((leg) => Boolean(leg.bikeSummary)));
-      const hasTransitous = itineraries.some((it) =>
-        it.legs.some((leg) => !leg.bikeSummary),
-      );
+      const hasTransitous = itineraries.some((it) => it.legs.some((leg) => !leg.bikeSummary));
       if (hasTransitous) {
         routingUsed = true;
         transitousAttribution.hidden = false;

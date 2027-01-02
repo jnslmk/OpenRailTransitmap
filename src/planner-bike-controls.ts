@@ -93,7 +93,11 @@ function buildStyleBody(props: BikeStyleControlsProps): HTMLElement {
   };
   const summary = el('summary', '');
   summary.dataset.keep = 'bike-customize';
-  const summaryLabel = el('span', 'plan-bike-customize-label', overridesText || s.planBikeCustomize);
+  const summaryLabel = el(
+    'span',
+    'plan-bike-customize-label',
+    overridesText || s.planBikeCustomize,
+  );
   const chevron = icon('chevron-down', 14);
   chevron.classList.add('plan-disclosure-chevron');
   summary.append(summaryLabel, chevron);
@@ -111,7 +115,11 @@ function buildStyleBody(props: BikeStyleControlsProps): HTMLElement {
   surfaceGroup.setAttribute('aria-labelledby', surfaceId);
   for (const surface of BIKE_SURFACES) {
     const active = options.surface === surface;
-    const btn = el('button', `plan-bike-seg-btn${active ? ' on' : ''}`, s.planBikeSurfaces[surface]);
+    const btn = el(
+      'button',
+      `plan-bike-seg-btn${active ? ' on' : ''}`,
+      s.planBikeSurfaces[surface],
+    );
     btn.type = 'button';
     btn.dataset.bikeSurface = surface;
     btn.dataset.keep = `bike-surface:${surface}`;

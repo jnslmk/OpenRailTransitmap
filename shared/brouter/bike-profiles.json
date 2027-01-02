@@ -90,13 +90,7 @@
         "metal",
         "wood"
       ],
-      "compacted": [
-        "compacted",
-        "fine_gravel",
-        "gravel",
-        "pebblestone",
-        "tartan"
-      ],
+      "compacted": ["compacted", "fine_gravel", "gravel", "pebblestone", "tartan"],
       "unpaved": [
         "unpaved",
         "dirt",
@@ -134,17 +128,8 @@
       "rcn=yes",
       "lcn=yes"
     ],
-    "cyclewayKeys": [
-      "cycleway",
-      "cycleway:left",
-      "cycleway:right",
-      "cycleway:both"
-    ],
-    "cyclewayExcludedValues": [
-      "no",
-      "none",
-      "separate"
-    ],
+    "cyclewayKeys": ["cycleway", "cycleway:left", "cycleway:right", "cycleway:both"],
+    "cyclewayExcludedValues": ["no", "none", "separate"],
     "signalNodeTags": [
       "highway=traffic_signals",
       "crossing=traffic_signals",
