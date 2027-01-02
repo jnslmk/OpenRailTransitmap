@@ -1,9 +1,9 @@
 /**
  * Shared vocabulary for Deutsche Bahn's reported train positions.
  *
- * The proxy asks bahn.de for one matched train and returns coordinates with
- * the observation time. The map shows those coordinates only while the report
- * is fresh, and keeps its own estimate otherwise.
+ * The proxy asks DB's Vendo mobile API for one matched run and returns
+ * coordinates with the observation time. The map shows those coordinates only
+ * while the report is fresh, and keeps its own estimate otherwise.
  */
 
 export type ReportedPositionMode = 'longdistance' | 'regional' | 'suburban';

@@ -9,6 +9,9 @@ third-party position feeds. This note verifies individual Vendo run payloads.
 
 [`pipeline/oracle-db.ts`](../../pipeline/oracle-db.ts) already uses the DB
 Navigator backend server-side as a benchmark for Everyline Maps routing.
+Since 2 January 2027, `rail-api`'s `/train-position` route also uses
+`/location/search`, `/bahnhofstafel/{abfahrt,ankunft}` and `/zuglauf/{id}`
+over `shared/db-vendo.ts`.
 It sends vendor JSON media types, fresh UUID pairs in `X-Correlation-ID`, and
 a Navigator user agent to `app.services-bahn.de/mob`. It calls
 `POST /location/search` and `POST /angebote/fahrplan` and parses selected

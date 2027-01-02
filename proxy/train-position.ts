@@ -1,13 +1,14 @@
 /**
- * One selected train's reported position, read from bahn.de's web client API.
+ * One selected train's reported position, read from DB's Vendo mobile API.
  *
- * The browser cannot call bahn.de (CORS), and DB's web API rejects requests
- * without a browser-like TLS and header profile. This module resolves a station
- * number to its board, matches one train by number, line, minute and direction,
- * asks for that journey's position id, and returns a fresh coordinate report.
- * Anything doubtful is no match: the map keeps its own estimate.
+ * The browser cannot call DB directly, and DB's website API rejects requests
+ * from the proxy host with HTTP 403 `OPS_BLOCKED`. The Navigator backend on
+ * app.services-bahn.de accepts the request with the shared TLS profile
+ * (see shared/db-vendo.ts). This module resolves a station number to its
+ * location, matches one train on its board by number, line, minute and
+ * direction, asks for that run's position, and returns a fresh coordinate
+ * report. Anything doubtful is no match: the map keeps its own estimate.
  */
-import { Agent, request as httpsRequest } from 'node:https';
 import {
   berlinClock,
   isFreshReportedPosition,
@@ -16,21 +17,16 @@ import {
   type ReportedPosition,
   type ReportedPositionMode,
 } from '../shared/train-position.ts';
+import { dbGet, dbPost } from '../shared/db-vendo.ts';
 
 export { labelLine, labelNumber };
 
-const DB_WEB_BASE = 'https://www.bahn.de';
-const DB_WEB_HEADERS: Record<string, string> = {
-  accept: 'application/json',
-  'accept-language': 'de-DE,de;q=0.9,en;q=0.8',
-  referer: 'https://www.bahn.de/buchung/abfahrten-ankuenfte',
-  'user-agent':
-    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
-};
+const LOCATION_CONTENT_TYPE = 'application/x.db.vendo.mob.location.v3+json';
+const BOARD_CONTENT_TYPE = 'application/x.db.vendo.mob.bahnhofstafeln.v2+json';
+const TRIP_CONTENT_TYPE = 'application/x.db.vendo.mob.zuglauf.v2+json';
 
 const REQUEST_TIMEOUT_MS = 12_000;
 const LOOKUP_TIMEOUT_MS = 20_000;
-const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const BOARD_LEAD_MS = 5 * 60_000;
 const RESULT_TTL_MS = 15_000;
 const MAX_RESULT_ENTRIES = 256;
@@ -40,9 +36,20 @@ const QUEUE_WAIT_MS = 10_000;
 
 const BOARD_WINDOW_MS = 5 * 60_000;
 
+const BOARD_PRODUCTS: Record<ReportedPositionMode, readonly string[]> = {
+  longdistance: [
+    'HOCHGESCHWINDIGKEITSZUEGE',
+    'INTERCITYUNDEUROCITYZUEGE',
+    'INTERREGIOUNDSCHNELLZUEGE',
+  ],
+  regional: ['NAHVERKEHRSONSTIGEZUEGE'],
+  suburban: ['SBAHNEN'],
+};
+
+/** Product values in Vendo board and trip payloads. */
 const PRODUCTS: Record<ReportedPositionMode, readonly string[]> = {
-  longdistance: ['ICE', 'EC_IC', 'IR'],
-  regional: ['REGIONAL'],
+  longdistance: ['ICE', 'IC_EC', 'EC_IC', 'IR'],
+  regional: ['RB', 'RE', 'REGIONAL'],
   suburban: ['SBAHN'],
 };
 
@@ -87,93 +94,77 @@ export function parsePositionQuery(params: URLSearchParams): TrainPositionQuery 
   return { eva, stop, label, mode, at, side, beyond };
 }
 
-export interface DbWebResponse {
+export interface VendoCall {
+  method: 'GET' | 'POST';
+  path: string;
+  contentType: string;
+  payload?: unknown;
+}
+
+export interface VendoResponse {
   status: number;
   body: unknown;
 }
 
-export type DbWebGet = (path: string, signal?: AbortSignal) => Promise<DbWebResponse>;
+export type VendoFetch = (call: VendoCall, signal?: AbortSignal) => Promise<VendoResponse>;
 
 export class TrainPositionUpstreamError extends Error {}
 
-const dbWebAgent = new Agent({
-  keepAlive: true,
-  ALPNProtocols: ['http/1.1'],
-  ecdhCurve: 'X25519:P-256:P-384:P-521',
-});
+const defaultVendoFetch: VendoFetch = async (call, signal) => {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const effective = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  try {
+    const result =
+      call.method === 'GET'
+        ? await dbGet(call.path, call.contentType, effective)
+        : await dbPost(call.path, call.contentType, call.payload, effective);
+    let body: unknown = null;
+    if (result.body) {
+      try {
+        body = JSON.parse(result.body);
+      } catch {
+        body = result.body;
+      }
+    }
+    return { status: result.status, body };
+  } catch (err) {
+    const message =
+      err instanceof Error
+        ? err.name === 'TimeoutError' || err.name === 'AbortError'
+          ? 'DB request timed out'
+          : err.message
+        : String(err);
+    throw new TrainPositionUpstreamError(message);
+  }
+};
 
-const defaultDbWebGet: DbWebGet = (path, signal) =>
-  new Promise((resolve, reject) => {
-    const req = httpsRequest(
-      `${DB_WEB_BASE}${path}`,
-      { method: 'GET', headers: DB_WEB_HEADERS, agent: dbWebAgent, signal },
-      (res) => {
-        const chunks: Buffer[] = [];
-        let size = 0;
-        res.on('data', (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > MAX_BODY_BYTES) {
-            req.destroy(new TrainPositionUpstreamError('DB response too large'));
-            return;
-          }
-          chunks.push(chunk);
-        });
-        res.on('end', () => {
-          const status = res.statusCode ?? 0;
-          const text = Buffer.concat(chunks).toString('utf8');
-          let body: unknown = null;
-          if (text) {
-            try {
-              body = JSON.parse(text);
-            } catch {
-              body = text;
-            }
-          }
-          resolve({ status, body });
-        });
-        res.on('error', reject);
-      },
-    );
-    req.setTimeout(REQUEST_TIMEOUT_MS, () => {
-      req.destroy(new TrainPositionUpstreamError('DB request timed out'));
-    });
-    req.on('error', (err) => {
-      reject(
-        err instanceof TrainPositionUpstreamError
-          ? err
-          : new TrainPositionUpstreamError(err instanceof Error ? err.message : String(err)),
-      );
-    });
-    req.end();
-  });
-
-export interface BoardVehicle {
+export interface StationRef {
   name?: string;
-  linienNummer?: string;
-  kurzText?: string;
-  mittelText?: string;
-  langText?: string;
-  produktGattung?: string;
+  evaNr?: string;
 }
 
 export interface BoardEntry {
-  bahnhofsId?: string;
-  zeit?: string;
-  ezZeit?: string;
-  gleis?: string;
-  ueber?: string[];
-  journeyId?: string;
-  terminus?: string;
-  verkehrmittel?: BoardVehicle;
+  abfrageOrt?: StationRef;
+  abgangsDatum?: string;
+  ankunftsDatum?: string;
+  zuglaufId?: string;
+  zugnummer?: string;
+  verkehrsmittelNummer?: string;
+  mitteltext?: string;
+  langtext?: string;
+  produktGattung?: string;
+}
+
+export interface VendoTrip {
+  halte?: { ort?: StationRef }[];
+  echtzeitPositionVorhanden?: boolean;
+  echtzeitposition?: {
+    position?: unknown;
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function stringField(record: Record<string, unknown>, key: string): string | undefined {
-  const value = record[key];
-  return typeof value === 'string' ? value : undefined;
 }
 
 /** Station spellings reduced the same way as in `src/iris.ts`. */
@@ -215,9 +206,14 @@ function normalizeNumber(value: string): string | null {
   return digits?.replace(/^0+/, '') || null;
 }
 
-function entryNumbers(vehicle: BoardVehicle): Set<string> {
+function entryNumbers(entry: BoardEntry): Set<string> {
   const numbers = new Set<string>();
-  for (const value of [vehicle.name, vehicle.langText, vehicle.mittelText]) {
+  for (const value of [
+    entry.zugnummer,
+    entry.verkehrsmittelNummer,
+    entry.mitteltext,
+    entry.langtext,
+  ]) {
     if (typeof value !== 'string') continue;
     const number = normalizeNumber(value);
     if (number) numbers.add(number);
@@ -248,96 +244,127 @@ function parseWallClock(value: string | undefined): number | null {
   );
 }
 
-/**
- * The one board entry for a query, or null where none fits or more than one does.
- *
- * The board must be queried at the right station and side (`abfahrten` for a
- * departure, `ankuenfte` for an arrival). Number and line narrow it down; the
- * schedule minute must be within five minutes, and the stop beyond the query
- * stop must lie on the right side of the path.
- */
-export function selectBoardEntry(
-  entries: readonly BoardEntry[],
-  query: TrainPositionQuery,
-  stationName: string,
-): BoardEntry | null {
-  const products = new Set(PRODUCTS[query.mode]);
-  const wantedNumber = labelNumber(query);
-  const wantedLine = labelLine(query.label);
-  if (query.mode === 'longdistance' && wantedNumber === null) return null;
-  if (query.mode !== 'longdistance' && wantedLine === null) return null;
-  const plannedWall = berlinClock(query.at).wallMs;
-  const seen = new Set<string>();
-  const candidates: { entry: BoardEntry; strong: boolean }[] = [];
-
-  for (const entry of entries) {
-    if (!isRecord(entry)) continue;
-    const vehicle = isRecord(entry.verkehrmittel) ? entry.verkehrmittel : null;
-    if (!vehicle) continue;
-    const product = typeof vehicle.produktGattung === 'string' ? vehicle.produktGattung : '';
-    if (!products.has(product)) continue;
-    const journeyId = stringField(entry, 'journeyId');
-    if (!journeyId) continue;
-
-    const time = parseWallClock(stringField(entry, 'zeit'));
-    if (time === null || Math.abs(time - plannedWall) > BOARD_WINDOW_MS) continue;
-
-    const path = Array.isArray(entry.ueber)
-      ? entry.ueber.filter((stop): stop is string => typeof stop === 'string')
-      : [];
-    if (!path.length) {
-      const terminus = stringField(entry, 'terminus');
-      if (terminus) path.push(terminus);
-    }
-    const stationOk =
-      stringField(entry, 'bahnhofsId') === query.eva ||
-      (!!stationName &&
-        path.length > 0 &&
-        sameStationName(query.side === 'dp' ? path[0] : path[path.length - 1], stationName));
-    if (!stationOk) continue;
-
-    const numbers = entryNumbers(vehicle);
-    if (wantedNumber !== null && !numbers.has(wantedNumber)) continue;
-
-    if (query.mode !== 'longdistance') {
-      const lines = [
-        lineKey(stringField(vehicle, 'linienNummer')),
-        lineKey(stringField(vehicle, 'mittelText')),
-      ].filter((line): line is string => !!line);
-      if (!wantedLine || !lines.includes(wantedLine)) continue;
-    }
-
-    const index = path.findIndex((stop) => sameStationName(stop, query.beyond));
-    const strong = query.side === 'dp' ? index > 0 : index >= 0 && index < path.length - 1;
-    // A stop on the wrong side of the path is a contradictory direction.
-    if (index >= 0 && !strong) continue;
-
-    if (seen.has(journeyId)) continue;
-    seen.add(journeyId);
-    candidates.push({ entry, strong });
-  }
-
-  if (!candidates.length) return null;
-  const strong = candidates.filter((candidate) => candidate.strong);
-  if (strong.length === 1) return strong[0].entry;
-  if (strong.length > 1) return null;
-  // Where DB's truncated path omits the stop beyond, accept a lone candidate.
-  return candidates.length === 1 ? candidates[0].entry : null;
-}
-
-interface LocatedStation {
-  extId: string;
+export interface LocatedStation {
+  eva?: string;
   id: string;
   name: string;
 }
 
-function isStationResult(item: unknown): item is LocatedStation {
-  return (
-    isRecord(item) &&
-    typeof item.extId === 'string' &&
-    typeof item.id === 'string' &&
-    typeof item.name === 'string'
+/**
+ * Board rows that could be the queried train, before direction is checked
+ * against the run's stop path.
+ *
+ * The board gives number, line, scheduled minute and stop; the stop beyond
+ * (or origin side for an arrival) is checked once the trip is fetched.
+ */
+export function matchBoardEntries(
+  entries: readonly BoardEntry[],
+  query: TrainPositionQuery,
+  station: { eva?: string; name: string },
+): BoardEntry[] {
+  const products = new Set(PRODUCTS[query.mode]);
+  const wantedNumber = labelNumber(query);
+  const wantedLine = labelLine(query.label);
+  if (query.mode === 'longdistance' && wantedNumber === null) return [];
+  if (query.mode !== 'longdistance' && wantedLine === null) return [];
+  const plannedWall = berlinClock(query.at).wallMs;
+  const wantedEva = station.eva || query.eva;
+  const seen = new Set<string>();
+  const matches: BoardEntry[] = [];
+
+  for (const raw of entries) {
+    if (!isRecord(raw)) continue;
+    const entry = raw as BoardEntry;
+    const product = typeof entry.produktGattung === 'string' ? entry.produktGattung : '';
+    if (!products.has(product)) continue;
+    const journeyId = entry.zuglaufId;
+    if (!journeyId) continue;
+
+    const rawTime = query.side === 'dp' ? entry.abgangsDatum : entry.ankunftsDatum;
+    const time = parseWallClock(rawTime);
+    if (time === null || Math.abs(time - plannedWall) > BOARD_WINDOW_MS) continue;
+
+    const stop = entry.abfrageOrt;
+    const stationOk =
+      !!stop &&
+      ((typeof stop.evaNr === 'string' && stop.evaNr === wantedEva) ||
+        (typeof stop.name === 'string' &&
+          (sameStationName(stop.name, station.name) || sameStationName(stop.name, query.stop))));
+    if (!stationOk) continue;
+
+    const numbers = entryNumbers(entry);
+    if (wantedNumber !== null && !numbers.has(wantedNumber)) continue;
+
+    if (query.mode !== 'longdistance') {
+      const lines = [lineKey(entry.mitteltext), lineKey(entry.langtext)].filter(
+        (line): line is string => !!line,
+      );
+      if (!wantedLine || !lines.includes(wantedLine)) continue;
+    }
+
+    if (seen.has(journeyId)) continue;
+    seen.add(journeyId);
+    matches.push(entry);
+  }
+
+  return matches;
+}
+
+/**
+ * How a candidate run lines up with the direction stop, and whether it
+ * contradicts it. `null` rejects the candidate.
+ */
+export function tripDirection(
+  trip: VendoTrip,
+  query: TrainPositionQuery,
+  station: { eva?: string; name: string },
+): 'strong' | 'weak' | null {
+  const refs = Array.isArray(trip.halte)
+    ? trip.halte.map((halt) => (isRecord(halt) && isRecord(halt.ort) ? halt.ort : null))
+    : [];
+  const matchesStation = (ref: StationRef | null): boolean => {
+    if (!ref) return false;
+    if (station.eva && ref.evaNr === station.eva) return true;
+    if (typeof ref.name !== 'string') return false;
+    return sameStationName(ref.name, station.name) || sameStationName(ref.name, query.stop);
+  };
+  const stopIndex = refs.findIndex(matchesStation);
+  if (stopIndex < 0) return null;
+
+  const beyondIndex = refs.findIndex(
+    (ref) => !!ref && typeof ref.name === 'string' && sameStationName(ref.name, query.beyond),
   );
+  // Where DB's stop path omits the stop beyond, a lone candidate may still match.
+  if (beyondIndex < 0) return 'weak';
+
+  const strong = query.side === 'dp' ? beyondIndex > stopIndex : beyondIndex < stopIndex;
+  // A stop on the wrong side of the path is a contradictory direction.
+  return strong ? 'strong' : null;
+}
+
+interface StationResult {
+  locationId: string;
+  name: string;
+  evaNr?: string;
+  locationType?: string;
+}
+
+function isStationResult(item: unknown): item is StationResult {
+  if (!isRecord(item)) return false;
+  if (item.locationType !== undefined && item.locationType !== 'ST') return false;
+  return (
+    typeof item.locationId === 'string' &&
+    typeof item.name === 'string' &&
+    (item.evaNr === undefined || typeof item.evaNr === 'string')
+  );
+}
+
+function toStation(item: StationResult): LocatedStation {
+  return {
+    id: item.locationId,
+    name: item.name,
+    ...(typeof item.evaNr === 'string' ? { eva: item.evaNr } : {}),
+  };
 }
 
 function pickStation(
@@ -345,7 +372,7 @@ function pickStation(
   predicate: (station: LocatedStation) => boolean,
   stopName: string,
 ): LocatedStation | null {
-  const found = items.filter(isStationResult).filter(predicate);
+  const found = items.filter(isStationResult).map(toStation).filter(predicate);
   return (
     found.find((station) => nameKey(station.name) === nameKey(stopName)) ??
     found.find((station) => sameStationName(station.name, stopName)) ??
@@ -354,23 +381,41 @@ function pickStation(
 }
 
 async function resolveStation(
-  get: DbWebGet,
+  get: VendoFetch,
   query: TrainPositionQuery,
   signal: AbortSignal,
 ): Promise<LocatedStation | null> {
-  const byEva = await getJson(
+  const byEva = await callVendo(
     get,
-    `/web/api/reiseloesung/orte?suchbegriff=${encodeURIComponent(query.eva)}&typ=ALL&limit=10`,
+    {
+      method: 'POST',
+      path: '/location/search',
+      contentType: LOCATION_CONTENT_TYPE,
+      payload: {
+        searchTerm: query.eva,
+        locationTypes: ['ST', 'ALL'],
+        maxResults: 10,
+      },
+    },
     signal,
   );
   expectResponse(byEva, 'station lookup');
   if (byEva.status === 200 && Array.isArray(byEva.body)) {
-    const station = pickStation(byEva.body, (item) => item.extId === query.eva, query.stop);
+    const station = pickStation(byEva.body, (item) => item.eva === query.eva, query.stop);
     if (station) return station;
   }
-  const byName = await getJson(
+  const byName = await callVendo(
     get,
-    `/web/api/reiseloesung/orte?suchbegriff=${encodeURIComponent(query.stop)}&typ=ALL&limit=10`,
+    {
+      method: 'POST',
+      path: '/location/search',
+      contentType: LOCATION_CONTENT_TYPE,
+      payload: {
+        searchTerm: query.stop,
+        locationTypes: ['ST', 'ALL'],
+        maxResults: 10,
+      },
+    },
     signal,
   );
   expectResponse(byName, 'station lookup');
@@ -378,32 +423,40 @@ async function resolveStation(
   return pickStation(byName.body, () => true, query.stop);
 }
 
-function parseReportedPosition(raw: unknown): ReportedPosition | null {
-  if (!isRecord(raw)) return null;
-  const { lat, lon, timestamp } = raw;
+export function parseReportedPosition(raw: unknown): ReportedPosition | null {
+  if (!isRecord(raw) || raw.echtzeitPositionVorhanden === false) return null;
+  const details = raw.echtzeitposition;
+  if (!isRecord(details)) return null;
+  const point = details.position;
+  if (!isRecord(point)) return null;
+  const { latitude: lat, longitude: lon, letzteAktualisierung: timestamp } = point;
   if (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90) return null;
   if (typeof lon !== 'number' || !Number.isFinite(lon) || lon < -180 || lon > 180) return null;
   if (typeof timestamp !== 'string' || !Number.isFinite(Date.parse(timestamp))) return null;
   return { lat, lon, timestamp };
 }
 
-async function getJson(get: DbWebGet, path: string, signal: AbortSignal): Promise<DbWebResponse> {
+async function callVendo(
+  get: VendoFetch,
+  call: VendoCall,
+  signal: AbortSignal,
+): Promise<VendoResponse> {
   try {
-    return await get(path, signal);
+    return await get(call, signal);
   } catch (err) {
     if (err instanceof TrainPositionUpstreamError) throw err;
     throw new TrainPositionUpstreamError(err instanceof Error ? err.message : String(err));
   }
 }
 
-function expectResponse(response: DbWebResponse, name: string): void {
+function expectResponse(response: VendoResponse, name: string): void {
   if (response.status === 200) return;
   if (response.status === 404 || response.status === 410 || response.status === 422) return;
   throw new TrainPositionUpstreamError(`DB ${name} responded ${response.status}`);
 }
 
 export interface TrainPositionLookupOptions {
-  get?: DbWebGet;
+  get?: VendoFetch;
   now?: () => number;
   ttlMs?: number;
   maxEntries?: number;
@@ -416,7 +469,7 @@ export type TrainPositionLookup = (query: TrainPositionQuery) => Promise<Reporte
 export function createTrainPositionLookup(
   options: TrainPositionLookupOptions = {},
 ): TrainPositionLookup {
-  const get = options.get ?? defaultDbWebGet;
+  const get = options.get ?? defaultVendoFetch;
   const now = options.now ?? Date.now;
   const ttlMs = options.ttlMs ?? RESULT_TTL_MS;
   const maxEntries = options.maxEntries ?? MAX_RESULT_ENTRIES;
@@ -476,56 +529,63 @@ export function createTrainPositionLookup(
       if (!station) return null;
 
       const boardClock = berlinClock(query.at - BOARD_LEAD_MS);
-      const params = new URLSearchParams({
-        datum: boardClock.date,
-        zeit: boardClock.time,
-        ortExtId: station.extId,
-        ortId: station.id,
-        mitVias: 'true',
-        maxVias: '8',
-      });
-      for (const product of PRODUCTS[query.mode]) params.append('verkehrsmittel[]', product);
-      const boardName = query.side === 'dp' ? 'abfahrten' : 'ankuenfte';
-      const board = await getJson(get, `/web/api/reiseloesung/${boardName}?${params}`, signal);
-      expectResponse(board, 'board');
-      if (board.status !== 200 || !isRecord(board.body) || !Array.isArray(board.body.entries))
-        return null;
-      const entry = selectBoardEntry(
-        board.body.entries as BoardEntry[],
-        { ...query, eva: station.extId },
-        station.name,
-      );
-      if (!entry?.journeyId) return null;
-
-      const fahrt = await getJson(
+      const boardName = query.side === 'dp' ? 'abfahrt' : 'ankunft';
+      const board = await callVendo(
         get,
-        `/web/api/reiseloesung/fahrt?journeyId=${encodeURIComponent(entry.journeyId)}&poly=true`,
+        {
+          method: 'POST',
+          path: `/bahnhofstafel/${boardName}`,
+          contentType: BOARD_CONTENT_TYPE,
+          payload: {
+            anfragezeit: boardClock.time.slice(0, 5),
+            datum: boardClock.date,
+            ursprungsBahnhofId: station.id,
+            verkehrsmittel: BOARD_PRODUCTS[query.mode],
+          },
+        },
         signal,
       );
-      expectResponse(fahrt, 'journey');
-      if (fahrt.status !== 200) return null;
-      if (!isRecord(fahrt.body)) {
-        throw new TrainPositionUpstreamError('DB journey response was not JSON');
+      expectResponse(board, 'board');
+      if (board.status !== 200 || !isRecord(board.body)) return null;
+      const rows =
+        board.body[
+          query.side === 'dp' ? 'bahnhofstafelAbfahrtPositionen' : 'bahnhofstafelAnkunftPositionen'
+        ];
+      if (!Array.isArray(rows)) return null;
+
+      const entries = matchBoardEntries(rows as BoardEntry[], query, station);
+      if (!entries.length) return null;
+
+      const candidates: { trip: VendoTrip; strong: boolean }[] = [];
+      for (const entry of entries) {
+        if (!entry.zuglaufId) continue;
+        const response = await callVendo(
+          get,
+          {
+            method: 'GET',
+            path: `/zuglauf/${encodeURIComponent(entry.zuglaufId)}`,
+            contentType: TRIP_CONTENT_TYPE,
+          },
+          signal,
+        );
+        expectResponse(response, 'journey');
+        if (response.status !== 200 || !isRecord(response.body)) continue;
+        const trip = response.body as VendoTrip;
+        const direction = tripDirection(trip, query, station);
+        if (direction === null) continue;
+        candidates.push({ trip, strong: direction === 'strong' });
       }
-      const details = isRecord(fahrt.body.echtzeitPositionDetails)
-        ? fahrt.body.echtzeitPositionDetails
-        : null;
-      let position = parseReportedPosition(details?.position);
-      if (!position || !isFreshReportedPosition(position, now())) {
-        const riFahrtId = typeof details?.riFahrtId === 'string' ? details.riFahrtId : '';
-        if (riFahrtId) {
-          const located = await getJson(
-            get,
-            `/web/api/reiseloesung/position/${encodeURIComponent(riFahrtId)}`,
-            signal,
-          );
-          expectResponse(located, 'position');
-          if (located.status === 200 && isRecord(located.body)) {
-            const fresh = parseReportedPosition(located.body.position);
-            if (fresh) position = fresh;
-          }
-        }
-      }
+
+      const strong = candidates.filter((candidate) => candidate.strong);
+      const chosen =
+        strong.length === 1
+          ? strong[0]
+          : strong.length === 0 && candidates.length === 1
+            ? candidates[0]
+            : undefined;
+      if (!chosen) return null;
+
+      const position = parseReportedPosition(chosen.trip);
       if (!position || !isFreshReportedPosition(position, now())) return null;
       return position;
     } finally {

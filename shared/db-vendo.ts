@@ -41,38 +41,55 @@ export interface DbPostResult {
   body: string;
 }
 
+function readResponse(
+  res: import('node:http').IncomingMessage,
+  resolve: (value: DbPostResult) => void,
+  reject: (reason?: unknown) => void,
+): void {
+  res.setEncoding('utf8');
+  let text = '';
+  res.on('data', (chunk: string) => {
+    text += chunk;
+  });
+  res.on('end', () => resolve({ status: res.statusCode ?? 0, body: text }));
+  res.on('error', reject);
+}
+
+function dbRequest(
+  method: 'GET' | 'POST',
+  path: string,
+  contentType: string,
+  body: string | undefined,
+  signal: AbortSignal,
+): Promise<DbPostResult> {
+  return new Promise((resolve, reject) => {
+    const headers = dbHeaders(contentType);
+    if (body !== undefined) headers['Content-Length'] = String(Buffer.byteLength(body));
+    const req = httpsRequest(
+      `${DB_BASE}${path}`,
+      { method, agent: dbAgent, headers, signal },
+      (res) => readResponse(res, resolve, reject),
+    );
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
 export function dbPost(
   path: string,
   contentType: string,
   payload: unknown,
   signal: AbortSignal,
 ): Promise<DbPostResult> {
-  const body = JSON.stringify(payload);
-  return new Promise((resolve, reject) => {
-    const req = httpsRequest(
-      `${DB_BASE}${path}`,
-      {
-        method: 'POST',
-        agent: dbAgent,
-        headers: {
-          ...dbHeaders(contentType),
-          'Content-Length': Buffer.byteLength(body),
-        },
-        signal,
-      },
-      (res) => {
-        res.setEncoding('utf8');
-        let text = '';
-        res.on('data', (chunk: string) => {
-          text += chunk;
-        });
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: text }));
-        res.on('error', reject);
-      },
-    );
-    req.on('error', reject);
-    req.end(body);
-  });
+  return dbRequest('POST', path, contentType, JSON.stringify(payload), signal);
+}
+
+export function dbGet(
+  path: string,
+  contentType: string,
+  signal: AbortSignal,
+): Promise<DbPostResult> {
+  return dbRequest('GET', path, contentType, undefined, signal);
 }
 
 export function closeDbTransport(): void {
