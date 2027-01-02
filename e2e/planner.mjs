@@ -1864,14 +1864,10 @@ async function liveJourney(browser) {
     async ({ page, text }) => {
       await page.locator(`${LEG(3)} .leg-boarding-status.is-warn`).waitFor({ timeout: 10000 });
       const re60 = await text(`${LEG(3)} .leg-boarding`);
+      check(/Bikes\s+Sources disagree/.test(re60), 'conflicting bike data is unknown', re60);
+      check(/Wheelchair\s+Accessible/.test(re60), 'explicit access is shown', re60);
       check(
-        /Bikes Unknown \(sources disagree\)/.test(re60),
-        'conflicting bike data is unknown',
-        re60,
-      );
-      check(/Wheelchair Wheelchair accessible/.test(re60), 'explicit access is shown', re60);
-      check(
-        /Conditions Reservation may be required, No bicycles carried, Boarding not guaranteed/.test(
+        /Conditions Reservation may be required, One source says no bikes, Boarding not guaranteed/.test(
           re60,
         ),
         'reservation and conditions are named separately',
@@ -1907,9 +1903,9 @@ async function liveJourney(browser) {
       );
 
       const re1 = await text(`${LEG(5)} .leg-boarding`);
-      check(/Bikes Bikes carried/.test(re1), 'a stated bike policy is shown', re1);
+      check(/Bikes\s+Carried/.test(re1), 'a stated bike policy is shown', re1);
       check(
-        /Wheelchair Wheelchair access not published/.test(re1),
+        /Wheelchair\s+Not published/.test(re1),
         'NOT_ACCESSIBLE is not rendered as a refusal',
         re1,
       );
@@ -1954,13 +1950,9 @@ async function liveJourney(browser) {
     }),
     async ({ text }) => {
       const boarding = await text(`${LEG(3)} .leg-boarding`);
+      check(/Bikes\s+Not published/.test(boarding), 'missing bikes are unknown', boarding);
       check(
-        /Bikes Bike carriage not published/.test(boarding),
-        'missing bikes are unknown',
-        boarding,
-      );
-      check(
-        /Wheelchair Wheelchair access not published/.test(boarding),
+        /Wheelchair\s+Not published/.test(boarding),
         'missing wheelchair data is unknown',
         boarding,
       );
@@ -1971,7 +1963,7 @@ async function liveJourney(browser) {
       );
       check(/Equipment Not published/.test(boarding), 'missing equipment is explained', boarding);
       check(
-        !/Bikes not carried|Booking required|Reservation may be required|Wheelchair not accessible/.test(
+        !/Bikes Not carried|Booking required|Reservation may be required|Wheelchair not accessible/.test(
           boarding,
         ),
         'absence never becomes a negative or a demand',
@@ -3340,7 +3332,7 @@ async function run(page) {
     // the API, so the UI must never render the first as a refusal, and a
     // conflicting IRIS restriction is shown as unknown. See src/boarding.ts.
     check(
-      /not published|Bikes carried|sources disagree|Bikes not carried/.test(boarding),
+      /not published|Bikes Carried|Sources disagree|Bikes Not carried/i.test(boarding),
       'bike carriage is stated honestly',
       boarding.slice(0, 300),
     );

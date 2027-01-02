@@ -59,7 +59,12 @@ import { berlinDate, berlinInstant, formatClock, noticeInstant } from './timetab
 
 import { noteTexts, t } from './strings.ts';
 import { icon } from './icons.ts';
-import { boardingDetails, isGermanStop, type BoardingDetails } from './boarding.ts';
+import {
+  boardingDetails,
+  isBikeRestrictionNote,
+  isGermanStop,
+  type BoardingDetails,
+} from './boarding.ts';
 import {
   BIKE_MODES,
   bookingLink,
@@ -2270,45 +2275,61 @@ function boardingDetail(leg: Leg, details: BoardingDetails): HTMLElement {
   const s = t();
   const section = el('section', 'leg-boarding');
   section.setAttribute('aria-label', s.planBoarding);
-  const list = el('dl', 'leg-boarding-list');
-  const addRow = (label: string, value: string | HTMLElement, valueClass = '') => {
-    const row = el('div', 'leg-boarding-row');
-    const dd = el('dd', valueClass);
-    if (typeof value === 'string') dd.textContent = value;
-    else dd.append(value);
-    row.append(el('dt', '', label), dd);
-    list.appendChild(row);
+
+  const availability = el('div', 'leg-boarding-availability');
+  const fact = (label: string, value: string, kind: string) => {
+    const item = el('span', `leg-boarding-fact is-${kind}`);
+    item.append(
+      el('span', 'leg-boarding-key', label),
+      ' ',
+      el('span', `leg-boarding-status is-${kind}`, value),
+    );
+    return item;
   };
-  const chip = (text: string, kind: string) => el('span', `leg-boarding-status is-${kind}`, text);
-
   const bikes = details.bikes.conflict
-    ? chip(s.planBikesConflict, 'warn')
+    ? fact(s.planBoardingBikes, s.planBoardingConflict, 'warn')
     : details.bikes.status === 'yes'
-      ? chip(s.planBikesCarried, 'yes')
+      ? fact(s.planBoardingBikes, s.planBoardingCarried, 'yes')
       : details.bikes.status === 'no'
-        ? chip(s.planBikesNotCarried, 'no')
-        : chip(s.planBikesUnknown, 'unknown');
-  addRow(s.planBoardingBikes, bikes);
-
+        ? fact(s.planBoardingBikes, s.planBoardingNotCarried, 'no')
+        : fact(s.planBoardingBikes, s.planBoardingNotPublished, 'unknown');
   const wheelchair =
     details.wheelchair.status === 'yes'
-      ? chip(s.planWheelchairAccessible, 'yes')
-      : chip(s.planWheelchairUnknown, 'unknown');
-  addRow(s.planBoardingWheelchair, wheelchair);
+      ? fact(s.planBoardingWheelchair, s.planBoardingAccessible, 'yes')
+      : fact(s.planBoardingWheelchair, s.planBoardingNotPublished, 'unknown');
+  availability.append(bikes, wheelchair);
+  section.appendChild(availability);
 
+  const list = el('dl', 'leg-boarding-list');
+  const addRow = (label: string, value: string, missing = false) => {
+    const row = el('div', 'leg-boarding-row');
+    const dd = el('dd', missing ? 'is-missing' : '');
+    dd.textContent = value;
+    row.append(el('dt', '', label), ' ', dd);
+    list.appendChild(row);
+  };
   const reservation =
     details.reservation === 'not_required'
       ? s.planReservationNotRequired
       : details.reservation === 'may_be_required'
         ? s.planReservation
         : s.planReservationUnknown;
-  addRow(s.planBoardingConditions, [reservation, ...noteTexts(details.conditions)].join(', '));
+  const conditionNotes = [
+    ...new Set(
+      details.conditions.flatMap((note) =>
+        details.bikes.conflict && isBikeRestrictionNote(note)
+          ? [note === '91' ? s.planBoardingConflictBikes : s.planBoardingConflictBikesMayNot]
+          : noteTexts([note]),
+      ),
+    ),
+  ];
+  addRow(s.planBoardingConditions, [reservation, ...conditionNotes].join(', '));
 
   const equipment = noteTexts(details.equipment);
   addRow(
     s.planBoardingEquipment,
     equipment.length ? equipment.join(', ') : s.planBoardingNotPublished,
-    equipment.length ? '' : 'is-missing',
+    equipment.length === 0,
   );
   section.appendChild(list);
 

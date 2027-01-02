@@ -81,6 +81,11 @@ export function boardingDetails(
   };
 }
 
+/** Whether an IRIS note restricts bikes on the train. */
+export function isBikeRestrictionNote(note: string): boolean {
+  return BIKE_RESTRICTION_NOTES.has(note);
+}
+
 /** Whether a stop can be handed to bahn.de for a per-leg check. */
 export function isGermanStop(place: Pick<LegPlace, 'stopId' | 'tz'>): boolean {
   return (

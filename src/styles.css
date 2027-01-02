@@ -4978,33 +4978,75 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   color: var(--accent);
 }
 
-/* Boarding details: availability, conditions and equipment kept apart. */
+/* Boarding details: one flat strip with availability chips, then conditions,
+   equipment and the handoff. */
 .leg-boarding {
-  margin: 6px 0 4px;
-  padding: 7px 8px;
-  border: 1px solid var(--grey);
-  border-radius: 6px;
-  background: var(--panel);
+  display: grid;
+  gap: 3px;
+  margin: 5px 0 3px;
+  padding: 5px 6px;
+  border-radius: 4px;
+  background: var(--ground);
   font-size: 12px;
   line-height: 1.35;
 }
+.plan-trip-stops > .leg-boarding {
+  margin: 0;
+}
+.leg-boarding-availability {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 4px;
+}
+.leg-boarding-fact {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  max-width: 100%;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: normal;
+}
+.leg-boarding-key {
+  font-weight: 500;
+}
+.leg-boarding-fact.is-yes {
+  background: #e4f0e3;
+  color: #2f5c2c;
+}
+.leg-boarding-fact.is-no {
+  background: #fbe3e3;
+  color: #8f2020;
+}
+.leg-boarding-fact.is-warn {
+  background: #fbf2d8;
+  color: #6b4e00;
+}
+.leg-boarding-fact.is-unknown {
+  background: var(--panel);
+  color: #555555;
+}
+.leg-boarding-status {
+  font-weight: 600;
+  overflow-wrap: normal;
+}
 .leg-boarding-list {
   display: grid;
-  gap: 4px;
+  gap: 3px;
   margin: 0;
 }
 .leg-boarding-row {
-  display: grid;
-  grid-template-columns: minmax(64px, max-content) minmax(0, 1fr);
-  gap: 2px 8px;
-  align-items: baseline;
+  text-wrap: pretty;
 }
 .leg-boarding-row dt {
+  display: inline;
   color: var(--muted);
   font-weight: 500;
 }
 .leg-boarding-row dd {
-  min-width: 0;
+  display: inline;
   margin: 0;
   color: var(--ink);
   overflow-wrap: anywhere;
@@ -5012,41 +5054,13 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 .leg-boarding-row dd.is-missing {
   color: var(--muted);
 }
-.leg-boarding-status {
-  display: inline-block;
-  max-width: 100%;
-  padding: 1px 5px;
-  border-radius: 2px;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-.leg-boarding-status.is-yes {
-  background: #e4f0e3;
-  color: #2f5c2c;
-}
-.leg-boarding-status.is-no {
-  background: #fbe3e3;
-  color: #8f2020;
-}
-.leg-boarding-status.is-warn {
-  background: #fbf2d8;
-  color: #6b4e00;
-}
-.leg-boarding-status.is-unknown {
-  background: var(--field-tint);
-  color: #555555;
-}
 .leg-boarding-handoff {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 8px;
-  margin-top: 6px;
-  padding-top: 5px;
-  border-top: 1px solid var(--grey);
+  gap: 1px 4px;
   color: var(--muted);
+  font-size: 11px;
 }
 .leg-boarding-operator {
   min-width: 0;
@@ -5060,6 +5074,23 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 .leg-boarding-link:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .leg-boarding-link {
+    position: relative;
+  }
+  /* Keep the strip compact while the verification link takes a full tap. */
+  .leg-boarding-link::after {
+    content: '';
+    position: absolute;
+    inset-inline: -4px;
+    top: 50%;
+    height: var(--target-touch);
+    transform: translateY(-50%);
+  }
+  .leg-boarding + .plan-view-trip {
+    margin-top: 9px;
+  }
 }
 
 .journey-colour-note {

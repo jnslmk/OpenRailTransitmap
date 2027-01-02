@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { boardingDetails, isGermanStop } from './boarding.ts';
+import { boardingDetails, isBikeRestrictionNote, isGermanStop } from './boarding.ts';
 
 const train = (extra: Partial<Parameters<typeof boardingDetails>[0]> = {}) => ({
   mode: 'REGIONAL_RAIL',
@@ -84,6 +84,11 @@ test('boarding notes are split from equipment and general notes', () => {
     equipment: ['79', '83', '93', '95'],
     otherNotes: ['70', '31'],
   });
+});
+
+test('bike restriction notes are identified for conflict qualifiers', () => {
+  for (const note of ['91', '92']) assert.equal(isBikeRestrictionNote(note), true, note);
+  for (const note of ['79', '96', '70', '']) assert.equal(isBikeRestrictionNote(note), false, note);
 });
 
 test('bahn.de handoff only applies to German stops', () => {
