@@ -695,6 +695,7 @@ const STRINGS = {
   planBoardingConditions: 'Conditions',
   planBoardingEquipment: 'Equipment',
   planBoardingNotPublished: 'Not published',
+  planBoardingDetails: 'Details',
   planBoardingCarried: 'Carried',
   planBoardingNotCarried: 'Not carried',
   planBoardingAccessible: 'Accessible',

@@ -2267,9 +2267,11 @@ function stopsOnTheWay(leg: Leg, key: string): HTMLElement {
 
 const lineName = (leg: Leg) => leg.line || leg.mode;
 
+let boardingTipSeq = 0;
+
 /**
- * Boarding facts for a rail leg: availability, conditions, equipment and the
- * operator/DB handoff, kept apart from each other and from the general notes.
+ * Boarding facts for a rail leg: availability and the operator/DB handoff
+ * stay visible, while conditions and equipment sit in a details tooltip.
  */
 function boardingDetail(leg: Leg, details: BoardingDetails): HTMLElement {
   const s = t();
@@ -2331,7 +2333,71 @@ function boardingDetail(leg: Leg, details: BoardingDetails): HTMLElement {
     equipment.length ? equipment.join(', ') : s.planBoardingNotPublished,
     equipment.length === 0,
   );
-  section.appendChild(list);
+
+  const tipId = `leg-boarding-tip-${++boardingTipSeq}`;
+  const tip = el('div', 'leg-boarding-tip');
+  tip.id = tipId;
+  tip.setAttribute('role', 'tooltip');
+  tip.appendChild(list);
+
+  const more = el('button', 'leg-boarding-more');
+  more.type = 'button';
+  more.setAttribute('aria-expanded', 'false');
+  more.setAttribute('aria-controls', tipId);
+  more.setAttribute('aria-describedby', tipId);
+  more.append(icon('info-circle', 13), el('span', '', s.planBoardingDetails));
+  let pinned = false;
+  let hovered = false;
+  let forceClosed = false;
+  const syncTip = () => {
+    const open = !forceClosed && (hovered || pinned || more.matches(':focus-visible'));
+    tip.classList.toggle('is-open', open);
+    more.setAttribute('aria-expanded', String(open));
+  };
+  more.onpointerenter = (event) => {
+    if (event.pointerType === 'mouse') {
+      hovered = true;
+      forceClosed = false;
+      syncTip();
+    }
+  };
+  more.onpointerleave = (event) => {
+    if (event.pointerType === 'mouse') {
+      hovered = false;
+      syncTip();
+    }
+  };
+  more.onclick = () => {
+    forceClosed = false;
+    if (pinned) {
+      pinned = false;
+      hovered = false;
+    } else {
+      pinned = true;
+    }
+    syncTip();
+  };
+  more.onfocus = () => {
+    forceClosed = false;
+    syncTip();
+  };
+  more.onblur = () => {
+    pinned = false;
+    forceClosed = false;
+    syncTip();
+  };
+  more.onkeydown = (event) => {
+    if (event.key === 'Escape') {
+      pinned = false;
+      hovered = false;
+      forceClosed = true;
+      syncTip();
+    }
+  };
+  const moreWrap = el('div', 'leg-boarding-more-wrap');
+  moreWrap.append(more, tip);
+  const meta = el('div', 'leg-boarding-meta');
+  meta.appendChild(moreWrap);
 
   const handoff = el('div', 'leg-boarding-handoff');
   const link = (url: string, label: string) => {
@@ -2353,7 +2419,8 @@ function boardingDetail(leg: Leg, details: BoardingDetails): HTMLElement {
   } else if (leg.operator) {
     handoff.appendChild(el('span', 'leg-boarding-operator', leg.operator));
   }
-  if (handoff.childElementCount) section.appendChild(handoff);
+  if (handoff.childElementCount) meta.appendChild(handoff);
+  section.appendChild(meta);
   return section;
 }
 

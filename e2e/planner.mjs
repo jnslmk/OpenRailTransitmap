@@ -1867,19 +1867,42 @@ async function liveJourney(browser) {
       check(/Bikes\s+Sources disagree/.test(re60), 'conflicting bike data is unknown', re60);
       check(/Wheelchair\s+Accessible/.test(re60), 'explicit access is shown', re60);
       check(
+        !/Conditions|Equipment/.test(re60),
+        'conditions and equipment start inside the tooltip',
+        re60,
+      );
+      const leg3Tip = page.locator(`${LEG(3)} .leg-boarding-tip`);
+      check(!(await leg3Tip.isVisible()), 'the boarding tooltip starts closed');
+      const leg3More = page.locator(`${LEG(3)} .leg-boarding-more`);
+      await leg3More.click();
+      check(await leg3Tip.isVisible(), 'the details trigger opens the tooltip');
+      eq(
+        await leg3More.getAttribute('aria-expanded'),
+        'true',
+        'the trigger reports the tooltip open',
+      );
+      const re60tip = await text(`${LEG(3)} .leg-boarding-tip`);
+      check(
         /Conditions Reservation may be required, One source says no bikes, Boarding not guaranteed/.test(
-          re60,
+          re60tip,
         ),
         'reservation and conditions are named separately',
-        re60,
+        re60tip,
       );
       check(
-        /Equipment No multi-purpose area, No boarding aid on the train/.test(re60),
+        /Equipment No multi-purpose area, No boarding aid on the train/.test(re60tip),
         'equipment is named as equipment',
-        re60,
+        re60tip,
       );
-      check(!/\u00b7/.test(re60), 'boarding copy uses no middle-dot separators', re60);
-      check(!/Booking required/.test(re60), 'missing certainty never becomes a booking demand');
+      check(!/\u00b7/.test(re60tip), 'boarding copy uses no middle-dot separators', re60tip);
+      check(!/Booking required/.test(re60tip), 'missing certainty never becomes a booking demand');
+      await leg3More.click();
+      check(!(await leg3Tip.isVisible()), 'clicking the trigger again closes the tooltip');
+      eq(
+        await leg3More.getAttribute('aria-expanded'),
+        'false',
+        'the trigger reports the tooltip closed',
+      );
       eq(
         await page.locator(`${LEG(3)} .leg-note`).count(),
         0,
@@ -1910,11 +1933,24 @@ async function liveJourney(browser) {
         re1,
       );
       check(
-        /Conditions Reservation not required/.test(re1),
-        'NONE is rendered as not required',
+        !/Conditions|Equipment/.test(re1),
+        'leg 5 keeps conditions and equipment in its tooltip',
         re1,
       );
-      check(/Equipment Not published/.test(re1), 'missing equipment is said as unpublished', re1);
+      const leg5More = page.locator(`${LEG(5)} .leg-boarding-more`);
+      await leg5More.click();
+      const re1tip = await text(`${LEG(5)} .leg-boarding-tip`);
+      check(
+        /Conditions Reservation not required/.test(re1tip),
+        'NONE is rendered as not required',
+        re1tip,
+      );
+      check(
+        /Equipment Not published/.test(re1tip),
+        'missing equipment is said as unpublished',
+        re1tip,
+      );
+      await leg5More.click();
       eq(
         await page.locator(`${LEG(1)} .leg-boarding`).count(),
         0,
@@ -1926,14 +1962,19 @@ async function liveJourney(browser) {
       await page
         .locator('.plan-trip-stops .leg-boarding-status.is-warn')
         .waitFor({ timeout: 10000 });
-      const trip = await text('.plan-trip-stops .leg-boarding');
       eq(
         await page.locator('.plan-trip-stops .leg-boarding').count(),
         1,
         'the trip view keeps the section',
       );
+      const tripTip = page.locator('.plan-trip-stops .leg-boarding-tip');
+      check(!(await tripTip.isVisible()), 'the trip view tooltip starts closed');
+      await page.locator('.plan-trip-stops .leg-boarding-more').click();
+      check(await tripTip.isVisible(), 'the trip view opens conditions and equipment');
+      const trip = await text('.plan-trip-stops .leg-boarding-tip');
       check(
-        /No boarding aid on the train/.test(trip),
+        /Conditions Reservation may be required/.test(trip) &&
+          /No boarding aid on the train/.test(trip),
         'the trip view carries the same facts',
         trip,
       );
@@ -1948,7 +1989,7 @@ async function liveJourney(browser) {
       re60: { bikesAllowed: undefined, wheelchairAccessible: undefined, reservation: undefined },
       re1: { bikesAllowed: undefined, wheelchairAccessible: undefined, reservation: undefined },
     }),
-    async ({ text }) => {
+    async ({ page, text }) => {
       const boarding = await text(`${LEG(3)} .leg-boarding`);
       check(/Bikes\s+Not published/.test(boarding), 'missing bikes are unknown', boarding);
       check(
@@ -1957,17 +1998,28 @@ async function liveJourney(browser) {
         boarding,
       );
       check(
-        /Conditions Reservation status not published/.test(boarding),
-        'missing reservation data is unknown',
+        !/Conditions|Equipment/.test(boarding),
+        'missing fields stay in the details tooltip',
         boarding,
       );
-      check(/Equipment Not published/.test(boarding), 'missing equipment is explained', boarding);
+      await page.locator(`${LEG(3)} .leg-boarding-more`).click();
+      const boardingTip = await text(`${LEG(3)} .leg-boarding-tip`);
+      check(
+        /Conditions Reservation status not published/.test(boardingTip),
+        'missing reservation data is unknown',
+        boardingTip,
+      );
+      check(
+        /Equipment Not published/.test(boardingTip),
+        'missing equipment is explained',
+        boardingTip,
+      );
       check(
         !/Bikes Not carried|Booking required|Reservation may be required|Wheelchair not accessible/.test(
-          boarding,
+          boardingTip,
         ),
         'absence never becomes a negative or a demand',
-        boarding,
+        boardingTip,
       );
     },
   );

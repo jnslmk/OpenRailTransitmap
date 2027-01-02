@@ -4978,9 +4978,10 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   color: var(--accent);
 }
 
-/* Boarding details: one flat strip with availability chips, then conditions,
-   equipment and the handoff. */
+/* Boarding details: one flat strip with availability chips, a details
+   tooltip for conditions and equipment, and the operator/DB handoff. */
 .leg-boarding {
+  position: relative;
   display: grid;
   gap: 3px;
   margin: 5px 0 3px;
@@ -5032,6 +5033,71 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   font-weight: 600;
   overflow-wrap: normal;
 }
+.leg-boarding-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+.leg-boarding-more {
+  position: relative;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+.leg-boarding-more::after {
+  content: '';
+  position: absolute;
+  inset-inline: -4px;
+  top: 50%;
+  height: 24px;
+  transform: translateY(-50%);
+}
+.leg-boarding-more:hover,
+.leg-boarding-more[aria-expanded='true'] {
+  color: var(--ink);
+}
+.leg-boarding-more:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+.leg-boarding-tip {
+  display: none;
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  z-index: 30;
+  width: 240px;
+  max-width: calc(100vw - 48px);
+  padding: 6px 7px;
+  border: 1px solid var(--grey);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.leg-boarding-tip.is-open {
+  display: block;
+}
+.leg-boarding-tip .leg-boarding-list {
+  gap: 4px;
+}
 .leg-boarding-list {
   display: grid;
   gap: 3px;
@@ -5079,7 +5145,8 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   .leg-boarding-link {
     position: relative;
   }
-  /* Keep the strip compact while the verification link takes a full tap. */
+  /* Keep the strip compact while both footer actions take a full tap. */
+  .leg-boarding-more::after,
   .leg-boarding-link::after {
     content: '';
     position: absolute;
@@ -5087,6 +5154,9 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
     top: 50%;
     height: var(--target-touch);
     transform: translateY(-50%);
+  }
+  .leg-boarding-more::after {
+    inset-inline: -6px;
   }
   .leg-boarding + .plan-view-trip {
     margin-top: 9px;
