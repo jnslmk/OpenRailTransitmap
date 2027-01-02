@@ -10,6 +10,12 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Scoped exclusively to upstream MIT BRouter (not published on Maven Central).
+        maven("https://jitpack.io") {
+            content {
+                includeGroup("com.github.abrensch.brouter")
+            }
+        }
     }
 }
 rootProject.name = "EverylineOffline"
