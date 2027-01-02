@@ -1136,6 +1136,10 @@ h2 {
   flex-direction: column;
   gap: 3px;
 }
+.punct-attrib:not([hidden]) {
+  display: grid;
+  gap: 3px;
+}
 .attrib-group + .attrib-group,
 .attrib-repo {
   border-top: 1px solid var(--grey);

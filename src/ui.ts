@@ -1526,21 +1526,20 @@ function buildFooter(): HTMLElement {
   const s = t();
   const { registry } = opts;
   const footer = el('footer', 'attrib');
-  // Required live-data attributions sit outside the disclosure so they stay
-  // visible whenever live data is on screen; secondary metadata stays folded
-  // behind one compact toggle rather than occupying a tall white card.
   footer.innerHTML = `
     <div class="attrib-live">
       <span class="live-attrib" hidden>${s.liveAttribution}</span>
-      <span class="db-live-attrib" hidden>${s.dbLiveAttribution}</span>
-      <span class="routing-attrib" hidden>${s.planAttribution}</span>
     </div>
     <details class="attrib-more">
       <summary></summary>
       <div class="attrib-body">
         <div class="attrib-group">
           <strong class="attrib-heading">${s.dataSources}</strong>
-          <span class="punct-attrib" hidden>${s.punctualityAttribution}</span>
+          <span class="db-live-attrib" hidden>${s.dbLiveAttribution}</span>
+          <span class="routing-attrib" hidden>${s.planAttribution}</span>
+          <div class="punct-attrib" hidden>
+            ${s.punctualitySourceRows.map((row) => `<span>${row}</span>`).join('')}
+          </div>
           <span class="closure-attrib" hidden>${s.closureAttribution}</span>
           <span class="coach-attrib" hidden>${s.coachAttribution}</span>
           <span class="bus-attrib" hidden>${s.busAttribution}</span>
@@ -1689,10 +1688,7 @@ function syncLogoAttribution() {
   if (logoAttribEl) logoAttribEl.hidden = !logosUsed;
 }
 
-/**
- * Transitous asks for visible attribution while its data is on screen, which
- * for the planner means from the first itinerary it returns.
- */
+/** Include the routing source in the footer after the first itinerary. */
 let routingAttribEl: HTMLElement | null = null;
 let routingUsed = false;
 
