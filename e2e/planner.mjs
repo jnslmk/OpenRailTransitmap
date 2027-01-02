@@ -1620,6 +1620,7 @@ async function openJourney(browser, clock, body, options = {}) {
     hasTouch: true,
     reducedMotion: 'reduce',
     timezoneId: options.timezone ?? 'Europe/Berlin',
+    ...(options.fares && { serviceWorkers: 'block' }),
   });
   const asked = { plan: [], trip: [], files: [] };
   context.on('request', (request) => asked.files.push(request.url()));
@@ -1653,26 +1654,49 @@ async function openJourney(browser, clock, body, options = {}) {
     });
   }
   if (options.fares) {
-    await context.route('**/fare-quotes', async (route) => {
-      const request = route.request();
-      if (request.method() === 'OPTIONS') {
+    // Keep live basemap availability and upstream prices out of these cases.
+    const tileOrigin = 'https://tiles.openfreemap.org';
+    const cors = { 'access-control-allow-origin': '*' };
+    await context.route(`${tileOrigin}/planet`, (route) =>
+      route.fulfill({
+        headers: cors,
+        json: {
+          tilejson: '3.0.0',
+          tiles: [`${tileOrigin}/fare-fixture/{z}/{x}/{y}.pbf`],
+          minzoom: 0,
+          maxzoom: 14,
+        },
+      }),
+    );
+    await context.route(`${tileOrigin}/fare-fixture/**`, (route) =>
+      route.fulfill({ status: 204, headers: cors }),
+    );
+    await context.route('**/*', (route) =>
+      route.request().method() === 'POST' ? route.abort() : route.fallback(),
+    );
+    await context.route(
+      (url) => url.pathname.endsWith('/fare-quotes'),
+      async (route) => {
+        const request = route.request();
+        if (request.method() === 'OPTIONS') {
+          return route.fulfill({
+            status: 204,
+            headers: {
+              ...cors,
+              'access-control-allow-methods': 'POST, OPTIONS',
+              'access-control-allow-headers': 'content-type',
+            },
+          });
+        }
+        const body = request.postDataJSON();
+        seen.fareRequests.push(body);
+        const json = await options.fares(body);
         return route.fulfill({
-          status: 204,
-          headers: {
-            'access-control-allow-origin': '*',
-            'access-control-allow-methods': 'POST, OPTIONS',
-            'access-control-allow-headers': 'content-type',
-          },
+          ...(json ? { json } : { status: 503 }),
+          headers: cors,
         });
-      }
-      const body = request.postDataJSON();
-      seen.fareRequests.push(body);
-      const json = await options.fares(body);
-      return route.fulfill({
-        ...(json ? { json } : { status: 503 }),
-        headers: { 'access-control-allow-origin': '*' },
-      });
-    });
+      },
+    );
   }
   // Deutsche Bahn only answers in the case that is about it.
   const db = { changes: '<timetable/>' };
@@ -1709,13 +1733,27 @@ async function openJourney(browser, clock, body, options = {}) {
   }
   const page = await context.newPage();
   page.on('pageerror', (err) => check(false, 'page error', err.message));
-  await page.clock.install({ time: new Date(options.date ?? evening(clock)) });
-  await page.goto(`${BASE}?tab=plan&${TRIP}&at=2026-11-18T16:50:00Z`);
-  await ready(page);
-  await page.locator('.itin').first().waitFor();
-  if (!options.closed) {
+  const expand = async () => {
     await page.locator('.itin').first().click();
     await page.locator('.leg-list').waitFor();
+    if (
+      options.fares &&
+      (await page.locator('.itin-ticket-result').textContent()) === 'Automatic prices unavailable.'
+    ) {
+      throw new Error(
+        'Start Vite with VITE_RAIL_FARE_QUOTES_URL=/fare-quotes or run node e2e/fare.mjs.',
+      );
+    }
+  };
+  try {
+    await page.clock.install({ time: new Date(options.date ?? evening(clock)) });
+    await page.goto(`${BASE}?tab=plan&${TRIP}&at=2026-11-18T16:50:00Z`);
+    await ready(page);
+    await page.locator('.itin').first().waitFor();
+    if (!options.closed) await expand();
+  } catch (error) {
+    await context.close();
+    throw error;
   }
   const text = async (selector) =>
     (await page.locator(selector).first().innerText()).replace(/\s+/g, ' ').trim();
@@ -1730,7 +1768,7 @@ async function openJourney(browser, clock, body, options = {}) {
     await page.clock.fastForward(minutes * 60_000);
     await hide(false);
   };
-  return { context, page, asked, seen, db, text, away };
+  return { context, page, asked, seen, db, text, away, expand };
 }
 
 const CHANGE = (n) => `.interchange[data-change="${n}"]`;
@@ -2995,13 +3033,13 @@ async function fareComparison(browser) {
         },
       );
       try {
-        const { page, seen, text } = opened;
+        const { page, seen, text, expand } = opened;
         eq(seen.fareRequests.length, 0, 'collapsed itineraries send no fare requests');
         check(
           await page.locator('.itin .itin-fare.is-estimated').isVisible(),
           'unpriced journey shows an estimate',
         );
-        await page.locator('.itin').first().click();
+        await expand();
         await page
           .locator('.itin-ticket-cost')
           .filter({ hasText: /Listed from\s+17,99\s*€/ })
