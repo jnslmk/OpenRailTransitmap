@@ -72,10 +72,10 @@ test('only fresh matching alternatives acquire a price, and explicit coverage ou
   });
 
   const result = await fetchBookingPrices(itinerary, options, signal, endpoint);
-  assert.equal(result?.baseline?.cents, 2399);
-  assert.equal(result?.baseline?.coverage, 'list');
-  assert.equal(result?.alternatives[0]?.cents, 1899);
-  assert.equal(result?.alternatives[0]?.omission, 'unknown', 'permission requires a source');
+  assert.equal(result?.baseline[0]?.cents, 2399);
+  assert.equal(result?.baseline[0]?.coverage, 'list');
+  assert.equal(result?.alternatives[0][0]?.cents, 1899);
+  assert.equal(result?.alternatives[0][0]?.omission, 'unknown', 'permission requires a source');
 });
 
 test('missing quote service keeps DB search links usable without manufacturing a fare', async (context) => {
@@ -115,7 +115,7 @@ test('extra transfer station metadata is included in the quote request', async (
     return Promise.resolve(Response.json({ profile: body.profile, quotes: [] }));
   });
   const result = await fetchBookingPrices(itinerary, extendedOptions, signal, endpoint);
-  assert.deepEqual(result, { baseline: undefined, alternatives: [undefined] });
+  assert.deepEqual(result, { baseline: [], alternatives: [[]] });
 });
 
 test('coordinate sentinel 0,0 is omitted from quote station metadata', async (context) => {
@@ -141,5 +141,5 @@ test('coordinate sentinel 0,0 is omitted from quote station metadata', async (co
     return Promise.resolve(Response.json({ profile: body.profile, quotes: [] }));
   });
   const result = await fetchBookingPrices(zeroItinerary, zeroOptions, signal, endpoint);
-  assert.deepEqual(result, { baseline: undefined, alternatives: [undefined] });
+  assert.deepEqual(result, { baseline: [], alternatives: [[]] });
 });

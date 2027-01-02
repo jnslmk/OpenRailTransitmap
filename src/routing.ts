@@ -412,6 +412,11 @@ export interface LegPlace {
   lon: number;
   lat: number;
   scheduled: Date | null;
+  /** Both timetable times when this is an intermediate passenger call. */
+  plannedArrival?: Date | null;
+  plannedDeparture?: Date | null;
+  boardingAllowed?: boolean;
+  alightingAllowed?: boolean;
   actual: Date | null;
   departureObserved?: boolean;
   /** This endpoint has its own live time, separate from a timetable or inferred shift. */
@@ -579,6 +584,8 @@ export interface RawLegPlace extends RawDepartureTimes {
   scheduledTrack?: string;
   tz?: string;
   cancelled?: boolean;
+  boardingAllowed?: boolean;
+  alightingAllowed?: boolean;
 }
 
 interface RawLeg {
@@ -668,12 +675,18 @@ export function toLegPlace(
     scheduledTrack,
     tz: r.tz ?? null,
     ...(r.cancelled ? { cancelled: true } : {}),
+    ...(r.boardingAllowed === false ? { boardingAllowed: false } : {}),
+    ...(r.alightingAllowed === false ? { alightingAllowed: false } : {}),
   };
 }
 
 /** A stop on the way, by its departure, or by its arrival where it has none. */
 export function toStopOnTheWay(raw: RawLegPlace): LegPlace {
-  return toLegPlace(raw, raw.departure || raw.scheduledDeparture ? 'from' : 'to');
+  return {
+    ...toLegPlace(raw, raw.departure || raw.scheduledDeparture ? 'from' : 'to'),
+    plannedArrival: toDate(raw.scheduledArrival),
+    plannedDeparture: toDate(raw.scheduledDeparture),
+  };
 }
 
 /** `RE8 (14045)` is a line and a trip number; only the line belongs on a badge. */

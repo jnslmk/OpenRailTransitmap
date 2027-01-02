@@ -32,7 +32,7 @@ export function hasCoordinates(lat: unknown, lon: unknown): boolean {
   );
 }
 
-export function bookingRailLegs(itinerary: Itinerary) {
+export function bookingRailLegs(itinerary: Pick<Itinerary, 'legs'>) {
   const legs = itinerary.legs.filter((leg) => leg.transit);
   return legs.length &&
     legs.every(
@@ -43,6 +43,9 @@ export function bookingRailLegs(itinerary: Itinerary) {
         !leg.cancelled &&
         !leg.from.cancelled &&
         !leg.to.cancelled &&
+        !leg.intermediateStops.some((call) => call.cancelled) &&
+        leg.from.boardingAllowed !== false &&
+        leg.to.alightingAllowed !== false &&
         leg.from.scheduled &&
         leg.to.scheduled,
     )
@@ -97,6 +100,7 @@ async function adjacent(
       event.cancelled ||
       event.tripCancelled ||
       event.place?.cancelled ||
+      (before ? event.place?.alightingAllowed : event.place?.boardingAllowed) === false ||
       event.place?.stopId !== anchor.stopId
     )
       return [];
@@ -109,7 +113,13 @@ async function adjacent(
       ? [event.tripFrom, ...(event.previousStops ?? [])]
       : [...(event.nextStops ?? []), event.tripTo];
     return stops.flatMap((stop) => {
-      if (!stop?.stopId || stop.stopId === anchor.stopId || stop.cancelled) return [];
+      if (
+        !stop?.stopId ||
+        stop.stopId === anchor.stopId ||
+        stop.cancelled ||
+        (before ? stop.boardingAllowed : stop.alightingAllowed) === false
+      )
+        return [];
       const end = toLegPlace(stop, before ? 'from' : 'to');
       return end.scheduled && (+end.scheduled - +at) * (before ? -1 : 1) > wait
         ? [
@@ -172,18 +182,22 @@ export async function findBookingAlternatives(itinerary: Itinerary, signal: Abor
     const calls = (before ? (stops?.before ?? []).slice().reverse() : (stops?.after ?? []))
       .flatMap((call) => {
         const at = before ? call.plannedDeparture : call.plannedArrival;
-        return at && !call.cancelled && elapsed(at) > 0 && elapsed(at) <= LIMIT
+        const allowed = before ? call.boardingAllowed : call.alightingAllowed;
+        return at && !call.cancelled && allowed !== false && elapsed(at) > 0 && elapsed(at) <= LIMIT
           ? [{ call, at }]
           : [];
       })
       .slice(0, STOP_LIMIT);
     const nearby = await Promise.all(
-      [{ call: boundary, at: boundaryTime }, ...calls].map(({ call, at }) =>
-        adjacent(call, at, before, ridden, signal).catch(() => {
-          incomplete = true;
-          return [];
-        }),
-      ),
+      [{ call: boundary, at: boundaryTime }, ...calls].map(async ({ call, at }) => {
+        const allowed = before ? call.boardingAllowed : call.alightingAllowed;
+        return allowed === false
+          ? []
+          : adjacent(call, at, before, ridden, signal).catch(() => {
+              incomplete = true;
+              return [];
+            });
+      }),
     );
     const build = (end: LegPlace, at: Date, extra?: BookingAlternative['extra']) => {
       const from = before ? end : first.from;

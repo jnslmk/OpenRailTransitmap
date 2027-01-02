@@ -1667,8 +1667,9 @@ async function openJourney(browser, clock, body, options = {}) {
       }
       const body = request.postDataJSON();
       seen.fareRequests.push(body);
+      const json = await options.fares(body);
       return route.fulfill({
-        json: options.fares(body),
+        ...(json ? { json } : { status: 503 }),
         headers: { 'access-control-allow-origin': '*' },
       });
     });
@@ -2513,6 +2514,17 @@ async function fareComparison(browser) {
     lon: 7.1907,
     tz: 'Europe/Berlin',
   };
+  const hannover = {
+    name: 'Hannover Hbf',
+    stopId: 'hannover',
+    lat: 52.376,
+    lon: 9.732,
+    tz: 'Europe/Berlin',
+    scheduledArrival: evening('20:05'),
+    scheduledDeparture: evening('20:10'),
+  };
+  const direct = plan().itineraries[1];
+  direct.legs[0].intermediateStops = [hannover];
   const stoptimes = {
     bs: [
       {
@@ -2557,14 +2569,19 @@ async function fareComparison(browser) {
   };
   const fares = (body) => {
     const ride = body.ride;
+    const [from] = ride[0].calls[0];
+    const [to] = ride.at(-1).calls.at(-1);
+    const firstHalf = to === 'hannover';
+    const secondHalf = from === 'hannover';
     const quotes = [
       {
         candidate: -1,
         trains: ride,
-        cents: 1799,
+        cents: firstHalf ? 500 : secondHalf ? 700 : 1799,
         capturedAt,
         available: true,
-        coverage: 'list',
+        coverage: secondHalf ? 'full' : 'list',
+        ...(secondHalf ? { product: 'Sparpreis' } : {}),
         omission: 'unknown',
       },
     ];
@@ -2604,27 +2621,79 @@ async function fareComparison(browser) {
   };
 
   await testCase(
-    'longer-ticket quotes show honest list and partial prices with station metadata',
+    'automatic fare comparison matches longer and split tickets with honest quoted prices',
     async () => {
+      let releaseSplit;
+      const heldSplit = new Promise((resolve) => {
+        releaseSplit = resolve;
+      });
       const opened = await openJourney(
         browser,
         clock,
-        { itineraries: [plan().itineraries[1]] },
-        { stoptimes, fares },
+        { itineraries: [direct] },
+        {
+          stoptimes,
+          closed: true,
+          fares: async (body) => {
+            if (body.ride[0].calls.at(-1)[0] === hannover.stopId) await heldSplit;
+            return fares(body);
+          },
+        },
       );
       try {
         const { page, seen, text } = opened;
-        await page.locator('.itin-ticket-options > summary').click();
-        await page.locator('.itin-ticket-options-list li').first().waitFor();
-        eq(
-          await page.locator('.itin-ticket-options-list li').count(),
-          2,
-          'both one-sided extensions are listed',
+        eq(seen.fareRequests.length, 0, 'collapsed itineraries send no fare requests');
+        check(
+          await page.locator('.itin .itin-fare.is-estimated').isVisible(),
+          'unpriced journey shows an estimate',
         );
+        await page.locator('.itin').first().click();
+        await page
+          .locator('.itin-ticket-cost')
+          .filter({ hasText: /Listed from\s+17,99\s*€/ })
+          .waitFor();
+        check(
+          /From\s+17,99\s*€/.test(await text('.itin .itin-fare')),
+          'the result row replaces its estimate with the original fare',
+        );
+        eq(
+          await page.locator('.itin .itin-fare.is-estimated').count(),
+          0,
+          'the looked-up price is not marked estimated',
+        );
+        const status = page.locator('.itin-ticket-result');
+        check(
+          (await text('.itin-ticket-result')).includes('Checking DB fares…'),
+          'the original fare updates while split tickets are still loading',
+        );
+        releaseSplit();
+        await status.getByText('Split at Hannover Hbf', { exact: false }).waitFor();
+        const collapsed = await text('.itin-ticket-result');
+        check(
+          /Listed from\s+12,00\s*€/.test(collapsed),
+          'the split is shown as a listed price',
+          collapsed,
+        );
+        check(
+          /One ticket from\s+17,99\s*€\./.test(collapsed),
+          'the matching baseline is visible before opening the disclosure',
+          collapsed,
+        );
+        await page.locator('.itin-ticket-details > summary').click();
+        const featured = page.locator('.itin-ticket-options-list').first();
+        eq(
+          await featured.getByRole('link').count(),
+          2,
+          'the winning split booking links are first',
+        );
+        const longer = page.locator('.itin-ticket-group').filter({ hasText: 'Longer bookings' });
+        eq(await longer.evaluate((node) => node.open), false, 'other bookings start folded');
+        await longer.locator('summary').click();
+        eq(await longer.locator('li').count(), 2, 'both one-sided extensions are listed');
         const panel = await text('.itin-ticket-options');
         check(
-          /Listed from\s+29,99\s*€\.\s+Full coverage unconfirmed\./.test(panel),
-          'the DB list floor is shown as unconfirmed coverage',
+          /Listed from\s+29,99\s*€/.test(panel),
+          'the extension is shown as a listed price',
           panel,
         );
         check(
@@ -2632,17 +2701,40 @@ async function fareComparison(browser) {
           'a partial DB price is labelled partial',
           panel,
         );
-        check(
-          /Price for your selected ride: Listed from\s+17,99\s*€\.\s+Full coverage unconfirmed\./.test(
-            panel,
-          ),
-          'the baseline price carries the same honest coverage',
-          panel,
-        );
         check(!/Quoted saving/.test(panel), 'unconfirmed coverage never claims a saving', panel);
+        const listNote = page.getByText(
+          'Listed prices are starting prices. Check what the ticket covers on DB.',
+        );
+        check(!(await listNote.isVisible()), 'the list-price explanation stays folded by default');
+        await page
+          .locator('.itin-ticket-group > summary')
+          .filter({ hasText: 'Fare notes' })
+          .click();
+        check(await listNote.isVisible(), 'Fare notes explains what the listed price means');
 
-        eq(seen.fareRequests.length, 1, 'one quote request is sent');
-        const request = seen.fareRequests[0];
+        eq(seen.fareRequests.length, 3, 'one longer comparison and two split quotes are sent');
+        const request = seen.fareRequests.find(({ candidates }) => candidates.length);
+        const halves = seen.fareRequests.filter(({ candidates }) => !candidates.length);
+        eq(
+          halves[0].ride[0].calls.at(-1)[1],
+          new Date(hannover.scheduledArrival).toISOString(),
+          'first ticket ends at arrival',
+        );
+        eq(
+          halves[1].ride[0].calls[0][1],
+          new Date(hannover.scheduledDeparture).toISOString(),
+          'second ticket starts at departure',
+        );
+        const splitLinks = await featured
+          .getByRole('link')
+          .evaluateAll((links) => links.map((a) => a.href));
+        const secondLink = new URLSearchParams(new URL(splitLinks[1]).hash.slice(1));
+        eq(secondLink.get('so'), hannover.name, 'second search starts at the split station');
+        eq(
+          secondLink.get('hd'),
+          '2026-11-18T20:10:00',
+          'second search uses the scheduled departure',
+        );
         eq(
           request.profile,
           'db/one-way/adult-27-64/second/no-discounts/no-extras/EUR',
@@ -2652,7 +2744,7 @@ async function fareComparison(browser) {
         eq(request.ride[0].tripId, 'trip-later', 'with the selected DB trip id');
         eq(request.candidates.length, 2, 'with both one-sided extension candidates');
         const stations = request.stations ?? {};
-        for (const station of [BS, OL, WOLFSBURG, EMDEN]) {
+        for (const station of [BS, OL, WOLFSBURG, EMDEN, hannover]) {
           check(
             stations[station.stopId]?.name === station.name &&
               stations[station.stopId]?.lat === station.lat &&
@@ -2669,6 +2761,156 @@ async function fareComparison(browser) {
             request.candidates[1].toLon === EMDEN.lon,
           'extension endpoints carry names and coordinates',
           JSON.stringify(request.candidates),
+        );
+        await page.locator('.itin').first().click();
+        check(
+          /From\s+17,99\s*€/.test(await text('.itin .itin-fare')),
+          'closing the journey keeps its looked-up price',
+        );
+        await page.clock.fastForward(10 * 60_000 + 1_000);
+        check(
+          await page.locator('.itin .itin-fare.is-estimated').isVisible(),
+          'an expired quote restores the estimate',
+        );
+      } finally {
+        releaseSplit();
+        await opened.context.close();
+      }
+    },
+  );
+
+  await testCase(
+    'automatic fare comparison recovers the baseline after a longer batch fails',
+    async () => {
+      const opened = await openJourney(
+        browser,
+        clock,
+        { itineraries: [direct] },
+        { stoptimes, fares: (body) => (body.candidates.length ? null : fares(body)) },
+      );
+      try {
+        const { page, seen } = opened;
+        const status = page.locator('.itin-ticket-result');
+        await status.getByText('Split at Hannover Hbf', { exact: false }).waitFor();
+        eq(seen.fareRequests.length, 4, 'only the exact fare is retried after the failed batch');
+        const retry = seen.fareRequests.at(-1);
+        eq(retry.candidates.length, 0, 'the retry excludes extension candidates');
+        eq(retry.ride[0].calls[0][0], BS.stopId, 'the retry starts at the original origin');
+        eq(retry.ride[0].calls.at(-1)[0], OL.stopId, 'the retry ends at the original destination');
+        await page.locator('.itin-ticket-details > summary').click();
+        check(
+          await page.getByText('Some fares couldn’t be checked.', { exact: true }).isVisible(),
+          'the failed batch is marked incomplete',
+        );
+        check(
+          await page.getByRole('button', { name: 'Retry fare check' }).isVisible(),
+          'an incomplete search can be retried',
+        );
+        await page
+          .locator('.itin-ticket-group > summary')
+          .filter({ hasText: 'Longer bookings' })
+          .click();
+        check(
+          await page.getByRole('link', { name: /Wolfsburg Hbf.*Oldenburg/ }).isVisible(),
+          'the unpriced extension still has a booking link',
+        );
+      } finally {
+        await opened.context.close();
+      }
+    },
+  );
+
+  await testCase(
+    'automatic fare comparison features a lower longer ticket with its warning',
+    async () => {
+      let retrying = false;
+      let releaseRetry;
+      const heldRetry = new Promise((resolve) => {
+        releaseRetry = resolve;
+      });
+      const opened = await openJourney(
+        browser,
+        clock,
+        { itineraries: [direct] },
+        {
+          stoptimes,
+          fares: async (body) => {
+            if (retrying) await heldRetry;
+            if (body.ride[0].calls.at(-1)[0] === hannover.stopId) return null;
+            const result = fares(body);
+            for (const quote of result.quotes) {
+              if (body.candidates[quote.candidate]?.toId === EMDEN.stopId) {
+                quote.cents = 999;
+                quote.coverage = 'list';
+              }
+            }
+            return result;
+          },
+        },
+      );
+      try {
+        const { page, text } = opened;
+        const status = page.locator('.itin-ticket-result');
+        await status.getByText('Longer ticket to Emden Hbf', { exact: false }).waitFor();
+        const summary = await text('.itin-ticket-result');
+        check(
+          /Listed from\s+9,99\s*€/.test(summary),
+          'the longer booking retains list coverage',
+          summary,
+        );
+        const toggle = page.locator('.itin-ticket-details > summary');
+        const warning = toggle.getByText('Check whether you can skip the extra section.');
+        check(
+          await warning.isVisible(),
+          'the extension terms are visible before following the link',
+        );
+        await toggle.click();
+        const longerLink = page
+          .locator('.itin-ticket-options-list')
+          .first()
+          .getByRole('link', { name: /Emden Hbf/ });
+        check(await longerLink.isVisible(), 'the winning longer booking link is first');
+        retrying = true;
+        await page.getByRole('button', { name: 'Retry fare check' }).click();
+        await status.getByText('Checking DB fares…').waitFor();
+        check(await longerLink.isVisible(), 'retry retains the previous search links');
+        check(await warning.isVisible(), 'the warning stays visible while retry is pending');
+      } finally {
+        releaseRetry();
+        await opened.context.close();
+      }
+    },
+  );
+
+  await testCase(
+    'automatic fare comparison keeps the estimate when DB only prices part of the ride',
+    async () => {
+      const opened = await openJourney(
+        browser,
+        clock,
+        { itineraries: [direct] },
+        {
+          stoptimes,
+          fares: (body) => {
+            const response = fares(body);
+            if (body.candidates.length) response.quotes[0].coverage = 'partial';
+            return response;
+          },
+        },
+      );
+      try {
+        const { page } = opened;
+        await page
+          .locator('.itin-ticket-result')
+          .getByText('Some fares couldn’t be checked.')
+          .waitFor();
+        check(
+          await page.locator('.itin .itin-fare.is-estimated').isVisible(),
+          'a partial quote cannot replace the row estimate',
+        );
+        check(
+          /Est\./.test(await page.locator('.itin-ticket-cost').innerText()),
+          'the ticket card also keeps its estimate',
         );
       } finally {
         await opened.context.close();
