@@ -2823,13 +2823,20 @@ async function fareComparison(browser) {
   await testCase(
     'automatic fare comparison features a lower longer ticket with its warning',
     async () => {
+      let retrying = false;
+      let releaseRetry;
+      const heldRetry = new Promise((resolve) => {
+        releaseRetry = resolve;
+      });
       const opened = await openJourney(
         browser,
         clock,
         { itineraries: [direct] },
         {
           stoptimes,
-          fares: (body) => {
+          fares: async (body) => {
+            if (retrying) await heldRetry;
+            if (body.ride[0].calls.at(-1)[0] === hannover.stopId) return null;
             const result = fares(body);
             for (const quote of result.quotes) {
               if (body.candidates[quote.candidate]?.toId === EMDEN.stopId) {
@@ -2851,21 +2858,25 @@ async function fareComparison(browser) {
           'the longer booking retains list coverage',
           summary,
         );
+        const toggle = page.locator('.itin-ticket-details > summary');
+        const warning = toggle.getByText('Check whether you can skip the extra section.');
         check(
-          summary.includes('Check whether you can skip the extra section.'),
+          await warning.isVisible(),
           'the extension terms are visible before following the link',
-          summary,
         );
-        await page.locator('.itin-ticket-details > summary').click();
-        check(
-          await page
-            .locator('.itin-ticket-options-list')
-            .first()
-            .getByRole('link', { name: /Emden Hbf/ })
-            .isVisible(),
-          'the winning longer booking link is first',
-        );
+        await toggle.click();
+        const longerLink = page
+          .locator('.itin-ticket-options-list')
+          .first()
+          .getByRole('link', { name: /Emden Hbf/ });
+        check(await longerLink.isVisible(), 'the winning longer booking link is first');
+        retrying = true;
+        await page.getByRole('button', { name: 'Retry fare check' }).click();
+        await status.getByText('Checking DB fares…').waitFor();
+        check(await longerLink.isVisible(), 'retry retains the previous search links');
+        check(await warning.isVisible(), 'the warning stays visible while retry is pending');
       } finally {
+        releaseRetry();
         await opened.context.close();
       }
     },

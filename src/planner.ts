@@ -3302,7 +3302,12 @@ function ticketComparison(itinerary: Itinerary, legs: Leg[], fareKey: string): H
   const details = el('details', 'itin-ticket-details');
   const summary = el('summary', 'itin-ticket-summary');
   const summaryCopy = el('span', 'itin-ticket-summary-copy');
-  summaryCopy.append(el('span', 'itin-ticket-label', s.planFareComparisonDetails), status);
+  const summaryWarning = el('span');
+  summaryCopy.append(
+    el('span', 'itin-ticket-label', s.planFareComparisonDetails),
+    status,
+    summaryWarning,
+  );
   summary.append(icon('ticket', 16), summaryCopy, icon('chevron-down', 14));
   summary.dataset.keep = 'fare-details';
   const content = el('div', 'itin-ticket-options-body');
@@ -3442,11 +3447,6 @@ function ticketComparison(itinerary: Itinerary, legs: Leg[], fareKey: string): H
           : '';
         status.append(el('span', 'itin-ticket-sub', reference + qualification));
       }
-      if (lead.kind === 'split' && splits[lead.index].split.transfer) {
-        status.append(warn(s.planFareComparisonTransfer));
-      } else if (lead.kind === 'longer' && lead.price.omission === 'unknown') {
-        status.append(warn(s.planLongerTicketOmission.unknown));
-      }
       if (bahnCard !== 'none')
         status.append(el('span', 'itin-ticket-sub', s.planFareComparisonBahnCard));
     } else {
@@ -3459,6 +3459,12 @@ function ticketComparison(itinerary: Itinerary, legs: Leg[], fareKey: string): H
             : longer.length || splits.length
               ? s.planFareComparisonNoCheaper
               : s.planFareComparisonNoOptions;
+    }
+    summaryWarning.replaceChildren();
+    if (lead?.kind === 'split' && splits[lead.index].split.transfer) {
+      summaryWarning.append(warn(s.planFareComparisonTransfer));
+    } else if (lead?.kind === 'longer' && lead.price.omission === 'unknown') {
+      summaryWarning.append(warn(s.planLongerTicketOmission.unknown));
     }
     retryButton.hidden = checking || !incomplete;
     retryNote.hidden = checking || !incomplete || !lead;
