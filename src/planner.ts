@@ -2288,7 +2288,7 @@ function legDetail(
     }
     if (flags.childElementCount) facts.appendChild(flags);
     body.appendChild(facts);
-    const trip = el('button', 'plan-page plan-view-trip', s.planViewTripStops);
+    const trip = el('button', 'button plan-view-trip', s.planViewTripStops);
     trip.type = 'button';
     trip.dataset.keep = `trip-open:${index}`;
     trip.onclick = () => openTripStops(index, trip.dataset.keep!);
@@ -3763,7 +3763,7 @@ function buildTripStops(itinerary: Itinerary, view: TripView): HTMLElement {
   const active = journey.legs[view.index];
   const { leg, colour, textColour } = active;
   panel.style.setProperty('--trip-colour', colour);
-  const back = el('button', 'plan-page plan-trip-back');
+  const back = el('button', 'button plan-trip-back');
   back.type = 'button';
   back.dataset.keep = 'trip-back';
   back.append(icon('chevron-left', 16), s.planBackToConnection);
@@ -3786,12 +3786,13 @@ function buildTripStops(itinerary: Itinerary, view: TripView): HTMLElement {
   if (leg.headsign) title.append(` → ${placeName(leg.headsign)}`);
   panel.append(back, title);
   if (legs.length > 1) {
-    const tabs = el('div', 'plan-trip-tabs');
+    const tabs = el('div', 'tabs plan-trip-tabs');
     tabs.setAttribute('role', 'group');
     tabs.setAttribute('aria-label', s.planTripLegs);
     for (const { index, number, leg: option } of legs) {
-      const tab = el('button', 'plan-page', s.planTripLeg(number!, lineName(option)));
+      const tab = el('button', 'tab', s.planTripLeg(number!, lineName(option)));
       tab.type = 'button';
+      tab.classList.toggle('on', index === view.index);
       tab.dataset.keep = `trip-tab:${index}`;
       tab.setAttribute('aria-pressed', String(index === view.index));
       tab.onclick = () => {

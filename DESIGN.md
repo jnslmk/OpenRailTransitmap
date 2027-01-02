@@ -150,7 +150,7 @@ hatch visible at small sizes so a cancellation has a distinct texture.
 
 Explore opens with a full-width map and **Lines in view** collapsed. On desktop, **Plan** opens a 288px floating card by default, with a 10px left inset and a separate **Explore map** control above it. Selecting evidence in Plan replaces the contents of that slot. The card fits its content up to the available viewport height. Longer results and evidence scroll within the card. Journey fits reserve room for the visible card and map controls. In short landscape windows Explore keeps a floating inspector and Plan uses a left drawer. On phones, Plan and evidence share a content slot below the map, with shared controls for peek, working, and expanded reading modes. Map-only viewing folds away the chrome and retains the selection and its highlight.
 
-When a left panel is open on desktop (the Plan card or the compact Explore card), its right edge is a drag handle (a separator with a small grip): dragging sets the panel width between 260px and 560px, with a tighter limit as the window narrows. Dragging most of the way shut collapses to map-only. In map-only mode the grip stays at the window's left edge to drag chrome back; double-click or Enter toggles, and the arrow, Home and End keys resize and collapse. The chosen width is remembered per browser, not shared in the URL. On phones the sheet handle plays this part whenever a sheet is active or in map-only mode: a centered grabber with no Minimize label or Expand button drags smoothly to any height without snapping to fixed positions, collapsing when dragged below the floor (and hiding to map-only when swiped down again from peek); ArrowUp, ArrowDown, Home and End resize and collapse it.
+When a left panel is open on desktop (the Plan card or the compact Explore card), its right edge is a drag handle (a separator with a small grip): dragging sets the panel width between 260px and 560px, with a tighter limit as the window narrows. Dragging most of the way shut collapses to map-only. In map-only mode the grip stays at the window's left edge to drag chrome back; double-click or Enter toggles, and the arrow, Home and End keys resize and collapse. The chosen width is remembered per browser, not shared in the URL. On phones the sheet handle plays this part whenever a sheet is active or in map-only mode: a centered grabber with no Minimize label or Expand button drags smoothly to any height without snapping to fixed positions, collapsing when dragged below the floor (and hiding to map-only when swiped down again from peek); ArrowUp, ArrowDown, Home and End resize and collapse it. At peek the handle names what it holds: the line's badge and name, the station, or the trip as From → To.
 
 Shared URLs retain a line selection only while that line exists in the loaded registry and remains visible under the URL's mode and operator filters. On restore or a filter change, an unknown or filtered-out selection is removed from both the view and its URL so the network returns to normal emphasis and station visibility.
 
@@ -188,12 +188,13 @@ Controls and cards use restrained, mostly small corners: inputs and outlined but
 | Search and select | Label an `input.search` or `select.select` by ID | Preserve native editing and keyboard selection. |
 | Mode filters | Group `button.chip` elements in `.row` | Toggle `.on` and `aria-pressed` together. Multiple modes can be active. |
 | Evidence views | Use `.tabs` with `button.tab` and linked tab panels | Keep `.on`, `aria-selected` and the single tab stop together. Left and Right cycle between views. Home and End select the first and last. |
+| Outlined button | Use `button.button` | Blue 13px label on white, 32px high, 4px corners. Hover turns the border blue. |
 | Line identifier | Use `.badge` in a list and `.badge.big` for the selected service | Show the line number in text. Give the enclosing control an accessible name. |
 | Delay distribution | Pair `.punct-bands` with `.punct-legend` | Count all scheduled departures, including cancellations. Give every band a label and count or share. |
 
 Use `--text-body` for 14px body copy, `--text-control` for 13px tab labels
 and `--text-support` for 12px captions. Apply `--focus-ring` to keyboard focus
-and leave room for its offset. On coarse pointers the shared fields, tabs and
+and leave room for its offset. On coarse pointers the shared fields, buttons, tabs and
 chips use `--target-touch` for a 44px minimum height.
 
 Keep the line name visible while data loads. If coverage is missing, say which
@@ -245,7 +246,7 @@ Back from a line restores the row and scroll position.
 
 ### Line timetable
 Controls run in the order of the questions: day, direction, departure, then the
-stops of that one run. The stop list always describes a real run with clock
+stops of that one run. A week stays on one row, down to the 288px Plan card. The stop list always describes a real run with clock
 times. Its rail wears the line's colour with the map's white stop marks over it,
 and a longer leg is drawn taller, up to a limit. Minutes are counted between the
 times shown, so they can be checked. Sparse days list full times; dense ones are
@@ -290,7 +291,10 @@ inline **If you miss it**, fetched only on request. It opens to both times and
 platforms when at most two minutes are spare after the walk, when it no longer
 works, or when a time or platform moved. A tight change does the sum in amber
 ("5 min to change, 5 min walk, no spare time"); it never states odds that are not
-in the punctuality data. A change shorter than its walk is flagged in red on its row
+in the punctuality data. In the 288px card a change is indented 16px and **If you miss it**
+goes under it. **View trip stops** shows one run in place of the results: the
+travel modes step aside and a segmented control moves between its legs.
+A change shorter than its walk is flagged in red on its row
 and card, names the walk on its map label, and claims no catch chance.
 
 Chosen dates and times are German time, like the results. A time the clock change
