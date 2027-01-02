@@ -1955,6 +1955,31 @@ async function liveJourney(browser) {
       check(await leg3Tip.isVisible(), 'click pins the tooltip open');
       await page.mouse.click(400, 300);
       check(!(await leg3Tip.isVisible()), 'outside pointer dismissal closes it');
+
+      await page.locator(`${LEG(3)} .plan-view-trip`).focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Shift+Tab');
+      check(await leg3Tip.isVisible(), 'keyboard focus opens it again');
+      const cardBox = await page.locator(`${LEG(3)} .leg-boarding`).boundingBox();
+      await page.mouse.move(cardBox.x + 8, cardBox.y + 8);
+      check(await leg3Tip.isVisible(), 'pointer resting inside the strip keeps it open');
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      check(
+        await page
+          .locator(`${LEG(3)} .plan-view-trip`)
+          .evaluate((node) => document.activeElement === node),
+        'forward tab reaches View trip stops',
+      );
+      check(!(await leg3Tip.isVisible()), 'tabbing out of the strip dismisses the tooltip');
+      check(
+        await page.locator(`${LEG(3)} .plan-view-trip`).evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return hit === node || node.contains(hit);
+        }),
+        'the newly focused button is unobscured',
+      );
       eq(
         await page.locator(`${LEG(3)} .leg-note`).count(),
         0,

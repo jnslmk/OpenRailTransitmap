@@ -2271,6 +2271,7 @@ let boardingTipSeq = 0;
 
 interface BoardingTipController {
   contains: (target: EventTarget | null) => boolean;
+  containsFocus: (target: EventTarget | null) => boolean;
   dismiss: () => void;
 }
 let activeBoardingTip: BoardingTipController | null = null;
@@ -2285,6 +2286,10 @@ function bindBoardingTipDismissal(): void {
   document.addEventListener('pointerdown', (event) => {
     const active = activeBoardingTip;
     if (active && !active.contains(event.target)) active.dismiss();
+  });
+  document.addEventListener('focusin', (event) => {
+    const active = activeBoardingTip;
+    if (active && !active.containsFocus(event.target)) active.dismiss();
   });
 }
 
@@ -2308,6 +2313,7 @@ function bindBoardingTooltip(root: HTMLElement, more: HTMLButtonElement, tip: HT
   };
   const controller: BoardingTipController = {
     contains: (target) => target instanceof Node && (more.contains(target) || tip.contains(target)),
+    containsFocus: (target) => target instanceof Node && root.contains(target),
     dismiss: () => {
       clearTimer();
       open = false;
