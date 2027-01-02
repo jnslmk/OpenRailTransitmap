@@ -2526,7 +2526,31 @@ async function main() {
     ...MODES.map((m) => `taper-${m}`),
     ...MODES.map((m) => `taper-${m}${LD_EXPANDED_SUFFIX}`),
   ];
+  const routeStrokeLayers = new Set(routeLayers);
+  const routeBadgeLayers = ['route-badges', 'bus-route-badges', 'ld-count-badges'];
   const STATION_LAYERS = [...STOP_MARK_LAYERS, 'station-positions'];
+
+  function routeRecords(hits: readonly maplibregl.MapGeoJSONFeature[], includeBadges = false) {
+    const lines = new Map<string, LineRecord>();
+    for (const { layer, properties } of hits) {
+      if (
+        !routeStrokeLayers.has(layer.id) &&
+        !(includeBadges && routeBadgeLayers.includes(layer.id))
+      ) {
+        continue;
+      }
+      const line = byId.get(String(properties.line));
+      if (line) lines.set(line.id, line);
+    }
+    return [...lines.values()];
+  }
+
+  function sharedStreetLines(hits: readonly maplibregl.MapGeoJSONFeature[]) {
+    const lines = routeRecords(hits);
+    return lines.length > 1 && lines.some((line) => isBusMode(line.mode))
+      ? lines.sort(compareLines)
+      : [];
+  }
 
   map.on('moveend', () => {
     if (planFocusActive()) applyPlanMapHierarchy();
@@ -2559,7 +2583,6 @@ async function main() {
   bundlePicker.className = 'bundle-picker';
   bundlePicker.hidden = true;
   bundlePicker.setAttribute('role', 'dialog');
-  bundlePicker.setAttribute('aria-labelledby', 'bundle-picker-title');
   let bundleOpener: HTMLElement | null = null;
   const mapContainer = map.getContainer();
   const app = document.getElementById('app')!;
@@ -2590,31 +2613,45 @@ async function main() {
     const box = map.getContainer().getBoundingClientRect();
     const tipW = hoverTip.offsetWidth || 160;
     const tipH = hoverTip.offsetHeight || 28;
-    const left = Math.min(box.width - tipW - 10, Math.max(10, point.x + 12));
-    const top = Math.max(10, point.y - tipH - 12);
+    const left = Math.max(10, Math.min(box.width - tipW - 10, point.x + 12));
+    const above = point.y - tipH - 12;
+    const top = above >= 10 ? above : Math.max(10, Math.min(point.y + 12, box.height - tipH - 10));
     hoverTip.style.left = `${left}px`;
     hoverTip.style.top = `${top}px`;
   }
 
-  function showTip(key: string, html: string, point: { x: number; y: number }) {
+  function showTip(key: string, html: string, point: { x: number; y: number }, grouped = false) {
     // The tip follows every pointer move but its content only changes with what it describes.
     if (key !== tipKey) {
       tipKey = key;
+      hoverTip.classList.toggle('map-hover-tip-group', grouped);
       hoverTip.innerHTML = html;
     }
     positionHoverTip(point);
   }
 
+  function lineTipBadge(line: LineRecord) {
+    return `<span class="badge" style="background:${line.colour};color:${textOn(line.colour)}">${esc(line.ref || line.name)}</span>`;
+  }
+
   function showLineHoverTip(line: LineRecord, point: { x: number; y: number }) {
-    const bg = line.colour;
-    const fg = textOn(bg);
     showTip(
       `line:${line.id}`,
-      `<span class="badge" style="background:${bg};color:${fg}">${esc(line.ref || line.name)}</span>` +
+      lineTipBadge(line) +
         (line.name && line.name !== line.ref
           ? `<span class="map-hover-tip-name">${esc(line.name)}</span>`
           : ''),
       point,
+    );
+  }
+
+  function showStreetHoverTip(lines: LineRecord[], point: { x: number; y: number }) {
+    setHoveredLine(null);
+    showTip(
+      JSON.stringify(['street', ...lines.map((line) => line.id)]),
+      `<div class="map-hover-tip-lines">${lines.map(lineTipBadge).join('')}</div><span class="map-hover-tip-hint">${esc(t().clickToChooseLine)}</span>`,
+      point,
+      true,
     );
   }
 
@@ -2628,22 +2665,17 @@ async function main() {
     hideHoverTip();
     bundleOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     bundlePicker.innerHTML = '';
-    const head = document.createElement('div');
-    head.className = 'bundle-picker-head';
-    const title = document.createElement('span');
-    title.id = 'bundle-picker-title';
-    title.textContent = t().linesHere(lines.length);
+    bundlePicker.setAttribute('aria-label', t().linesHere(lines.length));
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'bundle-picker-close';
     closeBtn.setAttribute('aria-label', t().close);
     closeBtn.appendChild(icon('x'));
     closeBtn.onclick = () => closeBundlePicker();
-    head.append(title, closeBtn);
 
     const list = document.createElement('div');
     list.className = 'bundle-picker-list';
-    for (const line of lines) {
+    for (const [index, line] of lines.entries()) {
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'bundle-picker-row';
@@ -2663,10 +2695,17 @@ async function main() {
         closeBundlePicker();
         select(line.id);
       };
-      list.appendChild(row);
+      if (index === 0) {
+        const firstRow = document.createElement('div');
+        firstRow.className = 'bundle-picker-first-row';
+        firstRow.append(row, closeBtn);
+        list.appendChild(firstRow);
+      } else {
+        list.appendChild(row);
+      }
     }
 
-    bundlePicker.append(head, list);
+    bundlePicker.appendChild(list);
     bundlePicker.hidden = false;
     const box = mapContainer.getBoundingClientRect();
     const rows = Array.from(list.children).slice(0, 2) as HTMLElement[];
@@ -2728,7 +2767,7 @@ async function main() {
     ...DISRUPTION_HIT_LAYER_IDS.filter((id) => map.getLayer(id)),
     ...CLOSURE_HIT_LAYER_IDS.filter((id) => map.getLayer(id)),
     ...routeLayers.filter((id) => map.getLayer(id)),
-    ...['route-badges', 'bus-route-badges', 'ld-count-badges'].filter((id) => map.getLayer(id)),
+    ...routeBadgeLayers.filter((id) => map.getLayer(id)),
   ];
 
   // --- map point pin (right-click, touch long-press, search place) & pick-on-map ---
@@ -3051,12 +3090,13 @@ async function main() {
       return;
     }
     if (state.tab === 'explore' && liveTrains.openAt(e, true)) return;
+    const streetLines = sharedStreetLines(hits);
     const badgeLayers = ['route-badges', 'bus-route-badges'].filter((id) => map.getLayer(id));
     const badgeHits = map.queryRenderedFeatures(hitBox(e.point), {
       layers: badgeLayers,
     });
     const badgeIds = new Set(badgeHits.map((f) => String(f.properties.line)));
-    if (badgeIds.size === 1) {
+    if (!streetLines.length && badgeIds.size === 1) {
       const badge = byId.get([...badgeIds][0]);
       if (badge) {
         closeBundlePicker();
@@ -3101,25 +3141,11 @@ async function main() {
 
     if (state.tab === 'explore' && liveTrains.openAt(e)) return;
 
-    // Collect distinct route lines within the hit box.
-    const seen = new Set<string>();
-    const routeLines: LineRecord[] = [];
-    for (const f of hits) {
-      if (
-        !routeLayers.includes(f.layer.id) &&
-        f.layer.id !== 'route-badges' &&
-        f.layer.id !== 'bus-route-badges' &&
-        f.layer.id !== 'ld-count-badges'
-      )
-        continue;
-      const id = String(f.properties.line);
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const rec = byId.get(id);
-      if (rec) routeLines.push(rec);
+    if (streetLines.length) {
+      openBundlePicker(streetLines, e.point);
+      return;
     }
-
-    routeLines.sort(
+    const routeLines = routeRecords(hits, true).sort(
       (a, b) => Number(badgeIds.has(b.id)) - Number(badgeIds.has(a.id)) || compareLines(a, b),
     );
     if (routeLines.length === 0) {
@@ -3246,7 +3272,12 @@ async function main() {
       else hideHoverTip();
       return;
     }
-    const inReach = hits.find((f) => routeLayers.includes(f.layer.id));
+    const streetLines = sharedStreetLines(hits);
+    if (streetLines.length) {
+      showStreetHoverTip(streetLines, point);
+      return;
+    }
+    const inReach = hits.find((f) => routeStrokeLayers.has(f.layer.id));
     if (!inReach) {
       hideHoverTip();
       return;

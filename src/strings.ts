@@ -223,6 +223,7 @@ const STRINGS = {
   northUp: 'Reset bearing to north',
   lineCount: (n: number) => `${n} line${n === 1 ? '' : 's'}`,
   linesHere: (n: number) => `${n} lines here`,
+  clickToChooseLine: 'Click to choose a line',
   stationCount: (n: number) => `${n} stations`,
   loading: 'Loading map…',
   stationSections: 'Station information',
