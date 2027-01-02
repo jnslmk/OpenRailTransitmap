@@ -739,10 +739,7 @@ h2 {
   flex-wrap: wrap;
   gap: 6px;
 }
-.bypass-via-btn {
-  flex: 0 1 auto;
-}
-@media (pointer: coarse), (max-width: 820px) {
+@media (max-width: 820px) {
   .bypass-via-btn {
     min-height: 44px;
   }
@@ -759,8 +756,6 @@ h2 {
   display: none;
 }
 .facility-outages {
-  border-left: 2px solid #b84250;
-  padding: 2px 0 2px 8px;
   font-size: var(--text-support);
 }
 .facility-outages-summary {
@@ -769,6 +764,10 @@ h2 {
   font-weight: 500;
   color: #8f2331;
   line-height: 1.4;
+}
+.facility-outages-summary > svg {
+  margin-inline: 2px 4px;
+  vertical-align: -2px;
 }
 .facility-outages-summary:hover {
   text-decoration: underline;
@@ -803,7 +802,7 @@ h2 {
 .facility-tag:not(:last-child)::after {
   content: '·';
   margin: 0 6px;
-  color: var(--grey);
+  color: var(--muted);
 }
 
 /* --- operators ------------------------------------------------------------ */
@@ -1227,6 +1226,10 @@ h2 {
   margin: 0;
   color: var(--muted);
 }
+.detail-punctuality,
+.tt {
+  margin-top: var(--space-lg);
+}
 .detail-punctuality .punct-headline {
   flex-wrap: wrap;
   align-items: baseline;
@@ -1597,12 +1600,24 @@ h2 {
 }
 .tt-week {
   display: grid;
-  grid-template-columns: repeat(7, minmax(44px, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
 }
-@container (width < 332px) {
+/* The 288px Plan card fits a whole week on one row, even beside a scrollbar. */
+@container (width < 276px) {
   .tt-week {
-    grid-template-columns: repeat(4, minmax(44px, 1fr));
+    gap: 2px;
+  }
+}
+@media (pointer: coarse) {
+  .tt-week {
+    grid-template-columns: repeat(7, minmax(44px, 1fr));
+    gap: 4px;
+  }
+  @container (width < 332px) {
+    .tt-week {
+      grid-template-columns: repeat(4, minmax(44px, 1fr));
+    }
   }
 }
 .tt-step,
@@ -1682,7 +1697,7 @@ h2 {
 .tt-origin .select {
   min-width: 0;
   font-size: 13px;
-  padding: 6px 8px;
+  padding: 6px 32px 6px 8px;
 }
 
 .tt-list {
@@ -1919,7 +1934,8 @@ tr:last-child > .tt-rail::before {
   .tt-time,
   .tt-date,
   .tt-list summary,
-  .tt-step {
+  .tt-step,
+  .tt-run .tt-step {
     min-height: 44px;
   }
   .tt-list summary {
@@ -2056,11 +2072,27 @@ tr:last-child > .tt-rail::before {
 .closure-links {
   margin-top: 12px;
 }
+.closure-lines-heading {
+  margin: 14px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
 .closure-link-list {
+  list-style: none;
   margin: 0;
-  padding-left: 16px;
-  font-size: 12px;
-  line-height: 1.6;
+  padding: 0;
+  font-size: 13px;
+}
+.closure-link-list a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  color: var(--accent);
+}
+@media (pointer: coarse) {
+  .closure-link-list a {
+    min-height: var(--target-touch);
+  }
 }
 .closure-links p {
   margin: 4px 0 0;
@@ -2243,7 +2275,7 @@ tr:last-child > .tt-rail::before {
     padding-inline: 10px;
   }
   .punct-sort-btn {
-    min-height: 36px;
+    min-height: var(--target-touch);
     padding-inline: 10px;
   }
   .punct-station-btn {
@@ -2253,8 +2285,8 @@ tr:last-child > .tt-rail::before {
     justify-content: center;
   }
   .punct-tt-btn {
-    width: 36px;
-    height: 36px;
+    width: var(--target-touch);
+    height: var(--target-touch);
   }
 }
 
@@ -2473,13 +2505,17 @@ body.chrome-hidden .rail-resizer {
   position: absolute;
   right: 0;
   bottom: calc(100% + 4px);
-  width: 280px;
+  width: 284px;
   max-width: max(0px, calc(100cqw - 64px));
-  max-height: min(260px, calc(100cqh - 56px));
+  /* Stop below the search field and map buttons at the top of the map. */
+  max-height: min(480px, calc(100cqh - 116px));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 8px 10px;
-  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--grey);
+  border-radius: var(--radius-md);
+  box-shadow: 0 2px 8px #0003;
+  background: var(--panel);
   color: var(--ink);
   text-shadow: none;
   font-size: 12px;
@@ -2986,11 +3022,7 @@ span.inspector-tip::after {
   .legend-disclosure {
     margin-top: 2px;
   }
-  .pop-actions .pop-action {
-    font-size: 13px;
-  }
   .toggle,
-  .pop-actions .pop-action,
   .closure-row,
   .text-action,
   .closure-list summary,
@@ -4095,25 +4127,27 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 .plan-trip-stops :is(h2, p) {
   margin: 0;
 }
+/* One run's stops replace the results that the mode picker chooses between. */
+.plan-content:has(.plan-trip-stops) > .plan-travel-modes {
+  display: none;
+}
 .plan-trip-back {
-  display: inline-flex;
-  align-items: center;
   justify-self: start;
-  gap: 4px;
 }
 .plan-trip-title {
   color: var(--ink);
+  font-size: var(--text-body);
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
   overflow-wrap: anywhere;
 }
 .plan-trip-tabs {
-  display: flex;
   flex-wrap: wrap;
-  gap: 4px;
 }
-.plan-trip-tabs [aria-pressed='true'] {
-  border-style: solid;
-  border-color: var(--accent);
-  font-weight: 700;
+.plan-trip-tabs .tab {
+  flex-basis: auto;
+  padding-inline: 6px;
 }
 .plan-trip-stops .leg-stops .plan-trip-stop-list {
   --trip-colour: var(--muted);
@@ -4123,8 +4157,7 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   margin-block-start: 2px;
 }
 @media (pointer: coarse) {
-  .plan-view-trip,
-  .plan-trip-stops :is(button, summary) {
+  .plan-trip-stops summary {
     min-height: var(--target-touch);
   }
 }
@@ -4465,6 +4498,7 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   margin: 0;
   padding: 0 9px 9px;
   border-top: 1px solid var(--ground);
+  container: legs / inline-size;
 }
 
 .leg {
@@ -5415,6 +5449,20 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
   max-width: none;
   padding: 0 8px 6px 37px;
 }
+/* The 288px Plan card: the change needs the width more than the indent does. */
+@container legs (width < 300px) {
+  .interchange {
+    margin-left: 16px;
+  }
+  .interchange.is-compact {
+    flex-direction: column;
+  }
+  .is-compact > .missed {
+    align-self: stretch;
+    max-width: none;
+    padding: 0 8px 6px 37px;
+  }
+}
 .missed:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -5687,19 +5735,6 @@ body.tab-plan :is(details.filter-disclosure, .maplibregl-ctrl-group) {
 
 .pop-action {
   flex: 1;
-  padding: 4px 6px;
-  font: inherit;
-  font-size: 11px;
-  color: var(--accent);
-  background: none;
-  border: 1px solid var(--grey);
-  border-radius: 2px;
-  cursor: pointer;
-}
-
-.pop-action:hover {
-  border-color: var(--accent);
-  background: var(--ground);
 }
 
 /* --- map hover tooltip & bundle disambiguation picker --------------------- */
@@ -6208,7 +6243,7 @@ details.filter-disclosure > summary:focus-visible,
   font-size: 13px;
 }
 .impact-info {
-  padding: 10px 10px 0;
+  padding: 10px;
   background: #f5f7fa;
 }
 .impact-key {

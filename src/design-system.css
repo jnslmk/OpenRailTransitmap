@@ -204,6 +204,27 @@ select.select:hover {
   font-size: var(--text-body);
 }
 
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  min-height: 32px;
+  padding: var(--space-sm) 10px;
+  border: 1px solid var(--grey);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-control);
+  font-weight: 500;
+  cursor: pointer;
+}
+.button:hover {
+  border-color: var(--accent);
+  background: var(--ground);
+}
+
 /* The segmented control: the line, timetable and station panels. */
 .tabs {
   display: flex;
@@ -308,6 +329,7 @@ select.select:hover {
   .search,
   .select,
   .chip,
+  .button,
   .tab {
     min-height: var(--target-touch);
   }

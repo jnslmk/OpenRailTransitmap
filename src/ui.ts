@@ -473,8 +473,8 @@ export function syncSheetHandle(mode: ChromeMode) {
 }
 
 /**
- * Accessible name for the handle, plus the compact selection title shown only
- * when a selected line or station is peeked down to the grabber.
+ * Accessible name for the handle, plus the compact title shown only when the
+ * sheet is peeked down to the grabber: the selected line or station, or the trip.
  */
 function syncSheetSummary() {
   if (!handleEl) return;
@@ -488,12 +488,12 @@ function syncSheetSummary() {
   if (text) {
     text.replaceChildren();
     const line = opts.state.selected ? opts.byId.get(opts.state.selected) : undefined;
-    if (opts.state.chrome === 'peek' && inspectorTitle) {
-      if (line) {
+    if (opts.state.chrome === 'peek') {
+      if (line && inspectorTitle) {
         const badge = el('span', 'badge sheet-badge', line.ref);
         badge.style.background = line.colour;
         badge.style.color = textOn(line.colour);
-        text.append(badge, document.createTextNode(` ${summary}`));
+        text.append(badge, ` ${lineLabel(line)}`);
       } else {
         text.textContent = summary;
       }
@@ -887,7 +887,7 @@ export function renderDisruptionPanel(
       );
       const vias = el('div', 'disruption-bypass-vias');
       for (const via of bypass.via) {
-        const btn = el('button', 'pop-action bypass-via-btn', s.bypassVia(via.name));
+        const btn = el('button', 'button bypass-via-btn', s.bypassVia(via.name));
         btn.type = 'button';
         btn.dataset.action = 'via:' + via.ril100;
         btn.onclick = () => extras.onBypassVia?.(via);
@@ -1846,7 +1846,9 @@ function updateCoverage(row: HTMLElement) {
     } else row.removeAttribute('aria-description');
   } else {
     const scored = !!score || missing;
-    const sample = !scored && lineDepartureSample(row.dataset.line!);
+    // Not before the key can explain it: samples alone would mark a few lines
+    // and say nothing about the rest.
+    const sample = !!coverage && !scored && lineDepartureSample(row.dataset.line!);
     mark.classList.toggle('measured', !!(scored || sample));
     mark.title = scored
       ? s.coverage
@@ -1977,6 +1979,12 @@ export function syncLineControls() {
   document.querySelectorAll<HTMLElement>('.line-row[data-line]').forEach(syncLineControl);
 }
 
+/** What a line is called beside its badge, which already says the ref. */
+function lineLabel(l: LineRecord): string {
+  const name = l.ref && l.name?.startsWith(l.ref + ' ') ? l.name.slice(l.ref.length + 1) : l.name;
+  return name || l.ref;
+}
+
 function lineRow(l: LineRecord, station?: string): HTMLElement {
   const row = el('button', 'line-row');
   row.dataset.line = l.id;
@@ -1987,8 +1995,7 @@ function lineRow(l: LineRecord, station?: string): HTMLElement {
   badge.style.color = textOn(l.colour);
   const mark = el('span', 'coverage');
   if (!station) mark.setAttribute('role', 'img');
-  const name = l.ref && l.name?.startsWith(l.ref + ' ') ? l.name.slice(l.ref.length + 1) : l.name;
-  const label = el('span', 'line-name', name || l.ref);
+  const label = el('span', 'line-name', lineLabel(l));
   label.title = label.textContent!;
   row.append(badge, label, mark);
   syncLineControl(row);
@@ -3176,7 +3183,7 @@ export function renderClosurePanel(
         detail.append(source, el('br'), licence, el('br'));
       } else detail.append(el('p', 'snapshot', train.source));
       if (train.endpoints && isDay(closure.day)) {
-        const button = el('button', 'impact-overview', 'Find alternatives →');
+        const button = el('button', 'button', 'Find alternatives →');
         button.onclick = () => handlers.alternatives(chosen);
         detail.append(button);
       }
@@ -3191,7 +3198,7 @@ export function renderClosurePanel(
   );
   if (matched.length) {
     body.append(
-      el('h3', '', 'Lines sharing track'),
+      el('h3', 'closure-lines-heading', 'Lines sharing track'),
       el(
         'p',
         'snapshot',
@@ -3469,6 +3476,7 @@ export function renderStationFacilities(container: HTMLElement, data: StationFac
         ? s.equipmentStatus
         : s.outageHeading(outages.length),
     );
+    summary.prepend(icon('alert-triangle', 14));
     box.appendChild(summary);
 
     const list = el('ul', 'facility-outage-list');
@@ -3601,7 +3609,7 @@ export function renderStationPanel(station: StationRecord, handlers: StationHand
 
   const actions = el('div', 'pop-actions');
   const action = (dir: 'from' | 'to', label: string) => {
-    const b = el('button', 'pop-action', label);
+    const b = el('button', 'button pop-action', label);
     b.type = 'button';
     b.onclick = () => handlers.onDirections(dir, station);
     return b;

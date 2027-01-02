@@ -1455,6 +1455,7 @@ async function run(page) {
       check(c.peek, 'a tap on the handle peeks the sheet');
       check(!c.sidebar && !c.detail, 'hiding both content bodies');
       check(c.controls, 'while the handle stays');
+      check((await page.locator('.sheet-label').textContent()).trim(), 'and says what it holds');
 
       await page.click('.sheet-controls .sheet-handle');
       await page.waitForTimeout(250);
