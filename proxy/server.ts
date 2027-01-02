@@ -14,6 +14,12 @@ import { createServer, type Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import {
+  createBikeRouteService,
+  createBikeRouteServiceFromEnv,
+  handleBikeRouteHttp,
+  type BikeRouteService,
+} from './bike-route.ts';
+import {
   createFareQuoteService,
   parseFareQuoteRequest,
   type FareQuoteService,
@@ -151,6 +157,7 @@ export function createApp(
   stations: StationSource = createOpenStation(),
   fareQuotes: FareQuoteService = createFareQuoteService(),
   trainPositions: TrainPositionLookup = createTrainPositionLookup(),
+  bikeRoute: BikeRouteService = createBikeRouteService(null),
 ): Server {
   return createServer((req, res) => {
     const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
@@ -258,7 +265,15 @@ export function createApp(
     // Liveness only. Failing this while DB is down would restart the container
     // and throw away the last good answer.
     if (path === '/healthz') {
-      return send(200, { ok: true, dbApiConfigured: dbApi.configured });
+      return send(200, {
+        ok: true,
+        dbApiConfigured: dbApi.configured,
+        bikeRoutingConfigured: bikeRoute.configured,
+      });
+    }
+    if (path === '/bike-route') {
+      handleBikeRouteHttp(req, res, url, bikeRoute, origin, allowedOrigin, cors, send);
+      return;
     }
     if (path === '/train-position') {
       const query = parsePositionQuery(url.searchParams);
@@ -410,6 +425,11 @@ function main(): void {
     setTimeout(() => void loadNetwork(), wait).unref();
   };
 
+  const bikeRoute = createBikeRouteServiceFromEnv(process.env);
+  console.log(
+    `bike-routing: ${bikeRoute.configured ? `configured (${process.env.BROUTER_URL})` : 'disabled (BROUTER_URL unset)'}`,
+  );
+
   void loadNetwork();
   const stations = createOpenStation();
   void stations.getStations([]);
@@ -421,6 +441,9 @@ function main(): void {
     createVbn(readVbnFeed),
     dbApi,
     stations,
+    createFareQuoteService(),
+    createTrainPositionLookup(),
+    bikeRoute,
   );
   server.listen(port, () => console.log(`listening on :${port}`));
   // As PID 1 in a container Node ignores SIGTERM unless told otherwise.
