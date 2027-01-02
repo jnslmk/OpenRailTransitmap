@@ -17,7 +17,25 @@ and sends CORS headers for the map's origin only. CORS does not stop scripts;
 the rate limit in front of it does.
 
 The same service hands on VBN's tram delays at `/trip-updates`; see
-[`live-data.md`](live-data.md#8-braunschweig-trams-vbns-delays).
+[`live-data.md`](live-data.md#8-braunschweig-trams-vbns-delays), and serves one
+selected train's reported position at `/train-position` from bahn.de's web
+client API. The browser sends the stop's EVA number, the train label, its mode,
+the scheduled stop time, the board side (`ar` for arrivals, `dp` for
+departures), the stop's name and the stop beyond the queried stop. The proxy
+resolves the station by EVA number, retrying by name when DB's search does not
+return that station, matches at most one board entry by product group, number or line,
+stop minute within five minutes and direction, then asks the journey for its
+position id and falls back to `/web/api/reiseloesung/position/{riFahrtId}` when
+the journey has no position yet. Positions older than two minutes or more than
+one minute in the future are dropped. Missing, stale or ambiguous matches
+return `200 {"position":null}`; malformed queries return `400` and upstream
+failures `502`. Results are cached for 15 seconds, with at most four
+concurrent lookups and 24 queued. The request uses the browser-like TLS curve
+list (`X25519:P-256:P-384:P-521`) and headers that bahn.de requires. The map
+shows a fresh report in place of its Transitous estimate and names the report's
+age; otherwise the estimate stays. See
+[`live-vehicle-positions.md`](live-vehicle-positions.md) for the policy and the
+2027-01-02 live probe.
 
 ## Placing a record on the map
 
@@ -70,6 +88,7 @@ republishes a live copy of the current records.
 
 - `GET /stations/:eva` and `GET /stations?evas=...` serve DB InfraGO [OpenStation](https://github.com/dbinfrago/openstation-docs) station accessibility and lift/escalator status without credentials. The proxy streams and indexes the public CC0 NeTEx delivery, refreshes the catalog at most every 12 hours on success, and shares a one-minute cache of the SIRI feed. Live status is omitted when the SIRI snapshot is unavailable or more than 20 minutes old. A missing equipment status in a fresh snapshot is reported as unknown. OpenStation does not populate the previous bike parking, lockers and Wi-Fi fields.
 - `GET /timetables/plan/:eva/:date/:hour`, `/timetables/fchg/:eva` and `/timetables/station/:pattern` serve the optional DB Timetables v1 fallback behind `iris.noncd.db.de`. They return `503` when DB Marketplace credentials are unset. When configured, StaDa RIL100 coordinates also supplement OSM operating-point lookups for disruptions.
+- `GET /train-position` serves one selected train's fresh reported position from bahn.de's web client API (`proxy/train-position.ts`), or `{"position":null}` when DB has no unambiguous fresh report.
 - `GET /disruptions` serves live unplanned disruptions routed onto the rail graph, including computed rail `bypasses` around severe/cancelled/diverted sections.
 - `GET /disruptions/bypasses` (optional `?id=<key>`) serves the computed rail bypasses and intermediate `via` stations.
 - `POST /fare-quotes` is the server-side DB fare comparison adapter (`proxy/fare-quotes.ts`). It accepts the browser quote request with station names and coordinates, validates bounded JSON bodies, answers allowed-origin CORS preflights, and asks DB Vendo for list prices. Responses are `Cache-Control: no-store`; upstream failures answer `502` and the client drops stale or unmatched quotes. The DB search endpoint exposes list minima or partial prices without a named product, so quotes carry `coverage: "list" | "partial"` and `omission: "unknown"`, never `full`. It uses the same TLS workaround as the CLI oracle (`shared/db-vendo.ts`); this consumer endpoint is subject to DB's terms, not an approved partner interface.
@@ -78,13 +97,15 @@ Local development:
 
 ```bash
 ALLOWED_ORIGINS=http://localhost:5173 npm run proxy
-VITE_DISRUPTIONS_URL=http://localhost:8080/disruptions \
+VITE_RAIL_API_URL=http://localhost:8080 \
+  VITE_DISRUPTIONS_URL=http://localhost:8080/disruptions \
   VITE_TRIP_UPDATES_URL=http://localhost:8080/trip-updates \
   VITE_RAIL_FARE_QUOTES_URL=http://localhost:8080/fare-quotes npm run dev
 ```
 
 The site build sets `VITE_RAIL_FARE_QUOTES_URL` to
-`https://rail-api.lemke.dev/fare-quotes` in `.github/workflows/build.yml`.
+`https://rail-api.lemke.dev/fare-quotes` in `.github/workflows/build.yml`;
+the other routes default to `https://rail-api.lemke.dev`.
 
 `/healthz` is liveness only: a DB outage must not restart the container and
 lose the last good answer.

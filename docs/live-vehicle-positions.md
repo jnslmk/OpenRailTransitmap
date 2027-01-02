@@ -6,7 +6,7 @@ Research date: 2026-12-18
 
 Start with an opt-in overlay of **estimated positions** for regional rail, S-Bahn and long-distance rail in a small viewport. Transitous supplies stop-to-stop shapes and times. The browser can animate along those shapes between refreshes. Long-distance estimates need a lower-precision display when the timing points are far apart. Add **reported positions** where a provider publishes fresh coordinates and the trip can be identified. Germany-wide coordinate coverage is unverified. [MOTIS map trips API](https://github.com/motis-project/motis/blob/v2.11.4/openapi.yaml#L3044-L3139), [GTFS Realtime reference](https://gtfs.org/documentation/realtime/reference/#vehicleposition)
 
-The 30 December 2026 investigation confirmed that bahn.de returns reported coordinates for individual trains. Browser access from Everyline was blocked by CORS, and DB rejected a request with the same fresh train ID from the VPS host. Access from inside the proxy container remains unverified. [DB train-position investigation](research/bahnvorhersage-train-positions.md#access-from-everyline)
+The 30 December 2026 investigation confirmed that bahn.de returns reported coordinates for individual trains. Browser access from Everyline was blocked by CORS, and DB rejected a request with the same fresh train ID from the VPS host. Since 2 January 2027 the selected-train popup asks the `rail-api` proxy's `/train-position` route, which resolves the train from DB's station board and returns coordinates only for an unambiguous fresh match. The map shows those coordinates with the report's age and keeps the Transitous estimate otherwise. A live probe from the development host returned positions for ICE 547 and ICE 7; regional samples returned none, container-side access is still unverified and the route is not yet deployed. [DB train-position investigation](research/bahnvorhersage-train-positions.md#proxy-implementation-and-live-probe)
 
 ## Evidence
 
@@ -66,9 +66,15 @@ The VBN snapshot and the DELFI service-alert snapshot at 12:21:50 UTC contained 
 
 Report the VBN overlap to the Transitous maintainers before adding another source. For a genuinely new realtime feed, the region configuration pairs the realtime entry with its static timetable by name. The provider's trip identifiers must also match the timetable. [Transitous realtime feed instructions](https://transitous.org/doc/#realtime-feeds), [Transitous contribution policy](https://github.com/public-transport/transitous/blob/main/AI_POLICY.md)
 
+## Reported positions for a selected train
+
+**Update (2027-01-02).** The Transitous estimator remains the default and fallback. In addition, when a train's details are open, the map asks the `rail-api` proxy's `/train-position` route about that train at the stop ahead (or the stop it is waiting at). The proxy matches one DB board entry and returns a reported position with its observation time. If the report is at most two minutes old and no more than one minute in the future, the marker is placed at the reported coordinates (snapped to a drawn lane where one is near) and the popup says "Position: reported by Deutsche Bahn <age> ago". A stale, missing, ambiguous or failed report leaves the estimate in place. Coverage for regional and suburban services is unverified: a handful of regional probes returned no positions. See [the proxy flow and live probe](research/bahnvorhersage-train-positions.md#proxy-implementation-and-live-probe).
+
 ## RIS::Maps journey positions
 
 **Decision (2026-12-30).** Keep the Transitous estimator as the position source. DB describes a partner maps API and says its passenger train map uses GPS where available. The access plan and coordinate provenance for the specific RIS::Maps v2 routes remain unverified. The [Vendo run probe](research/db-vendo.md#stopovers-geometry-and-train-position) found source-labelled individual-run points for two of three sampled trains, not an area-wide feed. DB advertises the public Verkehrslage map as a passenger feature. [DB maps services](https://mobilitaetgestalten.deutschebahn.com/portfolio/reisendeninteraktion/reisendeninformation/karten-services), [DB train position FAQ](https://www.bahn.de/faq/echtzeit-position-zug), [Earlier access probes](research/bahn-apis.md#train-positions)
+
+The 2027-01-02 addition uses DB's web-client per-train position endpoint for selected trains only; it does not establish coverage for the unauthenticated RIS::Maps v2 routes above.
 
 | Probe on 2026-12-30 | Result |
 | --- | --- |

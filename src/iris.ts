@@ -580,6 +580,10 @@ export function stationsNear(
 export const nameAt = async (lon: number, lat: number): Promise<string | null> =>
   (await nearby(lon, lat).catch((): NumberedStation[] => []))[0]?.name ?? null;
 
+/** The map's nearest numbered station at a point, if any. */
+export const stationAt = async (lon: number, lat: number): Promise<NumberedStation | null> =>
+  (await nearby(lon, lat).catch((): NumberedStation[] => []))[0] ?? null;
+
 /** `Vaihingen (Enz)` is another town than `Vaihingen`, and DB is asked for all of it. */
 const fullName = (name: string) => nameKey(name.replace(/[()]/g, ' '));
 

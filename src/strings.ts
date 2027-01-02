@@ -349,6 +349,7 @@ const STRINGS = {
   planDisruptionCaveat: 'This train may not be affected.',
   trainDbSource: 'Live data: Deutsche Bahn',
   trainPosition: (basis: string) => `Position: ${basis[0].toLowerCase()}${basis.slice(1)}`,
+  trainReportedPosition: (age: string) => `Position: reported by Deutsche Bahn ${age} ago`,
   timetableDbSource: (stop: string) => `Live at ${stop}: Deutsche Bahn.`,
   timetableDiffer: (stop: string) =>
     `Deutsche Bahn's live data for ${stop} differs from Transitous's for this train. Times at the other stops may be out of date.`,

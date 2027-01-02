@@ -11,6 +11,14 @@ import { FONT_MEDIUM } from './style.ts';
 import { CAPSULE_RISE, placeTrainLabels, type ScreenBox } from './train-capsule-layout.ts';
 import { noteTexts, t } from './strings.ts';
 import { askAboutTrain, type TrainWord } from './train-db.ts';
+import {
+  askTrainPosition,
+  positionKey,
+  reportedAgeMs,
+  reportedAgeText,
+  type ReportedPosition,
+} from './train-position.ts';
+import { LiveDataError } from './live.ts';
 import { trainLanePoint } from './train-lane.ts';
 import { estimateNote, NEUTRAL_TRAIN_COLOUR, type TrainBadge } from './train-line-style.ts';
 import {
@@ -23,7 +31,12 @@ import {
 } from './train-positions.ts';
 import { createVbnFallback } from './vbn-live.ts';
 
-type ShownTrain = TrainPosition & { lineRef?: string; operator?: string };
+type ShownTrain = TrainPosition & {
+  lineRef?: string;
+  operator?: string;
+  /** Deutsche Bahn's fresh coordinates for this train, where it reported any. */
+  reported?: ReportedPosition;
+};
 
 export const LIVE_TRAIN_CAPSULES = 'live-train-points';
 const CAPSULE_ANCHOR = 'live-train-anchor';
@@ -217,6 +230,8 @@ export function mountLiveTrains(
         signature: string;
         /** Deutsche Bahn's word, by train and stop. */
         words: Map<string, { asked: number; word: TrainWord | null }>;
+        /** Deutsche Bahn's reported positions, by train and stop. */
+        reports: Map<string, { asked: number; position: ReportedPosition | null }>;
       }
     | undefined;
   const measure = document.createElement('canvas').getContext('2d')!;
@@ -258,8 +273,14 @@ export function mountLiveTrains(
     );
   }
 
+  function freshReport(train: TrainPosition, now: number): ReportedPosition | null {
+    const position = opened?.reports.get(positionKey(train))?.position;
+    return position && reportedAgeMs(position, now) !== null ? position : null;
+  }
+
   function paint(next: TrainPosition[]) {
     if (!ready || (!positions.length && !next.length)) return;
+    const now = Date.now();
     const shown: ShownTrain[] = [];
     const markerFeatures: GeoJSON.Feature[] = [];
     const capsules = new Map<
@@ -284,10 +305,20 @@ export function mountLiveTrains(
       const badge = badgeFor(train);
       // A subway that is no tram line here is a U-Bahn, which is not shown.
       if (!badge || (train.subway && !badge.lineId)) continue;
-      const lane = trainLanePoint(map, train.at, train.mode, badge.lineId ?? undefined);
-      if (!lane) continue;
-      const { at, matched } = lane;
-      shown.push({ ...train, lineRef: matched ? badge.ref : undefined, operator: badge.operator });
+      const reported = freshReport(train, now);
+      const target: [number, number] = reported ? [reported.lon, reported.lat] : train.at;
+      const lane = trainLanePoint(map, target, train.mode, badge.lineId ?? undefined);
+      // A reported point stays on the map even where no drawn band is near it.
+      const at = lane?.at ?? (reported ? target : undefined);
+      if (!at) continue;
+      const matched = lane?.matched ?? false;
+      shown.push({
+        ...train,
+        at,
+        lineRef: matched ? badge.ref : undefined,
+        operator: badge.operator,
+        ...(reported ? { reported } : {}),
+      });
       const ref =
         train.mode === 'longdistance' || (badge.lineId && !matched) ? train.label : badge.ref;
       const properties = {
@@ -363,6 +394,11 @@ export function mountLiveTrains(
     }
     if (!positions.length && !shown.length) return;
     positions = shown;
+    if (opened?.ids.size === 1) {
+      const active = opened;
+      const only = shown.find((train) => active.ids.has(train.id));
+      if (only) active.popup.setLngLat(only.at).setOffset(CAPSULE_RISE + 18);
+    }
     showVbnAttribution(shown.some((train) => train.source === 'vbn'));
     map.getSource<GeoJSONSource>(LIVE_TRAIN_CAPSULES)?.setData({
       type: 'FeatureCollection',
@@ -595,9 +631,11 @@ export function mountLiveTrains(
         : 'Estimate from live stop times';
     const word = wordOn(train);
     const timed = word && (word.cancelled || word.expected !== null);
+    const age = train.reported ? reportedAgeMs(train.reported, Date.now()) : null;
+    const reported = age === null ? null : s.trainReportedPosition(reportedAgeText(age));
     timing.textContent = timed
-      ? `${s.trainPosition(description)}.`
-      : `${description}. ${timeLabel(train)}.`;
+      ? `${reported ?? s.trainPosition(description)}.`
+      : `${reported ?? description}. ${timeLabel(train)}.`;
     row.append(title);
     if (train.lineRef && train.lineRef !== train.label) {
       const line = document.createElement('p');
@@ -616,20 +654,26 @@ export function mountLiveTrains(
       return;
     }
     trains.slice(0, MAX_ASKED).forEach(ask);
+    const now = Date.now();
     const signature = JSON.stringify(
-      trains.map((t) => [
-        t.id,
-        t.label,
-        t.lineRef,
-        t.kind,
-        t.realTime,
-        t.source,
-        t.from,
-        t.to,
-        t.nextTime,
-        t.timezone,
-        wordOn(t),
-      ]),
+      trains.map((t) => {
+        const age = t.reported ? reportedAgeMs(t.reported, now) : null;
+        return [
+          t.id,
+          t.label,
+          t.lineRef,
+          t.kind,
+          t.realTime,
+          t.source,
+          t.from,
+          t.to,
+          t.nextTime,
+          t.timezone,
+          wordOn(t),
+          t.reported?.timestamp ?? null,
+          age === null ? null : Math.floor(age / 1000),
+        ];
+      }),
     );
     if (signature === opened.signature) return;
     opened.signature = signature;
@@ -641,20 +685,44 @@ export function mountLiveTrains(
   /** Asked again each minute for as long as the details are open. */
   function ask(train: ShownTrain) {
     if (!opened) return;
-    const { popup, words } = opened;
+    const { popup, words, reports } = opened;
+    const now = Date.now();
     const key = wordKey(train);
     const known = words.get(key);
-    const now = Date.now();
-    if (known && now - known.asked < REFRESH_MS) return;
-    words.set(key, { asked: now, word: known?.word ?? null });
-    askAboutTrain(train).then(
-      (word) => {
+    if (!known || now - known.asked >= REFRESH_MS) {
+      words.set(key, { asked: now, word: known?.word ?? null });
+      askAboutTrain(train).then(
+        (word) => {
+          if (opened?.popup !== popup) return;
+          words.set(key, { asked: now, word });
+          if (word) onDbLiveUsed();
+          updatePopup();
+        },
+        (err: unknown) => console.error('[live-trains] Deutsche Bahn failed unexpectedly:', err),
+      );
+    }
+    const reportKey = positionKey(train);
+    const knownReport = reports.get(reportKey);
+    if (knownReport && now - knownReport.asked < REFRESH_MS) return;
+    reports.set(reportKey, { asked: now, position: knownReport?.position ?? null });
+    askTrainPosition(train).then(
+      (position) => {
         if (opened?.popup !== popup) return;
-        words.set(key, { asked: now, word });
-        if (word) onDbLiveUsed();
-        updatePopup();
+        reports.set(reportKey, { asked: now, position });
+        if (position) {
+          onDbLiveUsed();
+          if (!map.isMoving()) render();
+          else updatePopup();
+        } else updatePopup();
       },
-      (err: unknown) => console.error('[live-trains] Deutsche Bahn failed unexpectedly:', err),
+      (err: unknown) => {
+        if (
+          err instanceof LiveDataError ||
+          (err instanceof DOMException && err.name === 'AbortError')
+        )
+          return;
+        console.error('[live-trains] Deutsche Bahn position failed unexpectedly:', err);
+      },
     );
   }
 
@@ -677,7 +745,7 @@ export function mountLiveTrains(
     popup.on('close', () => {
       if (opened?.popup === popup) opened = undefined;
     });
-    opened = { popup, ids, signature: '', words: new Map() };
+    opened = { popup, ids, signature: '', words: new Map(), reports: new Map() };
     updatePopup();
     popup.setLngLat(event.lngLat).addTo(map);
     return true;

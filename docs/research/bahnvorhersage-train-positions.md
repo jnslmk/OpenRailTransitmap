@@ -1,6 +1,6 @@
 # Bahn-Vorhersage and train positions
 
-Research and live checks on 30 December 2026. DB's web client returned live positions for two ICE services. Everyline's browser request was blocked by CORS, and a request from the VPS host using a fresh ID was rejected by DB. Access from inside the proxy container remains unverified.
+Research and live checks on 30 December 2026, with a live follow-up probe on 2 January 2027. DB's web client returned live positions for two ICE services. Everyline's browser request was blocked by CORS, and a request from the VPS host using a fresh ID was rejected by DB. The selected-train lookup is now implemented in the `rail-api` proxy (`proxy/train-position.ts`) and the map (`src/live-trains.ts`); a live probe from the development host succeeded, while access from the redeployed proxy container remains unverified.
 
 ## Finding
 
@@ -36,11 +36,21 @@ The timestamp is UTC. Both captured position objects omitted `bearing`. The spee
 | Everyline origin to `rail-api.lemke.dev` | The existing disruptions route returned `Access-Control-Allow-Origin: https://jnslmk.github.io`, and `/healthz` returned `{"ok":true}`. These checks cover the deployed proxy and its browser-facing CORS configuration. |
 | Inside the deployed `rail-api` container to bahn.de | The probe could not run. The VPS account was denied access to the Docker socket, and sudo authentication was unavailable. The DB response from inside the container remains unknown. |
 
-### Integration blockers
+### Proxy implementation and live probe
 
-The position integration is unshipped. The remaining access test requires an authorized container operator, a new ID from an active DB journey, and one plain, time-limited request from inside `rail-api`. The proxy also needs a reliable way to obtain journey IDs.
+Implemented on 2 January 2027 in `proxy/train-position.ts` (`GET /train-position`). The browser asks for one selected train at one scheduled stop: it reads the stop's EVA number and name from the map's nearby-station data (`src/iris.ts`), and sends the train label, mode, scheduled stop time, board side (`ar` for the stop the train is approaching, `dp` for the stop it is waiting at) and the station on the other side of that stop. The proxy then runs the same flow the web client uses:
 
-If those checks pass, the first candidate is a selected-train position. Match the Transitous trip by service date, train number, and a scheduled stop event. Display DB's coordinates and their age for an unambiguous match with a fresh report. Use the existing estimate when the match is ambiguous or the report expires. The public evidence supports a per-train lookup. A map-wide integration would need a supported bulk feed.
+1. `GET /web/api/reiseloesung/orte?suchbegriff=<EVA>&typ=ALL&limit=10` resolves the station's `ortId` when the returned station's name matches the queried stop. If the EVA number does not resolve to that stop (map station data can carry a wrong or neighbouring number), the proxy searches the stop name instead and picks the matching station.
+2. `GET /web/api/reiseloesung/abfahrten` or `/ankuenfte?datum=&zeit=&ortExtId=&ortId=&mitVias=true&maxVias=8&verkehrsmittel[]=...` reads the board five minutes before the scheduled stop. Product groups are `ICE`, `EC_IC`, `IR` for long-distance; `REGIONAL` for regional; and `SBAHN` for suburban. One entry must match by train number (long-distance) or line plus number (regional/suburban), by stop minute within five minutes, and by direction: `beyond` must lie after the queried stop on a departure path or before it on an arrival path, with the queried station at the start of a departure path or the end of an arrival path. More than one surviving candidate is rejected. Where DB's truncated path omits `beyond`, a lone candidate is accepted.
+3. `GET /web/api/reiseloesung/fahrt?journeyId=<id>&poly=true` yields `echtzeitPositionDetails.position` and `riFahrtId`. If the embedded position is missing or stale, the proxy requests `/web/api/reiseloesung/position/<encodeURIComponent(riFahrtId)>` and reads its `position`.
+
+A report is kept only when its `timestamp` is at most 120 seconds old and no more than 60 seconds in the future. Missing, stale or malformed reports answer `200 {"position":null}`. Station lookup, board and journey failures answer `502`. Results are cached 15 seconds; at most four lookups run at once with 24 waiting. The Node client uses a keep-alive agent with HTTP/1.1 ALPN, browser-like headers and the `X25519:P-256:P-384:P-521` ECDH curve list, because DB's endpoints reject the default TLS profile.
+
+On 2 January 2027, a direct probe from the development host through the real lookup resolved Hannover Hbf (`8000152`) and matched its departure board. ICE 547 returned a fresh position at 52.320205, 9.1441916667 with timestamp `2027-01-02T12:48:25Z`; ICE 7 also returned a fresh position. RB38 (14422), RE70 (95829) and S5 returned `null` in the same probe, so regional report coverage is still unestablished. The proxy route is not yet deployed, and a request from inside the `rail-api` container has not been tested.
+
+### Integration status
+
+The first selected-train integration is now wired: for an unambiguous match with a fresh report, the map moves the marker to DB's coordinates and shows the report's age in the train popup; otherwise the Transitous estimate remains. A map-wide integration would still need a supported bulk feed. Container-side access and regional coverage remain the open verification items.
 
 ## What the public client uses
 

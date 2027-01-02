@@ -9,6 +9,9 @@ import { lateMinutes, disruptionsOf, expectedAt } from './db-live.ts';
 import { lookUpTrain, nameAt, platformMoved } from './iris.ts';
 import { badgeOf } from './routing.ts';
 import type { TrainPosition } from './train-positions.ts';
+import { labelNumber } from '../shared/train-position.ts';
+
+export { labelNumber };
 
 /** How the train runs at the stop it is heading for or waiting at. */
 export interface TrainWord {
@@ -22,16 +25,6 @@ export interface TrainWord {
   platformWas: string | null;
   /** Why it is late or cancelled, as keys of `trainNotes` in `strings.ts`. */
   notes: string[];
-}
-
-/**
- * The number behind a label: `ICE 570`, `RB38 (14438)`. The one in `RE60` is the
- * line's, and a train without a number of its own is found by line, minute and way.
- */
-export function labelNumber({ label, mode }: Pick<TrainPosition, 'label' | 'mode'>): string | null {
-  const digits =
-    /\((\d+)\)\s*$/.exec(label) ?? (mode === 'longdistance' ? /^[A-Z]+ (\d+)$/.exec(label) : null);
-  return digits?.[1].replace(/^0+/, '') || null;
 }
 
 export async function askAboutTrain(train: TrainPosition): Promise<TrainWord | null> {
