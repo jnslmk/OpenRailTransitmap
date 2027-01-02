@@ -126,6 +126,11 @@ lose the last good answer.
 `MAJOR.MINOR.PATCH` version into `main`. A manual run on `main` can publish
 a missing tag. An existing tag is left alone.
 
+Release tags point to a single image index for `linux/amd64` and `linux/arm64`.
+The workflow applies the version tag after verifying both descriptors in GHCR
+and starting the AMD64 image on a GitHub-hosted runner to check `/healthz`.
+The workflow summary records the index digest, platform digests, and smoke-test result.
+
 The hourly Forgejo Renovate workflow checks the public GHCR tags and proposes
 the latest eligible version for `rail_api_version` in `nas-ansible`. Patch and minor updates
 merge after Forgejo CI passes. Major updates follow the existing review gate.
